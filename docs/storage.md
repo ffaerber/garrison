@@ -98,6 +98,37 @@ A request in Git, like a restore: `moves/<name>.yaml` in the unit's config (`sta
 - An environment that mounts a share moves only with the share and every other stack that mounts it; the deployer refuses a part of them, and names the others.
 - The feed records each step ("copying 12 GB to second", "todo stopped", "todo runs on second, down 9 s").
 
+## When data would be on two machines: refusals that say how out, and migrations
+
+An environment's data and the shares it mounts must be on one machine (built: the approval check fails such a config pull request, and the deployer refuses such a stack). Next: the refusal also says how to get there, an agent acts on it, and a fix of several steps is one migration.
+
+**The ways out**, named in the refusal, each something an agent can propose:
+
+| | Fix | Then |
+| --- | --- | --- |
+| a | Move the environment to the share's machine first, then mount it | its data moves, the share stays |
+| b | Move the share, with every stack that mounts it, to the environment's machine | the share's group moves |
+| c | Mount a read-only copy of the share on the environment's machine | needs copies between machines (Shares between units) |
+
+**Who hears of it:**
+- An agent that proposes it (`propose_change`, `propose_patch` on a config repo): the gateway checks placement before it opens the pull request, as it checks stack files now, and answers with the refusal and the ways out. The agent explains them to the person and asks which; nothing broken is opened.
+- A person's pull request: its failed approval check starts the operator (a routine on a failed check of the unit's config), which comments in the pull request and in the unit's channel what is wrong, and offers the ways out with `suggest` ("Move todo to node2 first, then mount media").
+- A stack that reaches `main` without the check (nobody merges past it, admins included; but a share can move after a stack that mounts it was merged): the deployer's failed deploy in the feed starts the same.
+
+**Migrations.** Way a) is two steps in order, as a move refuses an environment that mounts a share. A migration is one file of steps the deployer runs in order, stopping at the first that fails, the feed recording each:
+
+```yaml
+# todo/config/migrations/todo-media.yaml
+steps:
+  - move: { stack: todo, environment: main, to: node2 }     # its data first, without the share
+  - apply: { stack: todo, file: stacks/todo.yaml }          # then the stack that mounts media
+```
+
+- The approval check plays the whole plan through: each step must be possible after the ones before it (step 2's placement after step 1's move). One review covers it; a person merges it.
+- `move: { share: media, to: main }` moves a share with every stack of the unit that mounts it, as one group: all stop, the share's and their datasets go in one stream, all start there (way b).
+- `moves/<name>.yaml` stays, as a migration of one step.
+- An agent writes the plan from the refusal's ways out; it never merges it, whatever its grants: a migration stops apps.
+
 ## Shares between units
 
 A share belongs to one unit, and only its stacks and agents mount it. A unit can offer one to others, as it offers its releases: in `publishes.yaml`, read-only unless it says otherwise. The owner is the one that writes; the others read. Example: a downloader fills films for Jellyfin and models for Ollama, each in another unit.
@@ -136,6 +167,7 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 1. Pools by class in `pools.yaml`, volumes by class, the deployer placing them.
 2. Transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool or another machine.
 3. Moves (`moves/<name>.yaml`).
-4. Shares between units, read-only, on one machine; then copies to the machines of their readers.
-5. Off-site backups with restic.
-6. The Storage page.
+4. Refusals with their ways out, agents told of them; migrations of several steps, moving a share with its stacks.
+5. Shares between units, read-only, on one machine; then copies to the machines of their readers.
+6. Off-site backups with restic.
+7. The Storage page.

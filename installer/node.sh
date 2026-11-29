@@ -60,6 +60,12 @@ node_packages() {
 k3s_node() {
   local role=$1 domain=$2 ca=$3; shift 3
   local unit=k3s; [ "$role" = server ] || unit=k3s-agent
+  # Every container that watches files (CoreDNS, kubelet's, the apps')
+  # takes inotify instances; Ubuntu allows 128 per user, all of root's
+  # pods share them, and with a few dozen pods they ran out: CoreDNS then
+  # stopped answering for the cluster's own names.
+  printf '# Written by the Garrison installer.\nfs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/60-garrison-inotify.conf
+  sysctl -q -p /etc/sysctl.d/60-garrison-inotify.conf
   mkdir -p /etc/rancher/k3s
   # containerd pulls from Gitea's registry at git.<domain> and trusts the
   # installation's certificate for it. Read when k3s starts.

@@ -69,6 +69,37 @@ Units link to each other in Git, each side in its own config, each reviewed by t
 3. `website/config/routines.yaml`: `- {agent: coder, name: product-news, on: {release: todo/app}, chain: product-news}`.
 4. The chain `product-news`: the coder reads the release through `read_unit` (only what todo publishes), writes "What's new in Todo 1.4" in the brand's voice into the website's repo, and proposes it; a website admin reviews it.
 
+## Events and reactions: when one part changes, who must know
+
+Something changes in one place (a machine joins, a unit is made, a deploy fails), and other parts must follow: a metric scraped, a file in Git changed, a person asked. Two rules, in this order:
+
+1. **Discover, do not notify, where it can.** A consumer that reads the state live needs no notice and cannot miss one. Prometheus finds every machine by itself: node-exporter is a DaemonSet, found through the DNS of its headless Service, and the kubelets through Kubernetes (`role: node`), so a machine that joins is scraped without a file changing (checked by the scenario `nodes`). unit.md, `list_stacks` and the Storage dashboard read the state the same way. This stays the first choice.
+2. **Where Git must change, an event starts a routine, and the routine proposes the change.** Git is the source of truth, so a reaction that changes it is a pull request a person approves, never a write behind their back.
+
+**Events** are what the feed records already (deploys, moves, restores, members, releases, routines), and some it does not yet: machines joining and leaving, units made, check failures. Each has a kind, a status and its unit.
+
+**A routine on an event**, beside `every`, `on_push`, `on_release` and `on_alert`:
+
+```yaml
+# garrison/config/routines.yaml
+- agent: operator
+  name: new-machine
+  on_event: { kind: machine, status: joined }
+  task: Propose the new machine's disks for storage/pools.yaml, and ask a root admin which class each is.
+```
+
+| Event | Reaction, proposed |
+| --- | --- |
+| A machine joins | its disks for `pools.yaml`, asking each one's class (docs/storage.md) |
+| A machine is to leave | a move for every environment whose data is on it |
+| A config pull request fails on placement, or the deployer refuses a stack | the ways out, and a migration (docs/storage.md) |
+| A unit is made | the website's directory of units gets it; the operator asks for its purpose |
+| A release of a repo another unit follows | that unit's news (built: `on_release`) |
+
+- **Who hears what:** a unit's routines hear its own events; another unit's only if that unit publishes them to it in `publishes.yaml` (`- events: deploy, to: [ops]`), as releases now. garrison's events (machines, units) reach garrison's routines, and units that garrison publishes them to.
+- **Each event once:** a routine runs once per event (its key, as `on_release` keeps the last tag), and a run that has nothing to do answers `NOTHING TO DO` and posts nothing.
+- **Written down, not remembered:** what a unit reacts to is in its `routines.yaml`, what it lets others hear in its `publishes.yaml`; unit.md lists both, so the links between parts of the organisation are part of its map (garrison.md, below).
+
 ## A world view: the whole organisation, and where a unit fits
 
 unit.md describes one unit. Agents also need the whole: what the organisation is for, what each unit does, and how they relate; and a new unit must find its place in it, not just be made.
@@ -115,7 +146,8 @@ Language models know these forms well: an order with intent, situation, mission,
 
 1. `unit.md`, generated, in every agent's turn and on the dashboard: it pays off at once (agents that know where they are). **Built**: people, apps (addresses, commit, running or not), repos with their last change, the agents' rights and routines; "Recent", "Uses" and "Publishes" come with the links between units.
 2. Releases as events, `publishes.yaml`, routines on another unit's event, `read_unit`, the chain `product-news`: two units working together, end to end. **Built**: `publishes.yaml` for releases, routines `on_release` of another unit's repo with its notes, unit.md's "Publishes". Still to come: releases in the feed, the chain `product-news`, `read_unit` of what another unit publishes.
-3. The corporate design: `garrison/brand`, its stack, the agents' guide, the chain `brand-update`.
-4. The world view: `unit.yaml` with each unit's purpose, `organisation.md`, garrison.md generated and given to the agents; then the operator's new-unit conversation, links proposed to both units, and the coherence routine.
-5. Mission command: `intent` in `ask_agent` and the chains' steps, `tell_at_once` per unit, an after action review after each chain run.
-6. The schema, the query, a unit's own object types, typed actions.
+3. Events and reactions: machines, units and check failures as events in the feed, routines `on_event`, events published to other units in `publishes.yaml`; first the new machine's disks and the ways out of a placement refusal.
+4. The corporate design: `garrison/brand`, its stack, the agents' guide, the chain `brand-update`.
+5. The world view: `unit.yaml` with each unit's purpose, `organisation.md`, garrison.md generated and given to the agents; then the operator's new-unit conversation, links proposed to both units, and the coherence routine.
+6. Mission command: `intent` in `ask_agent` and the chains' steps, `tell_at_once` per unit, an after action review after each chain run.
+7. The schema, the query, a unit's own object types, typed actions.

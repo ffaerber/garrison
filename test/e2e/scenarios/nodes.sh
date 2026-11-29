@@ -169,16 +169,22 @@ two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z-]*todo w
 check "its approval check fails, before anyone merges it" until_true 120 two_refused
 check "naming both machines"               bash -c 'grep -q "the share media on '"$node"'" <<<"$0" && grep -q "its own data on '"$main"'" <<<"$0"' "$(two_status)"
 [ $failed -eq 0 ] || echo "      the check said: $(two_status | head -c 400)"
-# Past review anyway (a root admin overriding the checks): the deployer
-# refuses it too, before it changes anything, and todo runs on as it was.
-force_merge() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge","force_merge":true}' "$hp/config/pulls/$twopr/merge")" = 200 ]; }
-check "a root admin merges it, overriding the check" until_true 60 force_merge
-two_failed() { in_feed alice ns=todo "e['kind'] == 'deploy' and e['status'] == 'failed' and 'todo would mount data of more than one machine' in e['title']"; }
-check "the deployer refuses it, in the feed" until_true 300 two_failed
+# Not even a root admin merges past the check: Gitea's branch rule blocks
+# admins' overrides (block_admin_merge_override, members.go).
+unmergeable() {
+  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge","force_merge":true}' "$hp/config/pulls/$twopr/merge")" != 200 ] &&
+    [ "$(gitea_api "" "$hp/config/pulls/$twopr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"])')" = False ]
+}
+check "not even a root admin can merge it past the check" unmergeable
+# Should such a stack reach main anyway, the deployer's own code refuses
+# it, before it changes anything: garrison apply runs the deploy of one
+# stack as the deployer does; a file on its own names its stack and unit.
+{ printf 'stack: todo\nunit: todo\n'; cat "$tmp/todo-media.yaml"; } > "$tmp/todo-media-alone.yaml"
+check "the deployer's code refuses it too" bash -c 'garrison apply --domain "$1" "$0" 2>&1 | grep -q "todo would mount data of more than one machine"' "$tmp/todo-media-alone.yaml" "$DOMAIN"
 check "todo's database still runs on the main machine" test "$(db_node)" = "$main"
 check "without the media library"          bash -c "! kubectl --namespace app-todo get deployment db -o yaml | grep -q 'claimName: share-media'"
 check "and alice's todos are there"        has_todo 'Move the database'
-check "alice takes the change back"        set_stack todo todo "$tmp/todo-before.yaml"
+check "alice closes the pull request"     gitea_api alice -f -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/$twopr"
 # As before the change, the deployer has nothing to do and nothing to refuse.
 back=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 60
 check "and the deployer refuses nothing any more" bash -c "! kubectl --namespace garrison logs deployment/deployer --since-time=$back 2>&1 | grep -q 'more than one machine'"
