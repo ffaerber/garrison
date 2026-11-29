@@ -126,6 +126,14 @@ rules:
   - apiGroups: [apps]
     resources: [deployments, statefulsets, daemonsets, replicasets]
     verbs: [get, list, watch]
+  # The apps' addresses, which list_stacks and unit.md give.
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses]
+    verbs: [get, list, watch]
+  # Where the apps' data are, for the approval check on stacks.
+  - apiGroups: [zfs.openebs.io]
+    resources: [zfsvolumes, zfsnodes]
+    verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

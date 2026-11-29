@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -123,23 +125,57 @@ func roomiest(ctx context.Context, run Runner) (string, error) {
 	return best, nil
 }
 
-// PlaceEnv is the machine for an environment's data: where its volumes are,
-// or, for one that has none yet, where the shares it mounts are, or else the
-// machine with the most free space. "" for a stack without volumes.
+// PlaceEnv is the machine for an environment's data: where its volumes and
+// the shares it mounts are, or, for one with none of them yet, the machine
+// with the most free space. "" for a stack without volumes. An error if they
+// are on different machines: a pod runs on one machine, and ZFS data stays
+// on its own, so the deploy stops there, before anything changes, instead of
+// leaving a pod that never mounts its volumes.
 func PlaceEnv(ctx context.Context, run Runner, s *stack.Stack, env string) (string, error) {
 	shares, datasets := volumeNames(s)
 	if len(shares)+len(datasets) == 0 {
 		return "", nil
 	}
-	if n, err := EnvNode(ctx, run, render.StackName(s, env)); err != nil || n != "" {
-		return n, err
+	where := map[string][]string{} // machine -> what is there
+	n, err := EnvNode(ctx, run, render.StackName(s, env))
+	if err != nil {
+		return "", err
+	}
+	if n != "" {
+		where[n] = append(where[n], "its own data")
 	}
 	for _, sh := range shares {
-		if n, err := shareNode(ctx, run, s.Unit, sh); err != nil || n != "" {
-			return n, err
+		n, err := shareNode(ctx, run, s.Unit, sh)
+		if err != nil {
+			return "", err
+		}
+		if n != "" {
+			where[n] = append(where[n], "the share "+sh)
 		}
 	}
-	return roomiest(ctx, run)
+	switch len(where) {
+	case 0:
+		return roomiest(ctx, run)
+	case 1:
+		for n := range where {
+			return n, nil
+		}
+	}
+	var parts []string
+	for _, n := range slices.Sorted(maps.Keys(where)) {
+		parts = append(parts, strings.Join(where[n], " and ")+" on "+n)
+	}
+	return "", fmt.Errorf("%w (%s): an app runs on one machine, and its data must be there. "+
+		"Mount no share of another machine, or move the environment to the share's machine first (without the share: moves/<name>.yaml)",
+		&ErrMachines{Env: s.Hostname(env)}, strings.Join(parts, "; "))
+}
+
+// ErrMachines is PlaceEnv's refusal of an environment whose data is on more
+// than one machine.
+type ErrMachines struct{ Env string }
+
+func (e *ErrMachines) Error() string {
+	return e.Env + " would mount data of more than one machine"
 }
 
 // volumeNames are the shares and the datasets a stack mounts, each once,

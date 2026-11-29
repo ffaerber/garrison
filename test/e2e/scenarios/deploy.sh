@@ -70,6 +70,10 @@ app_login() {
   up "$1"
 }
 check "alice opens todo"                   until_true 120 app_login todo
+# The agents link apps by the addresses list_stacks and unit.md give, read
+# from the apps' Ingresses: the gateway must be allowed to list them.
+todo_address() { feed alice /u/todo.md | grep -q "^- todo: https://todo.$DOMAIN/"; }
+check "todo's unit.md gives its address"   until_true 60 todo_address
 todo_api() { web -b "$tmp/$1.jar" -H "Origin: https://$1.$DOMAIN" -H 'Content-Type: application/json' "${@:2}"; }
 check "alice adds a todo"                  grep -q '"created_by":"alice"' <<<"$(todo_api todo -X POST -d '{"title":"Water the plants"}' "https://todo.$DOMAIN/api/todos")"
 # Bob signs in too: everyone has a list of their own.

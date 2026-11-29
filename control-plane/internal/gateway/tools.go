@@ -215,7 +215,7 @@ func baseSpecs() []Spec {
 			"name":        str("lowercase letters, digits and dashes, e.g. photos"),
 			"description": str("what it is for"),
 		}, "name"),
-		spec("create_repo", "Makes a repo in a unit, as the person asking: its admins and root admins may. For an app's own code: the app itself is deployed from stacks/<name>.yaml in the unit's config, which names the repo as its source. With template, it starts with a working app, its Dockerfile and the pipeline that builds its image for every push, and its README says what stack to propose; without, empty but for a README. Propose further files with propose_change or propose_patch.", map[string]any{
+		spec("create_repo", "Makes a repo in a unit, as the person asking: its admins and root admins may. For an app's own code: the app itself is deployed from stacks/<name>.yaml in the unit's config, which names the repo as its source. With template, it starts with a working app, its Dockerfile and the pipeline that builds its image for every push, and its README says what stack to propose; without, empty but for a README (a template given later fills it while it is still empty). Propose further files with propose_change or propose_patch.", map[string]any{
 			"unit":        nsArg,
 			"repo":        str("lowercase letters, digits and dashes; an app's repo is named after it, e.g. immich"),
 			"description": str("what it holds"),
@@ -557,7 +557,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 			readme, _ := t.Gitea.Read(ctx, p.Name, a.Unit, a.Repo, "README.md")
 			return fmt.Sprintf("Made the repo %s/%s from the template %s, on main; its pipeline builds its image for every push. To deploy it, propose stacks/%s.yaml in %s/config as its README says; nothing runs until a person merges it.\n%s\n\nREADME.md:\n%s", a.Unit, a.Repo, a.Template, a.Repo, a.Unit, u, readme), nil
 		}
-		return fmt.Sprintf("Made the repo %s/%s, empty but for a README on main. Propose its files now (propose_change or propose_patch); to deploy it, propose stacks/%s.yaml in %s/config with source: %s. Nothing runs until a person merges them.\n%s", a.Unit, a.Repo, a.Repo, a.Unit, a.Repo, u), nil
+		return fmt.Sprintf("Made the repo %s/%s, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/%s.yaml in %s/config with source: %s. Nothing runs until a person merges them.\n%s", a.Unit, a.Repo, a.Repo, a.Unit, a.Repo, u), nil
 	case "create_branch":
 		return t.createBranch(ctx, p, a)
 	case "merge_change":

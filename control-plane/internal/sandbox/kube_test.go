@@ -45,9 +45,9 @@ func TestKubernetesPod(t *testing.T) {
 			RestartPolicy         string
 			ImagePullSecrets      []struct{ Name string }
 			Containers            []struct {
-				Stdin     bool
-				Env       []struct{ Name, Value string }
-				Resources struct{ Limits map[string]string }
+				Stdin           bool
+				Env             []struct{ Name, Value string }
+				Resources       struct{ Limits map[string]string }
 				SecurityContext struct{ RunAsUser *int }
 			}
 			Volumes []struct {

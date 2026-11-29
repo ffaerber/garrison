@@ -98,6 +98,35 @@ A request in Git, like a restore: `moves/<name>.yaml` in the unit's config (`sta
 - An environment that mounts a share moves only with the share and every other stack that mounts it; the deployer refuses a part of them, and names the others.
 - The feed records each step ("copying 12 GB to second", "todo stopped", "todo runs on second, down 9 s").
 
+## Shares between units
+
+A share belongs to one unit, and only its stacks and agents mount it. A unit can offer one to others, as it offers its releases: in `publishes.yaml`, read-only unless it says otherwise. The owner is the one that writes; the others read. Example: a downloader fills films for Jellyfin and models for Ollama, each in another unit.
+
+```yaml
+# downloads/config/publishes.yaml
+- share: movies
+  to: [cinema]               # read-only; ["*"]: every unit
+- share: models
+  to: [ai]
+```
+
+```yaml
+# cinema/config/stacks/cinema-jellyfin.yaml
+volumes:
+  movies: { share: downloads/movies, readonly: true, path: /media/movies }
+```
+
+- **Checked on review:** a stack that mounts `<unit>/<share>` is refused, in the config pull request and by the deployer, unless that unit publishes it to this one. Taken back, it is unmounted at the next deploy.
+- **Read-only by default:** the owner decides what is in it. `write: true` lets others write too, only on purpose: the owner's say over its data is the rule.
+- **One share per kind of content,** not one folder for all: Jellyfin never sees the models, Ollama never the films.
+- **Agents** see it read-only at `/data/shares/<unit>/<share>`, beside the unit's own `/data/media`.
+- **Shown:** unit.md lists what a unit shares and with whom, and what it mounts of others; the Storage dashboard lists each share with its owner and readers.
+- **Ollama** keeps models in a store of its own (blobs and manifests): a downloaded GGUF goes in once with `ollama create` from a Modelfile naming it, which copies it into Ollama's volume. The share is its inbox, not its store; a routine can import each new model.
+
+Built on what shares are now: one ZFSVolume with `shared: "yes"`, a PersistentVolume per namespace that mounts it. New: the name `<unit>/<share>` and the check.
+
+**More machines.** A share lives on one machine. An app that reads it is placed on the same machine when it is new (as for its own unit's shares). One that runs elsewhere gets a read-only copy there, sent incrementally with `zfs send` every few minutes (see How data travels): a few minutes behind, and its space taken twice, which matters for films. Writing to one share from several machines would take a network file system: not planned.
+
 ## The Storage page
 
 On the dashboard, for root admins: the disks each machine has, its pools with their health (`zpool status`), use and last scrub, the disks' SMART health, and the copies and off-site backups with their last run. From it, a new pool or a disk added is proposed as a change to `pools.yaml`, never made directly.
@@ -107,5 +136,6 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 1. Pools by class in `pools.yaml`, volumes by class, the deployer placing them.
 2. Transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool or another machine.
 3. Moves (`moves/<name>.yaml`).
-4. Off-site backups with restic.
-5. The Storage page.
+4. Shares between units, read-only, on one machine; then copies to the machines of their readers.
+5. Off-site backups with restic.
+6. The Storage page.

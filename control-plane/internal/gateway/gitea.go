@@ -29,6 +29,9 @@ type Gitea struct {
 	User     string // admin account
 	Password string
 	HTTP     *http.Client
+	// Place, if set, is where the deployer would put an environment's data
+	// (apply.PlaceEnv): the approval check refuses a stack it refuses.
+	Place func(ctx context.Context, s *stack.Stack, env string) error
 
 	privacy privacy  // which repos are private, for a few seconds
 	pushes  pushLogs // who pushed to which branch, from the repos' feeds
@@ -563,6 +566,11 @@ func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description strin
 		"auto_init": true, "default_branch": "main", "readme": "Default",
 	}, &r)
 	switch {
+	case (status == http.StatusConflict || status == http.StatusUnprocessableEntity) && files != nil && g.bare(ctx, as, org, repo):
+		// Made empty a moment ago, its template forgotten: filled now.
+		if _, err := g.do(ctx, as, http.MethodGet, "/repos/"+org+"/"+repo, nil, &r); err != nil {
+			return "", err
+		}
 	case status == http.StatusConflict || status == http.StatusUnprocessableEntity:
 		return "", fmt.Errorf("%w: %s/%s exists already", ErrInvalid, org, repo)
 	case status == http.StatusNotFound:
@@ -592,6 +600,14 @@ func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description strin
 		}
 	}
 	return r.HTMLURL, nil
+}
+
+// bare: whether org/repo holds nothing but the README it was made with,
+// as create_repo without a template leaves it, so that a template may
+// still fill it.
+func (g *Gitea) bare(ctx context.Context, as, org, repo string) bool {
+	entries, err := g.List(ctx, as, org, repo, "")
+	return err == nil && len(entries) == 1 && entries[0].Name == "README.md"
 }
 
 // environment is a branch of a repo that an app deploys, as stacks/*.yaml

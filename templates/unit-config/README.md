@@ -9,7 +9,7 @@ What this unit is: who belongs to it, its apps, and what Garrison's agents may d
 
 ## Media
 
-The unit's media library is the share `media`: a folder of pictures, videos and other files its people and agents share. It exists once a stack mounts it. Then the agents see it at `/data/media` in this unit's channel and routines, and `@designer` makes pictures, videos and short videos into it. This file browser, `stacks/files.yaml`, shows it at `https://files.<domain>`: everyone signed in looks and downloads, and this unit's people (`{{members}}`, from `members.yaml`) upload, rename and delete.
+The unit's media library is the share `media`: a folder of pictures, videos and other files its people and agents share. It exists once a stack mounts it. Then the agents see it at `/data/media` in this unit's channel and routines, and `@designer` makes pictures, videos and short videos into it. This file browser, `stacks/<unit>-filebrowser.yaml` (e.g. `stacks/photos-filebrowser.yaml`), shows it at `https://<unit>-filebrowser.<domain>`: everyone signed in looks and downloads, and this unit's people (`{{members}}`, from `members.yaml`) upload, rename and delete.
 
 ```yaml
 entrypoint: web
@@ -21,13 +21,13 @@ services:
       GARRISON_WRITERS: "{{members}}"
     volumes:
       library: { share: media, path: /srv }
-      data: { dataset: files, size: 1Gi, path: /database }
+      data: { dataset: database, size: 1Gi, path: /database }
     resources: { memory: 128Mi }
 environments:
   main: { private: true }
 ```
 
-The address is the file's name, so another unit names its own, e.g. `stacks/photos-files.yaml`.
+An app's name is its file's name, and its address and its data's folder carry it: `<unit>-<what>`, as here `<unit>-filebrowser`, so that every unit has its own and each name says whose app it is and what it is. Its data are `garrison/ns/<unit>/stacks/<unit>-filebrowser/<unit>-filebrowser.database`: the file browser's own database (its users and settings), never the media, which is the unit's share.
 
 ## Agents
 

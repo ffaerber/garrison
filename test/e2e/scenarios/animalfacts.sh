@@ -39,8 +39,8 @@ check "animalfacts has its config"         until_true 120 af_config
 python3 -c '
 import re,sys
 print(re.search(r"## Media\n.*?```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' templates/unit-config/README.md > "$tmp/af-files.yaml"
-check "alice adds the file browser of its README" set_stack animalfacts files "$tmp/af-files.yaml"
-af_files_up() { garrison applied | grep -q "^app animalfacts/files@main files "; }
+check "alice adds the file browser of its README" set_stack animalfacts animalfacts-filebrowser "$tmp/af-files.yaml"
+af_files_up() { garrison applied | grep -q "^app animalfacts/animalfacts-filebrowser@main animalfacts-filebrowser "; }
 check "the deployer deploys it"            until_true 600 af_files_up
 check "which makes the media library"      zfs list "$lib_ds"
 mkdir -p "$lib" && mount -t zfs "$lib_ds" "$lib"
@@ -423,14 +423,14 @@ af_links() {
 import re, sys
 text, domain = open(sys.argv[1]).read(), sys.argv[2]
 hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+)", text)}
-known = {domain, "git." + domain, "chat." + domain, "files." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
+known = {domain, "git." + domain, "chat." + domain, "animalfacts-filebrowser." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
 bad = hosts - known
 if bad: print("      made up:", sorted(bad))
 sys.exit(1 if bad else 0)
 PY
 }
 check "no made-up address"                 af_links
-check "it links the file browser"          grep -q "https://files.$DOMAIN" "$answers"
+check "it links the file browser"          grep -q "https://animalfacts-filebrowser.$DOMAIN" "$answers"
 check "alice signs in to her dashboard"    until_true 60 home_login alice
 check "the feed has what it made, for animalfacts' people" in_feed alice ns=animalfacts "e['kind'] == 'media' and e['agent'] == 'animalfacts/designer'"
 

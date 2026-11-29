@@ -94,12 +94,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"} / garrison_zfs_pool_size_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"}) / max by (machine, pool) (garrison_zfs_pool_size_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "legendFormat": "{{machine}} \u00b7 {{pool}}"
+          "legendFormat": "{{machine}} · {{pool}}"
         }
       ],
       "fieldConfig": {
@@ -157,12 +157,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_pool_healthy{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool, health) (garrison_zfs_pool_healthy{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "legendFormat": "{{machine}} \u00b7 {{pool}}: {{health}}"
+          "legendFormat": "{{machine}} · {{pool}}: {{health}}"
         }
       ],
       "fieldConfig": {
@@ -228,7 +228,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_pool_size_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_size_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -238,7 +238,7 @@
         },
         {
           "refId": "B",
-          "expr": "garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -248,7 +248,7 @@
         },
         {
           "refId": "C",
-          "expr": "garrison_zfs_pool_free_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_free_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -258,7 +258,7 @@
         },
         {
           "refId": "D",
-          "expr": "garrison_zfs_pool_fragmentation_percent{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_fragmentation_percent{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -444,21 +444,21 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_allocated_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "legendFormat": "{{machine}} \u00b7 {{pool}} used"
+          "legendFormat": "{{machine}} · {{pool}} used"
         },
         {
           "refId": "B",
-          "expr": "garrison_zfs_pool_size_bytes{machine=~\"$machine\"}",
+          "expr": "max by (machine, pool) (garrison_zfs_pool_size_bytes{machine=~\"$machine\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "legendFormat": "{{machine}} \u00b7 {{pool}} size"
+          "legendFormat": "{{machine}} · {{pool}} size"
         }
       ],
       "fieldConfig": {
@@ -518,7 +518,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"app\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"app\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -528,7 +528,7 @@
         },
         {
           "refId": "B",
-          "expr": "garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"app\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"app\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -538,7 +538,7 @@
         },
         {
           "refId": "C",
-          "expr": "garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"app\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"app\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -548,7 +548,7 @@
         },
         {
           "refId": "D",
-          "expr": "garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"app\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"app\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -735,7 +735,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"share\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"share\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -745,7 +745,7 @@
         },
         {
           "refId": "B",
-          "expr": "garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"share\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"share\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -755,7 +755,7 @@
         },
         {
           "refId": "C",
-          "expr": "garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"share\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"share\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -765,7 +765,7 @@
         },
         {
           "refId": "D",
-          "expr": "garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"share\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"share\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -952,7 +952,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"moved\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=\"moved\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -962,7 +962,7 @@
         },
         {
           "refId": "B",
-          "expr": "garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"moved\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_snapshots_bytes{machine=~\"$machine\",kind=\"moved\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -972,7 +972,7 @@
         },
         {
           "refId": "C",
-          "expr": "garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"moved\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_quota_bytes{machine=~\"$machine\",kind=\"moved\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -982,7 +982,7 @@
         },
         {
           "refId": "D",
-          "expr": "garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"moved\"}",
+          "expr": "max by (machine, dataset, unit, kind) (garrison_zfs_dataset_available_bytes{machine=~\"$machine\",kind=\"moved\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -1169,12 +1169,12 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "topk(10, garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=~\"app|share\"})",
+          "expr": "topk(10, max by (machine, dataset, unit, kind) (garrison_zfs_dataset_used_bytes{machine=~\"$machine\",kind=~\"app|share\"}))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "legendFormat": "{{machine}} \u00b7 {{dataset}}"
+          "legendFormat": "{{machine}} · {{dataset}}"
         }
       ],
       "fieldConfig": {

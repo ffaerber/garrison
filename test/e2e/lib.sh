@@ -31,7 +31,7 @@ status_is() {
 # curl with every hostname of the installation pointed at this machine.
 web() {
   local args=() h
-  for h in keycloak sso git grafana prometheus loki chat gateway agents hello dev-hello todo dev-todo example dev-example files news; do args+=(--resolve "$h.$DOMAIN:443:127.0.0.1"); done
+  for h in keycloak sso git grafana prometheus loki chat gateway agents hello dev-hello todo dev-todo example dev-example media-filebrowser animalfacts-filebrowser todo-filebrowser news; do args+=(--resolve "$h.$DOMAIN:443:127.0.0.1"); done
   args+=(--resolve "$DOMAIN:443:127.0.0.1") # the dashboard
   curl -sS --max-time 20 --cacert "$ETC/tls.crt" "${args[@]}" "$@"
 }

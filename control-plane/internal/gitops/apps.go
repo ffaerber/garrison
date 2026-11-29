@@ -595,4 +595,3 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 	}
 	return missing
 }
-

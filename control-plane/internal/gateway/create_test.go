@@ -4,11 +4,16 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/stack"
 )
 
 func TestMakingUnitsAndRepos(t *testing.T) {
@@ -238,5 +243,97 @@ func TestAConfigFileTheDeployerWouldRefuseIsNotProposed(t *testing.T) {
 		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
 			t.Errorf("%s/%s %s: %v, want %q", c.ns, c.repo, c.path, err, c.want)
 		}
+	}
+}
+
+// A repo made empty, its template forgotten, is filled by create_repo with
+// the template, while it holds only its README; one with more is refused.
+func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
+	root := `[{"name":"README.md","path":"README.md","type":"file"}]`
+	var filled bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/orgs/lab/repos":
+			w.WriteHeader(http.StatusConflict)
+		case "/api/v1/repos/lab/example/contents/":
+			io.WriteString(w, root)
+		case "/api/v1/repos/lab/example/contents/README.md":
+			io.WriteString(w, `{"sha":"r1"}`)
+		case "/api/v1/repos/lab/example/contents":
+			filled = true
+			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, "{}")
+		case "/api/v1/repos/lab/example":
+			io.WriteString(w, `{"html_url":"https://git/lab/example","permissions":{"pull":true}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	call := func(args map[string]any) (string, error) {
+		raw, _ := json.Marshal(args)
+		return tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
+	}
+	out, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "todo"})
+	if err != nil || !filled || !strings.Contains(out, "from the template todo") || !strings.Contains(out, "https://git/lab/example") {
+		t.Errorf("bare: %q %v filled %v", out, err, filled)
+	}
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example"}); err == nil || !strings.Contains(err.Error(), "exists already") {
+		t.Errorf("again without a template: %v", err)
+	}
+	root, filled = `[{"name":"README.md","type":"file"},{"name":"main.go","type":"file"}]`, false
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "todo"}); err == nil || filled || !strings.Contains(err.Error(), "exists already") {
+		t.Errorf("with code: %v filled %v", err, filled)
+	}
+}
+
+// The approval check refuses a changed stack the deployer would not place
+// (its data on two machines), and leaves unchanged ones to the deployer.
+func TestAStackOnTwoMachinesIsRefusedOnReview(t *testing.T) {
+	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
+	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
+	head := map[string]string{"photos-filebrowser.yaml": withShare, "photos-old.yaml": withShare, "photos-other.yaml": plain}
+	main := map[string]string{"photos-filebrowser.yaml": plain, "photos-old.yaml": withShare, "photos-other.yaml": plain}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
+		files := head
+		if r.URL.Query().Get("ref") == "main" {
+			files = main
+		}
+		switch {
+		case strings.HasSuffix(p, "/config/contents/stacks"):
+			var list []map[string]string
+			for n := range head {
+				list = append(list, map[string]string{"name": n, "type": "file"})
+			}
+			json.NewEncoder(w).Encode(list)
+		case strings.Contains(p, "/config/raw/stacks/"):
+			io.WriteString(w, files[p[strings.LastIndex(p, "/")+1:]])
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	var asked []string
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env string) error {
+		asked = append(asked, s.Name)
+		if s.Name == "photos-other" {
+			return errors.New("the cluster does not answer")
+		}
+		return fmt.Errorf("%w (the share media on main; its own data on node2)", &apply.ErrMachines{Env: s.Hostname(env)})
+	}}
+	problems, err := g.stackProblems(context.Background(), "photos", "abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(problems, "\n")
+	if len(problems) != 1 || !strings.Contains(got, "stacks/photos-filebrowser.yaml: photos-filebrowser would mount data of more than one machine (the share media on main; its own data on node2)") {
+		t.Errorf("problems: %s", got)
+	}
+	// photos-old is as on main: the deployer's to tell; photos-other changed
+	// nothing either, and an error that is not a refusal never fails a check.
+	if strings.Join(asked, " ") != "photos-filebrowser" {
+		t.Errorf("asked about %v", asked)
 	}
 }

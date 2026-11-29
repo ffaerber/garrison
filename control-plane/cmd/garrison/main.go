@@ -496,6 +496,11 @@ func gatewayCmd(args []string) error {
 	g := &gateway.Gitea{URL: *gitea, User: vars["ADMIN_USER"], Password: strings.TrimSpace(string(password))}
 	catalog := &gateway.Catalog{Gitea: g}
 	tools := &gateway.Tools{Gitea: g, Run: apply.Exec, WorkDir: *work, Prometheus: *prometheus}
+	// The approval check asks where the deployer would put a changed stack.
+	g.Place = func(ctx context.Context, s *stack.Stack, env string) error {
+		_, err := apply.PlaceEnv(ctx, apply.Exec, s, env)
+		return err
+	}
 	if vars["DOMAIN"] != "" {
 		tools.Dashboard = "https://" + vars["DOMAIN"]
 	}

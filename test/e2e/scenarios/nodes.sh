@@ -142,6 +142,46 @@ check "her todo of before is there"        has_todo 'Water the plants'
 check "she adds one just before the move"  add_todo 'Move the database'
 db_node() { kubectl --namespace app-todo get pods --selector garrison.io/service=db --field-selector status.phase=Running --output jsonpath='{.items[0].spec.nodeName}'; }
 check "its database runs on the main machine" test "$(db_node)" = "$main"
+
+echo "# data on two machines: refused in review, and by the deployer"
+# todo's database is on the main machine. The unit's file browser, named
+# by the convention <unit>-filebrowser, puts the media library on the
+# machine with the most room, the second one. Then todo's database mounting
+# the media library would need both machines: a pod runs on one.
+python3 -c 'import re,sys
+print(re.search(r"## Media\n.*?```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' templates/unit-config/README.md > "$tmp/filebrowser.yaml"
+check "alice adds todo-filebrowser, from the unit README" set_stack todo todo-filebrowser "$tmp/filebrowser.yaml"
+check "the deployer deploys it"            until_true 300 applied_app todo/todo-filebrowser@main
+check "it answers at its own address, behind the sign-in" status_is 302 todo-filebrowser / 180
+fbds=garrison/ns/todo/stacks/todo-filebrowser
+check "its database, named for what it holds, is on the second machine" on_node zfs list "$fbds/todo-filebrowser.database"
+check "and so is todo's media library"     on_node zfs list garrison/ns/todo/shares/todo.shares.media
+gitea_api "" "$hp/config/raw/stacks/todo.yaml" > "$tmp/todo-before.yaml"
+sed 's#^      data: { dataset: todo-db,#      library: { share: media, path: /media }\n&#' "$tmp/todo-before.yaml" > "$tmp/todo-media.yaml"
+check "the change mounts the media library in todo's database" grep -q 'share: media' "$tmp/todo-media.yaml"
+twopr=$(propose_config todo-media "todo's database reads the media library" "stacks/todo.yaml=$tmp/todo-media.yaml")
+check "alice proposes it"                  test -n "$twopr"
+two_status() { gitea_api "" "$hp/config/commits/$(gitea_api "" "$hp/config/pulls/$twopr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
+import json,sys
+for s in json.load(sys.stdin).get("statuses") or []:
+    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z-]*todo would mount data of more than one machine"; }
+check "its approval check fails, before anyone merges it" until_true 120 two_refused
+check "naming both machines"               bash -c 'grep -q "the share media on '"$node"'" <<<"$0" && grep -q "its own data on '"$main"'" <<<"$0"' "$(two_status)"
+[ $failed -eq 0 ] || echo "      the check said: $(two_status | head -c 400)"
+# Past review anyway (a root admin overriding the checks): the deployer
+# refuses it too, before it changes anything, and todo runs on as it was.
+force_merge() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge","force_merge":true}' "$hp/config/pulls/$twopr/merge")" = 200 ]; }
+check "a root admin merges it, overriding the check" until_true 60 force_merge
+two_failed() { in_feed alice ns=todo "e['kind'] == 'deploy' and e['status'] == 'failed' and 'todo would mount data of more than one machine' in e['title']"; }
+check "the deployer refuses it, in the feed" until_true 300 two_failed
+check "todo's database still runs on the main machine" test "$(db_node)" = "$main"
+check "without the media library"          bash -c "! kubectl --namespace app-todo get deployment db -o yaml | grep -q 'claimName: share-media'"
+check "and alice's todos are there"        has_todo 'Move the database'
+check "alice takes the change back"        set_stack todo todo "$tmp/todo-before.yaml"
+# As before the change, the deployer has nothing to do and nothing to refuse.
+back=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 60
+check "and the deployer refuses nothing any more" bash -c "! kubectl --namespace garrison logs deployment/deployer --since-time=$back 2>&1 | grep -q 'more than one machine'"
 tds=garrison/ns/todo/stacks/todo
 printf 'stack: todo\nenvironment: main\nto: %s\n' "$node" > "$tmp/move-todo.yaml"
 check "alice asks to move todo to the second machine" set_config todo moves/todo.yaml "$tmp/move-todo.yaml"

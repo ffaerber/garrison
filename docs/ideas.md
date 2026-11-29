@@ -47,3 +47,30 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 3. Then everything of a unit, of a repo or of its previews is one query. Grafana's Stack dashboard can offer unit, repo and environment instead of the stack's name; the front end (above) shows a unit's apps (CPU, memory, errors, restarts) on its page, and a repo's per environment, with their logs next to its pipeline logs and its agents' activity.
 
 **To watch:** everyone signed in reads everything in Grafana, the logs of private repos' apps too. The front end would read metrics and logs through the gateway as the person, and show a private repo's only to its unit's people; Grafana itself would need the same, e.g. data per unit, together with the idea on private repos' apps above.
+
+## Repos kept in step with GitHub
+
+**Problem:** some of a unit's code lives on GitHub, where it is public, where others know it, or where GitHub Actions build it. Garrison deploys only from its own Gitea, so such a repo has to be copied over by hand, and the two drift apart.
+
+**Idea:** Gitea is the master; GitHub gets a copy after every push. Declared in the unit's config, like everything else:
+
+```yaml
+# todo/config/mirrors.yaml
+mirrors:
+  - repo: app
+    from: https://github.com/<owner>/todo-app.git   # once: brought in with its history
+    to: https://github.com/<owner>/todo-app.git     # after every push, and every few hours
+    token: github-todo                              # a secret of the unit
+```
+
+1. **Import, once:** `from` brings the repo in with Gitea's migration (its history, optionally its issues, pull requests and releases), if it does not exist yet in the unit.
+2. **Push mirror:** `to` becomes a push mirror in Gitea (`POST /repos/{owner}/{repo}/push_mirrors`, `sync_on_commit` and an interval), set up by the gateway when an admin merges the file, removed when the entry goes.
+3. **The token** is a fine-grained GitHub token with write access to that one repo only, set on the dashboard's Secrets page; never in a chat or a prompt.
+4. **Shown:** unit.md and the Units page list each mirror and its last sync; the feed records failures, and an alert fires when a mirror has not synced for a day.
+
+**To watch:**
+- It goes one way. The mirror pushes every branch and tag and removes those Gitea lacks, so a commit made on GitHub is lost at the next sync: the GitHub repo is read-only for people (its README or description says where to contribute).
+- Only Git travels: Gitea's releases, pull requests and issues stay in Gitea, GitHub's on GitHub. A pull request someone opens on GitHub is brought over by hand (fetch its branch, push it to Gitea); an agent could do that on request.
+- Two-way sync was considered: both sides take commits, so they conflict and one side's work gets overwritten. Not worth it.
+
+**Maybe:** a pull mirror instead, for a repo whose master stays on GitHub (Garrison only follows it and deploys it); then nobody changes it in Garrison, and agents propose their changes as pull requests on GitHub.

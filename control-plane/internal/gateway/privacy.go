@@ -12,11 +12,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/stack"
 )
 
@@ -173,6 +175,7 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 			}
 		}
 	}
+	out = append(out, g.placeProblems(ctx, ns, parsed)...)
 	more, err := restoreProblems(ctx, f, parsed)
 	if err != nil {
 		return nil, err
@@ -180,6 +183,34 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 	out = append(out, more...)
 	more, err = moveProblems(ctx, f, parsed)
 	return append(out, more...), err
+}
+
+// placeProblems are the stacks changed from main whose environments the
+// deployer would refuse to place: their data on more than one machine (a
+// share elsewhere). Other errors (the cluster not answering) leave it to the
+// deployer, as do stacks unchanged, so that one in trouble does not hold up
+// every other change.
+func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]*stack.Stack) []string {
+	if g.Place == nil {
+		return nil
+	}
+	main := configFiles{g: g, ns: ns, ref: "main"}
+	var out []string
+	for _, name := range sortedKeys(stacks) {
+		s := stacks[name]
+		if was, err := main.Read(ctx, stack.Dir+"/"+name+".yaml"); err == nil {
+			if old, err := stack.ParseIn([]byte(was), ns, name); err == nil && reflect.DeepEqual(old, s) {
+				continue
+			}
+		}
+		for _, env := range sortedKeys(s.Environments) {
+			var refused *apply.ErrMachines
+			if err := g.Place(ctx, s, env); errors.As(err, &refused) {
+				out = append(out, stack.Dir+"/"+name+".yaml: "+err.Error())
+			}
+		}
+	}
+	return out
 }
 
 // moveProblems checks the move requests, moves/<name>.yaml: each names a

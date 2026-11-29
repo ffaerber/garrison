@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"garrison/control-plane/internal/stack"
 )
 
 // machines is a fake of two machines' pools and the ZFSVolumes naming them.
@@ -151,5 +153,68 @@ func TestMoveEnvRefuses(t *testing.T) {
 		if strings.Contains(c, "scale") || strings.Contains(c, "snapshot") || strings.HasPrefix(c, "pipe") {
 			t.Errorf("changed something: %s", c)
 		}
+	}
+}
+
+// placed is a fake cluster with ZFSVolumes on machines: the environment's
+// own (env) and the unit's shares (share name -> machine).
+func placed(env string, shares map[string]string) Runner {
+	return func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+		call := name + " " + strings.Join(args, " ")
+		switch {
+		case strings.Contains(call, "get zfsvolumes") && strings.Contains(call, "garrison.io/share="):
+			_, sh, _ := strings.Cut(call, "garrison.io/share=")
+			sh = strings.Fields(sh)[0]
+			if n := shares[sh]; n != "" {
+				return []byte(fmt.Sprintf(`{"items":[{"metadata":{"name":"x"},"spec":{"ownerNodeID":%q}}]}`, n)), nil
+			}
+			return []byte(`{"items":[]}`), nil
+		case strings.Contains(call, "get zfsvolumes"):
+			if env != "" {
+				return []byte(fmt.Sprintf(`{"items":[{"metadata":{"name":"x"},"spec":{"ownerNodeID":%q}}]}`, env)), nil
+			}
+			return []byte(`{"items":[]}`), nil
+		case strings.Contains(call, "get zfsnodes"):
+			return []byte(`{"items":[{"metadata":{"name":"roomy"},"pools":[{"name":"garrison","free":"100Gi"}]}]}`), nil
+		}
+		return nil, nil
+	}
+}
+
+// An environment goes where its data and its shares are, and is refused,
+// before anything changes, when they are on different machines.
+func TestPlaceEnv(t *testing.T) {
+	s, err := stack.ParseIn([]byte(`entrypoint: web
+services:
+  web:
+    image: "files:1"
+    port: 8080
+    volumes:
+      library: { share: media, path: /srv }
+      data: { dataset: database, size: 1Gi, path: /database }
+environments:
+  main: {}
+`), "photos", "photos-filebrowser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		env    string
+		shares map[string]string
+		want   string
+	}{
+		{"", nil, "roomy"},
+		{"", map[string]string{"media": "node2"}, "node2"},
+		{"node2", nil, "node2"},
+		{"main", map[string]string{"media": "main"}, "main"},
+	} {
+		if got, err := PlaceEnv(ctx, placed(c.env, c.shares), s, "main"); err != nil || got != c.want {
+			t.Errorf("data on %q, shares %v: %q %v, want %q", c.env, c.shares, got, err, c.want)
+		}
+	}
+	_, err = PlaceEnv(ctx, placed("node2", map[string]string{"media": "main"}), s, "main")
+	if err == nil || !strings.Contains(err.Error(), "photos-filebrowser would mount data of more than one machine (the share media on main; its own data on node2)") {
+		t.Errorf("on two machines: %v", err)
 	}
 }
