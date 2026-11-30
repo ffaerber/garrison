@@ -71,8 +71,15 @@ type Routine struct {
 	// OnAlert starts it when an alert of its unit fires whose labels
 	// have these values, e.g. {alertname: ServiceDown}; {} for every alert.
 	OnAlert map[string]string `yaml:"on_alert"`
-	Owner   string            `yaml:"owner"` // a person of the unit; grants are checked for them
-	Task    string            `yaml:"task"`  // the instruction, in words
+	// OnCheck starts it when a check fails on an open pull request of a
+	// repo of this unit, e.g. {repo: config}: garrison/approval there.
+	OnCheck *Check `yaml:"on_check"`
+	// OnEvent starts it when the feed records an event of its unit of a
+	// kind (and status, failed by default), e.g. {kind: deploy}: what
+	// happens in one part of the platform that another reacts to.
+	OnEvent *EventMatch `yaml:"on_event"`
+	Owner   string      `yaml:"owner"` // a person of the unit; grants are checked for them
+	Task    string      `yaml:"task"`  // the instruction, in words
 }
 
 // Push names a branch whose new commits start a routine.
@@ -84,6 +91,25 @@ type Push struct {
 	// routine's own merges of other files start nothing.
 	Paths []string `yaml:"paths"`
 }
+
+// Check names a repo of the unit, and a commit status on its pull
+// requests (garrison/approval by default), whose failure starts a routine.
+type Check struct {
+	Repo    string `yaml:"repo"`
+	Context string `yaml:"context,omitempty"`
+}
+
+// EventMatch names the feed's events that start a routine.
+type EventMatch struct {
+	Kind   string `yaml:"kind"`             // e.g. deploy, move, migration, copy, pipeline
+	Status string `yaml:"status,omitempty"` // failed if empty; ok, refused, waiting...
+}
+
+// eventKind is a kind of the feed's events.
+var eventKind = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+
+// DefaultCheck is the check an on_check without context watches.
+const DefaultCheck = "garrison/approval"
 
 // Release names a repo whose new releases start a routine.
 type Release struct {
@@ -191,14 +217,25 @@ func checkRoutines(rs []Routine) (out []Routine, why []string) {
 		}
 		seen[r.Name] = true
 		set := 0
-		for _, ok := range []bool{r.Raw != "", r.Schedule != "", r.OnPush != nil, r.OnAlert != nil, r.OnRelease != nil} {
+		for _, ok := range []bool{r.Raw != "", r.Schedule != "", r.OnPush != nil, r.OnAlert != nil, r.OnRelease != nil, r.OnCheck != nil, r.OnEvent != nil} {
 			if ok {
 				set++
 			}
 		}
 		switch {
 		case set > 1:
-			why = append(why, at+": one of schedule, every, on_push, on_alert and on_release, not several")
+			why = append(why, at+": one of schedule, every, on_push, on_alert, on_release, on_check and on_event, not several")
+		case r.OnEvent != nil:
+			switch {
+			case !eventKind.MatchString(r.OnEvent.Kind) || (r.OnEvent.Status != "" && !eventKind.MatchString(r.OnEvent.Status)):
+				why = append(why, at+": on_event needs the kind of the feed's events, e.g. deploy, and a status if not failed")
+			case r.OnEvent.Kind == "routine":
+				why = append(why, at+": on_event cannot start on routines' runs: one would start itself")
+			}
+		case r.OnCheck != nil:
+			if !repoName.MatchString(r.OnCheck.Repo) || (r.OnCheck.Context != "" && !context_.MatchString(r.OnCheck.Context)) {
+				why = append(why, at+": on_check needs a repo of this unit, and the check's name if not "+DefaultCheck)
+			}
 		case r.OnRelease != nil:
 			if (r.OnRelease.Unit != "" && !person.MatchString(r.OnRelease.Unit)) || !repoName.MatchString(r.OnRelease.Repo) {
 				why = append(why, at+": on_release needs a repo, and the unit it is in if not this one")
@@ -248,7 +285,7 @@ func checkRoutines(rs []Routine) (out []Routine, why []string) {
 				}
 			}
 		default:
-			why = append(why, at+": when it runs is missing: schedule (cron, e.g. \"0 6 * * *\"), every (e.g. 6h), on_push (repo and branch), on_release (unit and repo) or on_alert (label values, e.g. {alertname: ServiceDown})")
+			why = append(why, at+": when it runs is missing: schedule (cron, e.g. \"0 6 * * *\"), every (e.g. 6h), on_push (repo and branch), on_release (unit and repo), on_alert (label values, e.g. {alertname: ServiceDown}) on_check (a repo, e.g. {repo: config}) or on_event (a kind of the feed's events, e.g. {kind: deploy})")
 		}
 		if !person.MatchString(r.Owner) {
 			why = append(why, at+": owner must be the username of a person of this unit")
@@ -327,6 +364,9 @@ func (a Agent) WorksOn() []string {
 	for _, r := range a.Routines {
 		if r.OnPush != nil {
 			out = append(out, r.OnPush.Repo)
+		}
+		if r.OnCheck != nil {
+			out = append(out, r.OnCheck.Repo)
 		}
 	}
 	slices.Sort(out)

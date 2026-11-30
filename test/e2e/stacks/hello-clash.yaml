@@ -1,6 +1,7 @@
-# Claims the hostname "hello", which demo/hello already holds.
-stack: hello
-unit: other
+# Claims the hostname "dev-hello.demo", which demo/hello's environment
+# dev already holds: within a unit, names are first come, first served.
+stack: dev-hello
+unit: demo
 entrypoint: web
 services:
   web: { image: traefik/whoami:v1.11, port: 80 }

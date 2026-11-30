@@ -72,7 +72,6 @@ sees_channel() { chat_api "$1" "$chat/api/v1/channels/" | python3 -c 'import jso
 has_group() { chat_api alice "$chat/api/v1/groups/" | grep -q "\"name\":\"garrison $1\""; }
 model_says() { chat_api alice "$chat/api/v1/models/model?id=$1" | grep -q "$2"; }   # ID TEXT
 # the deployer
-applied_app() { garrison applied | grep -q "^app $1 "; }                          # NS/NAME@ENV
 stack_up() { app_up "$1"; }
 claimed() { python3 -c 'import json,sys; sys.exit(0 if any(c["Hostname"]==sys.argv[2] for c in json.load(open(sys.argv[1]))) else 1)' /var/lib/garrison/deployer/claims.json "$1"; }
 says() { req "$1" "https://$1.$DOMAIN/" | grep -q "$2"; }                            # HOST TEXT
@@ -211,27 +210,28 @@ ds=garrison/ns/$ns/stacks/crud
 check "a stack that does not parse fails the check" refused_by_check $ns "" stacks/crud.yaml="$(put_file s0 'entrypoint: web\n')"
 check "alice adds the app crud"            change_config $ns "" stacks/crud.yaml="$(stack_yaml s1 first 1Gi)"
 check "the deployer deploys it"            until_true 300 applied_app $ns/crud@main
-check "it answers at crud.<domain>"        until_true 120 says crud 'Name: first'
-check "it claims its hostname"             claimed crud
-check "with a dataset of its own"          test "$(zfs get -H -o value quota $ds/crud.data)" = 1G
-check "and a generated secret"             app_secret crud token
+check "it answers at crud.<unit>.<domain>" until_true 120 says crud.$ns 'Name: first'
+check "it claims its hostname"             claimed crud.$ns
+check "with a dataset of its own"          test "$(zfs get -H -o value quota $ds/crud.$ns.data)" = 1G
+check "and a generated secret"             app_secret crud.$ns token
 check "alice changes its setting and size" change_config $ns "" stacks/crud.yaml="$(stack_yaml s2 second 2Gi)"
-check "it is deployed again"               until_true 300 says crud 'Name: second'
-check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value quota '$ds'/crud.data)" = 2G ]'
+check "it is deployed again"               until_true 300 says crud.$ns 'Name: second'
+check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value quota '$ds'/crud.'$ns'.data)" = 2G ]'
 check "its data was snapshotted first"     bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
 check "a restore of an app that does not exist fails the check" refused_by_check $ns "" restores/nothing.yaml="$(put_file r0 'stack: nothing\nsnapshot: deploy-1\n')"
 check "alice removes the app"              change_config $ns "" stacks/crud.yaml=-
-down() { ! stack_up crud; }
+down() { ! stack_up crud.$ns; }
 check "the deployer takes it down"         until_true 180 down
-check "it is no longer recorded"           not applied_app crud/crud@main
-released() { ! claimed crud; }
+unrecorded() { ! applied_app crud/crud@main; }
+check "it is no longer recorded"           until_true 60 unrecorded
+released() { ! claimed crud.$ns; }
 check "its hostname is free again"         until_true 60 released
-check "its data is kept"                   zfs list $ds/crud.data
-check "and its secret"                     app_secret crud token
+check "its data is kept"                   zfs list $ds/crud.$ns.data
+check "and its secret"                     app_secret crud.$ns token
 
 echo "# taking the unit away"
 check "alice adds the app keep"            change_config $ns "" stacks/keep.yaml="$(stack_yaml k1 kept 1Gi)"
-check "it is deployed"                     until_true 300 says keep 'Name: kept'
+check "it is deployed"                     until_true 300 says keep.$ns 'Name: kept'
 check "and an agent with a grant there"    change_config $ns "" grants.yaml="$(put_file k2 '- { agent: operator, repo: notes, level: propose }\n')"
 keeper() { [ "$(user_status agent-$ns-operator)" = 200 ] && unlocked agent-$ns-operator; }
 check "with its account"                   until_true 120 keeper
@@ -239,11 +239,11 @@ check "bob cannot delete the unit"    test "$(gitea_api bob -o /dev/null -w '%{h
 for r in notes config; do gitea_api alice -o /dev/null -X DELETE "$api/repos/$ns/$r"; done
 check "alice deletes its repos and the unit" test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X DELETE "$o")" = 204
 check "it is gone"                         test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$o")" = 404
-keep_down() { ! stack_up keep; }
+keep_down() { ! stack_up keep.$ns; }
 check "the deployer takes its app down"    until_true 180 keep_down
-keep_free() { ! claimed keep; }
+keep_free() { ! claimed keep.$ns; }
 check "and frees its hostname"             until_true 60 keep_free
-check "its data is kept"                   zfs list garrison/ns/$ns/stacks/keep/keep.data
+check "its data is kept"                   zfs list garrison/ns/$ns/stacks/keep/keep.$ns.data
 no_ch() { ! sees_channel alice $ns; }
 check "its channel is removed"             until_true 120 no_ch
 no_group() { ! has_group $ns; }
@@ -258,5 +258,5 @@ check "it gets a fresh config"             until_true 180 first_admin
 check "without the old grants"             test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/$ns/config/contents/grants.yaml")" = 404
 check "and a new build account"            until_true 120 builder
 check "the old agent's account stays locked" locked agent-$ns-operator
-check "the old app is not back"            not stack_up keep
+check "the old app is not back"            not stack_up keep.$ns
 }

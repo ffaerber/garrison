@@ -25,7 +25,7 @@ func TestThePlatformsExampleStackIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, strings.Join(lines, "\n"))
 	}
-	if s.Name != "immich" || len(s.Services) != 3 || s.Environments["main"].Hostname != "immich" {
+	if s.Name != "immich" || len(s.Services) != 3 || s.Environments["main"].Hostname != "immich.photos" {
 		t.Errorf("parsed as %+v", s)
 	}
 	if !strings.Contains(System(Agent{Unit: "photos", Name: "operator", Prompt: OperatorPrompt}, "example.com"), "Never put an app into garrison") {

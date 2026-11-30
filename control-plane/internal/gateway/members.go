@@ -20,6 +20,7 @@ import (
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/hooks"
+	"garrison/control-plane/internal/stack"
 	"garrison/templates"
 )
 
@@ -940,6 +941,18 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 		if err != nil {
 			return err
 		}
+		if ns == PlatformUnit {
+			if why, err := g.copiesProblem(ctx, pr.Head.SHA); err != nil {
+				return err
+			} else if why != "" {
+				problems = append(problems, why)
+			}
+			if why, err := g.offsiteProblem(ctx, pr.Head.SHA); err != nil {
+				return err
+			} else if why != "" {
+				problems = append(problems, why)
+			}
+		}
 		if ns == PlatformUnit && strings.HasPrefix(pr.Head.Ref, SkillBranch) {
 			files, err := g.pullFiles(ctx, ns, ConfigRepo, pr.Number)
 			if err != nil {
@@ -949,12 +962,15 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				problems = append(problems, why)
 			}
 		}
+		var listed []string // what a failure comments in full
 		if rosterErr != nil {
 			state, desc = "failure", rosterErr.Error()
 		} else if len(problems) > 0 {
 			state, desc = "failure", "agents: "+strings.Join(problems, "; ")
+			listed = problems
 		} else if len(stacks) > 0 {
 			state, desc = "failure", "stacks: "+strings.Join(stacks, "; ")
+			listed = stacks
 		} else {
 			var reviews []struct {
 				User struct {
@@ -1025,8 +1041,91 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 		}
 		m.posted[pr.Head.SHA] = key
 		log.Printf("members: %s/config#%d: %s: %s", ns, pr.Number, state, desc)
+		if len(listed) > 0 {
+			if err := g.commentFailure(ctx, ns, pr.Number, pr.Head.SHA, listed); err != nil {
+				log.Printf("members: %s/config#%d: comment: %v", ns, pr.Number, err)
+			}
+		}
 	}
 	return nil
+}
+
+// copiesProblem is what is wrong with garrison's storage/copies.yaml at
+// ref, the copies between machines; "" if nothing, or if there is none.
+func (g *Gitea) copiesProblem(ctx context.Context, ref string) (string, error) {
+	data, err := (configFiles{g: g, ns: PlatformUnit, ref: ref}).Read(ctx, stack.CopiesFile)
+	if errors.Is(err, agents.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := stack.ParseCopies([]byte(data)); err != nil {
+		return stack.CopiesFile + ": " + err.Error(), nil
+	}
+	return "", nil
+}
+
+// offsiteProblem is what is wrong with garrison's storage/offsite.yaml at
+// ref, the off-site backups; "" if nothing, or if there is none.
+func (g *Gitea) offsiteProblem(ctx context.Context, ref string) (string, error) {
+	f := configFiles{g: g, ns: PlatformUnit, ref: ref}
+	data, err := f.Read(ctx, stack.OffsiteFile)
+	if errors.Is(err, agents.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	o, err := stack.ParseOffsite([]byte(data))
+	if err != nil {
+		return stack.OffsiteFile + ": " + err.Error(), nil
+	}
+	for _, b := range o.Offsite {
+		for _, name := range []string{b.Password, b.Env} {
+			if name == "" {
+				continue
+			}
+			if _, err := f.Read(ctx, "secrets/"+name+".yaml"); errors.Is(err, agents.ErrNotExist) {
+				return fmt.Sprintf("%s: garrison has no secret %s: a root admin sets it on the dashboard's Secrets page first", stack.OffsiteFile, name), nil
+			} else if err != nil {
+				return "", err
+			}
+		}
+	}
+	return "", nil
+}
+
+// failureMark marks the approval check's comment on a commit, so that it
+// is written once per commit, also after a restart.
+const failureMark = "<!-- garrison/approval %s -->"
+
+// commentFailure writes on a config pull request, once per commit, what
+// the approval check refuses, in full: a commit status holds only 250
+// characters, and a refusal names its ways out. The pull request's people
+// read it there; an agent with on_check reads it too.
+func (g *Gitea) commentFailure(ctx context.Context, ns string, number int, sha string, problems []string) error {
+	path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments", ns, ConfigRepo, number)
+	var comments []struct {
+		Body string `json:"body"`
+	}
+	if _, err := g.do(ctx, "", http.MethodGet, path, nil, &comments); err != nil {
+		return err
+	}
+	mark := fmt.Sprintf(failureMark, sha)
+	for _, c := range comments {
+		if strings.Contains(c.Body, mark) {
+			return nil
+		}
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "The check %s refuses this change as of %.12s, so it cannot be merged:\n\n", ApprovalContext, sha)
+	for _, p := range problems {
+		b.WriteString("- " + p + "\n")
+	}
+	b.WriteString("\nPush a fix to this branch, or ask an agent in the unit's channel to propose one.\n\n" + mark)
+	_, err := g.do(ctx, "", http.MethodPost, path, map[string]string{"body": b.String()}, nil)
+	return err
 }
 
 // Roster reads a unit's members.yaml on main, for the agent.

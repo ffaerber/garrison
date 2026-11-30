@@ -20,8 +20,8 @@ check "media has its config"               until_true 120 media_config
 python3 -c '
 import re,sys
 print(re.search(r"## Media\n.*?```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' templates/unit-config/README.md > "$tmp/files.yaml"
-check "alice adds the file browser of its README" set_stack media media-filebrowser "$tmp/files.yaml"
-files_up() { garrison applied | grep -q "^app media/media-filebrowser@main media-filebrowser "; }
+check "alice adds the file browser of its README" set_stack media filebrowser "$tmp/files.yaml"
+files_up() { garrison applied | grep -q "^app media/filebrowser@main filebrowser.media "; }
 check "the deployer deploys it"            until_true 600 files_up
 check "which makes the media library"      zfs list "$lib_ds"
 mkdir -p "$lib" && mount -t zfs "$lib_ds" "$lib"
@@ -98,23 +98,23 @@ check "vertical, 9:16"                     vertical
 
 echo "# the file browser"
 files_login() {
-  sso_login "$tmp/files-$1.jar" "https://media-filebrowser.$DOMAIN/" "$TEST_PASSWORD" "$tmp/files-$1.html" "$1" >/dev/null 2>&1
-  web -b "$tmp/files-$1.jar" -X POST "https://media-filebrowser.$DOMAIN/api/login" > "$tmp/files-$1.token" && [ -s "$tmp/files-$1.token" ]
+  sso_login "$tmp/files-$1.jar" "https://filebrowser.media.$DOMAIN/" "$TEST_PASSWORD" "$tmp/files-$1.html" "$1" >/dev/null 2>&1
+  web -b "$tmp/files-$1.jar" -X POST "https://filebrowser.media.$DOMAIN/api/login" > "$tmp/files-$1.token" && [ -s "$tmp/files-$1.token" ]
 }
 files_api() { local who=$1; shift; web -b "$tmp/files-$who.jar" -H "X-Auth: $(cat "$tmp/files-$who.token")" "$@"; }
 check "alice opens it"                     until_true 120 files_login alice
 check "bob opens it, though not in media"  until_true 120 files_login bob
-check "bob sees the pictures"              bash -c 'grep -q "comic-" <<<"$0"' "$(files_api bob "https://media-filebrowser.$DOMAIN/api/resources/demo/")"
-check "but may not upload"                 test "$(files_api bob -o /dev/null -w '%{http_code}' -X POST --data-binary x "https://media-filebrowser.$DOMAIN/api/resources/demo/bob.txt?override=false")" = 403
-check "alice uploads"                      test "$(files_api alice -o /dev/null -w '%{http_code}' -X POST --data-binary hello "https://media-filebrowser.$DOMAIN/api/resources/demo/notes.txt?override=false")" = 200
+check "bob sees the pictures"              bash -c 'grep -q "comic-" <<<"$0"' "$(files_api bob "https://filebrowser.media.$DOMAIN/api/resources/demo/")"
+check "but may not upload"                 test "$(files_api bob -o /dev/null -w '%{http_code}' -X POST --data-binary x "https://filebrowser.media.$DOMAIN/api/resources/demo/bob.txt?override=false")" = 403
+check "alice uploads"                      test "$(files_api alice -o /dev/null -w '%{http_code}' -X POST --data-binary hello "https://filebrowser.media.$DOMAIN/api/resources/demo/notes.txt?override=false")" = 200
 check "and her agents see it"              test "$(cat "$lib/demo/notes.txt")" = hello
-check "nobody makes a public link"         test "$(files_api alice -o /dev/null -w '%{http_code}' -X POST "https://media-filebrowser.$DOMAIN/api/share/demo/notes.txt")" = 403
+check "nobody makes a public link"         test "$(files_api alice -o /dev/null -w '%{http_code}' -X POST "https://filebrowser.media.$DOMAIN/api/share/demo/notes.txt")" = 403
 # Another app could call it past Traefik, naming anyone: without the
 # environment's ingress key the gate takes nothing.
 # wget fails on the 403 it is meant to get: its output says which it was.
 past() {
   local out
-  out=$(in_app media-filebrowser web wget -S -O /dev/null --header 'X-Garrison-User: alice' --header 'X-Auth-Request-Preferred-Username: alice' http://127.0.0.1:8080/api/resources/ 2>&1)
+  out=$(in_app filebrowser.media web wget -S -O /dev/null --header 'X-Garrison-User: alice' --header 'X-Auth-Request-Preferred-Username: alice' http://127.0.0.1:8080/api/resources/ 2>&1)
   grep -q ' 403 ' <<<"$out"
 }
 check "past the sign-in, it takes nothing" past

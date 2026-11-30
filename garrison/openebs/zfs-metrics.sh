@@ -10,7 +10,8 @@
 #   garrison_zfs_pool_healthy{machine,pool,health}       1 if ONLINE
 #   garrison_zfs_dataset_{used,available,snapshots,quota}_bytes{machine,dataset,unit,kind}
 #       kind: app (an environment's data), share, moved (an old copy left
-#       by a move), other; unit: from garrison/ns/<unit>/...; quota 0: none
+#       by a move), copy (another machine's data, <pool>/copies/<machine>/ns/...),
+#       other; unit: from garrison/ns/<unit>/... or the copy's ns/<unit>; quota 0: none
 #   garrison_zfs_metrics_updated_seconds{machine}
 set -u
 OUT=${OUT:-/metrics}
@@ -36,8 +37,10 @@ datasets() {
     NF >= 5 {
       n = split($1, a, "/")
       unit = (a[2] == "ns" && n >= 3) ? a[3] : ""
+      if (a[2] == "copies" && a[4] == "ns" && n >= 5) unit = a[5]
       kind = "other"
-      if ($1 ~ /\.moved-/) kind = "moved"
+      if (a[2] == "copies") kind = "copy"
+      else if ($1 ~ /\.moved-/) kind = "moved"
       else if ($1 ~ /\/stacks\//) kind = "app"
       else if ($1 ~ /\/shares\//) kind = "share"
       print "{machine=\"" m "\",dataset=\"" $1 "\",unit=\"" unit "\",kind=\"" kind "\"} " $f

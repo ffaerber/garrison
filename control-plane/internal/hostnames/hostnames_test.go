@@ -27,7 +27,7 @@ func TestOf(t *testing.T) {
 	for _, c := range Of(mk(t, "media", "jellyfin", "main", "dev")) {
 		got = append(got, c.Hostname)
 	}
-	want := "dev-jellyfin-admin dev-jellyfin jellyfin-admin jellyfin"
+	want := "dev-jellyfin-admin.media dev-jellyfin.media jellyfin-admin.media jellyfin.media"
 	if strings.Join(got, " ") != want {
 		t.Errorf("claims = %v, want %s", got, want)
 	}
@@ -47,15 +47,20 @@ func TestClaim(t *testing.T) {
 	if err := r.Claim(mk(t, "media", "jellyfin", "main")); err != nil {
 		t.Errorf("redeploy rejected: %v", err)
 	}
-	if err := r.Claim(mk(t, "other", "dev-jellyfin", "main")); err != nil {
+	if err := r.Claim(mk(t, "media", "dev-jellyfin", "main")); err != nil {
 		t.Errorf("released hostname still held: %v", err)
+	}
+	// Each unit's addresses are its own: the same name, or a platform's
+	// (git), in another unit is no clash, as the unit is in the address.
+	for _, s := range []*stack.Stack{mk(t, "other", "jellyfin", "main"), mk(t, "other", "git", "main")} {
+		if err := r.Claim(s); err != nil {
+			t.Errorf("%s in %s: %v", s.Name, s.Unit, err)
+		}
 	}
 
 	for name, s := range map[string]*stack.Stack{
-		"same name in another unit":             mk(t, "other", "jellyfin", "main"),
-		"stack named like a public service":     mk(t, "other", "jellyfin-admin", "main"),
+		"stack named like a public service":     mk(t, "media", "jellyfin-admin", "main"),
 		"environment hostname of another stack": mk(t, "media", "jellyfin", "main", "dev"),
-		"reserved":                              mk(t, "other", "git", "main"),
 	} {
 		before := len(r.held)
 		if err := r.Claim(s); err == nil {
@@ -83,7 +88,7 @@ func TestSaveLoad(t *testing.T) {
 	if err := r2.Load(file); err != nil {
 		t.Fatal(err)
 	}
-	if err := r2.Claim(mk(t, "other", "jellyfin", "main")); err == nil {
+	if err := r2.Claim(mk(t, "media", "jellyfin-admin", "main")); err == nil {
 		t.Error("clash with a loaded claim accepted")
 	}
 }

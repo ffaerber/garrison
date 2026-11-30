@@ -76,7 +76,9 @@ Something changes in one place (a machine joins, a unit is made, a deploy fails)
 1. **Discover, do not notify, where it can.** A consumer that reads the state live needs no notice and cannot miss one. Prometheus finds every machine by itself: node-exporter is a DaemonSet, found through the DNS of its headless Service, and the kubelets through Kubernetes (`role: node`), so a machine that joins is scraped without a file changing (checked by the scenario `nodes`). unit.md, `list_stacks` and the Storage dashboard read the state the same way. This stays the first choice.
 2. **Where Git must change, an event starts a routine, and the routine proposes the change.** Git is the source of truth, so a reaction that changes it is a pull request a person approves, never a write behind their back.
 
-**Events** are what the feed records already (deploys, moves, restores, members, releases, routines), and some it does not yet: machines joining and leaving, units made, check failures. Each has a kind, a status and its unit.
+**Events** are what the feed records already (deploys, moves, migrations, copies, restores, members, releases, routines), and some it does not yet: machines joining and leaving, units made. Each has a kind, a status and its unit.
+
+**Built:** routines `on_event: { kind: deploy }` (status `failed` unless named) on a unit's own events in the feed, each event once, with the events in the task; and `on_check: { repo: config }` on a check that starts failing on a pull request, with what it refuses. Not yet: machines and units as events, garrison's events for garrison's routines, and events published to other units.
 
 **A routine on an event**, beside `every`, `on_push`, `on_release` and `on_alert`:
 
@@ -92,7 +94,7 @@ Something changes in one place (a machine joins, a unit is made, a deploy fails)
 | --- | --- |
 | A machine joins | its disks for `pools.yaml`, asking each one's class (docs/storage.md) |
 | A machine is to leave | a move for every environment whose data is on it |
-| A config pull request fails on placement, or the deployer refuses a stack | the ways out, and a migration (docs/storage.md) |
+| A config pull request fails on placement, or the deployer refuses a stack | the ways out, and a migration (docs/storage.md; built: `on_check`, `on_event`) |
 | A unit is made | the website's directory of units gets it; the operator asks for its purpose |
 | A release of a repo another unit follows | that unit's news (built: `on_release`) |
 
@@ -135,19 +137,171 @@ Garrison's names and its command structure ([Hierarchical-AI-Agent-Command-Struc
 
 Language models know these forms well: an order with intent, situation, mission, limits and an end state is followed more reliably than a paragraph, and most mistakes the question bank found (`test/e2e/questions.tsv`) were missing situation or missing intent. What people read stays plain ("purpose", not "commander's intent"); the structure underneath is doctrine.
 
-## Later: the ontology made explicit
+## The graph: YAML that reads like RDF (design)
 
-- **A schema of the object types**, one place that defines Unit, Person, Repo, App, Environment, Agent, Grant, Routine, Chain, Release with their fields and links, from which the files' checks, `unit.md` and the tools come.
-- **A query over the objects** for agents ("which apps of the units bob is in failed a deploy this week?"), instead of one tool per kind.
-- **Object types of a unit's own**, defined in Git (animalfacts' `Story` and `Short`, a shop's `Customer` and `Order`), with typed tools for its agents, and changes still reviewed.
-- **Typed actions**: "invite a person", "restore an app", "publish a short" as defined actions with fields, who approves them, and their effect, carried out as pull requests underneath.
+Garrison's files stay YAML, as people write and review them. Underneath, everything they say is one graph, built the way RDF is: things with names, and statements about them, *subject, predicate, object*. Then one schema checks it (as SHACL does) and one query asks it (as SPARQL does), and an export to real RDF stays possible.
+
+### Every thing has a name
+
+A name is `<kind>:<path>`, the path as people already know it; it is an RDF IRI below `https://<domain>/o/`.
+
+| Thing | Name | From |
+| --- | --- | --- |
+| Unit | `unit:animalfacts` | a Gitea organisation |
+| Person | `person:alice` | Keycloak, `members.yaml` |
+| Repo | `repo:animalfacts/channel` | Gitea |
+| App | `app:animalfacts/filebrowser` | `stacks/filebrowser.yaml` |
+| Environment | `env:animalfacts/dev-filebrowser` | the app's environments; its address `dev-filebrowser.animalfacts.<domain>` |
+| Volume, share | `volume:animalfacts/filebrowser/database`, `share:todo/media` | the stack, the shares |
+| Machine | `machine:node2` | Kubernetes |
+| Agent | `agent:operator` | `garrison/config/agents/` |
+| Grant, routine | `routine:animalfacts/operator/failed-checks` | `grants.yaml`, `routines.yaml` |
+
+Names follow the addresses, most general part first in the path: what `filebrowser.animalfacts.<domain>` is on the web, `app:animalfacts/filebrowser` is in the graph.
+
+### Standard vocabularies, where they fit
+
+The YAML keeps short names (`memberOf`, `mounts`); the vocabulary maps each to a term of a standard vocabulary where one fits, and coins a `garrison:` term only where none does. Then the exported RDF reads in other tools at once, language models already know the terms, and a unit's own types can build on them.
+
+| Vocabulary | What it is for | In Garrison |
+| --- | --- | --- |
+| ORG (W3C Organization Ontology) | organisations, their units, memberships with roles | units (`org:OrganizationalUnit`, `org:subOrganizationOf`), membership with its role (`org:Membership`, `org:Role`: admin, member) |
+| FOAF | people and groups | people (`foaf:Person`, `foaf:name`) |
+| schema.org | everyday things on the web | apps (`schema:SoftwareApplication`, `schema:url`), the website and its content (`schema:WebSite`, `schema:VideoObject` for a short), releases, typed actions (`schema:Action`) |
+| Dublin Core (`dcterms`) | metadata of any resource | `title`, `creator`, `created`, `modified`, `source`, `license` of files, pull requests, releases, what an agent made |
+| PROV-O | provenance: who did what, for whom, from what | an agent's change for a person (`prov:actedOnBehalfOf`), a deploy from a commit (`prov:wasGeneratedBy`, `prov:used`) |
+| SKOS | concepts and taxonomies | the words people use (`skos:altLabel`: organisation, team, group for a unit), a unit's topics, kinds of events, a shop's categories |
+| DOAP | software projects | repos, their releases and languages |
+| FIBO | finance, formally (OWL): legal entities, contracts, accounts, payments | only for a unit that keeps accounts (a shop's orders and invoices, a club's fees), as its own types build on it |
+
+```yaml
+# garrison/config/ontology/vocabulary.yaml
+prefixes:
+  org: http://www.w3.org/ns/org#
+  foaf: http://xmlns.com/foaf/0.1/
+  schema: https://schema.org/
+  dcterms: http://purl.org/dc/terms/
+  prov: http://www.w3.org/ns/prov#
+  skos: http://www.w3.org/2004/02/skos/core#
+  garrison: https://<domain>/o/terms#
+terms:
+  Unit: org:OrganizationalUnit
+  Person: foaf:Person
+  App: schema:SoftwareApplication
+  memberOf: org:memberOf
+  adminOf: { term: org:hasMembership, role: garrison:admin }
+  title: dcterms:title
+  createdBy: dcterms:creator
+  actedFor: prov:actedOnBehalfOf
+  mounts: garrison:mounts        # no standard term
+  runsOn: garrison:runsOn
+```
+
+- A term is mapped once, by root admins; a unit's own types name their parent (`Short: { is: schema:VideoObject }`, `Order: { is: schema:Order }`) and add properties of their own.
+- Only what is used is mapped: no vocabulary is taken whole, FIBO least of all.
+
+### Statements: the files read as triples
+
+A vocabulary, `garrison/config/ontology/vocabulary.yaml`, says what each key of each file means, as JSON-LD's `@context` does for JSON:
+
+```yaml
+# what stacks/<name>.yaml says about app:<unit>/<name>
+stack:
+  a: App
+  ofUnit: unit:{unit}                      # from where the file is
+  source: { predicate: builtFrom, object: "repo:{unit}/{value}" }
+  services.*.volumes.*.share: { predicate: mounts, object: "share:{share-unit}/{share}" }
+  environments.*: { predicate: hasEnvironment, object: "env:{unit}/{label}" }
+members:
+  admins.*: { predicate: adminOf, subject: "person:{value}", object: "unit:{unit}" }
+  members.*: { predicate: memberOf, subject: "person:{value}", object: "unit:{unit}" }
+publishes:
+  "*.share": { predicate: publishes, object: "share:{unit}/{value}", to: "unit:{to}" }
+```
+
+So `stacks/player.yaml` in cinema, mounting `todo/media`, is:
+
+```yaml
+- [app:cinema/player, a, App]
+- [app:cinema/player, ofUnit, unit:cinema]
+- [app:cinema/player, mounts, share:todo/media]
+```
+
+**Declared and observed.** Git says what should be; the cluster says what is (`env:todo/todo runsOn machine:node2`, `volume:… storedOn machine:node2`, `env:… health failing`). They are kept apart, as RDF's named graphs do: `declared` from `main`, `proposed` from a pull request's branch, `observed` from the deployer. A check compares them; a query says which it asks.
+
+### Shapes: the rules, in YAML
+
+The checks the approval check runs in Go today become shapes, as SHACL's, in `garrison/config/ontology/shapes.yaml`, which root admins change:
+
+```yaml
+- shape: app-has-one-unit
+  target: App
+  path: ofUnit
+  count: 1
+
+- shape: mounts-only-what-is-published
+  target: App
+  path: mounts
+  rule: { owner-is: ofUnit, or-published-to: ofUnit }
+  message: "{this} mounts {value}, which {value.owner} does not publish to {this.ofUnit}"
+
+- shape: data-on-one-machine
+  target: Environment
+  rule: { same: [storedOn, mounts/storedOn] }   # its own data and its shares
+  graphs: [proposed, observed]
+  message: "{this} would mount data of more than one machine"
+  ways-out: placement                            # the refusal's ways out
+```
+
+- Simple shapes (`count`, `class`, `pattern`, `in`, `same`, a path through several links) are declarative. A rule too complex for that names a check in Go, `rule: { go: placement }`, so nothing is lost, and moves into YAML as the vocabulary grows.
+- One engine runs every shape on a pull request's `proposed` graph: the approval check, the gateway's checks before a pull request, and the deployer before a deploy all run the same rules, as they now run the same Go only by care.
+- A unit adds shapes for its own types (below), never weaker ones for the platform's.
+
+### The query: a pattern, as SPARQL's
+
+```yaml
+find: [?app, ?machine]
+where:
+  - [?app, ofUnit, unit:animalfacts]
+  - [?app, hasEnvironment, ?env]
+  - [?env, runsOn, ?machine]        # observed
+```
+
+- A query is a list of triples with variables; the answer is every way to fill them in. Also `optional`, `not` and `filter`, as SPARQL's, and nothing more at first.
+- **Agents** get one tool, `query`, instead of one tool per kind: "which apps of the units bob is in failed a deploy this week?" is one query. It answers only what the person may see, as the feed does.
+- **unit.md** becomes a set of queries, so what it shows and what an agent can ask are the same facts.
+
+### A unit's own types
+
+```yaml
+# animalfacts/config/ontology/types.yaml
+Short:
+  properties:
+    title: { type: string, count: 1 }
+    story: { class: Story }
+    narratedBy: { class: Voice }
+```
+
+Their objects are files, `objects/short/<id>.yaml`, changed by pull request like the rest, checked by the unit's shapes, and asked by the same query.
+
+### Real RDF, when it pays
+
+`garrison graph --turtle` (or `/o/graph.ttl` for root admins) exports the graph as Turtle, and the shapes as SHACL, for a real SPARQL store or another organisation's tools. The YAML stays the source; the RDF is made from it.
+
+### Why not RDF itself
+
+Turtle and SPARQL are harder to read and review than YAML, and a triple store would be one more service to run and keep in step with Git. The YAML keeps reviews readable; naming and statements as RDF has them keep the meaning exact, so the step to RDF stays small.
+
+### Typed actions
+
+"Invite a person", "restore an app", "publish a short" as defined actions with fields, who approves them and their effect: each a shape for its input and a pull request it makes, so actions are checked by the same rules as the files.
 
 ## Order
 
 1. `unit.md`, generated, in every agent's turn and on the dashboard: it pays off at once (agents that know where they are). **Built**: people, apps (addresses, commit, running or not), repos with their last change, the agents' rights and routines; "Recent", "Uses" and "Publishes" come with the links between units.
 2. Releases as events, `publishes.yaml`, routines on another unit's event, `read_unit`, the chain `product-news`: two units working together, end to end. **Built**: `publishes.yaml` for releases, routines `on_release` of another unit's repo with its notes, unit.md's "Publishes". Still to come: releases in the feed, the chain `product-news`, `read_unit` of what another unit publishes.
-3. Events and reactions: machines, units and check failures as events in the feed, routines `on_event`, events published to other units in `publishes.yaml`; first the new machine's disks and the ways out of a placement refusal.
+3. Events and reactions: routines `on_event` and `on_check` (built); machines and units as events in the feed, events published to other units in `publishes.yaml`; then the new machine's disks.
 4. The corporate design: `garrison/brand`, its stack, the agents' guide, the chain `brand-update`.
 5. The world view: `unit.yaml` with each unit's purpose, `organisation.md`, garrison.md generated and given to the agents; then the operator's new-unit conversation, links proposed to both units, and the coherence routine.
 6. Mission command: `intent` in `ask_agent` and the chains' steps, `tell_at_once` per unit, an after action review after each chain run.
-7. The schema, the query, a unit's own object types, typed actions.
+7. The graph: names and the vocabulary (mapped to ORG, FOAF, schema.org, Dublin Core, PROV-O and SKOS), the graph built from `main` and the deployer's state, the `query` tool; then the shapes, moving the approval check's rules into them one by one; then a unit's own types, typed actions, the export to RDF.

@@ -58,12 +58,16 @@ type Store struct {
 const PlatformUnit = "garrison"
 
 // ErrPlatformName: a secret of garrison that is not a provider's key.
-var ErrPlatformName = fmt.Errorf("%w: garrison keeps only the LLM providers' keys, llm-<provider>, set on the Models page, and site logins, login-<name>", ErrInvalid)
+var ErrPlatformName = fmt.Errorf("%w: garrison keeps only the LLM providers' keys, llm-<provider>, set on the Models page, site logins, login-<name>, API keys, apikey-<name>, and the off-site backups' passwords and credentials, offsite-<name>", ErrInvalid)
+
+// OffsitePrefix starts the names of garrison's secrets for off-site
+// backups (stack.OffsitePrefix).
+const OffsitePrefix = "offsite-"
 
 // platformName tells whether garrison may keep a secret called name.
 func platformName(name string) bool {
 	_, provider := models.ProviderOf(name)
-	return provider || strings.HasPrefix(name, LoginPrefix)
+	return provider || strings.HasPrefix(name, LoginPrefix) || strings.HasPrefix(name, APIKeyPrefix) || strings.HasPrefix(name, OffsitePrefix)
 }
 
 // ConfigRepo is the repo a unit's secrets are in.

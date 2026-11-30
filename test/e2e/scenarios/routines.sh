@@ -2,7 +2,7 @@
 # routines: a routine runs when main moves, with nobody watching, and asks its person.
 section_routines() {
 talk_setup || return 0
-echo "# 4j0. the developer gets a routine for when main of app moves"
+echo "# the developer gets a routine for when main of app moves"
 cat >> "$tmp/routines.yaml" <<'YAML'
 - agent: developer
   name: main-moved
@@ -20,7 +20,7 @@ mainmoved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf 'Notes.\n' > "$tmp/notes.md"
 check "a change lands on app's main"       to_main app NOTES.md "$tmp/notes.md" "Notes"
 
-echo "# 4j. a routine runs when main moves, with nobody watching"
+echo "# a routine runs when main moves, with nobody watching"
 hcid=$(channel_of todo)
 routine_post() {
   chat_api bob "$chat/api/v1/channels/$hcid/messages?skip=0&limit=50" | python3 -c '
@@ -40,7 +40,7 @@ check "the commit it saw is kept, for after a restart" head_kept
 check "the feed has the run, for todo's people" in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/developer' and e['actor'] == 'bob' and e['status'] == 'ok' and e['detail'] != ''"
 if id=$(routine_post); then web -o /dev/null -X DELETE -H "Authorization: Bearer $admin_token" "$chat/api/v1/channels/$hcid/messages/$id/delete"; fi
 
-echo "# 4j2. a routine asks its person, and goes on with the answer"
+echo "# a routine asks its person, and goes on with the answer"
 printf 'description: Asks before it decides\ntools: [list_repos]\n' > "$tmp/asker.yaml"
 printf 'You ask before you decide anything, and say plainly what was decided.\n' > "$tmp/asker.md"
 apr=$(REPO=$gc propose_config asker "Add the asker" "agents/asker/agent.yaml=$tmp/asker.yaml" "agents/asker/prompt.md=$tmp/asker.md")
@@ -96,7 +96,7 @@ check "the question is answered in the feed" in_feed bob ns=todo "e['kind'] == '
 not_waiting() { local page; page=$(feed bob /) && ! grep -q "Waiting for you" <<<"$page"; }
 check "bob's dashboard no longer lists it" until_true 60 not_waiting
 
-echo "# 4j4. another unit's routine starts on todo's releases, once todo publishes them"
+echo "# another unit's routine starts on todo's releases, once todo publishes them"
 # A unit site, whose sentry reports each release of todo/app. todo's
 # releases reach it only once todo's publishes.yaml names site.
 code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"site","visibility":"limited","description":"Our website"}' "$api/orgs")

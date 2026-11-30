@@ -35,7 +35,7 @@ for p in sorted(json.load(sys.stdin), key=lambda p: -p["number"]):
 lab_merge() { gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$lab/$1/pulls/$2/merge"; }
 check "alice signs in to the chat"         chat_login alice
 
-echo "# 1. alice has the operator make the unit and the repo"
+echo "# alice has the operator make the unit and the repo"
 answer=$(ask_agent garrison alice "Make a unit lab for our experiments, and in it the repo example from the template todo: a todo list we will deploy. You have everything you need; do not ask back.")
 lab_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/lab")" = 200 ]; }
 example_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/page.html")" = 200 ]; }
@@ -63,7 +63,7 @@ main1=$(head_of_lab example main)
 built() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/lab/container/example/${1:0:12}")" = 200 ]; }
 check "the pipeline builds main's image"   until_true 900 built "$main1"
 
-echo "# 2. alice has the operator, in lab's channel, propose the stack; the admin approves; alice merges in Gitea"
+echo "# alice has the operator, in lab's channel, propose the stack; the admin approves; alice merges in Gitea"
 answer=$(ask_agent lab alice "Deploy the app example of lab: propose stacks/example.yaml in lab/config as the README of lab/example says, with the environments main and dev. Do not ask back.")
 spr=$(lab_pr config alice main stacks/example.yaml)
 if [ -z "$spr" ]; then
@@ -91,29 +91,29 @@ check "it waits for her there"             waits_for_alice
 # The list offers the merge itself: alice's own, needing no other approval.
 check "with a Merge button in the list"    bash -c 'grep -q "<form class=\"quick\" method=\"post\" action=\"/c/lab/config/$1\"><button name=\"action\" value=\"merge\"" <<<"$0"' "$(web -b "$tmp/home-alice.jar" "https://$DOMAIN/")" "${spr:-0}"
 check "its card says what it changes, in plain words" bash -c 'grep -q "how the app example is deployed" <<<"$0" && grep -q "Merging it deploys it" <<<"$0" && grep -q "value=\"merge\"" <<<"$0"' "$(card)"
-check "a post from another site is refused" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://example.$DOMAIN" -X POST -d action=merge "https://$DOMAIN/c/lab/config/${spr:-0}")" = 403
+check "a post from another site is refused" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://example.lab.$DOMAIN" -X POST -d action=merge "https://$DOMAIN/c/lab/config/${spr:-0}")" = 403
 # A merge takes her back to the dashboard, which says so.
 check "alice merges it on its card, and lands on her dashboard" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code} %{redirect_url}' -H "Origin: https://$DOMAIN" -X POST -d action=merge "https://$DOMAIN/c/lab/config/${spr:-0}")" = "303 https://$DOMAIN/?merged=lab%2Fconfig%23${spr:-0}"
 check "which says she merged it"           bash -c 'grep -q "You merged lab/config#$1." <<<"$0"' "$(web -b "$tmp/home-alice.jar" "https://$DOMAIN/?merged=lab%2Fconfig%23${spr:-0}")" "${spr:-0}"
 check "the card says it is merged"         bash -c 'grep -q "It is merged." <<<"$0"' "$(card)"
 check "the operator says in lab's channel that it is merged" until_true 120 lab_said "lab/config#${spr:-0}" "is merged, by alice" "I will say here when it is deployed"
 deployed() { garrison applied | grep -q "^app lab/example@$1 $2 "; }
-check "the deployer deploys main"          until_true 600 deployed main example
+check "the deployer deploys main"          until_true 600 deployed main example.lab
 shows() { page "$1" | grep -qF -- "$2"; }
-check "https://example.$DOMAIN shows the todo list" until_true 300 shows example "<h1>Todo</h1>"
-check "on its light grey"                  shows example "--bg: #f6f7f9"
-check "the operator says there that it is live" until_true 120 lab_said "lab/config#${spr:-0}" "is live: https://example.$DOMAIN"
+check "https://example.lab.$DOMAIN shows the todo list" until_true 300 shows example.lab "<h1>Todo</h1>"
+check "on its light grey"                  shows example.lab "--bg: #f6f7f9"
+check "the operator says there that it is live" until_true 120 lab_said "lab/config#${spr:-0}" "is live: https://example.lab.$DOMAIN"
 
-echo "# 3. alice makes the branch dev in Gitea; it deploys at dev-example"
+echo "# alice makes the branch dev in Gitea; it deploys at dev-example"
 # Nobody merges for this: the stack names dev as an environment, so the
 # deployer deploys the branch once it exists, from the image of its commit,
 # which main's build made already. alice is lab's only person, so she
 # pushes and merges in its repos freely.
 check "alice makes dev from main"          make_branch alice "$lab/example" dev
-check "the deployer deploys dev"           until_true 900 deployed dev dev-example
-check "https://dev-example.$DOMAIN shows the todo list" until_true 300 shows dev-example "<h1>Todo</h1>"
+check "the deployer deploys dev"           until_true 900 deployed dev dev-example.lab
+check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 shows dev-example.lab "<h1>Todo</h1>"
 
-echo "# 4. alice has the operator, in lab's channel, change the background on dev"
+echo "# alice has the operator, in lab's channel, change the background on dev"
 answer=$(ask_agent lab alice "Change the background colour of the todo list of lab/example to #2e7d32, on its branch dev: read page.html there and propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.")
 cpr=$(lab_pr example alice dev page.html)
 if [ -z "$cpr" ]; then
@@ -125,18 +125,18 @@ check "it proposes it for dev, as alice"   test -n "$cpr"
 changed() { gitea_api "" "$lab/example/pulls/${cpr:-0}/files" | python3 -c 'import json,sys; sys.exit(0 if [f["filename"] for f in json.load(sys.stdin)] == ["page.html"] else 1)'; }
 check "changing page.html alone"           changed
 check "alice merges it into dev in Gitea"  test "$(lab_merge example "${cpr:-0}")" = 200
-check "dev-example turns green"            until_true 900 shows dev-example "#2e7d32"
-check "example, on main, is still grey"    shows example "--bg: #f6f7f9"
+check "dev-example turns green"            until_true 900 shows dev-example.lab "#2e7d32"
+check "example, on main, is still grey"    shows example.lab "--bg: #f6f7f9"
 
-echo "# 5. alice proposes dev for main and merges it in Gitea"
+echo "# alice proposes dev for main and merges it in Gitea"
 mpr=$(gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"dev","base":"main","title":"Green background"}' "$lab/example/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])')
 check "alice opens the pull request from dev to main" test -n "$mpr"
 check "alice merges it"                    test "$(lab_merge example "${mpr:-0}")" = 200
-check "example, on main, turns green"      until_true 900 shows example "#2e7d32"
+check "example, on main, turns green"      until_true 900 shows example.lab "#2e7d32"
 check "alice opens her dashboard"          until_true 60 home_login alice
 check "its feed shows lab's deploys"       in_feed alice ns=lab "e['kind'] == 'deploy' and e['status'] == 'ok'"
 
-echo "# 6. the dashboard's Apps list has the new unit's app, by itself"
+echo "# the dashboard's Apps list has the new unit's app, by itself"
 # in_apps WHO CONDITION: the dashboard's /api/apps, as WHO, holds an app for
 # which the Python CONDITION on a holds.
 in_apps() {
@@ -144,8 +144,8 @@ in_apps() {
 import json,sys
 sys.exit(0 if any(eval(sys.argv[1]) for a in json.load(sys.stdin)) else 1)' "$2"
 }
-check "it lists lab's example on main, up"  until_true 60 in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'main' and a['state'] == 'up' and a['urls'] == ['https://example.$DOMAIN/']"
-check "and its dev environment"             in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'dev' and a['urls'] == ['https://dev-example.$DOMAIN/']"
+check "it lists lab's example on main, up"  until_true 60 in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'main' and a['state'] == 'up' and a['urls'] == ['https://example.lab.$DOMAIN/']"
+check "and its dev environment"             in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'dev' and a['urls'] == ['https://dev-example.lab.$DOMAIN/']"
 check "and Garrison's own, such as Grafana" in_apps alice "a['unit'] == 'garrison' and 'https://grafana.$DOMAIN/' in a['urls']"
-check "the Apps page links example"         grep -q "href=\"https://example.$DOMAIN/\"" <(feed alice /apps)
+check "the Apps page links example"         grep -q "href=\"https://example.lab.$DOMAIN/\"" <(feed alice /apps)
 }

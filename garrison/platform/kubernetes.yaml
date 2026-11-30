@@ -179,6 +179,44 @@ metadata:
   name: gvisor
 handler: runsc
 ---
+# NVIDIA's runtime, which k3s adds to containerd where the installer put
+# NVIDIA's container toolkit (installer/node.sh, nvidia_gpu): apps whose
+# services ask for a GPU (devices: [gpu]) run with it.
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: nvidia
+handler: nvidia
+---
+# NVIDIA's device plugin, on the machines with a GPU (the installer labels
+# them garrison.io/gpu=nvidia): it offers each GPU as nvidia.com/gpu, which
+# such services ask for. Elsewhere it runs nothing.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nvidia-device-plugin
+spec:
+  selector:
+    matchLabels: { app: nvidia-device-plugin }
+  template:
+    metadata:
+      labels: { app: nvidia-device-plugin }
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: { garrison.io/gpu: nvidia }
+      runtimeClassName: nvidia
+      priorityClassName: system-node-critical
+      tolerations: [{ key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }]
+      containers:
+        - name: plugin
+          image: nvcr.io/nvidia/k8s-device-plugin:v0.17.0
+          env: [{ name: FAIL_ON_INIT_ERROR, value: "false" }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [{ name: device-plugins, mountPath: /var/lib/kubelet/device-plugins }]
+      volumes:
+        - name: device-plugins
+          hostPath: { path: /var/lib/kubelet/device-plugins }
+---
 # The agent service may start, watch, attach to and remove pods there, and
 # keep the sandboxes' workspaces (claims), and nothing else; the admission
 # policy below decides which pods.

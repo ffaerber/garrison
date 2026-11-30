@@ -81,7 +81,7 @@ check "alice pushes todo/news"             installer/push-repo.sh --update todo/
 check "it is private" \
   test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/news")" = 200
 check "alice adds its stack, behind the sign-in" set_stack todo news "$tmp/news.stack.yaml"
-news_up() { app_up news && [ "$(req news -o /dev/null -w '%{http_code}' "https://news.$DOMAIN/" 2>/dev/null)" = 302 ]; }
+news_up() { app_up news.todo && [ "$(req news.todo -o /dev/null -w '%{http_code}' "https://news.todo.$DOMAIN/" 2>/dev/null)" = 302 ]; }
 check "the page runs, and asks visitors to sign in" until_true 900 news_up
 
 echo "# the chain news-page keeps it current, merging by itself"
@@ -158,8 +158,8 @@ sleep 60
 check "and none after it"                  test "$(runs)" = "$before"
 built() { [ "$(gitea_api "" "$hp/news/actions/tasks?limit=20" | python3 -c 'import json,sys; h=sys.argv[1]; r=[x for x in json.load(sys.stdin).get("workflow_runs",[]) if x["head_sha"]==h]; print(r[0]["status"] if r else "")' "$(main_head)")" = success ]; }
 check "the merge is built"                 until_true 900 built
-code=$(sso_login "$tmp/news.jar" "https://news.$DOMAIN/" "$TEST_PASSWORD" "$tmp/news.html" alice 2>&1)
-page_has() { web -b "$tmp/news.jar" "https://news.$DOMAIN/" | grep -q "$1"; }
+code=$(sso_login "$tmp/news.jar" "https://news.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/news.html" alice 2>&1)
+page_has() { web -b "$tmp/news.jar" "https://news.todo.$DOMAIN/" | grep -q "$1"; }
 check "alice signs in and reads the page"  until_true 300 page_has "Zorblat 2.1 adds a dark mode"
 check "each story links to its page"       page_has 'href="https://zorblat.example/news/zorblat-2-0"'
 

@@ -15,7 +15,9 @@ import (
 	"sync"
 	"testing"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
 )
@@ -187,7 +189,7 @@ func deployOf(call string) string {
 
 // removal is the call that takes the stack down: its namespace goes.
 func removal(stack string) string {
-	return "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace app-" + stack + " --all --ignore-not-found --wait=false"
+	return "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace " + render.NamespaceOf(stack) + " --all --ignore-not-found --wait=false"
 }
 
 func (f *fakeApps) deployed() []string {
@@ -233,14 +235,14 @@ func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 		t.Fatal(errs)
 	}
 	// main's image exists; dev's commit has none yet; notes has no stack.yaml.
-	if got := strings.Join(f.deployed(), " "); got != "todo" {
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage" {
 		t.Errorf("deployed %q, want todo", got)
 	}
-	if a := apps["homepage/todo@main"]; a.Stack != "todo" || a.Commit != "aaaaaaaaaaaa1111" {
+	if a := apps["homepage/todo@main"]; a.Stack != "todo.homepage" || a.Commit != "aaaaaaaaaaaa1111" {
 		t.Errorf("apps = %+v", apps)
 	}
 	// The state says where the sign-in stands in front, for the gateway's browser.
-	if a := apps["homepage/todo@main"]; !a.Private || !slices.Equal(a.Hosts, []string{"todo"}) {
+	if a := apps["homepage/todo@main"]; !a.Private || !slices.Equal(a.Hosts, []string{"todo.homepage"}) {
 		t.Errorf("private %v, hosts %v", a.Private, a.Hosts)
 	}
 	if _, ok := apps["homepage/todo@dev"]; ok {
@@ -255,7 +257,7 @@ func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 	f.packages["homepage/todo/bbbbbbbbbbbb"] = true
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
-	if got := strings.Join(f.deployed(), " "); got != "dev-todo" {
+	if got := strings.Join(f.deployed(), " "); got != "dev-todo.homepage" {
 		t.Errorf("deployed %q, want only dev-todo", got)
 	}
 
@@ -271,7 +273,7 @@ func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 	delete(f.commits, "homepage/todo@dev")
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
-	if !slices.Contains(f.calls, removal("dev-todo")) || slices.Contains(f.calls, removal("todo")) {
+	if !slices.Contains(f.calls, removal("dev-todo.homepage")) || slices.Contains(f.calls, removal("todo.homepage")) {
 		t.Errorf("calls = %v", f.calls)
 	}
 	if _, ok := apps["homepage/todo@dev"]; ok {
@@ -284,7 +286,7 @@ func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 	f.commits["homepage/config@main"] = "c0c0c0c0c0c02222"
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
-	if got := strings.Join(f.deployed(), " "); got != "todo" {
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage" {
 		t.Errorf("deployed %q after its stack changed, want todo", got)
 	}
 	// Another change of config, not to it, does not.
@@ -300,11 +302,11 @@ func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 	delete(f.files["homepage/config@main"], "stacks/todo.yaml")
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
-	if !slices.Contains(f.calls, removal("todo")) || len(apps) != 0 {
+	if !slices.Contains(f.calls, removal("todo.homepage")) || len(apps) != 0 {
 		t.Errorf("calls = %v, apps = %v", f.calls, apps)
 	}
 	data, _ := os.ReadFile(c.claimsFile())
-	if strings.Contains(string(data), `"todo"`) {
+	if strings.Contains(string(data), `"todo.homepage"`) {
 		t.Errorf("claims still hold todo: %s", data)
 	}
 }
@@ -313,7 +315,6 @@ func TestAppsThatBreakTheRulesAreNotDeployed(t *testing.T) {
 	for name, c := range map[string]struct{ file, stack string }{
 		"stack named unlike its file": {"todo", "stack: other\n" + todoStack},
 		"stack of another unit":       {"todo", "unit: garrison\n" + todoStack},
-		"reserved hostname":           {"grafana", todoStack},
 		"not a valid stack":           {"todo", "source: todo\n"},
 		"source that does not exist":  {"todo", strings.Replace(todoStack, "source: todo", "source: nothing", 1)},
 	} {
@@ -339,14 +340,14 @@ func TestAStackWithoutSourceIsDeployedAsConfigSays(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if a := apps["homepage/whoami@main"]; a.Stack != "whoami" || a.Commit != "c0c0c0c0c0c01111" || a.Source != "" {
+	if a := apps["homepage/whoami@main"]; a.Stack != "whoami.homepage" || a.Commit != "c0c0c0c0c0c01111" || a.Source != "" {
 		t.Fatalf("apps = %+v", apps)
 	}
 	// Config moves on without touching it: it stays.
 	f.commits["homepage/config@main"] = "c0c0c0c0c0c02222"
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
-	if slices.Contains(f.deployed(), "whoami") {
+	if slices.Contains(f.deployed(), "whoami.homepage") {
 		t.Errorf("redeployed: %v", f.deployed())
 	}
 }
@@ -354,12 +355,13 @@ func TestAStackWithoutSourceIsDeployedAsConfigSays(t *testing.T) {
 func TestAHostnameIsFirstComeFirstServed(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()
+	f.files["homepage/config@main"]["stacks/todo.yaml"] = strings.Replace(todoStack, "  db: { image: postgres:17-alpine }", "  db: { image: postgres:17-alpine }\n  api: { image: x/api:1, port: 81, public: api }", 1)
 	apps, _ := c.syncApps(ctx, false, map[string]App{})
-	// Another unit's todo would take the same hostnames.
-	f.repos["other"] = []string{"config", "todo"}
-	f.files["other/config@main"] = map[string]string{"stacks/todo.yaml": todoStack}
-	f.commits["other/config@main"] = "eeee"
-	f.commits["other/todo@main"] = "ffff"
+	// Another stack of the unit named like todo's public service would
+	// take its hostname; another unit's todo would not: its unit is in
+	// its address.
+	f.files["homepage/config@main"]["stacks/todo-api.yaml"] = "entrypoint: web\nservices:\n  web: { image: x/y:1, port: 80 }\nenvironments:\n  main: {}\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c09999"
 	f.calls = nil
 	apps, errs := c.syncApps(ctx, false, apps)
 	if len(errs) == 0 || len(f.deployed()) != 0 {
@@ -382,7 +384,7 @@ func TestPullRequestsGetPreviews(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	if a, ok := apps["homepage/todo@pr-7"]; !ok || a.Stack != "pr-7-todo" || a.Commit != "eeeeeeeeeeee5555" {
+	if a, ok := apps["homepage/todo@pr-7"]; !ok || a.Stack != "pr-7-todo.homepage" || a.Commit != "eeeeeeeeeeee5555" {
 		t.Fatalf("apps = %+v", apps)
 	}
 	if _, ok := apps["homepage/todo@pr-6"]; ok {
@@ -400,7 +402,7 @@ func TestPullRequestsGetPreviews(t *testing.T) {
 	}
 	removed := false
 	for _, call := range f.calls {
-		removed = removed || call == removal("pr-7-todo")
+		removed = removed || call == removal("pr-7-todo.homepage")
 	}
 	if !removed {
 		t.Errorf("not taken down: %v", f.calls)
@@ -451,7 +453,7 @@ func TestRedeploysSnapshotFirstAndRestoresRunOnce(t *testing.T) {
 	if got := f.called("zfs set garrison:restored=c0c0c0c0c0c04444 garrison/ns/homepage/stacks/todo"); len(got) != 1 {
 		t.Errorf("not restored: %v", f.calls)
 	}
-	if got := strings.Join(f.deployed(), " "); got != "todo" {
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage" {
 		t.Errorf("deployed %q after the restore, want todo", got)
 	}
 	// It is done: the next sync leaves it alone.
@@ -520,7 +522,7 @@ func TestEnvironmentsSurviveManyBranches(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()
 	apps, errs := c.syncApps(ctx, false, map[string]App{})
-	if len(errs) != 0 || apps["homepage/todo@main"].Stack != "todo" {
+	if len(errs) != 0 || apps["homepage/todo@main"].Stack != "todo.homepage" {
 		t.Fatalf("apps %+v, errs %v", apps, errs)
 	}
 	f.mu.Lock()
@@ -548,16 +550,16 @@ func TestPrivateEnvironmentsGetTheirIngressKey(t *testing.T) {
 	if _, errs := c.syncApps(context.Background(), false, map[string]App{}); len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	main, dev := c.ingressKey("todo"), c.ingressKey("dev-todo")
-	if len(main) != 32 || main == dev || main != c.ingressKey("todo") {
+	main, dev := c.ingressKey("todo.homepage"), c.ingressKey("dev-todo.homepage")
+	if len(main) != 32 || main == dev || main != c.ingressKey("todo.homepage") {
 		t.Fatalf("keys %q and %q", main, dev)
 	}
-	for stack, key := range map[string]string{"todo": main, "dev-todo": dev} {
+	for stack, key := range map[string]string{"todo.homepage": main, "dev-todo.homepage": dev} {
 		if got := f.composes[stack]; !strings.Contains(got, "name: GARRISON_INGRESS_KEY\n              value: "+key) || !strings.Contains(got, "X-Garrison-Ingress: "+key) {
 			t.Errorf("%s deployed without its key:\n%s", stack, got)
 		}
 	}
-	if strings.Contains(f.composes["dev-todo"], main) {
+	if strings.Contains(f.composes["dev-todo.homepage"], main) {
 		t.Error("dev was given main's key")
 	}
 }
@@ -657,5 +659,87 @@ func TestASnapshotOnRequest(t *testing.T) {
 		if _, err := c.TakeSnapshot(ctx, c2[0], c2[1], "alice"); !errors.Is(err, ErrNoEnvironment) {
 			t.Errorf("%v: %v", c2, err)
 		}
+	}
+}
+
+func TestAMigrationHoldsItsStacksAndRunsItsStepsInOrder(t *testing.T) {
+	c, f := setupApps(t)
+	feed := &events.Memory{}
+	c.Events = feed
+	ctx := context.Background()
+	apps, errs := c.syncApps(ctx, false, map[string]App{})
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	// A changed stack that a migration applies: deployed by it, once.
+	cfg := f.files["homepage/config@main"]
+	cfg["stacks/todo.yaml"] = strings.Replace(todoStack, "port: 8080 }", "port: 8081 }", 1)
+	cfg["migrations/todo.yaml"] = "steps:\n  - apply: { stack: todo }\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c06666"
+	f.calls = nil
+	apps, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage" {
+		t.Errorf("deployed %q, want todo once, by the migration", got)
+	}
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := f.deployed(); len(got) != 0 {
+		t.Errorf("deployed again after the migration: %v", got)
+	}
+
+	// A step that fails stops it: the apply after it waits, and so does the
+	// stack it holds.
+	cfg["stacks/todo.yaml"] = strings.Replace(todoStack, "port: 8080 }", "port: 8082 }", 1)
+	cfg["migrations/todo.yaml"] = "steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c07777"
+	f.calls = nil
+	_, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "migrations/todo.yaml: step 1: ") {
+		t.Errorf("errs = %v", errs)
+	}
+	if got := f.deployed(); len(got) != 0 {
+		t.Errorf("deployed past a failed step: %v", got)
+	}
+	var titles []string
+	for _, e := range feed.All() {
+		if e.Kind == events.KindMigration && e.Status != events.StatusRunning {
+			titles = append(titles, e.Title)
+		}
+	}
+	if len(titles) != 2 || !strings.Contains(titles[0], "migration migrations/todo.yaml done: 1 steps") ||
+		!strings.Contains(titles[1], "migration migrations/todo.yaml stopped at step 1 of 2") {
+		t.Errorf("feed: %q", titles)
+	}
+
+	// A migration that is no migration holds nothing and is reported.
+	cfg["migrations/todo.yaml"] = "steps: []\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c08888"
+	_, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "a migration needs steps") {
+		t.Errorf("errs = %v", errs)
+	}
+}
+
+func TestAnotherUnitsShareFollowsItsPublishes(t *testing.T) {
+	c, _ := setupApps(t)
+	pubs := map[string][]agents.Publish{}
+	_ = pubs
+	s := &stack.Stack{Unit: "cinema", Name: "jellyfin", Services: map[string]stack.Service{"web": {Volumes: map[string]stack.Volume{
+		"movies": {Share: "downloads/movies", Path: "/media"}, "own": {Share: "media"}}}}}
+	cache := map[string][]agents.Publish{"downloads": nil}
+	got, dropped := c.withPublishes(context.Background(), s, cache)
+	if len(dropped) != 1 || dropped[0] != "downloads/movies" || len(got.Services["web"].Volumes) != 1 || len(s.Services["web"].Volumes) != 2 {
+		t.Errorf("not published: dropped %v, volumes %v", dropped, got.Services["web"].Volumes)
+	}
+	cache["downloads"] = []agents.Publish{{Share: "movies", To: []string{"cinema"}}}
+	got, dropped = c.withPublishes(context.Background(), s, cache)
+	if len(dropped) != 0 || !got.Services["web"].Volumes["movies"].Readonly || got.Services["web"].Volumes["own"].Readonly {
+		t.Errorf("published read-only: %v %+v", dropped, got.Services["web"].Volumes)
+	}
+	if sig := shareSig(got); sig != "web/movies=downloads/movies:ro" {
+		t.Errorf("sig %q", sig)
 	}
 }

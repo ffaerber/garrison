@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/stack"
 )
 
 // AgentAccount is the Gitea account of an agent: agent-<unit>-<name>,
@@ -506,35 +507,66 @@ func (g *Gitea) ChangedFiles(ctx context.Context, org, repo, base, head string) 
 var patchedFile = regexp.MustCompile(`(?m)^diff --git a/(\S+) b/(\S+)$`)
 
 // checkPatched checks grants.yaml and routines.yaml of a unit's config
-// as a patch left them on its branch, as the approval check will. One that
-// would be refused is taken back: a new change is closed and its branch
-// deleted; one added to is left, and the agent hears what to fix.
+// as a patch left them on its branch, as the approval check will, and
+// where the stacks it changed would run. One that would be refused is taken
+// back: a new change is closed and its branch deleted; one added to is
+// left, and the agent hears what to fix.
 func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch string, fresh bool, patch string) error {
 	if c.Repo != ConfigRepo || c.Unit == PlatformUnit {
 		return nil
 	}
-	var paths []string
+	var paths, stackPaths []string
 	for _, m := range patchedFile.FindAllStringSubmatch(patch, -1) {
 		for _, p := range m[1:] {
-			if (p == agents.GrantsFile || p == agents.RoutinesFile) && !slices.Contains(paths, p) {
+			switch {
+			case (p == agents.GrantsFile || p == agents.RoutinesFile) && !slices.Contains(paths, p):
 				paths = append(paths, p)
+			case (strings.HasPrefix(p, stack.Dir+"/") || strings.HasPrefix(p, stack.MigrationDir+"/")) && strings.HasSuffix(p, ".yaml") && !slices.Contains(stackPaths, p):
+				stackPaths = append(stackPaths, p)
 			}
 		}
 	}
-	if len(paths) == 0 {
+	var problems []string
+	if len(paths) > 0 {
+		slices.Sort(paths)
+		more, err := t.bindingProblems(ctx, configFiles{g: t.Gitea, ns: c.Unit, ref: branch}, paths)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, more...)
+	}
+	if len(stackPaths) > 0 {
+		at := configFiles{g: t.Gitea, ns: c.Unit, ref: branch}
+		files := map[string]string{}
+		for _, p := range stackPaths {
+			if data, err := at.Read(ctx, p); err == nil {
+				files[p] = data
+			}
+		}
+		own, more, err := migrationProblems(ctx, at, c.Unit, parsedStacks(c.Unit, files))
+		if err != nil {
+			return err
+		}
+		if len(more) == 0 {
+			more = t.Gitea.placeProblems(ctx, c.Unit, parsedStacks(c.Unit, files), own)
+		}
+		if len(more) > 0 {
+			problems = append(problems, more...)
+			paths = append(paths, stackPaths...)
+		}
+	}
+	if len(problems) == 0 {
 		return nil
 	}
-	slices.Sort(paths)
-	problems, err := t.bindingProblems(ctx, configFiles{g: t.Gitea, ns: c.Unit, ref: branch}, paths)
-	if err != nil || len(problems) == 0 {
-		return err
-	}
 	what := fmt.Sprintf("%s would be refused: %s", strings.Join(paths, " and "), strings.Join(problems, "; "))
-	const hint = "put a task or any text with a colon in double quotes"
+	hint := "put a task or any text with a colon in double quotes"
+	if len(stackPaths) > 0 && slices.Contains(paths, stackPaths[0]) {
+		hint = "tell the person why in plain words, offer them the ways out (suggest them as next steps), and propose the one they choose"
+	}
 	if !fresh {
 		return fmt.Errorf("%w: change %s/%s#%d holds the patch now, but %s. Fix it with another patch on branch %s; %s", ErrInvalid, c.Unit, c.Repo, c.Number, what, branch, hint)
 	}
-	err = fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
+	err := fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
 	repo := fmt.Sprintf("/repos/%s/%s", c.Unit, c.Repo)
 	if _, cerr := t.Gitea.do(ctx, as, http.MethodPatch, fmt.Sprintf("%s/pulls/%d", repo, c.Number), map[string]string{"state": "closed"}, nil); cerr != nil {
 		return fmt.Errorf("%w (change %s/%s#%d holds it; closing it failed: %v)", err, c.Unit, c.Repo, c.Number, cerr)
@@ -579,4 +611,88 @@ func (g *Gitea) Publishes(ctx context.Context, org string) ([]agents.Publish, er
 	}
 	ps, _ := agents.ParsePublishes([]byte(data))
 	return ps, nil
+}
+
+// FailedCheck is a check that fails on an open pull request.
+type FailedCheck struct {
+	Number             int
+	SHA, Title, URL    string
+	Author, Check, Why string
+}
+
+// FailedChecks are the open pull requests of org/repo whose head commit
+// has the commit status check failing, as the admin.
+func (g *Gitea) FailedChecks(ctx context.Context, org, repo, check string) ([]FailedCheck, error) {
+	if err := validOrg(org); err != nil {
+		return nil, err
+	}
+	if err := validRepo(repo); err != nil {
+		return nil, err
+	}
+	var prs []struct {
+		Number  int    `json:"number"`
+		Title   string `json:"title"`
+		HTMLURL string `json:"html_url"`
+		User    struct {
+			Login string `json:"login"`
+		} `json:"user"`
+		Head struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+	}
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", org, repo), nil, &prs); err != nil {
+		return nil, err
+	}
+	var out []FailedCheck
+	for _, pr := range prs {
+		var st struct {
+			Statuses []struct {
+				Context     string `json:"context"`
+				Status      string `json:"status"`
+				Description string `json:"description"`
+			} `json:"statuses"`
+		}
+		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", org, repo, pr.Head.SHA), nil, &st); err != nil {
+			return nil, err
+		}
+		for _, s := range st.Statuses {
+			if s.Context == check && (s.Status == "failure" || s.Status == "error") {
+				f := FailedCheck{Number: pr.Number, SHA: pr.Head.SHA, Title: pr.Title, URL: pr.HTMLURL,
+					Author: pr.User.Login, Check: check, Why: s.Description}
+				if check == ApprovalContext {
+					// The status is cut short; its comment has it whole.
+					if full, err := g.failureComment(ctx, org, repo, pr.Number, pr.Head.SHA); err == nil && full != "" {
+						f.Why = full
+					}
+				}
+				out = append(out, f)
+				break
+			}
+		}
+	}
+	return out, nil
+}
+
+// failureComment is what the approval check refused at sha, as its comment
+// on the pull request lists it; "" without one.
+func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int, sha string) (string, error) {
+	var comments []struct {
+		Body string `json:"body"`
+	}
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", org, repo, number), nil, &comments); err != nil {
+		return "", err
+	}
+	mark := fmt.Sprintf(failureMark, sha)
+	for _, c := range comments {
+		if strings.Contains(c.Body, mark) {
+			var lines []string
+			for _, l := range strings.Split(c.Body, "\n") {
+				if p, ok := strings.CutPrefix(l, "- "); ok {
+					lines = append(lines, p)
+				}
+			}
+			return strings.Join(lines, "; "), nil
+		}
+	}
+	return "", nil
 }

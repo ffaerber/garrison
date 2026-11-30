@@ -39,8 +39,8 @@ check "animalfacts has its config"         until_true 120 af_config
 python3 -c '
 import re,sys
 print(re.search(r"## Media\n.*?```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' templates/unit-config/README.md > "$tmp/af-files.yaml"
-check "alice adds the file browser of its README" set_stack animalfacts animalfacts-filebrowser "$tmp/af-files.yaml"
-af_files_up() { garrison applied | grep -q "^app animalfacts/animalfacts-filebrowser@main animalfacts-filebrowser "; }
+check "alice adds the file browser of its README" set_stack animalfacts filebrowser "$tmp/af-files.yaml"
+af_files_up() { garrison applied | grep -q "^app animalfacts/filebrowser@main filebrowser.animalfacts "; }
 check "the deployer deploys it"            until_true 600 af_files_up
 check "which makes the media library"      zfs list "$lib_ds"
 mkdir -p "$lib" && mount -t zfs "$lib_ds" "$lib"
@@ -289,7 +289,7 @@ for f in json.load(sys.stdin):
   done
   return 1
 }
-answer=$(ASK_WAIT=660 ask_agent animalfacts alice "Make a public website for our channel Animal Facts that lists all our shorts with what is said in them, for everyone without a sign-in. Call it animalfacts-site. Do not ask back." operator)
+answer=$(ASK_WAIT=660 ask_agent animalfacts alice "Make a public website for our channel Animal Facts that lists all our shorts with what is said in them, for everyone without a sign-in. Call it site. Do not ask back." operator)
 echo "$answer" >> "$answers"
 if ! until_true 120 site_pr >/dev/null; then
   printf 'retry the operator proposed no site; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -320,7 +320,7 @@ check "alice merges it"                    site_merged
 site_up() { garrison applied | grep -q "^app animalfacts/$site@main "; }
 check "it is built and deployed"           until_true 1200 site_up
 # Everyone, without a sign-in: no cookies.
-site_page() { req "$site" "https://$site.$DOMAIN/" > "$tmp/site.html" && grep -q "<article" "$tmp/site.html"; }
+site_page() { req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" > "$tmp/site.html" && grep -q "<article" "$tmp/site.html"; }
 check "it opens without a sign-in"         until_true 120 site_page
 check "it lists the five shorts"           test "$(grep -c '<article' "$tmp/site.html")" -ge 5
 site_texts() {
@@ -336,9 +336,9 @@ PY
 }
 check "with what is said in each"          site_texts
 video=$(grep -o 'src="/video/[^"]*"' "$tmp/site.html" | head -n1 | sed 's/src="//; s/"$//')
-check "a short plays, and seeks"           test "$(req "$site" -o /dev/null -w '%{http_code}' -r 0-1023 "https://$site.$DOMAIN$video")" = 206
-check "but no clip of the library, only shorts" test "$(req "$site" -o /dev/null -w '%{http_code}' "https://$site.$DOMAIN/video/shorts/$(basename "$(ls "$lib"/shorts/*.mp4 | head -n1)")")" = 404
-req "$site" "https://$site.$DOMAIN/" > /home/ubuntu/animalfacts-site.html 2>/dev/null || true
+check "a short plays, and seeks"           test "$(req "$site.animalfacts" -o /dev/null -w '%{http_code}' -r 0-1023 "https://$site.animalfacts.$DOMAIN$video")" = 206
+check "but no clip of the library, only shorts" test "$(req "$site.animalfacts" -o /dev/null -w '%{http_code}' "https://$site.animalfacts.$DOMAIN/video/shorts/$(basename "$(ls "$lib"/shorts/*.mp4 | head -n1)")")" = 404
+req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" > /home/ubuntu/animalfacts-site.html 2>/dev/null || true
 
 echo "# storyboards: stories written by agents, reviewed by alice, made into shorts by themselves"
 sb=$api/repos/animalfacts/storyboards
@@ -413,24 +413,24 @@ sb_first=$(ls "$tmp/sb" | sort | head -n1); sb_first=${sb_first%.md}
 check "alice reviews and merges them"      test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sb/pulls/$sb_n/merge")" = 200
 sb_short() { [ -s "$lib/shorts/shorts/$sb_first.mp4" ] && grep -q "storyboards/stories/$sb_first.md" "$lib/shorts/shorts/$sb_first.mp4.json"; }
 check "the routine has @designer make the first story's short" until_true 1900 sb_short
-sb_on_site() { req "$site" "https://$site.$DOMAIN/" | grep -q "/video/shorts/$sb_first.mp4"; }
+sb_on_site() { req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" | grep -q "/video/shorts/$sb_first.mp4"; }
 check "and the website shows it by itself" until_true 120 sb_on_site
 for f in "$tmp/sb"/*.md; do cp "$f" "$lib/shorts/story-${f##*/}" 2>/dev/null || true; done
 
 echo "# the links it gives are real"
 af_links() {
-  python3 - "$answers" "$DOMAIN" "$site" <<'PY'
+  python3 - "$answers" "$DOMAIN" "${site:+$site.animalfacts}" <<'PY'
 import re, sys
 text, domain = open(sys.argv[1]).read(), sys.argv[2]
 hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+)", text)}
-known = {domain, "git." + domain, "chat." + domain, "animalfacts-filebrowser." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
+known = {domain, "git." + domain, "chat." + domain, "filebrowser.animalfacts." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
 bad = hosts - known
 if bad: print("      made up:", sorted(bad))
 sys.exit(1 if bad else 0)
 PY
 }
 check "no made-up address"                 af_links
-check "it links the file browser"          grep -q "https://animalfacts-filebrowser.$DOMAIN" "$answers"
+check "it links the file browser"          grep -q "https://filebrowser.animalfacts.$DOMAIN" "$answers"
 check "alice signs in to her dashboard"    until_true 60 home_login alice
 check "the feed has what it made, for animalfacts' people" in_feed alice ns=animalfacts "e['kind'] == 'media' and e['agent'] == 'animalfacts/designer'"
 

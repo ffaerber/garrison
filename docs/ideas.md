@@ -50,6 +50,8 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 
 ## Repos kept in step with GitHub
 
+**Built, push mirrors:** `mirrors.yaml` (`repo`, `to`, `token`: a secret of the unit, `username`, `every`); the deployer makes each push mirror in Gitea with the token, which Gitea keeps, and removes those taken out; the approval check reads the file; the feed records each mirror and an error Gitea reports (tested in `nodes`, without reaching GitHub). Not yet: the import (`from`), unit.md and the Units page listing them, the alert after a day without a sync.
+
 **Problem:** some of a unit's code lives on GitHub, where it is public, where others know it, or where GitHub Actions build it. Garrison deploys only from its own Gitea, so such a repo has to be copied over by hand, and the two drift apart.
 
 **Idea:** Gitea is the master; GitHub gets a copy after every push. Declared in the unit's config, like everything else:
@@ -74,3 +76,17 @@ mirrors:
 - Two-way sync was considered: both sides take commits, so they conflict and one side's work gets overwritten. Not worth it.
 
 **Maybe:** a pull mirror instead, for a repo whose master stays on GitHub (Garrison only follows it and deploys it); then nobody changes it in Garrison, and agents propose their changes as pull requests on GitHub.
+
+## Keys as placeholders, internet by endpoint and method
+
+From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form: API keys (`apikey-<name>`, `apikeys.yaml`, [agents.md](agents.md), Sandbox), with methods and paths per key; an agent calls `http://<name>.key.garrison/…` instead of the service, so the proxy needs to see into no TLS. Still ideas: rules per path and method for plain `internet`, and the warning on wider rules.
+
+**Problem:** an agent that calls an outside service with a key (a GitHub token for mirrors, a weather API) would hold it in its sandbox, where a page that tricks it can make it send the key anywhere it may reach. And `internet` opens whole domains: an agent that may read GitHub may also push to it.
+
+**Idea:**
+1. **Placeholders.** A unit's secret given to an agent for a service (`keys: { github: github-todo }` in a grant) reaches the sandbox only as a placeholder, `GARRISON_KEY_GITHUB`. The agent service's proxy, which already sees every request, swaps it for the real key only in requests to that service's hosts, and only in the header the service expects. The real key never enters the sandbox, so it cannot leak from it.
+2. **Rules per endpoint.** `internet` entries can name a path and methods: `{ host: api.github.com, path: /repos/<owner>/todo-app/**, methods: [GET] }`. HTTPS needs the proxy to see inside the request: it terminates TLS for such hosts with the installation's own CA, which only sandboxes trust.
+3. **A warning on wider rules.** The approval check of `garrison/config` lists, in plain words, what a change lets an agent reach that it could not before, and flags addresses that are never right (cloud metadata, the home network), so a root admin sees the risk before approving.
+
+**To watch:** terminating TLS means the proxy sees the content of those requests: only for hosts named with paths or methods, logged as now, never for the rest.
+

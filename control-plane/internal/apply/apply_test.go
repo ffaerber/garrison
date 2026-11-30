@@ -111,7 +111,7 @@ func TestStack(t *testing.T) {
 		"zfs rename garrison/ns/media/shares/media-library garrison/ns/media/shares/media.shares.media-library",
 		"zfs set mountpoint=legacy garrison/ns/media/shares/media.shares.media-library",
 		"kubectl create --filename -",
-		"kubectl apply --namespace app-dev-jellyfin --filename - --prune --selector garrison.io/stack=dev-jellyfin",
+		"kubectl apply --namespace app-media-dev-jellyfin --filename - --prune --selector garrison.io/stack=dev-jellyfin.media",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing command %q in:\n%s", want, got)
@@ -131,22 +131,22 @@ func TestStack(t *testing.T) {
 			pv = append(pv, f.stdins[i])
 		}
 	}
-	if len(zv) != 2 || !strings.Contains(zv[0], `"name":"dev-jellyfin.jellyfin-config"`) || !strings.Contains(zv[0], `"ownerNodeID":"node-2"`) ||
+	if len(zv) != 2 || !strings.Contains(zv[0], `"name":"dev-jellyfin.media.jellyfin-config"`) || !strings.Contains(zv[0], `"ownerNodeID":"node-2"`) ||
 		!strings.Contains(zv[0], `"poolName":"garrison/ns/media/stacks/dev-jellyfin"`) || !strings.Contains(zv[0], `"capacity":"5368709120"`) {
 		t.Errorf("ZFSVolumes: %v", zv)
 	}
 	if !strings.Contains(zv[1], `"name":"media.shares.media-library"`) || !strings.Contains(zv[1], `"shared":"yes"`) {
 		t.Errorf("the share's ZFSVolume: %s", zv[1])
 	}
-	if len(pv) != 2 || !strings.Contains(pv[0], `"claimRef":{"name":"data-jellyfin-config","namespace":"app-dev-jellyfin"}`) ||
-		!strings.Contains(pv[0], `"values":["node-2"]`) || !strings.Contains(pv[1], `"name":"media.shares.media-library.app-dev-jellyfin"`) {
+	if len(pv) != 2 || !strings.Contains(pv[0], `"claimRef":{"name":"data-jellyfin-config","namespace":"app-media-dev-jellyfin"}`) ||
+		!strings.Contains(pv[0], `"values":["node-2"]`) || !strings.Contains(pv[1], `"name":"media.shares.media-library.app-media-dev-jellyfin"`) {
 		t.Errorf("PersistentVolumes: %v", pv)
 	}
-	deploy := strings.Index(got, "kubectl apply --namespace app-dev-jellyfin")
+	deploy := strings.Index(got, "kubectl apply --namespace app-media-dev-jellyfin")
 	if deploy < strings.LastIndex(got, "zfs ") || deploy < strings.LastIndex(got, "kubectl create") {
 		t.Errorf("the stack must be applied after the volumes and secrets:\n%s", got)
 	}
-	if ns := f.ofKind("Namespace"); !strings.Contains(ns, `"name":"app-dev-jellyfin"`) || f.index("Namespace") > f.index("Secret") {
+	if ns := f.ofKind("Namespace"); !strings.Contains(ns, `"name":"app-media-dev-jellyfin"`) || f.index("Namespace") > f.index("Secret") {
 		t.Errorf("the namespace is not made before the secrets: %s", ns)
 	}
 	if pull, _ := f.stdin["kubectl apply --filename -"]; !strings.Contains(got, "kubectl get secret registry-pull --namespace garrison") || pull == "" {
@@ -158,7 +158,7 @@ func TestStack(t *testing.T) {
 			created = f.stdins[i]
 		}
 	}
-	if !strings.Contains(created, `"name":"jellyfin-api-key","namespace":"app-dev-jellyfin"`) {
+	if !strings.Contains(created, `"name":"jellyfin-api-key","namespace":"app-media-dev-jellyfin"`) {
 		t.Errorf("generated secret: %s", created)
 	}
 	for _, c := range f.calls {
@@ -176,15 +176,15 @@ func TestStack(t *testing.T) {
 func TestAVolumeChangesItsSize(t *testing.T) {
 	s := jellyfin(t)
 	f := &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{},
-		volumes:  `{"metadata":{"name":"dev-jellyfin.jellyfin-config"},"spec":{"ownerNodeID":"main"}},{"metadata":{"name":"media.shares.media-library"},"spec":{"ownerNodeID":"main"}}`,
-		capacity: map[string]string{"dev-jellyfin.jellyfin-config": "1073741824", "media.shares.media-library": "1099511627776"}}
+		volumes:  `{"metadata":{"name":"dev-jellyfin.media.jellyfin-config"},"spec":{"ownerNodeID":"main"}},{"metadata":{"name":"media.shares.media-library"},"spec":{"ownerNodeID":"main"}}`,
+		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "1073741824", "media.shares.media-library": "1099511627776"}}
 	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "dev", Domain: "example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(f.calls, "\n")
 	for _, want := range []string{
-		"zfs set quota=5G garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.jellyfin-config",
-		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.jellyfin-config --namespace garrison --type merge --patch {"spec":{"capacity":"5368709120"}}`,
+		"zfs set quota=5G garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config",
+		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.media.jellyfin-config --namespace garrison --type merge --patch {"spec":{"capacity":"5368709120"}}`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -248,7 +248,7 @@ func TestAStoredSecretGoesBackToAGeneratedOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(f.calls, "\n")
-	if !strings.Contains(got, "kubectl delete secret jellyfin-api-key --namespace app-jellyfin") || !strings.Contains(got, "kubectl create --filename -") {
+	if !strings.Contains(got, "kubectl delete secret jellyfin-api-key --namespace app-media-jellyfin") || !strings.Contains(got, "kubectl create --filename -") {
 		t.Errorf("the stored secret was not replaced:\n%s", got)
 	}
 }

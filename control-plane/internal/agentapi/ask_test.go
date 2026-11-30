@@ -1099,3 +1099,109 @@ func TestOnReleaseOfAnotherUnit(t *testing.T) {
 		t.Fatalf("a new release: %+v", posts)
 	}
 }
+
+func TestOnCheckRunsOnceANewFailure(t *testing.T) {
+	s, _, _ := setup(t)
+	var mu sync.Mutex
+	state := map[string]string{"aaa": "success", "bbb": "failure"} // commit -> approval check
+	prs := `[{"number":4,"title":"Media for todo","html_url":"https://git.example.com/todo/config/pulls/4","user":{"login":"alice"},"head":{"sha":"aaa"}},` +
+		`{"number":5,"title":"Old","html_url":"https://git.example.com/todo/config/pulls/5","user":{"login":"bob"},"head":{"sha":"bbb"}}]`
+	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch p := r.URL.Path; {
+		case p == "/api/v1/repos/todo/config/raw/members.yaml":
+			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
+		case p == "/api/v1/repos/todo/config/pulls":
+			io.WriteString(w, prs)
+		case strings.HasPrefix(p, "/api/v1/repos/todo/config/commits/"):
+			sha := strings.Split(p, "/")[7]
+			io.WriteString(w, `{"statuses":[{"context":"garrison/approval","status":"`+state[sha]+`","description":"stacks: todo would mount data of more than one machine"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gitea.Close()
+	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	s.Agents = fakeAgents{{Unit: "todo", Name: "operator", Prompt: "Op.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
+		{Name: "fix-checks", OnCheck: &agents.Check{Repo: "config"}, Owner: "alice", Task: "Explain the refusal and offer the ways out."},
+	}}}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	poster := &fakePoster{}
+	s.Poster = poster
+	r := &Routines{Server: s, Gitea: g, Now: time.Now}
+	settle := func() []gateway.Post {
+		time.Sleep(300 * time.Millisecond)
+		return poster.all()
+	}
+	r.Check(context.Background()) // first look: #5 fails already, remembered
+	r.Check(context.Background())
+	if got := settle(); len(got) != 0 {
+		t.Fatalf("ran on a failure it found at its first look: %+v", got)
+	}
+	mu.Lock()
+	state["aaa"] = "failure"
+	mu.Unlock()
+	r.Check(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for len(poster.all()) < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	posts := poster.all()
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "the check garrison/approval fails on https://git.example.com/todo/config/pulls/4") ||
+		strings.Contains(posts[0].Text, "pulls/5") {
+		t.Fatalf("a new failure: %+v", posts)
+	}
+	time.Sleep(300 * time.Millisecond)
+	r.Check(context.Background()) // the same failure: nothing new
+	if got := settle(); len(got) != 1 {
+		t.Fatalf("ran twice on one failure: %+v", got)
+	}
+}
+
+func TestOnEventRunsOnceANewEvent(t *testing.T) {
+	s, _, _ := setup(t)
+	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/repos/todo/config/raw/members.yaml" {
+			io.WriteString(w, "admins: [alice]\n")
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer gitea.Close()
+	feed := &events.Memory{}
+	ctx := context.Background()
+	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Title: "deploy todo/web: old"})
+	s.Agents = fakeAgents{{Unit: "todo", Name: "operator", Prompt: "Op.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
+		{Name: "failed-deploys", OnEvent: &agents.EventMatch{Kind: "deploy"}, Owner: "alice", Task: "Find out why it failed."},
+	}}}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	poster := &fakePoster{}
+	s.Poster = poster
+	r := &Routines{Server: s, Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Feed: feed, Now: time.Now}
+	r.Check(ctx) // first look: the old failure is remembered
+	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Title: "deployed todo/web"})
+	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "shop", Title: "deploy shop/web: no"})
+	r.Check(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if got := poster.all(); len(got) != 0 {
+		t.Fatalf("ran on an old failure, a success or another unit's: %+v", got)
+	}
+	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Title: "deploy todo/web: no image"})
+	r.Check(ctx)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(poster.all()) < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if posts := poster.all(); len(posts) != 1 || !strings.Contains(posts[0].Text, "deploy todo/web: no image") {
+		t.Fatalf("a new failure: %+v", posts)
+	}
+	time.Sleep(300 * time.Millisecond)
+	r.Check(ctx)
+	time.Sleep(300 * time.Millisecond)
+	if got := poster.all(); len(got) != 1 {
+		t.Fatalf("ran twice on one event: %+v", got)
+	}
+}

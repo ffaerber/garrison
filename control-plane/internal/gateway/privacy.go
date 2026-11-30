@@ -11,14 +11,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
 )
 
@@ -166,6 +169,11 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 			continue
 		}
 		parsed[name] = s
+		more, err := g.shareProblems(ctx, path, s)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, more...)
 		if s.Source != "" {
 			status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s", ns, s.Source), nil, nil)
 			if status == http.StatusNotFound {
@@ -175,14 +183,55 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 			}
 		}
 	}
-	out = append(out, g.placeProblems(ctx, ns, parsed)...)
-	more, err := restoreProblems(ctx, f, parsed)
+	own, more, err := migrationProblems(ctx, f, ns, parsed)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, more...)
+	out = append(out, g.placeProblems(ctx, ns, parsed, own)...)
+	more, err = restoreProblems(ctx, f, parsed)
 	if err != nil {
 		return nil, err
 	}
 	out = append(out, more...)
 	more, err = moveProblems(ctx, f, parsed)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, more...)
+	more, err = g.mirrorProblems(ctx, f, ns)
 	return append(out, more...), err
+}
+
+// mirrorProblems checks mirrors.yaml of a unit's config as f has it: valid,
+// each repo one of the unit's, each token one of its secrets.
+func (g *Gitea) mirrorProblems(ctx context.Context, f configFiles, ns string) ([]string, error) {
+	data, err := f.Read(ctx, stack.MirrorsFile)
+	if errors.Is(err, agents.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m, err := stack.ParseMirrors([]byte(data))
+	if err != nil {
+		return []string{stack.MirrorsFile + ": " + err.Error()}, nil
+	}
+	var out []string
+	for i, mr := range m.Mirrors {
+		status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s", ns, mr.Repo), nil, nil)
+		if status == http.StatusNotFound {
+			out = append(out, fmt.Sprintf("%s: mirrors[%d]: there is no repo %s/%s", stack.MirrorsFile, i, ns, mr.Repo))
+		} else if err != nil {
+			return nil, err
+		}
+		if _, err := f.Read(ctx, secrets.Dir+"/"+mr.Token+".yaml"); errors.Is(err, agents.ErrNotExist) {
+			out = append(out, fmt.Sprintf("%s: mirrors[%d]: %s has no secret %s: an admin sets it on the dashboard's Secrets page first", stack.MirrorsFile, i, ns, mr.Token))
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
 }
 
 // placeProblems are the stacks changed from main whose environments the
@@ -190,7 +239,10 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 // share elsewhere). Other errors (the cluster not answering) leave it to the
 // deployer, as do stacks unchanged, so that one in trouble does not hold up
 // every other change.
-func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]*stack.Stack) []string {
+//
+// own names, for "<stack>/<env>", the machine its own data will be on
+// when it is deployed: a migration moves it there first.
+func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]*stack.Stack, own map[string]string) []string {
 	if g.Place == nil {
 		return nil
 	}
@@ -205,12 +257,153 @@ func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]
 		}
 		for _, env := range sortedKeys(s.Environments) {
 			var refused *apply.ErrMachines
-			if err := g.Place(ctx, s, env); errors.As(err, &refused) {
+			if err := g.Place(ctx, s, env, own[name+"/"+env]); errors.As(err, &refused) {
 				out = append(out, stack.Dir+"/"+name+".yaml: "+err.Error())
 			}
 		}
 	}
 	return out
+}
+
+// shareProblems are the other units' shares s mounts that they do not
+// publish to its unit, or publish read-only while s would write
+// (docs/storage.md, Shares between units).
+func (g *Gitea) shareProblems(ctx context.Context, path string, s *stack.Stack) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, svc := range s.ServiceNames() {
+		for _, vn := range slices.Sorted(maps.Keys(s.Services[svc].Volumes)) {
+			v := s.Services[svc].Volumes[vn]
+			owner, share := v.ShareOf(s.Unit)
+			if v.Share == "" || owner == s.Unit || seen[v.Share+fmt.Sprint(v.Readonly)] {
+				continue
+			}
+			seen[v.Share+fmt.Sprint(v.Readonly)] = true
+			ps, err := g.Publishes(ctx, owner)
+			if err != nil && !errors.Is(err, agents.ErrNotExist) {
+				return nil, err
+			}
+			ok, write := agents.PublishesShare(ps, share, s.Unit)
+			switch {
+			case !ok:
+				out = append(out, fmt.Sprintf("%s: mounts %s, which %s does not publish to %s: its admins add it to publishes.yaml in %s/config (share: %s, to: [%s])", path, v.Share, owner, s.Unit, owner, share, s.Unit))
+			case !write && !v.Readonly:
+				out = append(out, fmt.Sprintf("%s: mounts %s to write, which %s publishes read-only: set readonly: true", path, v.Share, owner))
+			}
+		}
+	}
+	return out, nil
+}
+
+// parsedStacks are the valid stacks among files of a unit's config, by
+// name; the others' problems are checked elsewhere.
+func parsedStacks(ns string, files map[string]string) map[string]*stack.Stack {
+	out := map[string]*stack.Stack{}
+	for path, content := range files {
+		name, ok := strings.CutPrefix(path, stack.Dir+"/")
+		if !ok {
+			continue
+		}
+		if name, ok = strings.CutSuffix(name, ".yaml"); !ok || strings.Contains(name, "/") {
+			continue
+		}
+		if s, err := stack.ParseIn([]byte(content), ns, name); err == nil {
+			out[name] = s
+		}
+	}
+	return out
+}
+
+// checkPlace refuses stacks of a unit's config, as files would have
+// them, that the deployer would not place: their data on more than one
+// machine. The agent hears it with the ways out before any pull request is
+// opened, and asks the person which they want.
+func (t *Tools) checkPlace(ctx context.Context, ns, repo string, files map[string]string) error {
+	if repo != ConfigRepo || ns == PlatformUnit {
+		return nil
+	}
+	main := overlay{Files: configFiles{g: t.Gitea, ns: ns, ref: "main"}, files: files}
+	own, problems, err := migrationProblems(ctx, main, ns, parsedStacks(ns, files))
+	if err != nil {
+		return err
+	}
+	if len(problems) == 0 {
+		problems = t.Gitea.placeProblems(ctx, ns, parsedStacks(ns, files), own)
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: the deployer would refuse it, so nothing was proposed: %s. "+
+		"Tell the person why in plain words, offer them the ways out (suggest them as next steps), and propose the one they choose, not this; a stack and the migration it needs go together in one propose_patch",
+		ErrInvalid, strings.Join(problems, "; "))
+}
+
+// migrationProblems checks the migrations of a unit's config as f has
+// them, migrations/<name>.yaml: each valid, its steps naming stacks and
+// environments there. own is, for each environment a migration applies,
+// the machine the moves before it take its data to.
+func migrationProblems(ctx context.Context, f agents.Files, ns string, stacks map[string]*stack.Stack) (own map[string]string, out []string, err error) {
+	own = map[string]string{}
+	entries, err := f.List(ctx, stack.MigrationDir)
+	if errors.Is(err, agents.ErrNotExist) {
+		return own, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, e := range entries {
+		path := stack.MigrationDir + "/" + e.Name
+		if e.Type != "file" || !strings.HasSuffix(e.Name, ".yaml") {
+			out = append(out, path+": "+stack.MigrationDir+"/ holds only <name>.yaml files")
+			continue
+		}
+		data, err := f.Read(ctx, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		m, err := stack.ParseMigration([]byte(data))
+		if err != nil {
+			out = append(out, path+": "+err.Error())
+			continue
+		}
+		for i, st := range m.Steps {
+			name, env := "", ""
+			if st.Move != nil {
+				name, env = st.Move.Stack, st.Move.Environment
+			} else {
+				name, env = st.Apply.Stack, st.Apply.Environment
+			}
+			s, ok := stacks[name]
+			if !ok {
+				// Not among those given: as f has it.
+				if data, err := f.Read(ctx, stack.Dir+"/"+name+".yaml"); err == nil {
+					if parsed, err := stack.ParseIn([]byte(data), ns, name); err == nil {
+						s, ok = parsed, true
+					}
+				}
+			}
+			switch {
+			case !ok:
+				out = append(out, fmt.Sprintf("%s: step %d: there is no stack %s", path, i+1, name))
+				continue
+			case !hasEnv(s, env):
+				out = append(out, fmt.Sprintf("%s: step %d: %s has no environment %s", path, i+1, name, env))
+				continue
+			}
+			if st.Apply != nil {
+				if to := m.MovedTo(i, name, env); to != "" {
+					own[name+"/"+env] = to
+				}
+			}
+		}
+	}
+	return own, out, nil
+}
+
+// hasEnv tells whether s has the environment env.
+func hasEnv(s *stack.Stack, env string) bool {
+	_, ok := s.Environments[env]
+	return ok
 }
 
 // moveProblems checks the move requests, moves/<name>.yaml: each names a

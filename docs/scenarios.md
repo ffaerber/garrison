@@ -21,7 +21,47 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `journey` | 10 |
 | `ui` | In the browser |
 | `nodes` | More machines (no agents) |
+| `agents` | The unit agents in garrison's channel (from the fixture `models`) |
 | `newsroom` | A news page agents keep current |
+
+## Coverage: which scenario tests which feature
+
+Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 minutes) and **full** (`--full`, every scenario). `make check` runs what needs no VM.
+
+| Feature (`docs/status.md`) | Scenario | Tier |
+| --- | --- | --- |
+| Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | quick |
+| Sign-in, roles in Gitea, Grafana, Open WebUI | `login` | quick |
+| System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
+| Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
+| Units, members, repos, `main` alone and with others, agents' files, apps with data, the unit removed and made again | `crud` | quick |
+| An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts | `deploy` | quick |
+| The agents in the chat, with each person's rights, an LLM provider through the chat, the scout's browser | `agents` | full |
+| Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |
+| Changes through agents, Git, dev, previews, packages | `change` | full |
+| Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | full |
+| Routines on push, asking their person, on another unit's release | `routines` | full |
+| The commander, handing over, next steps as buttons | `commander` | full |
+| The operator: why an app fails (`on_alert`), a new app from nothing, a restore | `operator` | full |
+| Leaving, the desk, private repos and agents, read-only agents | `leaving` | full |
+| An app from nothing to main, through the operator | `journey` | full |
+| Joining and leaving in the browser, invites | `people`, `invites` | full |
+| Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
+| A chain keeping a news page current | `newsroom` | full |
+| Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
+| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
+
+**Not tested end to end** (each with the reason, or a Go test only):
+
+| Feature | Why, and what tests it |
+| --- | --- |
+| Routines `on_check`, `on_event` | Go tests (`agentapi`); no scenario starts one yet |
+| An agent calling a service with an API key | Go test of the proxy; `platform` checks only that the key reaches the agent service |
+| Mirrors pushing, off-site with credentials | no target in the VMs that takes a push or needs a login: `nodes` checks the mirror is set up, and off-site to a restic server without one |
+| Running the installer again, upgrading an install from before the CA | not yet |
+| The main machine rebooting, a machine leaving | `nodes` reboots the second machine only |
+| GPUs, Let's Encrypt | the VMs have no GPU and no public address |
+| The manual demo `newsdemo` | by hand only (`test/e2e/manual/`): its results depend on the day's news |
 
 ## 1. Alice adds carol as admin and bob as member
 
@@ -324,8 +364,12 @@ Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, wi
 3. **Snapshots and a restore there:** alice changes its setting; the deployer snapshots the data on the second machine first, lists the snapshot for `list_snapshots`, and deploys it again there. Alice overwrites her page by mistake and asks for a restore of that snapshot; the deployer copies it back on the second machine and her page is back.
 4. **It restarts:** the second machine reboots; it comes back, and so does the app, with its data, on the same machine.
 5. **It moves, and back:** alice asks in `todo/config` to move `notes` to the main machine (`moves/notes.yaml`, `to:` its name), and a root admin approves. The deployer stops it, sends its datasets there with their snapshots, points its volumes there and starts it: it runs on the main machine, its dataset (quota, snapshots) is in the main machine's pool, her page came along, the old copy stays on the second machine renamed (`.moved-<time>`), and the feed says it moved. She writes a new page, moves it back the same way, and the new page is there on the second machine.
-6. **Data on two machines is refused:** alice adds `todo-filebrowser`, the unit's file browser from its README, named `<unit>-filebrowser`: it answers at its own address, and its database (`todo-filebrowser.database`) and todo's media library are on the second machine, which has the most room. She proposes that todo's database, on the main machine, mount the media library: the pull request's approval check fails, naming both machines, before anyone merges it. Not even a root admin can merge it past the check (Gitea's branch rule blocks admins' overrides). Should such a stack reach `main` anyway, the deployer's own code refuses it (`garrison apply` on the host), before it changes anything, and todo runs on, on the main machine, without the library, with alice's todos. She closes the pull request, and the deployer refuses nothing any more.
-7. **The todo app moves, with its Postgres database:** todo runs on the main machine since `deploy`. Alice adds a todo and asks to move todo to the second machine: its database runs there, its dataset left the main machine's pool, every todo came along (the one added just before too), a new one is kept, and Postgres started from the copy without complaint.
+6. **Data on two machines is refused:** alice adds the unit's file browser from its README, `stacks/filebrowser.yaml`: it answers at `filebrowser.todo.<domain>`, and its database (`filebrowser.todo.database`) and todo's media library are on the second machine, which has the most room. She proposes that todo's database, on the main machine, mount the media library: the pull request's approval check fails, naming both machines, before anyone merges it, and comments in the pull request what it refuses in full, with the way out: todo to the second machine first. Not even a root admin can merge it past the check (Gitea's branch rule blocks admins' overrides). Should such a stack reach `main` anyway, the deployer's own code refuses it (`garrison apply` on the host), before it changes anything, and todo runs on, on the main machine, without the library, with alice's todos. She closes the pull request, and the deployer refuses nothing any more.
+7. **The todo app moves, with its Postgres database, by a migration:** todo runs on the main machine since `deploy`. Alice adds a todo and proposes the way out in one change: the stack that mounts the media library, and `migrations/todo-media.yaml`, whose steps move todo to the second machine, then deploy that stack. The approval check plays the move through and passes; a root admin approves, she merges, and the feed says the migration did both steps: its database runs there, with the media library, its dataset left the main machine's pool, every todo came along (the one added just before too), a new one is kept, and Postgres started from the copy without complaint.
+8. **A share for another unit:** alice makes a second unit, `cinema`, and proposes its player, which mounts `todo/media`: its check fails, as todo does not publish it to cinema. She publishes todo's media library to cinema in todo's `publishes.yaml`; the player's check passes, a root admin approves, she merges, and it runs on the library's machine, shows a film added through todo's file browser, and cannot change it. Todo takes it back, and the deployer unmounts it from the player.
+9. **Copies on the other machine:** alice, a root admin, asks in `garrison/config` for copies of each machine's data on the other (`storage/copies.yaml`), and another root admin approves. The feed says each machine's data was copied; todo's database and notes' page are in the main machine's pool as a copy, with their snapshots and never mounted, and the main machine's (todo's dev database, the platform's data) in the second's. The Storage dashboard shows them by unit.
+10. **Off-site:** alice sets the password of a restic repository (a REST server in the cluster stands in for the other place) as a secret of garrison and asks for off-site backups in `garrison/config`; another root admin approves. The feed says every machine's data is off-site, one stream per machine and dataset, and the main machine's data comes back from there with `restic dump | zfs receive`, todo's dev database in it.
+11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/app to be copied to GitHub: Gitea's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
 
 ## A news page agents keep current
 

@@ -95,7 +95,7 @@ func (c *Config) moves(ctx context.Context, ns, cfgDir string, stacks map[string
 			}
 		} else if err == nil {
 			ev.Status = events.StatusOK
-			ev.Title = fmt.Sprintf("moved %s with its data from %s to %s, down %s", app.Stack, node, m.To, time.Since(started).Round(time.Second))
+			ev.Title = fmt.Sprintf("moved %s with its data from %s to %s in %s, stopped only for the last copy", app.Stack, node, m.To, time.Since(started).Round(time.Second))
 		}
 		c.record(ctx, ev)
 	}

@@ -31,7 +31,9 @@ type Gitea struct {
 	HTTP     *http.Client
 	// Place, if set, is where the deployer would put an environment's data
 	// (apply.PlaceEnv): the approval check refuses a stack it refuses.
-	Place func(ctx context.Context, s *stack.Stack, env string) error
+	// Place checks where an environment's data would be, its own on the
+	// machine own ("": where it is now), as apply.PlaceEnvAt.
+	Place func(ctx context.Context, s *stack.Stack, env, own string) error
 
 	privacy privacy  // which repos are private, for a few seconds
 	pushes  pushLogs // who pushed to which branch, from the repos' feeds
@@ -611,7 +613,7 @@ func (g *Gitea) bare(ctx context.Context, as, org, repo string) bool {
 }
 
 // environment is a branch of a repo that an app deploys, as stacks/*.yaml
-// in the unit's config on main says: Host is its hostname's first label.
+// in the unit's config on main says: Host is its hostname below the domain, <label>.<unit>.
 type environment struct{ Stack, Repo, Branch, Host string }
 
 // environments lists the branches the unit's apps deploy from. Stacks

@@ -44,12 +44,13 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 
 ```
 make test     # go vet and go test ./..., in a golang container (GO=go for a local toolchain)
+make check    # make test, gofmt, every script parses, every step has its scenario: no VM, a minute
 make build    # bin/garrison
 make golden   # regenerate render's golden files
 ```
 
 The end-to-end tests run on throwaway Multipass VMs; see [test/README.md](test/README.md).
-- `test/vm/steps.sh` runs a tree: **fixtures** (base, install, login, agent, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once.
+- `test/vm/steps.sh` runs the quick tier (install to a deployed app, no LLM, about 35 minutes); `--full` runs every scenario. Both are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
 - Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of Gitea's and Open WebUI's pages.
 - The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (pull requests, authors, approvals, deploys), not at wording, and retry once with a plainer request.

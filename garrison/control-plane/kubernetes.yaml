@@ -78,6 +78,12 @@ spec:
             # The units' site logins (secrets login-<name>): written here for
             # the gateway's browser, which alone reads them.
             - -logins=/etc/garrison/logins
+            # The units' API keys (secrets apikey-<name>): written here for
+            # the agent service's proxy, which adds them to agents' requests.
+            - -apikeys=/etc/garrison/apikeys
+            # The installation's CA: it signs each unit's certificate, for
+            # its apps at *.<unit>.<domain>.
+            - -ca=/etc/garrison/ca
           ports: [{ containerPort: 8090 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
@@ -86,6 +92,8 @@ spec:
             - { name: sops, mountPath: /etc/garrison/sops }
             - { name: llm-keys, mountPath: /etc/garrison/llm-keys }
             - { name: logins, mountPath: /etc/garrison/logins }
+            - { name: apikeys, mountPath: /etc/garrison/apikeys }
+            - { name: ca, mountPath: /etc/garrison/ca, readOnly: true }
             # Shared with the CLI on the host: checkouts, state and lock.
             - { name: state, mountPath: /var/lib/garrison/deployer }
       volumes:
@@ -103,6 +111,8 @@ spec:
         - { name: sops, hostPath: { path: /etc/garrison/sops, type: Directory } }
         - { name: llm-keys, hostPath: { path: /etc/garrison/llm-keys, type: Directory } }
         - { name: logins, hostPath: { path: /etc/garrison/logins, type: DirectoryOrCreate } }
+        - { name: apikeys, hostPath: { path: /etc/garrison/apikeys, type: DirectoryOrCreate } }
+        - { name: ca, hostPath: { path: /etc/garrison/ca, type: DirectoryOrCreate } }
         - { name: state, hostPath: { path: /var/lib/garrison/deployer, type: DirectoryOrCreate } }
 ---
 # ---------- the gateway ----------
@@ -263,6 +273,9 @@ spec:
             - -events-db=postgres://garrison@postgres:5432/garrison
             # Alertmanager's alerts: into the feed, and they start routines.
             - -alerts-listen=:8073
+            # The units' API keys, which the deployer writes: the proxy adds
+            # them to the requests of the agents apikeys.yaml names.
+            - -apikeys=/etc/garrison/apikeys
           ports: [{ containerPort: 8070 }, { containerPort: 8071 }, { containerPort: 8072 }, { containerPort: 8073 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
@@ -270,6 +283,7 @@ spec:
             - { name: llm-api-key, mountPath: /etc/garrison/llm-api-key, readOnly: true }
             # The keys of the providers in llm/providers.yaml of garrison's config.
             - { name: llm-keys, mountPath: /etc/garrison/llm-keys, readOnly: true }
+            - { name: apikeys, mountPath: /etc/garrison/apikeys, readOnly: true }
           readinessProbe:
             httpGet: { path: /healthz, port: 8070 }
             periodSeconds: 5
@@ -289,6 +303,7 @@ spec:
         - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
         - { name: llm-api-key, hostPath: { path: /etc/garrison/llm-api-key, type: File } }
         - { name: llm-keys, hostPath: { path: /etc/garrison/llm-keys, type: Directory } }
+        - { name: apikeys, hostPath: { path: /etc/garrison/apikeys, type: DirectoryOrCreate } }
 ---
 # Keeps the sandbox image on every machine, so a chat's first message does
 # not wait minutes for it to be pulled: the image is large (Chromium,

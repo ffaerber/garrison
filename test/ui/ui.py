@@ -12,10 +12,12 @@ from zoneinfo import ZoneInfo
 from lib import (CHAT, channel_id, DOMAIN, GIT, HOME, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
                  raw, runs_of, section, until)
 
-# The app is the template todo: the repo REPO, deployed as STACK at
-# https://STACK.<domain>, as the deploy step of the VM test does it.
+# The app is the template todo: the repo REPO, deployed as the stack STACK
+# of the unit, at https://STACK.<unit>.<domain> (HOST), as the deploy step of
+# the VM test does it.
 NS = os.environ.get("UI_UNIT", "todo")
 REPO, STACK = os.environ.get("UI_REPO", "app"), os.environ.get("UI_STACK", "todo")
+HOST = f"{STACK}.{NS}"  # the app's name below the domain: <stack>.<unit>
 HEADING = "<h1>Todo</h1>"
 GREEN = "rgb(46, 125, 50)"  # #2e7d32
 GREY = "rgb(246, 247, 249)"  # #f6f7f9, the template's --bg
@@ -37,7 +39,7 @@ def retry(person, channel, agent, ask, again, found):
     return out
 
 
-section("1. people sign in through Keycloak")
+section("people sign in through Keycloak")
 check("alice signs in to Gitea", alice.sign_in_gitea)
 check("to Open WebUI, without signing in again", alice.sign_in_chat)
 check("and to the dashboard", alice.sign_in_home)
@@ -45,7 +47,7 @@ check("bob signs in to Gitea", bob.sign_in_gitea)
 check("and to Open WebUI", bob.sign_in_chat)
 check("the admin signs in to Gitea", admin.sign_in_gitea)
 
-section(f"2. alice makes the unit {NS} in Gitea's form")
+section(f"alice makes the unit {NS} in Gitea's form")
 check("she fills in New Organisation", alice.create_org, NS)
 check("within seconds it has its config, alice its first admin", until, 20,
       lambda: "alice" in (raw(NS, "config", "members.yaml") or ""))
@@ -77,7 +79,7 @@ def set_up_in_feed():
 check("alice's dashboard says it is set up", until, 20, set_up_in_feed)
 alice.snap(f"feed: {NS} is set up")
 
-section("3. alice sets a secret in the dashboard")
+section("alice sets a secret in the dashboard")
 p = alice.page
 p.goto(f"{HOME}/secrets?ns={NS}")
 check(f"the Secrets page offers {NS}", lambda: p.locator("form.setform").count() > 0)
@@ -90,7 +92,7 @@ check("the page lists its name, never its value",
 check(f"it is in {NS}'s config, encrypted", lambda: "ENC[" in (raw(NS, "config", "secrets/api-token.yaml") or ""))
 alice.snap("secrets")
 
-section(f"4. alice has the operator, in {NS}'s channel, make the todo app; alone in {NS}, she merges it")
+section(f"alice has the operator, in {NS}'s channel, make the todo app; alone in {NS}, she merges it")
 stack_pr = check("the operator makes the repo from the template and proposes the stack", retry, alice, NS, "operator",
                  f"Make the repo {REPO} in {NS} from the template todo, then propose its stack stacks/{STACK}.yaml in {NS}/config "
                  "as its README says, with the environments main and dev. You have everything you need; do not ask back.",
@@ -111,13 +113,13 @@ check("its card on the dashboard says it needs no other approval", until, 30, ca
 alice.snap("card of the stack")
 check("alice merges it with the button", alice.merge, NS, "config", stack_pr or 0)
 # Behind the sign-in: alice's browser is signed in to Keycloak, so it passes.
-check(f"https://{STACK}.{DOMAIN} shows her todo list", until, 900, alice.page_shows, STACK, HEADING, "alice", every=10)
-check("on light grey", lambda: alice.background(STACK) == GREY)
+check(f"https://{HOST}.{DOMAIN} shows her todo list", until, 900, alice.page_shows, HOST, HEADING, "alice", every=10)
+check("on light grey", lambda: alice.background(HOST) == GREY)
 alice.snap("todo on main")
 
-section("5. dev: a branch in Gitea, a colour by the operator, a merge into main")
+section("dev: a branch in Gitea, a colour by the operator, a merge into main")
 check("alice makes the branch dev in Gitea", alice.create_branch, NS, REPO, "dev")
-check(f"https://dev-{STACK}.{DOMAIN} comes up", until, 600, alice.page_shows, f"dev-{STACK}", HEADING, every=10)
+check(f"https://dev-{HOST}.{DOMAIN} comes up", until, 600, alice.page_shows, f"dev-{HOST}", HEADING, every=10)
 colour_pr = check("the operator proposes a green background for dev", retry, alice, NS, "operator",
                   f"Change the background colour of the todo list of {NS}/{REPO} to #2e7d32, on its branch dev: read page.html there and "
                   "propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.",
@@ -126,17 +128,17 @@ colour_pr = check("the operator proposes a green background for dev", retry, ali
                   lambda: newest_pr(NS, REPO, "alice", base="dev", file="page.html"))
 check("changing page.html alone", lambda: pr_files(NS, REPO, colour_pr or 0) == ["page.html"])
 check("alice merges it into dev", alice.merge, NS, REPO, colour_pr or 0)
-check(f"dev-{STACK} turns green", until, 900, lambda: alice.background(f"dev-{STACK}") == GREEN, every=10)
-check(f"{STACK}, on main, is still grey", lambda: alice.background(STACK) == GREY)
+check(f"dev-{STACK} turns green", until, 900, lambda: alice.background(f"dev-{HOST}") == GREEN, every=10)
+check(f"{STACK}, on main, is still grey", lambda: alice.background(HOST) == GREY)
 main_pr = check("alice opens a pull request from dev to main in Gitea", alice.open_pr, NS, REPO, "dev", "main", "Green background")
 check("and merges it", alice.merge, NS, REPO, main_pr or 0)
-check(f"{STACK}, on main, turns green", until, 900, lambda: alice.background(STACK) == GREEN, every=10)
+check(f"{STACK}, on main, turns green", until, 900, lambda: alice.background(HOST) == GREEN, every=10)
 alice.snap("todo is green")
 
-section("6. the operator takes a screenshot of the todo list")
+section("the operator takes a screenshot of the todo list")
 shot_pr = check("it proposes the screenshot in a pull request", retry, alice, NS, "operator",
-                f"Take a screenshot of https://{STACK}.{DOMAIN}/ and propose it as docs/{STACK}.png in the repo {NS}/{REPO}.",
-                f"Please call screenshot now: url https://{STACK}.{DOMAIN}/, unit {NS}, repo {REPO}, path docs/{STACK}.png.",
+                f"Take a screenshot of https://{HOST}.{DOMAIN}/ and propose it as docs/{STACK}.png in the repo {NS}/{REPO}.",
+                f"Please call screenshot now: url https://{HOST}.{DOMAIN}/, unit {NS}, repo {REPO}, path docs/{STACK}.png.",
                 lambda: newest_pr(NS, REPO, "alice", file=f"docs/{STACK}.png"))
 
 
@@ -152,7 +154,7 @@ check("Gitea shows the image in its files", png_shows)
 alice.snap("screenshot in Gitea")
 gitea(f"/repos/{NS}/{REPO}/pulls/{shot_pr or 0}", "PATCH", {"state": "closed"})
 
-section(f"7. bob joins {NS}; main of its app then takes only approved pull requests")
+section(f"bob joins {NS}; main of its app then takes only approved pull requests")
 member_pr = check("the operator proposes bob as a member", retry, alice, NS, "operator",
                   f"Add bob as a member of the unit {NS}; alice stays its admin. Do not ask back.",
                   f"Please propose members.yaml in {NS}/config now: admins [alice], members [bob].",
@@ -171,9 +173,9 @@ bob_pr = check("he proposes it instead", bob.open_pr, NS, REPO, "bob-heading", "
 check("his page offers him no merge yet", lambda: not bob.can_merge(NS, REPO, bob_pr or 0))
 check("alice approves it in Gitea", alice.approve, NS, REPO, bob_pr or 0)
 check("then bob merges it", bob.merge, NS, REPO, bob_pr or 0)
-check(f"{STACK} shows bob's heading", until, 900, alice.page_shows, STACK, BOBS, every=10)
+check(f"{STACK} shows bob's heading", until, 900, alice.page_shows, HOST, BOBS, every=10)
 
-section(f"8. scheduled agents: alice gives the operator two routines in {NS}, in Gitea's editor")
+section(f"scheduled agents: alice gives the operator two routines in {NS}, in Gitea's editor")
 # The operator is garrison's; the unit's routines.yaml says what it does there
 # by itself.
 now = datetime.now(ZONE)
@@ -201,7 +203,7 @@ check(f"at its time, the greeting is posted in {NS}'s channel", until, 600, chan
 alice.channel(NS)
 alice.snap("greeting in the channel")
 
-section("9. the routine asks bob; he answers from his dashboard")
+section("the routine asks bob; he answers from his dashboard")
 question = check("the other routine asks bob in the channel", until, 600, channel_has, bob, "Should done todos be cleared every Sunday", every=15)
 check("bob signs in to the dashboard", bob.sign_in_home)
 
@@ -233,14 +235,14 @@ bob.snap("the routine went on")
 # The question's link is gone; changes waiting for him may still be listed.
 check("his dashboard no longer lists it", lambda: (bob.page.goto(f"{HOME}/"), bob.page.locator("section.waiting a.answer").count() == 0)[1])
 
-section(f"10. the commander, by its name, in {NS}'s channel")
+section(f"the commander, by its name, in {NS}'s channel")
 # The same agent in every channel, @commander; here it works in the unit.
 said = check("bob types @commander, picks it and asks it", bob.ask, NS, "commander",
              f"Which agent should I ask to change the todo app of {NS}/{REPO}? Only tell me whom; do not do it yourself.")
 check("it answers, naming the coder or the operator", lambda: any(a in (said or "").lower() for a in ("coder", "operator")))
 bob.snap("asked the commander")
 
-section("11. a scheduled job of the app: a Gitea Actions workflow on a cron schedule")
+section("a scheduled job of the app: a Gitea Actions workflow on a cron schedule")
 # Its own job, in the app's repo, on the unit's runner: no agent in it.
 # Gitea starts scheduled workflows of the default branch, about every two
 # minutes at most; the runner's image is Alpine, so the steps run in sh.

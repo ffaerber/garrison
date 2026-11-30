@@ -42,7 +42,7 @@ def team_members(team: str) -> list:
     return [u["login"] for u in gitea(f"/teams/{t['id']}/members") or []] if t else []
 
 
-section("1. before: todo is alice's alone")
+section("before: todo is alice's alone")
 for p in (alice, bob, carol):
     check(f"{p.name} signs in to Open WebUI", p.sign_in_chat)
 check("alice has todo's channel in her sidebar", alice.sidebar_has, NS)
@@ -53,7 +53,7 @@ check("bob does not have it", lambda: not bob.sidebar_has(NS))
 check("nor carol", lambda: not carol.sidebar_has(NS))
 check("Open WebUI refuses bob its messages", lambda: not bob.reads(cid))
 
-section("2. alice asks the commander, vaguely, to bring them in")
+section("alice asks the commander, vaguely, to bring them in")
 before = last_pr()
 alice.channel(NS)
 asked = alice.say("commander", "Can bob and carol help out here?")
@@ -78,7 +78,7 @@ check("as todo's only person, her own change passes the check", until, 120,
 check("alice merges it in Gitea", alice.sign_in_gitea)
 check("with its button", alice.merge, NS, "config", pr)
 
-section("3. after: bob and carol see todo")
+section("after: bob and carol see todo")
 check("bob finds todo's channel in his sidebar", until, 120, bob.sidebar_has, NS, every=10)
 check("so does carol", until, 120, carol.sidebar_has, NS, every=10)
 # carol opens Gitea, as a new admin would before approving anything: her
@@ -94,7 +94,7 @@ answer = check("bob asks the operator there, which works in todo for him", bob.a
                "Which stacks does this unit have? Use your tools and list their names.") or ""
 check("its answer names todo's stack", lambda: "todo" in answer.lower())
 
-section("4. alice says, as vaguely, that bob has left")
+section("alice says, as vaguely, that bob has left")
 before = last_pr()
 alice.channel(NS)
 asked = alice.say("commander", "bob isn't on the project any more.")
@@ -118,7 +118,7 @@ check("the approval check passes", until, 120,
       lambda: gitea(f"/repos/{NS}/config/commits/{pr_head(pr)}/status").get("state") == "success", every=5)
 check("alice merges it", alice.merge, NS, "config", pr)
 
-section("5. after: bob no longer sees todo")
+section("after: bob no longer sees todo")
 check("todo's channel is gone from bob's sidebar", until, 120, lambda: not bob.sidebar_has(NS), every=10)
 check("Open WebUI refuses him its messages, even by its address", lambda: not bob.reads(cid))
 check("alice still has it", alice.sidebar_has, NS)

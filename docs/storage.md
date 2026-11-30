@@ -4,7 +4,7 @@ A proposal, not built yet. How storage works now: [kubernetes.md](kubernetes.md)
 
 ## Now
 
-- Each machine has one ZFS pool, `garrison`: on `POOL_DEVICE`, or a file on the system disk. Every dataset lives in it: each environment's volumes (`garrison/ns/<unit>/stacks/<stack>/<stack>.<volume>`, through OpenEBS ZFS LocalPV), the units' shares, the platform's data.
+- Each machine has one ZFS pool, `garrison`: on `POOL_DEVICE`, or a file on the system disk. Every dataset lives in it: each environment's volumes (`garrison/ns/<unit>/stacks/<name>/<name>.<unit>.<volume>`, through OpenEBS ZFS LocalPV), the units' shares, the platform's data.
 - Snapshots: before each redeploy (`deploy-…`), on a schedule by Sanoid (`autosnap_…`), before a restore (`restore-…`), on request (`manual-…`). A restore, requested in Git, copies an environment's data back from one.
 - An app's data stays on the machine that holds it. Snapshots are on the same disk as the data: they help against mistakes and bad deploys, not against a disk that dies.
 
@@ -65,7 +65,22 @@ offsite:                    # encrypted, to another place
 ```
 
 - **Copies** send snapshots with `zfs send`, incremental after the first (`-i`), resumable (`-t`): a dead data disk leaves the copy.
+- **Built, first version:** copies between machines, in `garrison/config`'s `storage/copies.yaml`, which root admins change and the approval check reads:
+
+  ```yaml
+  copies:
+    - to: { machine: node2 }     # every other machine's data, into node2's pool garrison
+      every: 1h                  # at least 10m
+      keep: 24                   # copy snapshots kept, on both sides
+    - from: [node2]
+      to: { machine: main, pool: garrison }
+      every: 1h
+      keep: 24
+  ```
+
+  The deployer snapshots each machine's `garrison/ns` and `garrison/system` (the platform's data, on the main machine) as `copy-<machine>-<pool>-<time>`, its own per target, and sends each as one replication stream (`zfs send -R`, then `-I` from the last copy both have) to `<pool>/copies/<machine>/ns` and `/system` there, received with `-F` (it follows its source: what is gone there goes here) and never mounted (its parent has `mountpoint=none`). Sanoid's and the deployer's snapshots come along, so any of them can be taken from the copy. Each runs beside the syncs; the feed records it ("copied main's data to node2: what changed, in 4s"), and the Storage dashboard shows the copies as `kind="copy"`, by unit. Not yet: copies by class or unit, resuming a broken stream (`-t`), streams straight between the machines' zfs pods (now through the Kubernetes API, like moves), an alert when one is late, and bringing data back from a copy (by hand: `zfs send` it back).
 - **Off-site** with restic, encrypted, over HTTPS: a machine that burns leaves the copy. The key is a secret of garrison, as the LLM providers' are.
+- **Built, off-site:** `storage/offsite.yaml` in `garrison/config` (`to`: a restic repository, `s3:`, `rest:`, `b2:`…; `password` and optional `env`: garrison's secrets `offsite-<name>`, the repository's password and KEY=VALUE credentials; `every`, at least 1h; `keep`: daily, weekly, monthly). The deployer makes the repository if it is new, snapshots each machine's `garrison/ns` and `garrison/system` (`offsite-<time>`, the earlier ones dropped) and sends each as one `zfs send -R` stream into `restic backup --stdin` (`/<machine>/ns.zfs`), encrypted by restic; then `restic forget --prune` by `keep`. Back from there: `restic dump … /<machine>/ns.zfs | zfs receive` (tested in `nodes`, with a restic REST server standing in for the other place). Each run is a full stream, which restic's deduplication keeps small in the repository but not on the wire; not yet: a restore requested in Git, and an alert when one is late.
 - The feed records each run; the Storage page says when each last succeeded, and an alert fires when one is late.
 
 ## How data travels between machines
@@ -79,7 +94,7 @@ Without SSH. Each machine runs Garrison's privileged `zfs` pod (a DaemonSet), th
 
 ## Moving an app to another machine
 
-**First version built** (see [nodes.md](nodes.md)): steps 3 to 7 below, without the copies before the stop (steps 1 and 2), so the app is down for the whole copy; the stream goes through the Kubernetes API, not straight between the machines' `zfs` pods; the old copy is kept, renamed, with no `keep` yet. Tested by the scenario `nodes`, both ways.
+**First version built** (see [nodes.md](nodes.md)): steps 1 and 3 to 7 below, with one copy before the stop (step 1) and then only what changed (step 4), so the app is down for that last copy only, without the rounds of step 2; the stream goes through the Kubernetes API, not straight between the machines' `zfs` pods; the old copy is kept, renamed, with no `keep` yet. Tested by the scenario `nodes`, both ways.
 
 A request in Git, like a restore: `moves/<name>.yaml` in the unit's config (`stack`, `environment`, `to: <machine>`), merged by an admin, as a move stops the app for a moment. The deployer then:
 
@@ -100,7 +115,7 @@ A request in Git, like a restore: `moves/<name>.yaml` in the unit's config (`sta
 
 ## When data would be on two machines: refusals that say how out, and migrations
 
-An environment's data and the shares it mounts must be on one machine (built: the approval check fails such a config pull request, and the deployer refuses such a stack). Next: the refusal also says how to get there, an agent acts on it, and a fix of several steps is one migration.
+An environment's data and the shares it mounts must be on one machine (built: the approval check fails such a config pull request, and the deployer refuses such a stack). Built too: the refusal names the ways out a and "leave the share out"; an agent that proposes such a stack hears it first; the approval check comments its refusal in full in the pull request, and a routine `on_check` hears of it; migrations with the steps `move` and `apply` (tested in `nodes`). Next: ways b and c.
 
 **The ways out**, named in the refusal, each something an agent can propose:
 
@@ -111,8 +126,8 @@ An environment's data and the shares it mounts must be on one machine (built: th
 | c | Mount a read-only copy of the share on the environment's machine | needs copies between machines (Shares between units) |
 
 **Who hears of it:**
-- An agent that proposes it (`propose_change`, `propose_patch` on a config repo): the gateway checks placement before it opens the pull request, as it checks stack files now, and answers with the refusal and the ways out. The agent explains them to the person and asks which; nothing broken is opened.
-- A person's pull request: its failed approval check starts the operator (a routine on a failed check of the unit's config), which comments in the pull request and in the unit's channel what is wrong, and offers the ways out with `suggest` ("Move todo to node2 first, then mount media").
+- An agent that proposes it (`propose_change`, `propose_patch` on a config repo): the gateway checks placement before it opens the pull request (a patch's is closed again), as it checks stack files, and answers with the refusal and the ways out. The agent explains them to the person and asks which; nothing broken is opened. Built.
+- A person's pull request: the approval check comments in it what it refuses, in full, with the ways out (built). A routine with `on_check: {repo: config}` starts when the check starts failing, with what it refuses, and its agent (the operator) explains it in the unit's channel and offers the ways out with `suggest` ("Move todo to node2 first, then mount media"); built, as a routine a unit adds.
 - A stack that reaches `main` without the check (nobody merges past it, admins included; but a share can move after a stack that mounts it was merged): the deployer's failed deploy in the feed starts the same.
 
 **Migrations.** Way a) is two steps in order, as a move refuses an environment that mounts a share. A migration is one file of steps the deployer runs in order, stopping at the first that fails, the feed recording each:
@@ -125,7 +140,8 @@ steps:
 ```
 
 - The approval check plays the whole plan through: each step must be possible after the ones before it (step 2's placement after step 1's move). One review covers it; a person merges it.
-- `move: { share: media, to: main }` moves a share with every stack of the unit that mounts it, as one group: all stop, the share's and their datasets go in one stream, all start there (way b).
+- Built: the steps `move` (an environment's own data, without the shares its new stack mounts) and `apply` (deploy a stack as on main). Until a migration ran at the commit that last changed it, the deployer holds back the stacks it applies; it runs each once per commit, and again after a restart, which finds the moves done.
+- Not built: `move: { share: media, to: main }` moves a share with every stack of the unit that mounts it, as one group: all stop, the share's and their datasets go in one stream, all start there (way b).
 - `moves/<name>.yaml` stays, as a migration of one step.
 - An agent writes the plan from the refusal's ways out; it never merges it, whatever its grants: a migration stops apps.
 
@@ -156,6 +172,8 @@ volumes:
 
 Built on what shares are now: one ZFSVolume with `shared: "yes"`, a PersistentVolume per namespace that mounts it. New: the name `<unit>/<share>` and the check.
 
+**Built, first version:** `publishes.yaml` entries `share` (with `to`, `"*"` for every unit, and `write`); stacks mount `<unit>/<share>`. The approval check refuses a stack that mounts one not published to its unit, or writes to one published read-only; the deployer, reading the owner's `publishes.yaml` at every sync, mounts it read-only unless published with `write`, leaves out one taken back (it redeploys without it), and refuses one that does not exist yet (the owner's stack makes it). Placement follows the share's machine. Tested in `nodes`. Not yet: agents' `/data/shares/<unit>/<share>`, unit.md and the Storage dashboard naming owners and readers, and copies to readers on other machines.
+
 **More machines.** A share lives on one machine. An app that reads it is placed on the same machine when it is new (as for its own unit's shares). One that runs elsewhere gets a read-only copy there, sent incrementally with `zfs send` every few minutes (see How data travels): a few minutes behind, and its space taken twice, which matters for films. Writing to one share from several machines would take a network file system: not planned.
 
 ## The Storage page
@@ -165,9 +183,9 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 ## Order
 
 1. Pools by class in `pools.yaml`, volumes by class, the deployer placing them.
-2. Transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool or another machine.
+2. Copies to another machine (built, through the Kubernetes API); transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool by class.
 3. Moves (`moves/<name>.yaml`).
-4. Refusals with their ways out, agents told of them; migrations of several steps, moving a share with its stacks.
-5. Shares between units, read-only, on one machine; then copies to the machines of their readers.
-6. Off-site backups with restic.
+4. Refusals with their ways out, agents told of them, the check's comment and `on_check`, migrations of moves and applies (built); moving a share with its stacks.
+5. Shares between units, read-only, on one machine (built); then copies to the machines of their readers.
+6. Off-site backups with restic (built, full streams; restores by hand).
 7. The Storage page.

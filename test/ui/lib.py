@@ -34,7 +34,7 @@ shot = 0
 
 
 def url(name: str) -> str:
-    """The page of an app: https://<name>.<domain>/."""
+    """The page of an app, named <name>.<unit>: https://<name>.<unit>.<domain>/."""
     return f"https://{name}.{DOMAIN}/"
 
 

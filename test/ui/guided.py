@@ -14,6 +14,7 @@ import re
 from lib import Person, browser, check, done, gitea, newest_pr, pr_files, section, until
 
 NS, REPO, STACK = "todo", "app", "todo"
+HOST = f"{STACK}.{NS}"  # its address below the domain
 COMMANDER = "garrison/commander"
 b = browser()
 bob, carol = Person(b, "bob"), Person(b, "carol")
@@ -54,7 +55,7 @@ def bg_of(diff: str) -> list[str]:
     return re.findall(r"^\+.*?(?:--bg|background(?:-color)?)\s*:\s*([^;]+);", diff, re.M)
 
 
-section("1. bob asks, vaguely, for a blue background")
+section("bob asks, vaguely, for a blue background")
 check("bob signs in to Open WebUI", bob.sign_in_chat)
 check("carol signs in to Gitea", carol.sign_in_gitea)
 before = last(REPO)
@@ -83,22 +84,22 @@ check("in the app's code, page.html, not its stack", lambda: pr_files(NS, REPO, 
 check("todo/config is left alone", lambda: newest("config") is None)
 check("carol approves it in Gitea", carol.approve, NS, REPO, pr)
 check("and merges it", carol.merge, NS, REPO, pr)
-check("the todo list turns blue, as carol sees it", until, 1200, lambda: blue(carol.background(STACK)), every=15)
+check("the todo list turns blue, as carol sees it", until, 1200, lambda: blue(carol.background(HOST)), every=15)
 
-section("2. bob asks for an address of quotes' own")
+section("bob asks for an address of quotes' own")
 before_cfg, before_app = last("config"), last("quotes")
 bob.channel(NS)
 # quotes starts only with QUOTES_FILE, the file it serves (test/e2e/apps/
 # quotes): bob says so, or the operator rightly proposes nothing that would
 # fail at start.
-asked = bob.say("commander", "Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.")
+asked = bob.say("commander", "Can the quotes app run at its own address, sayings.todo.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.")
 answer = check("the commander answers", bob.next_answer, asked, COMMANDER, 0) or ""
 print(f"it said: {answer[:300]!r}", flush=True)
 if not newest("config", before_cfg):
     bob.reply(asked, "Yes, please propose it.", "commander")
     check("told, it goes on", bob.next_answer, asked, COMMANDER, 1)
 cfg = check("a pull request on todo/config, as bob", until, 900, lambda: newest("config", before_cfg), every=10)
-# A stack's file name is its address: stacks/sayings.yaml answers at sayings.<domain>.
+# A stack's file name is its address: stacks/sayings.yaml answers at sayings.todo.<domain>.
 check("it changes the stacks, in todo/config", lambda: all(f.startswith("stacks/") for f in pr_files(NS, "config", cfg)))
 check("for the address sayings", lambda: "stacks/sayings.yaml" in pr_files(NS, "config", cfg)
       or re.search(r"^\+.*\bsayings\b", gitea(f"/repos/{NS}/config/pulls/{cfg}.diff") or "", re.M))

@@ -2,7 +2,7 @@
 # leaving: alice removes bob; the desk takes his request; a private repo; an agent that may only read.
 section_leaving() {
 talk_setup || return 0
-echo "# 5. alice removes bob"
+echo "# alice removes bob"
 since=$(last_pr config)
 answer=$(ask_agent todo alice "Remove bob from the unit todo.")
 rpr=$(newest_pr config alice "$since")
@@ -25,7 +25,7 @@ check "bob can still read everything"      test "$(gitea_api bob -o /dev/null -w
 no_channel() { [ -z "$(channel_of todo bob)" ]; }
 check "bob no longer sees todo's channel" until_true 120 no_channel
 
-echo "# 5b. bob, no longer in todo, asks the desk for a change, in a chat of his own"
+echo "# bob, no longer in todo, asks the desk for a change, in a chat of his own"
 # The desk works there in no unit, but a change to todo's repo goes
 # with the grant todo gives it.
 since=$(last_pr app)
@@ -41,7 +41,7 @@ check "it says for whom"                   grep -q 'Asked by bob (not in todo) t
 check "on a branch of the desk's"          grep -q '"ref":"agent/desk/bob-' <<<"$(gitea_api "" "$hp/app/pulls/${opr:-0}")"
 [ -n "$opr" ] && gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$opr"
 
-echo "# 5c. a private repo has a private agent"
+echo "# a private repo has a private agent"
 check "alice makes a private repo secret"  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"secret","private":true,"auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos")" = 201
 check "carol's feed shows it"              until_true 60 in_feed carol ns=todo "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
 # The dashboard asks Gitea again after at most 20 seconds.
@@ -73,7 +73,7 @@ fi
 check "it does not answer in garrison's channel, which everyone reads" refused_here
 gitea_api "" -o /dev/null -X DELETE "$hp/secret"
 
-echo "# 6. alice adds an agent that may only read"
+echo "# alice adds an agent that may only read"
 check "todo has no agents of its own; the operator is garrison's" \
   bash -c '[ "$0" = 404 ] && [ "$1" = 200 ] || { echo "todo: $0, garrison: $1"; false; }' "$(gitea_api "" -o /dev/null -w '%{http_code}' "$hp/config/raw/agents/operator/prompt.md?ref=main")" "$(gitea_api "" -o /dev/null -w '%{http_code}' "$gc/raw/agents/operator/prompt.md?ref=main")"
 reader() { add_agent "$1" reader "$2" "Reads the unit's repos" "You read files of the unit's repos and explain them."; }

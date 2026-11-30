@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"path"
 	"slices"
@@ -15,17 +16,19 @@ import (
 )
 
 // Moving an environment to another machine (docs/storage.md, Moving an app):
-// its services stop, its datasets go to the other machine in one stream
+// its datasets go to the other machine, its services stop, what changed
+// meanwhile follows, all in replication streams
 // (zfs send -R, with their properties and snapshots), its volumes are
 // pointed there (the ZFSVolume's owner; the PersistentVolumes and claims
 // made again, as a PV's machine cannot change), and applying the stack
 // starts it there. The old copy stays on the old machine, renamed, as a way
 // back.
 //
-// This first version stops the environment for the whole copy, and the
-// stream goes through the Kubernetes API (kubectl exec on each machine's
-// zfs pod, joined by the deployer): right for small data; large data waits
-// for the transfer between the machines' zfs pods themselves.
+// The first copy runs while the environment does; it stops only for the
+// last one, of what it wrote meanwhile. The stream goes through the
+// Kubernetes API (kubectl exec on each machine's zfs pod, joined by the
+// deployer): right for small data; large data waits for the transfer
+// between the machines' zfs pods themselves.
 
 // MoveSnapshot names the snapshot a move sends.
 const MoveSnapshot = "move-"
@@ -133,21 +136,39 @@ func MoveEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stack.S
 	if exists(onTo, run, parent) {
 		return false, fmt.Errorf("%s has data of %s already (%s): move it away or destroy it first", to, s.Hostname(env), parent)
 	}
+	if err := EnsureDataset(onTo, run, "/"+path.Dir(parent), ""); err != nil {
+		return false, err
+	}
+	// Half a copy is no copy: gone, so that the next try starts clean.
+	clean := func() {
+		if exists(onTo, run, parent) {
+			run(onTo, nil, nil, "zfs", "destroy", "-r", parent)
+		}
+	}
+	// First everything, while the app still runs; then, stopped, only what
+	// it wrote meanwhile: it is down for that last copy, not the whole one.
+	early := parent + "@" + MoveSnapshot + stamp + "-early"
+	if _, err := run(onFrom, nil, nil, "zfs", "snapshot", "-r", early); err != nil {
+		return false, err
+	}
+	if err := pipe(ctx, from, to, []string{"zfs", "send", "-R", early}, []string{"zfs", "receive", "-u", parent}); err != nil {
+		clean()
+		run(onFrom, nil, nil, "zfs", "destroy", "-r", early)
+		return false, fmt.Errorf("copying %s to %s: %w", parent, to, err)
+	}
 	if err := stopStack(ctx, run, stackName); err != nil {
+		clean()
 		return false, err
 	}
 	snap := parent + "@" + MoveSnapshot + stamp
 	if _, err := run(onFrom, nil, nil, "zfs", "snapshot", "-r", snap); err != nil {
+		clean()
 		return false, err
 	}
-	if err := EnsureDataset(onTo, run, "/"+path.Dir(parent), ""); err != nil {
-		return false, err
-	}
-	if err := pipe(ctx, from, to, []string{"zfs", "send", "-R", snap}, []string{"zfs", "receive", "-u", parent}); err != nil {
-		// Half a copy is no copy: gone, so that the next try starts clean.
-		if exists(onTo, run, parent) {
-			run(onTo, nil, nil, "zfs", "destroy", "-r", parent)
-		}
+	// -F: the copy rolls back to the early snapshot first, should anything
+	// have touched it (it is not mounted).
+	if err := pipe(ctx, from, to, []string{"zfs", "send", "-R", "-I", "@" + MoveSnapshot + stamp + "-early", snap}, []string{"zfs", "receive", "-u", "-F", parent}); err != nil {
+		clean()
 		return false, fmt.Errorf("copying %s to %s: %w", parent, to, err)
 	}
 
@@ -183,4 +204,38 @@ func MoveEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stack.S
 		return true, fmt.Errorf("moved to %s; its old copy on %s could not be renamed: %w", to, from, err)
 	}
 	return true, nil
+}
+
+// Source starts send on the machine node and gives its output to use,
+// which reads it to the end; an error of either is returned.
+type Source func(ctx context.Context, node string, send []string, use func(io.Reader) error) error
+
+// NodeSource is the Source through each machine's zfs pod, in the host's
+// namespaces, as NodePipe sends; run finds the pod.
+func NodeSource(run Runner) Source {
+	return func(ctx context.Context, node string, send []string, use func(io.Reader) error) error {
+		pod, err := zfsPod(ctx, run, node)
+		if err != nil {
+			return err
+		}
+		host := []string{"--", "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--"}
+		src := exec.CommandContext(ctx, "kubectl", append(append([]string{"exec", "--namespace", "garrison", pod}, host...), send...)...)
+		var srcErr bytes.Buffer
+		src.Stderr = &srcErr
+		out, err := src.StdoutPipe()
+		if err != nil {
+			return err
+		}
+		if err := src.Start(); err != nil {
+			return err
+		}
+		useErr := use(out)
+		if useErr != nil {
+			src.Process.Kill()
+		}
+		if err := src.Wait(); err != nil && useErr == nil {
+			return fmt.Errorf("%s on %s: %v: %s", strings.Join(send, " "), node, err, strings.TrimSpace(srcErr.String()))
+		}
+		return useErr
+	}
 }

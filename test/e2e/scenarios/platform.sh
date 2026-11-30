@@ -96,38 +96,41 @@ check "an edit made in Grafana is put back" until_true 120 title_back
 
 echo "# deploying a stack"
 check "the CLI deploys hello (main)"      $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/hello.yaml
-check "hello is reachable at its hostname" status_is 200 hello /
-check "hello got its dataset with a quota" test "$(zfs get -H -o value quota garrison/ns/demo/stacks/hello/hello.hello-data)" = 1G
+check "hello is reachable at its hostname" status_is 200 hello.demo /
+check "hello got its dataset with a quota" test "$(zfs get -H -o value quota garrison/ns/demo/stacks/hello/hello.demo.hello-data)" = 1G
 check "hello's dataset is mounted in the container" \
-  bash -c "$(declare -f app_claim); app_claim hello web data-hello-data hello.hello-data /data"
-check "hello got a generated secret"       app_secret hello hello-token
+  bash -c "$(declare -f app_claim app_ns); app_claim hello.demo web data-hello-data hello.demo.hello-data /data"
+check "hello got a generated secret"       app_secret hello.demo hello-token
 check "the CLI deploys hello (dev)"       $CTL apply -domain "$DOMAIN" -env dev -reserved $ETC/reserved-hostnames.yaml $STACKS/hello.yaml
-check "dev has its own dataset"            zfs list garrison/ns/demo/stacks/dev-hello/dev-hello.hello-data
+check "dev has its own dataset"            zfs list garrison/ns/demo/stacks/dev-hello/dev-hello.demo.hello-data
 check "redeploying hello is accepted"      $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/hello.yaml
 
 echo "# private environments"
-check "a private environment answers visitors with a redirect" status_is 302 dev-hello /
-target=$(web -o /dev/null -w '%{redirect_url}' "https://dev-hello.$DOMAIN/")
+check "a private environment answers visitors with a redirect" status_is 302 dev-hello.demo /
+target=$(web -o /dev/null -w '%{redirect_url}' "https://dev-hello.demo.$DOMAIN/")
 check "the redirect goes to the Keycloak login" grep -q "^https://keycloak.$DOMAIN/realms/garrison/protocol/openid-connect/auth" <<<"$target"
 check "a forged identity header does not get in" \
-  test "$(web -o /dev/null -w '%{http_code}' -H "X-Auth-Request-Email: $ADMIN_EMAIL" "https://dev-hello.$DOMAIN/")" = 302
-sso_login "$tmp/bad.jar" "https://dev-hello.$DOMAIN/" "wrong-password" "$tmp/bad.html" >/dev/null 2>&1
+  test "$(web -o /dev/null -w '%{http_code}' -H "X-Auth-Request-Email: $ADMIN_EMAIL" "https://dev-hello.demo.$DOMAIN/")" = 302
+sso_login "$tmp/bad.jar" "https://dev-hello.demo.$DOMAIN/" "wrong-password" "$tmp/bad.html" >/dev/null 2>&1
 check "a wrong password does not reach the private environment" bash -c "! grep -q '^Hostname:' $tmp/bad.html"
-code=$(sso_login "$tmp/sso.jar" "https://dev-hello.$DOMAIN/" "$PASSWORD" "$tmp/app.html" 2>&1)
+code=$(sso_login "$tmp/sso.jar" "https://dev-hello.demo.$DOMAIN/" "$PASSWORD" "$tmp/app.html" 2>&1)
 check "the admin signs in and reaches the private environment" bash -c "[ '$code' = 200 ] && grep -q '^Hostname:' $tmp/app.html"
 check "the app is told who signed in"      grep -qi "^X-Auth-Request-Email: $ADMIN_EMAIL" "$tmp/app.html"
-check "the session works for later requests" test "$(web -b "$tmp/sso.jar" -o /dev/null -w '%{http_code}' "https://dev-hello.$DOMAIN/again")" = 200
+check "the session works for later requests" test "$(web -b "$tmp/sso.jar" -o /dev/null -w '%{http_code}' "https://dev-hello.demo.$DOMAIN/again")" = 200
 check "a made-up bearer token does not get in" \
-  bash -c '! grep -q "^Hostname:" <<<"$0"' "$(web -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' "https://dev-hello.$DOMAIN/")"
+  bash -c '! grep -q "^Hostname:" <<<"$0"' "$(web -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' "https://dev-hello.demo.$DOMAIN/")"
 check "the app never sees an Authorization header" \
-  bash -c 'grep -q "^Hostname:" <<<"$0" && ! grep -qi "^Authorization:" <<<"$0"' "$(web -b "$tmp/sso.jar" -H 'Authorization: Basic Zm9vOmJhcg==' "https://dev-hello.$DOMAIN/")"
-check "the public environment needs no login" status_is 200 hello / 30
+  bash -c 'grep -q "^Hostname:" <<<"$0" && ! grep -qi "^Authorization:" <<<"$0"' "$(web -b "$tmp/sso.jar" -H 'Authorization: Basic Zm9vOmJhcg==' "https://dev-hello.demo.$DOMAIN/")"
+check "the public environment needs no login" status_is 200 hello.demo / 30
 
 echo "# hostname claims"
 check "a stack claiming a held hostname is rejected"     bash -c "! $CTL apply -domain $DOMAIN -reserved $ETC/reserved-hostnames.yaml $STACKS/hello-clash.yaml"
-check "a stack claiming a reserved hostname is rejected" bash -c "! $CTL apply -domain $DOMAIN -reserved $ETC/reserved-hostnames.yaml $STACKS/git-reserved.yaml"
-check "rejected stacks were not deployed"  bash -c '! kubectl get namespace app-git >/dev/null 2>&1'
-check "hello still answers after the rejected deploys"   status_is 200 hello / 30
+# Its namespace would be hello's dev environment's, app-demo-dev-hello.
+check "it was not deployed there"          bash -c '[ -z "$(kubectl --namespace app-demo-dev-hello get deployments --selector garrison.app=dev-hello --output name)" ]'
+check "a stack named like Gitea is its unit's own" $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/git-reserved.yaml
+check "git.<domain> is still Gitea"        status_is 200 git /api/healthz 30
+kubectl delete namespace app-demo-git --wait=false >/dev/null 2>&1
+check "hello still answers after the rejected deploys"   status_is 200 hello.demo / 30
 
 echo "# models"
 # The model list in garrison's config: written by the setup, then kept
@@ -222,7 +225,7 @@ check "alice signs in to her dashboard"    until_true 60 home_login alice
 check "bob signs in to his"                until_true 60 home_login bob
 check "the Models page is a root admin's"  test "$(web -b "$tmp/home-bob.jar" -o /dev/null -w '%{http_code}' "https://$DOMAIN/models")" = 403
 check "bob may not add a provider"         grep -q '^403' <<<"$(models_post bob action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-bob)"
-check "nor an app's page, for alice"       test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.$DOMAIN" -X POST -d action=add -d name=smoke -d url=http://127.0.0.1:9/v1 -d key=tok "https://$DOMAIN/models")" = 403
+check "nor an app's page, for alice"       test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -d action=add -d name=smoke -d url=http://127.0.0.1:9/v1 -d key=tok "https://$DOMAIN/models")" = 403
 res=$(models_post alice action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-smoke)
 landed() { grep -qE "^303 https://$DOMAIN/c/garrison/config/[0-9]+$" <<<"$res" || { echo "got: $res"; return 1; }; }
 check "alice adds the provider smoke with its key; she lands on its change" landed
@@ -406,5 +409,13 @@ unseen() { ! grep -q "pa55-e2e" "$tmp/typed" && ! grep -q "pa55-e2e" <<<"$signed
 check "and never sees the password"        unseen
 as_scout https://example.org/ >/dev/null
 check "the login goes only into its site"  grep -q "typed only on its own site" <<<"$(as_scout '{"login":"shop","type_into":1}')"
+# An API key: set on the Secrets page, written for the agent service's
+# proxy, which adds it to the requests apikeys.yaml allows; no agent reads it.
+check "alice adds an API key"              test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" \
+  --data-urlencode action=apikey --data-urlencode key=example --data-urlencode "site=https://api.example.org" \
+  --data-urlencode header=Authorization --data-urlencode "value=Bearer k3y-e2e" "https://$DOMAIN/secrets/garrison")" = 303
+key_written() { kubectl --namespace garrison exec deployment/agents -- test -s /etc/garrison/apikeys/garrison/example.json; }
+check "the deployer hands it to the agent service" until_true 120 key_written
+check "and not to the gateway"             bash -c '! kubectl --namespace garrison exec deployment/gateway -- test -e /etc/garrison/apikeys/garrison/example.json'
 kubectl delete namespace e2e-shop --wait=false >/dev/null 2>&1
 }

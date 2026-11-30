@@ -483,7 +483,7 @@ func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://git.example.test/todo/app/src/branch/dev", "https://dev-todo.example.test/", "environment dev"} {
+	for _, want := range []string{"https://git.example.test/todo/app/src/branch/dev", "https://dev-todo.todo.example.test/", "environment dev"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("answer lacks %q:\n%s", want, out)
 		}

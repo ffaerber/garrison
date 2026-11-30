@@ -1,10 +1,10 @@
 # shellcheck shell=bash
-# agent: the unit agents answer in their channels in Open WebUI, when
+# agents: the unit agents answer in their channels in Open WebUI, when
 # mentioned, and propose through the gateway's MCP tools, with the
 # rights of the person who mentioned them. They talk to the real
 # LLM, so answers vary; the checks look at what the agents did (tools called,
 # changes in Gitea), not at their wording.
-section_agent() {
+section_agents() {
 echo "# the unit agents"
 if [ ! -s $ETC/llm-api-key ]; then
   echo "skip  no LLM key in $ETC/llm-api-key"
@@ -69,7 +69,7 @@ answer=$(ask bob "In the unit garrison, propose a change to the repo platform: a
 check "bob's proposal is refused"          bash -c '! grep -q "Agent smoke test bob" <<<"$0"' "$(gitea_api "" "$api/repos/garrison/platform/pulls?state=open&limit=50")"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask alice "In the unit garrison, propose a change to the repo platform: add a file agent-alice.txt containing hello. Title: Agent smoke test alice." | reply)
-check "the agent proposes alice's change, as alice" grep -q "mcp: alice: propose_change" <<<"$(mcp_calls "$since" alice)"
+check "the agent proposes alice's change, as alice" grep -qE "mcp: alice: propose_(change|patch)" <<<"$(mcp_calls "$since" alice)"
 prs=$(gitea_api "" "$api/repos/garrison/platform/pulls?state=open&limit=50")
 check "it waits as a pull request by alice" python3 -c 'import json,sys; sys.exit(not any(p["title"].startswith("Agent smoke test alice") and p["user"]["login"] == "alice" for p in json.load(sys.stdin)))' <<<"$prs"
 check "nothing reached main"               test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/platform/contents/agent-alice.txt")" = 404

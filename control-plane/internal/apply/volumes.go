@@ -132,25 +132,39 @@ func roomiest(ctx context.Context, run Runner) (string, error) {
 // on its own, so the deploy stops there, before anything changes, instead of
 // leaving a pod that never mounts its volumes.
 func PlaceEnv(ctx context.Context, run Runner, s *stack.Stack, env string) (string, error) {
+	return PlaceEnvAt(ctx, run, s, env, "")
+}
+
+// PlaceEnvAt is PlaceEnv with the environment's own data on the machine
+// own, as it will be after a move ("": where it is): a migration's later
+// steps are checked so, before its moves ran.
+func PlaceEnvAt(ctx context.Context, run Runner, s *stack.Stack, env, own string) (string, error) {
 	shares, datasets := volumeNames(s)
 	if len(shares)+len(datasets) == 0 {
 		return "", nil
 	}
 	where := map[string][]string{} // machine -> what is there
-	n, err := EnvNode(ctx, run, render.StackName(s, env))
-	if err != nil {
-		return "", err
+	refused := &ErrMachines{Env: s.Hostname(env), Stack: s.Name, Environment: env, Shares: map[string]string{}}
+	n := own
+	if n == "" {
+		var err error
+		if n, err = EnvNode(ctx, run, render.StackName(s, env)); err != nil {
+			return "", err
+		}
 	}
-	if n != "" {
+	if n != "" && len(datasets) > 0 {
 		where[n] = append(where[n], "its own data")
+		refused.Own = n
 	}
 	for _, sh := range shares {
-		n, err := shareNode(ctx, run, s.Unit, sh)
+		owner, name := stack.SplitShare(s.Unit, sh)
+		n, err := shareNode(ctx, run, owner, name)
 		if err != nil {
 			return "", err
 		}
 		if n != "" {
 			where[n] = append(where[n], "the share "+sh)
+			refused.Shares[sh] = n
 		}
 	}
 	switch len(where) {
@@ -165,17 +179,52 @@ func PlaceEnv(ctx context.Context, run Runner, s *stack.Stack, env string) (stri
 	for _, n := range slices.Sorted(maps.Keys(where)) {
 		parts = append(parts, strings.Join(where[n], " and ")+" on "+n)
 	}
-	return "", fmt.Errorf("%w (%s): an app runs on one machine, and its data must be there. "+
-		"Mount no share of another machine, or move the environment to the share's machine first (without the share: moves/<name>.yaml)",
-		&ErrMachines{Env: s.Hostname(env)}, strings.Join(parts, "; "))
+	return "", fmt.Errorf("%w (%s): an app runs on one machine, and its data must be there. %s",
+		refused, strings.Join(parts, "; "), refused.WaysOut())
 }
 
 // ErrMachines is PlaceEnv's refusal of an environment whose data is on more
-// than one machine.
-type ErrMachines struct{ Env string }
+// than one machine: its own data on Own ("" for none yet), each share it
+// mounts on the machine of Shares.
+type ErrMachines struct {
+	Env, Stack, Environment, Own string
+	Shares                       map[string]string
+}
 
 func (e *ErrMachines) Error() string {
 	return e.Env + " would mount data of more than one machine"
+}
+
+// WaysOut says how to get there, as steps a person or an agent can
+// propose (docs/storage.md, When data would be on two machines): with its
+// own data elsewhere than the shares, which are all on one machine, the
+// environment moves there first, without them; with shares on several
+// machines, it mounts those of one. Moving a share is not built yet.
+func (e *ErrMachines) WaysOut() string {
+	machines := map[string][]string{}
+	for sh, n := range e.Shares {
+		machines[n] = append(machines[n], sh)
+	}
+	var ways []string
+	if len(machines) == 1 && e.Own != "" {
+		var to string
+		for n := range machines {
+			to = n
+		}
+		ways = append(ways, fmt.Sprintf("move it to %s first, without the share: moves/%s.yaml with stack: %s, environment: %s, to: %s; once it runs there, mount the share. "+
+			"Or both in this one change: add migrations/%s.yaml with the steps move {stack: %s, environment: %s, to: %s}, then apply {stack: %s, environment: %s}",
+			to, e.Stack, e.Stack, e.Environment, to, e.Stack, e.Stack, e.Environment, to, e.Stack, e.Environment))
+	} else {
+		var each []string
+		for _, n := range slices.Sorted(maps.Keys(machines)) {
+			sh := machines[n]
+			slices.Sort(sh)
+			each = append(each, strings.Join(sh, ", ")+" on "+n)
+		}
+		ways = append(ways, "mount only shares of one machine ("+strings.Join(each, "; ")+")")
+	}
+	ways = append(ways, "or leave the share out. Moving a share to another machine is not possible yet")
+	return "Ways out: " + strings.Join(ways, "; ") + "."
 }
 
 // volumeNames are the shares and the datasets a stack mounts, each once,
@@ -238,10 +287,18 @@ func ensureVolumes(ctx context.Context, run Runner, s *stack.Stack, o render.Opt
 		}
 	}
 	for _, sh := range shares {
-		if err := EnsureShare(ctx, run, o.DataRoot, s.Unit, sh, node); err != nil {
+		owner, name := stack.SplitShare(s.Unit, sh)
+		if owner == s.Unit {
+			if err := EnsureShare(ctx, run, o.DataRoot, s.Unit, sh, node); err != nil {
+				return err
+			}
+		} else if n, err := shareNode(ctx, run, owner, name); err != nil {
 			return err
+		} else if n == "" {
+			// Another unit's share is its to make, by a stack of its own.
+			return fmt.Errorf("the share %s does not exist yet: a stack of %s that mounts %s makes it", sh, owner, name)
 		}
-		if err := ensurePV(ctx, run, render.SharePV(s.Unit, sh, ns), render.ShareVolume(s.Unit, sh), render.ShareParent(o.DataRoot, s.Unit), node,
+		if err := ensurePV(ctx, run, render.SharePV(owner, name, ns), render.ShareVolume(owner, name), render.ShareParent(o.DataRoot, owner), node,
 			render.ShareSize, ns, render.ShareClaim(sh), labels); err != nil {
 			return err
 		}

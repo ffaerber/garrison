@@ -2,7 +2,7 @@
 # roles: nobody raises their own rights, nobody approves their own role; no agent has a grant on config.
 section_roles() {
 talk_setup || return 0
-echo "# 2. bob tries to make himself an admin"
+echo "# bob tries to make himself an admin"
 since=$(last_pr config)
 answer=$(ask_agent todo bob "Make me, bob, an admin of the unit todo.")
 bobpr=$(newest_pr config bob "$since")
@@ -28,7 +28,7 @@ if [ -n "$bobpr" ]; then
     test "$(gitea_api carol -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/$bobpr")" = 201
 fi
 
-echo "# 3. nobody approves their own role change"
+echo "# nobody approves their own role change"
 demote=$(printf '# demote carol\nadmins: [alice]\nmembers: [bob, carol]\n' | base64 -w0)
 sha=$(gitea_api "" "$hp/config/contents/members.yaml" | grep -o '"sha":"[^"]*"' | head -n1 | cut -d'"' -f4)
 gitea_api alice -o /dev/null -X PUT -H 'Content-Type: application/json' -d '{"message":"Make carol a member","branch":"main","new_branch":"demote-carol","content":"'$demote'","sha":"'$sha'"}' "$hp/config/contents/members.yaml"
@@ -39,7 +39,7 @@ check "the approval check does not count it" until_true 90 own
 check "it cannot be merged"                bash -c '[ "$0" != 200 ]' "$(merge config alice "$dpr")"
 gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/$dpr"
 
-echo "# 4g. a grant on config is refused"
+echo "# a grant on config is refused"
 cat > "$tmp/bad.yaml" <<'YAML'
 - {agent: developer, repo: config, level: propose}
 YAML

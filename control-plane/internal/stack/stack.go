@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -99,6 +100,21 @@ type Volume struct {
 	Share    string `yaml:"share"`
 	Readonly bool   `yaml:"readonly"`
 	Path     string `yaml:"path"`
+}
+
+// ShareOf is the unit that owns the share a volume mounts, and its name
+// there: the stack's own unit's, or another unit's, named <unit>/<share>,
+// which that unit publishes to this one (publishes.yaml there).
+func (v Volume) ShareOf(unit string) (owner, name string) {
+	return SplitShare(unit, v.Share)
+}
+
+// SplitShare is ShareOf for a share as a stack names it.
+func SplitShare(unit, share string) (owner, name string) {
+	if o, n, ok := strings.Cut(share, "/"); ok {
+		return o, n
+	}
+	return unit, share
 }
 
 // MountPath is where the volume appears in the container.
@@ -274,8 +290,8 @@ func (s *Stack) check() error {
 			fail("environment %q must have hostname %q, not %q", env, want, got)
 		}
 		for _, h := range s.hostnames(env) {
-			if len(h) > maxLabel {
-				fail("hostname %q is longer than %d characters", h, maxLabel)
+			if label, _, _ := strings.Cut(h, "."); len(label) > maxLabel {
+				fail("hostname %q: %q is longer than %d characters", h, label, maxLabel)
 			}
 			if other, dup := seen[h]; dup {
 				fail("hostname %q is used by both environment %q and environment %q", h, other, env)
@@ -286,23 +302,40 @@ func (s *Stack) check() error {
 	return errors.Join(errs...)
 }
 
-// Hostname is the hostname of an environment's entry point: the stack name on
-// main, <environment>-<stack> elsewhere.
-func (s *Stack) Hostname(env string) string {
+// Label is an environment's own part of its address: the stack name on
+// main, <environment>-<stack> elsewhere (dev-todo, pr-12-todo).
+func (s *Stack) Label(env string) string {
 	if env == MainEnvironment {
 		return s.Name
 	}
 	return env + "-" + s.Name
 }
 
+// Hostname is the address of an environment's entry point below the
+// installation's domain: <label>.<unit>, e.g. filebrowser.animalfacts, so
+// that the unit is in every app's address, and a domain of the unit's own
+// can later take its place. It names the environment everywhere else too:
+// its stack label, its volumes, its hostname claims.
+func (s *Stack) Hostname(env string) string {
+	if s.Unit == "" {
+		return s.Label(env)
+	}
+	return s.Label(env) + "." + s.Unit
+}
+
 // ServiceHostname is the hostname a service is reachable on in an
-// environment, or "" if the service is internal.
+// environment, or "" if the service is internal: the entry point's, or
+// <label>-<public>.<unit> for another public one.
 func (s *Stack) ServiceHostname(env, service string) string {
 	switch svc := s.Services[service]; {
 	case service == s.Entrypoint:
 		return s.Hostname(env)
 	case svc.Public != "":
-		return s.Hostname(env) + "-" + svc.Public
+		h := s.Label(env) + "-" + svc.Public
+		if s.Unit != "" {
+			h += "." + s.Unit
+		}
+		return h
 	}
 	return ""
 }

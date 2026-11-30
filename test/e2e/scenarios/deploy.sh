@@ -58,9 +58,9 @@ until_true 900 pipeline_done "$good"
 [ "$(pipeline "$good")" = success ] || pipeline_logs "$good"
 check "the pipeline tests, builds and pushes the image" pipeline_is "$good" success
 check "the image is in todo's registry" test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/todo/container/app/${good:0:12}")" = 200
-deployed() { garrison applied | grep -q "^app todo/todo@$1 [a-z-]* $2"; }
+deployed() { garrison applied | grep -q "^app todo/todo@$1 [a-z.-]* $2"; }
 check "the deployer deploys main as todo" until_true 300 deployed main "$good"
-check "todo is behind the sign-in"         status_is 302 todo / 120
+check "todo is behind the sign-in"         status_is 302 todo.todo / 120
 up() { [ "$(web -b "$tmp/$1.jar" -o /dev/null -w '%{http_code}' "https://$1.$DOMAIN/healthz")" = 200 ]; }
 # app_login HOST: signs alice in to an app once Traefik routes its hostname,
 # which happens a few seconds after the deployer deploys it.
@@ -69,28 +69,28 @@ app_login() {
   sso_login "$tmp/$1.jar" "https://$1.$DOMAIN/" "$TEST_PASSWORD" "$tmp/$1.html" alice >/dev/null 2>&1
   up "$1"
 }
-check "alice opens todo"                   until_true 120 app_login todo
+check "alice opens todo"                   until_true 120 app_login todo.todo
 # The agents link apps by the addresses list_stacks and unit.md give, read
 # from the apps' Ingresses: the gateway must be allowed to list them.
-todo_address() { feed alice /u/todo.md | grep -q "^- todo: https://todo.$DOMAIN/"; }
+todo_address() { feed alice /u/todo.md | grep -q "^- todo.todo: https://todo.todo.$DOMAIN/"; }
 check "todo's unit.md gives its address"   until_true 60 todo_address
 todo_api() { web -b "$tmp/$1.jar" -H "Origin: https://$1.$DOMAIN" -H 'Content-Type: application/json' "${@:2}"; }
-check "alice adds a todo"                  grep -q '"created_by":"alice"' <<<"$(todo_api todo -X POST -d '{"title":"Water the plants"}' "https://todo.$DOMAIN/api/todos")"
+check "alice adds a todo"                  grep -q '"created_by":"alice"' <<<"$(todo_api todo.todo -X POST -d '{"title":"Water the plants"}' "https://todo.todo.$DOMAIN/api/todos")"
 # Bob signs in too: everyone has a list of their own.
-bob_api() { web -b "$tmp/todo-bob.jar" -H "Origin: https://todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
+bob_api() { web -b "$tmp/todo-bob.jar" -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
 bob_login() {
-  sso_login "$tmp/todo-bob.jar" "https://todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo-bob.html" bob >/dev/null 2>&1
-  [ "$(bob_api -o /dev/null -w '%{http_code}' "https://todo.$DOMAIN/api/todos")" = 200 ]
+  sso_login "$tmp/todo-bob.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo-bob.html" bob >/dev/null 2>&1
+  [ "$(bob_api -o /dev/null -w '%{http_code}' "https://todo.todo.$DOMAIN/api/todos")" = 200 ]
 }
 check "bob signs in to todo too"           until_true 120 bob_login
-check "his list is empty: alice's todo is hers" test "$(bob_api "https://todo.$DOMAIN/api/todos")" = "[]"
-check "he adds his own"                    grep -q '"created_by":"bob"' <<<"$(bob_api -X POST -d '{"title":"Fix the bike"}' "https://todo.$DOMAIN/api/todos")"
-check "alice does not see it"              bash -c '! grep -q "Fix the bike" <<<"$0"' "$(todo_api todo "https://todo.$DOMAIN/api/todos")"
-alice_todo=$(todo_api todo "https://todo.$DOMAIN/api/todos" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
-bob_api -o /dev/null -X POST "https://todo.$DOMAIN/todos/$alice_todo/delete"
-check "he cannot delete hers"              grep -q 'Water the plants' <<<"$(todo_api todo "https://todo.$DOMAIN/api/todos")"
-check "its database has its own dataset"   test "$(zfs get -H -o value quota garrison/ns/todo/stacks/todo/todo.todo-db)" = 2G
-check "its password is a generated secret" app_secret todo db-password
+check "his list is empty: alice's todo is hers" test "$(bob_api "https://todo.todo.$DOMAIN/api/todos")" = "[]"
+check "he adds his own"                    grep -q '"created_by":"bob"' <<<"$(bob_api -X POST -d '{"title":"Fix the bike"}' "https://todo.todo.$DOMAIN/api/todos")"
+check "alice does not see it"              bash -c '! grep -q "Fix the bike" <<<"$0"' "$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos")"
+alice_todo=$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
+bob_api -o /dev/null -X POST "https://todo.todo.$DOMAIN/todos/$alice_todo/delete"
+check "he cannot delete hers"              grep -q 'Water the plants' <<<"$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos")"
+check "its database has its own dataset"   test "$(zfs get -H -o value quota garrison/ns/todo/stacks/todo/todo.todo.todo-db)" = 2G
+check "its password is a generated secret" app_secret todo.todo db-password
 chat_admin=$(curl -sS --max-time 20 --cacert "$ETC/tls.crt" --resolve "chat.$DOMAIN:443:127.0.0.1" -H 'Content-Type: application/json' \
   -d "$(python3 -c 'import json,sys; print(json.dumps({"email": sys.argv[1], "password": sys.argv[2]}))' "installer@$DOMAIN" "$PASSWORD")" "$chat/api/v1/auths/signin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 ns_channel() { web -H "Authorization: Bearer $chat_admin" "$chat/api/v1/channels/" | grep -q '"name":"todo"'; }
@@ -100,8 +100,8 @@ echo "# a dev environment"
 check "alice creates the branch dev" \
   make_branch alice "$repo" dev
 check "the deployer deploys dev as dev-todo" until_true 300 deployed dev "$good"
-check "alice opens dev-todo"               until_true 120 app_login dev-todo
-dev_empty() { [ "$(todo_api dev-todo "https://dev-todo.$DOMAIN/api/todos")" = "[]" ]; }
+check "alice opens dev-todo"               until_true 120 app_login dev-todo.todo
+dev_empty() { [ "$(todo_api dev-todo.todo "https://dev-todo.todo.$DOMAIN/api/todos")" = "[]" ]; }
 check "dev has its own, empty database"    until_true 60 dev_empty
 
 echo "# a failing test stops the deploy"
@@ -113,7 +113,7 @@ check "the pipeline fails"                 pipeline_is "$bad" failure
 check "no image is built for it"           test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/todo/container/app/${bad:0:12}")" = 404
 sleep 30
 check "main keeps running the last good commit" deployed main "$good"
-check "todo still answers"                 up todo
+check "todo still answers"                 up todo.todo
 sha=$(gitea_api alice "$repo/contents/fail_test.go" | grep -o '"sha":"[^"]*"' | head -n1 | cut -d'"' -f4)
 gitea_api alice -o /dev/null -X DELETE -H 'Content-Type: application/json' -d '{"message":"Remove the failing test","branch":"main","sha":"'$sha'"}' "$repo/contents/fail_test.go"
 fixed=$(head_of main)
@@ -121,23 +121,23 @@ until_true 900 pipeline_done "$fixed"
 [ "$(pipeline "$fixed")" = success ] || pipeline_logs "$fixed"
 check "the fix passes the pipeline"        pipeline_is "$fixed" success
 check "the deployer deploys it"          until_true 300 deployed main "$fixed"
-check "the todo survived the redeploy"     until_true 120 bash -c "$(declare -f web todo_api); ETC=$ETC DOMAIN=$DOMAIN tmp=$tmp; todo_api todo https://todo.$DOMAIN/api/todos | grep -q 'Water the plants'"
+check "the todo survived the redeploy"     until_true 120 bash -c "$(declare -f web todo_api); ETC=$ETC DOMAIN=$DOMAIN tmp=$tmp; todo_api todo.todo https://todo.todo.$DOMAIN/api/todos | grep -q 'Water the plants'"
 
 echo "# snapshots and restore"
 todo_ds=garrison/ns/todo/stacks/todo
 snap=$(zfs list -H -t snapshot -o name -s creation -d 1 "$todo_ds" | grep "@deploy-.*-${fixed:0:7}$" | tail -n1 | cut -d@ -f2)
 check "the deployer snapshots todo before redeploying it" test -n "$snap"
-check "with its database"                  zfs list "$todo_ds/todo.todo-db@$snap"
+check "with its database"                  zfs list "$todo_ds/todo.todo.todo-db@$snap"
 listed() { grep -q "\"$snap\"" /var/lib/garrison/deployer/snapshots.json; }
 check "and lists it for the agents"        until_true 60 listed
 check "Sanoid snapshots on a schedule"     systemctl is-active sanoid.timer
 # As its timer does every 15 minutes.
 systemctl start sanoid.service
-autosnap() { zfs list -H -t snapshot -o name "$todo_ds/todo.todo-db" | grep -q '@autosnap_.*_hourly$'; }
+autosnap() { zfs list -H -t snapshot -o name "$todo_ds/todo.todo.todo-db" | grep -q '@autosnap_.*_hourly$'; }
 check "the apps' data too"                 autosnap
 # plants: the ids of the todo "Water the plants"; fails, saying what came, on
 # an answer that is not the list.
-plants() { todo_api todo "https://todo.$DOMAIN/api/todos" | python3 -c '
+plants() { todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos" | python3 -c '
 import json,sys
 raw = sys.stdin.read()
 try:
@@ -148,7 +148,7 @@ except Exception:
 print(" ".join(str(t["id"]) for t in todos if t["title"] == "Water the plants"))'; }
 # The redeploy above may still be rolling out: the app first answers again.
 until_true 180 plants
-for id in $(plants); do todo_api todo -o /dev/null -X POST "https://todo.$DOMAIN/todos/$id/delete"; done
+for id in $(plants); do todo_api todo.todo -o /dev/null -X POST "https://todo.todo.$DOMAIN/todos/$id/delete"; done
 no_plants() { local ids; ids=$(plants) && [ -z "$ids" ]; }
 check "alice deletes the todo by mistake"  until_true 30 no_plants
 printf 'stack: todo\nenvironment: main\nsnapshot: %s\n' "$snap" > "$tmp/restore.yaml"
@@ -171,20 +171,24 @@ check "the guard refused it"               bash -c 'kubectl --namespace garrison
 gitea_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 
 echo "# hostnames"
+# The unit is in every app's address, so an app named like a part of the
+# platform is the unit's own: grafana.todo.<domain>, while
+# grafana.<domain> stays Grafana.
 printf 'entrypoint: web\nservices:\n  web: { image: traefik/whoami:v1.11, port: 80 }\nenvironments:\n  main: {}\n' > "$tmp/grafana.yaml"
 check "a stack named grafana passes review" set_stack todo grafana "$tmp/grafana.yaml"
-refused() { kubectl --namespace garrison logs "deployment/deployer" --since=5m 2>&1 | grep -q "todo/grafana: not deployed: hostname \"grafana\" is reserved"; }
-check "but cannot take the reserved hostname" until_true 120 refused
-check "it is not deployed"                 bash -c '! garrison applied | grep -q "app todo/grafana"'
+check "it is deployed at grafana.todo.<domain>" until_true 180 applied_app todo/grafana@main
+whoami_at() { web -o - "https://grafana.todo.$DOMAIN/" | grep -q '^Hostname:'; }
+check "and answers there"                  until_true 120 whoami_at
+check "Grafana is still at grafana.<domain>" status_is 200 grafana /api/health 30
 check "alice removes it"                   set_stack todo grafana -
 
 echo "# taking an environment down"
 check "alice deletes the branch dev"       test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X DELETE "$repo/branches/dev")" = 204
-gone() { app_gone dev-todo; }
+gone() { app_gone dev-todo.todo; }
 check "the deployer takes dev-todo down" until_true 120 gone
-check "its data is kept"                   zfs list garrison/ns/todo/stacks/dev-todo/dev-todo.todo-db
+check "its data is kept"                   zfs list garrison/ns/todo/stacks/dev-todo/dev-todo.todo.todo-db
 # main may have been redeployed just before; Traefik follows within seconds.
-check "todo keeps running"                 until_true 30 up todo
+check "todo keeps running"                 until_true 30 up todo.todo
 
 echo "# the dashboard's feed"
 apex() { [ "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/")" = 302 ]; }
@@ -199,7 +203,6 @@ check "the deploy's thread holds its push and pipeline" deploy_thread
 check "the failed pipeline is a problem"   in_feed alice view=problems "e['kind'] == 'pipeline' and e['commit'] == '$bad'"
 check "and the commit waited for its image" in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$bad' and e['status'] == 'waiting'"
 check "the restore"                        in_feed alice ns=todo "e['kind'] == 'restore' and e['status'] == 'ok'"
-check "the reserved hostname"              in_feed alice view=problems "'reserved' in e['title'] and e['unit'] == 'todo'"
 check "dev-todo taken down"                in_feed alice ns=todo "e['kind'] == 'undeploy' and 'dev-todo' in e['title']"
 check "the system stacks' deploys, for everyone" in_feed alice "" "e['kind'] == 'deploy' and e['unit'] == '' and 'traefik' in e['title']"
 page_lists() { local page; page=$(feed alice "/?ns=todo") && grep -q "deployed todo/todo@main at ${fixed:0:7}" <<<"$page"; }
@@ -216,7 +219,7 @@ set_secret() {
 token=$(openssl rand -hex 16)
 check "alice sets a secret of todo in the dashboard" test "$(set_secret alice todo smoke-token "$token")" = 303
 check "bob may not: he is not in todo"     test "$(set_secret bob todo smoke-token stolen)" = 403
-check "an app's page cannot post the form" test "$(set_secret alice todo smoke-token forged "https://todo.$DOMAIN")" = 403
+check "an app's page cannot post the form" test "$(set_secret alice todo smoke-token forged "https://todo.todo.$DOMAIN")" = 403
 stored() { gitea_api "" -f "$api/repos/todo/config/raw/secrets/smoke-token.yaml"; }
 encrypted() { local f; f=$(stored) && grep -q 'ENC\[AES256_GCM' <<<"$f" && ! grep -q "$token" <<<"$f" && [ "$(grep -c 'recipient: age1' <<<"$f")" = 2 ]; }
 check "it is in todo's config, encrypted for todo's key and the recovery key" encrypted
@@ -230,7 +233,7 @@ check "only the deployer holds todo's key" bash -c 'test -s /etc/garrison/sops/t
 # Postgres takes its password from the stored secret.
 printf 'entrypoint: db\nservices:\n  db:\n    image: postgres:17-alpine\n    port: 5432\n    secrets: [smoke-token]\n    env: { POSTGRES_PASSWORD_FILE: /run/secrets/smoke-token }\nenvironments:\n  main: {}\n' > "$tmp/keyed.yaml"
 check "alice adds an app that uses it"     set_stack todo keyed "$tmp/keyed.yaml"
-has_value() { [ "$(in_app keyed db cat /run/secrets/smoke-token 2>/dev/null)" = "$1" ]; }
+has_value() { [ "$(in_app keyed.todo db cat /run/secrets/smoke-token 2>/dev/null)" = "$1" ]; }
 check "the app gets the value"             until_true 240 has_value "$token"
 token2=$(openssl rand -hex 16)
 check "alice replaces it"                  test "$(set_secret alice todo smoke-token "$token2")" = 303
@@ -241,16 +244,16 @@ check "and deletes the secret"             deleted
 
 echo "# alerts"
 health() { kubectl --namespace garrison exec -i deployment/prometheus -- wget -qO- "http://deployer:8090/metrics"; }
-check "the deployer tells Prometheus how each service does" grep -q 'garrison_service_replicas_running{unit="todo",app="todo",environment="main",stack="todo",service="todo_web"} 1' <<<"$(health)"
+check "the deployer tells Prometheus how each service does" grep -q 'garrison_service_replicas_running{unit="todo",app="todo",environment="main",stack="todo.todo",service="todo.todo_web"} 1' <<<"$(health)"
 # Postgres without a password exits at once: a service that keeps failing.
 printf 'entrypoint: db\nservices:\n  db: { image: postgres:17-alpine, port: 5432 }\nenvironments:\n  main: {}\n' > "$tmp/crash.yaml"
 check "alice adds an app that cannot start" set_stack todo crash "$tmp/crash.yaml"
 crash_alert() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts | python3 -c '
 import json,sys
-sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("service") == "crash_db" for a in json.load(sys.stdin)) else 1)'; }
+sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("service") == "crash.todo_db" for a in json.load(sys.stdin)) else 1)'; }
 check "it raises an alert"                 until_true 400 crash_alert
-check "in the feed, for todo's people"     until_true 120 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'failed' and 'crash_db' in e['title'] and e['source'] == 'alerts'"
-check "not for bob, who is not in todo"    not_in_feed bob ns=todo "e['kind'] == 'alert' and 'crash_db' in e['title']"
+check "in the feed, for todo's people"     until_true 120 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
+check "not for bob, who is not in todo"    not_in_feed bob ns=todo "e['kind'] == 'alert' and 'crash.todo_db' in e['title']"
 check "alice removes it"                   set_stack todo crash -
-check "the alert resolves"                 until_true 300 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash_db' in e['title']"
+check "the alert resolves"                 until_true 300 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash.todo_db' in e['title']"
 }

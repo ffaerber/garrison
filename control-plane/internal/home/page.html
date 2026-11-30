@@ -411,6 +411,16 @@
   <label>Password <input name="password" type="password" required autocomplete="new-password"></label>
   <div class="row"><button class="primary">Save</button><span class="hint">Saving under a name that exists replaces the login.</span></div>
 </form>
+<h2>Add an API key of {{.NS}}</h2>
+<p class="note">A key for a service's API, for the agents to call it with, e.g. a GitHub token. Garrison adds it to their requests to <code>http://&lt;name&gt;.key.garrison/…</code>, which go to the key's site only; the agents never see the key. It is saved as the secret <code>apikey-&lt;name&gt;</code>, and an agent may use it only where <code>apikeys.yaml</code> in {{.NS}}/config names it.</p>
+<form class="panel head loginform" method="post" action="/secrets/{{.NS}}" autocomplete="off" id="apikeyform">
+  <input type="hidden" name="action" value="apikey">
+  <label>Name <input name="key" required maxlength="26" pattern="[a-z0-9]([a-z0-9\-]{0,24}[a-z0-9])?" placeholder="github" spellcheck="false" autocapitalize="off"></label>
+  <label>Site <input name="site" required placeholder="https://api.github.com" spellcheck="false" autocapitalize="off"></label>
+  <label>Header <input name="header" placeholder="Authorization" spellcheck="false" autocapitalize="off"></label>
+  <label>Value <input name="value" type="password" required placeholder="Bearer …" autocomplete="new-password"></label>
+  <div class="row"><button class="primary">Save</button><span class="hint">Saving under a name that exists replaces the key.</span></div>
+</form>
 {{end}}
 {{end}}
 

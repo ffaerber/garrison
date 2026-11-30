@@ -316,7 +316,7 @@ func TestAStackOnTwoMachinesIsRefusedOnReview(t *testing.T) {
 	}))
 	defer srv.Close()
 	var asked []string
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env string) error {
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
 		asked = append(asked, s.Name)
 		if s.Name == "photos-other" {
 			return errors.New("the cluster does not answer")
@@ -328,12 +328,142 @@ func TestAStackOnTwoMachinesIsRefusedOnReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(problems, "\n")
-	if len(problems) != 1 || !strings.Contains(got, "stacks/photos-filebrowser.yaml: photos-filebrowser would mount data of more than one machine (the share media on main; its own data on node2)") {
+	if len(problems) != 1 || !strings.Contains(got, "stacks/photos-filebrowser.yaml: photos-filebrowser.photos would mount data of more than one machine (the share media on main; its own data on node2)") {
 		t.Errorf("problems: %s", got)
 	}
 	// photos-old is as on main: the deployer's to tell; photos-other changed
 	// nothing either, and an error that is not a refusal never fails a check.
 	if strings.Join(asked, " ") != "photos-filebrowser" {
 		t.Errorf("asked about %v", asked)
+	}
+}
+
+func TestAnAgentHearsOfAStackOnTwoMachinesBeforeProposing(t *testing.T) {
+	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
+	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/config/raw/stacks/") {
+			io.WriteString(w, plain) // as on main
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+		if len(s.Services["web"].Volumes) < 2 {
+			return nil
+		}
+		e := &apply.ErrMachines{Env: s.Hostname(env), Stack: s.Name, Environment: env, Own: "main", Shares: map[string]string{"media": "node2"}}
+		return fmt.Errorf("%w (…). %s", e, e.WaysOut())
+	}}
+	tools := &Tools{Gitea: g}
+	ctx := context.Background()
+	err := tools.checkPlace(ctx, "photos", ConfigRepo, map[string]string{"stacks/photos-db.yaml": withShare})
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "nothing was proposed") ||
+		!strings.Contains(err.Error(), "moves/photos-db.yaml with stack: photos-db, environment: main, to: node2") ||
+		!strings.Contains(err.Error(), "ways out") {
+		t.Errorf("refused: %v", err)
+	}
+	// Unchanged from main, another file, an app repo: nothing to say.
+	for _, c := range []struct{ repo, path, content string }{
+		{ConfigRepo, "stacks/photos-db.yaml", plain},
+		{ConfigRepo, "members.yaml", withShare},
+		{"app", "stacks/photos-db.yaml", withShare},
+	} {
+		if err := tools.checkPlace(ctx, "photos", c.repo, map[string]string{c.path: c.content}); err != nil {
+			t.Errorf("%s %s: %v", c.repo, c.path, err)
+		}
+	}
+}
+
+func TestTheApprovalCheckCommentsItsRefusalOncePerCommit(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/repos/todo/config/issues/7/comments") {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost {
+			var c map[string]string
+			json.NewDecoder(r.Body).Decode(&c)
+			bodies = append(bodies, c["body"])
+			io.WriteString(w, "{}")
+			return
+		}
+		var list []map[string]string
+		for _, b := range bodies {
+			list = append(list, map[string]string{"body": b})
+		}
+		json.NewEncoder(w).Encode(list)
+	}))
+	defer srv.Close()
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	ctx := context.Background()
+	long := "stacks/todo.yaml: todo would mount data of more than one machine (…). Ways out: move it to node2 first, without the share: moves/todo.yaml with stack: todo, environment: main, to: node2"
+	for range 2 {
+		if err := g.commentFailure(ctx, "todo", 7, "abc123", []string{long}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(bodies) != 1 || !strings.Contains(bodies[0], "- "+long) || !strings.Contains(bodies[0], "<!-- garrison/approval abc123 -->") {
+		t.Fatalf("comments: %q", bodies)
+	}
+	g.commentFailure(ctx, "todo", 7, "def456", []string{long}) // a new commit, failing still
+	if len(bodies) != 2 {
+		t.Errorf("a new commit: %d comments", len(bodies))
+	}
+}
+
+func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
+	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
+	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
+	var migration string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
+		main := r.URL.Query().Get("ref") == "main"
+		switch {
+		case strings.HasSuffix(p, "/config/contents/stacks"):
+			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
+		case strings.HasSuffix(p, "/config/contents/migrations") && migration != "" && !main:
+			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
+		case strings.HasSuffix(p, "/config/raw/migrations/todo.yaml") && !main:
+			io.WriteString(w, migration)
+		case strings.HasSuffix(p, "/config/raw/stacks/todo.yaml"):
+			if main {
+				io.WriteString(w, plain)
+			} else {
+				io.WriteString(w, withShare)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	// todo's own data is on main, the share on node2.
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+		if own == "" {
+			own = "main"
+		}
+		if _, shared := s.Services["web"].Volumes["library"]; shared && own != "node2" {
+			return &apply.ErrMachines{Env: s.Hostname(env)}
+		}
+		return nil
+	}}
+	ctx := context.Background()
+	problems, err := g.stackProblems(ctx, "todo", "abc")
+	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "todo would mount data of more than one machine") {
+		t.Fatalf("alone: %v %v", problems, err)
+	}
+	migration = "steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n"
+	if problems, err = g.stackProblems(ctx, "todo", "abc"); err != nil || len(problems) != 0 {
+		t.Errorf("with its migration: %v %v", problems, err)
+	}
+	migration = "steps:\n  - apply: { stack: todo }\n  - move: { stack: todo, to: node2 }\n"
+	if problems, _ = g.stackProblems(ctx, "todo", "abc"); len(problems) != 1 {
+		t.Errorf("a move after the apply makes no way: %v", problems)
+	}
+	migration = "steps:\n  - move: { stack: notes, to: node2 }\n"
+	if problems, _ = g.stackProblems(ctx, "todo", "abc"); !strings.Contains(strings.Join(problems, "\n"), "migrations/todo.yaml: step 1: there is no stack notes") {
+		t.Errorf("a stack not there: %v", problems)
 	}
 }

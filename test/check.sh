@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# test/check.sh: what can be checked without a VM, in a minute: the Go code
+# (gofmt, go vet, go test), and that every shell script and Python test
+# parses. `make check` runs it; test/vm/steps.sh is the test on machines.
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+failed=0
+fail() { echo "FAIL  $*"; failed=$((failed + 1)); }
+
+echo "# shell scripts parse"
+while IFS= read -r f; do
+  bash -n "$f" 2>/dev/null || fail "$f does not parse: $(bash -n "$f" 2>&1 | head -1)"
+done < <(git ls-files '*.sh'; git ls-files --others --exclude-standard '*.sh')
+
+echo "# Python tests parse"
+for f in test/ui/*.py test/vm/*.py; do
+  [ -f "$f" ] || continue
+  python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f" 2>/dev/null || fail "$f does not parse"
+done
+
+echo "# every scenario of the tree has its file and section"
+for s in $(sed -n 's/^STEPS=(\(.*\))$/\1/p' test/vm/steps.sh); do
+  case $s in base|install|login|deploy|team) ;; esac
+  f=test/e2e/scenarios/$s.sh
+  case $s in base|install) continue ;; esac
+  [ -f "$f" ] || { case $s in ui|people|guided|threads|invites) [ -f "test/ui/$s.py" ] || fail "no test/ui/$s.py"; continue ;; esac; fail "no $f"; continue; }
+  grep -q "^section_$s()" "$f" || fail "$f defines no section_$s"
+done
+
+echo "# Go: gofmt, vet, tests"
+if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane); else
+  gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.26-alpine gofmt -l control-plane)
+fi
+[ -z "$gofmt_out" ] || fail "gofmt: $gofmt_out"
+make --no-print-directory test >/dev/null 2>"$(mktemp)" || fail "go vet or go test (make test)"
+
+echo
+if [ $failed = 0 ]; then echo "all checks passed"; else echo "$failed check(s) failed"; fi
+exit $((failed > 0))

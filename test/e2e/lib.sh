@@ -30,10 +30,9 @@ status_is() {
 
 # curl with every hostname of the installation pointed at this machine.
 web() {
-  local args=() h
-  for h in keycloak sso git grafana prometheus loki chat gateway agents hello dev-hello todo dev-todo example dev-example media-filebrowser animalfacts-filebrowser todo-filebrowser news; do args+=(--resolve "$h.$DOMAIN:443:127.0.0.1"); done
-  args+=(--resolve "$DOMAIN:443:127.0.0.1") # the dashboard
-  curl -sS --max-time 20 --cacert "$ETC/tls.crt" "${args[@]}" "$@"
+  # Every name of the installation is this machine, at any depth: the
+  # platform's (git.<domain>) and the apps' (<name>.<unit>.<domain>).
+  curl -sS --max-time 20 --cacert "$ETC/tls.crt" --connect-to "::127.0.0.1:" "$@"
 }
 
 # sso_login JAR URL PASSWORD OUT [USER]: open URL, fill in the Keycloak login form
@@ -165,19 +164,24 @@ for s in json.load(sys.stdin).get("statuses") or []:
 }
 # set_stack NS NAME FILE|- [APPROVER]: set_config for config/stacks/NAME.yaml.
 set_stack() { set_config "$1" "stacks/$2.yaml" "$3" "${4:-}"; }
-# ---------- apps: each environment a namespace, app-<stack> ----------
+# ---------- apps: each environment a namespace, app-<unit>-<name> ----------
+# applied_app UNIT/APP@ENV: the deployer has that environment deployed.
+applied_app() { garrison applied | grep -q "^app $1 "; }
+# app_ns STACK: the namespace of the environment STACK, <name>.<unit> (as
+# todo.todo, dev-todo.todo), as render.NamespaceOf makes it.
+app_ns() { case $1 in *.*) echo "app-${1#*.}-${1%%.*}" ;; *) echo "app-$1" ;; esac; }
 # app_up STACK: whether the environment's namespace has its Deployments.
-app_up() { [ -n "$(kubectl --namespace "app-$1" get deployments --output name 2>/dev/null)" ]; }
+app_up() { [ -n "$(kubectl --namespace "$(app_ns "$1")" get deployments --output name 2>/dev/null)" ]; }
 # app_gone STACK: whether the environment's Deployments are gone. Its
 # namespace stays, with its Secrets.
 app_gone() { ! app_up "$1"; }
 # app_secret STACK NAME: whether the environment has the Secret NAME.
-app_secret() { kubectl --namespace "app-$1" get secret "$2" >/dev/null 2>&1; }
+app_secret() { kubectl --namespace "$(app_ns "$1")" get secret "$2" >/dev/null 2>&1; }
 # in_app STACK SERVICE COMMAND...: runs COMMAND in the service's pod.
-in_app() { local st=$1 svc=$2; shift 2; kubectl --namespace "app-$st" exec -i "deployment/$svc" -- "$@"; }
+in_app() { local st=$1 svc=$2; shift 2; kubectl --namespace "$(app_ns "$st")" exec -i "deployment/$svc" -- "$@"; }
 # app_crashes STACK SERVICE: whether the service's container ended in an error.
 app_crashes() {
-  kubectl --namespace "app-$1" get pods --selector "garrison.io/service=$2" --output json 2>/dev/null | python3 -c '
+  kubectl --namespace "$(app_ns "$1")" get pods --selector "garrison.io/service=$2" --output json 2>/dev/null | python3 -c '
 import json, sys
 for p in json.load(sys.stdin)["items"]:
     for c in p["status"].get("containerStatuses") or []:
@@ -190,10 +194,10 @@ sys.exit(1)'
 # claim at PATH, bound to the OpenEBS volume VOLUME (its ZFSVolume).
 app_claim() {
   local pv
-  pv=$(kubectl --namespace "app-$1" get pvc "$3" -o jsonpath='{.status.phase} {.spec.volumeName}') || return 1
+  pv=$(kubectl --namespace "$(app_ns "$1")" get pvc "$3" -o jsonpath='{.status.phase} {.spec.volumeName}') || return 1
   [ "$pv" = "Bound $4" ] || { echo "claim $3: $pv"; return 1; }
   [ "$(kubectl get pv "$4" -o jsonpath='{.spec.csi.volumeHandle}')" = "$4" ] || return 1
-  kubectl --namespace "app-$1" get deployment "$2" --output json | python3 -c '
+  kubectl --namespace "$(app_ns "$1")" get deployment "$2" --output json | python3 -c '
 import json, sys
 spec = json.load(sys.stdin)["spec"]["template"]["spec"]
 claims = {v["name"]: v["persistentVolumeClaim"]["claimName"] for v in spec.get("volumes", []) if "persistentVolumeClaim" in v}

@@ -2,7 +2,7 @@
 # commander: the commander finds the agent; the operator guides, asking what it cannot know.
 section_commander() {
 talk_setup || return 0
-echo "# 4l. bob asks the commander in todo's channel, which finds the agent for him"
+echo "# bob asks the commander in todo's channel, which finds the agent for him"
 answer=$(ask_agent todo bob "Which agent should I talk to for screenshots of the todo app for its homepage? Only tell me whom; do not do it yourself." commander)
 if ! grep -qiE "sentry|marketing" <<<"$answer"; then
   printf 'retry it named no agent for screenshots; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -47,7 +47,7 @@ fi
 check "it hands a task over, as the feed shows" handed
 check "which the agent finishes"           until_true 300 in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['status'] == 'ok'"
 
-echo "# 9b. the operator guides: it asks for what it cannot know, then does it"
+echo "# the operator guides: it asks for what it cannot know, then does it"
 # orgs: the names of every unit.
 orgs() { gitea_api "" "$api/admin/orgs?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(o["username"] for o in json.load(sys.stdin))))'; }
 before=$(orgs)
@@ -103,7 +103,7 @@ while read -r c m; do
   done
 done < "$tmp/posted"
 
-echo "# 9c. in a private chat, the commander hands bob over: the agent starts in todo's channel"
+echo "# in a private chat, the commander hands bob over: the agent starts in todo's channel"
 # ask_chat PERSON AGENT QUESTION: as ask_private, in a chat with an id of its
 # own, as every chat in the browser has: the agent service runs a chat in a
 # sandbox, with ask_agent, only then. Open WebUI keeps a "local:" chat for
@@ -129,7 +129,7 @@ fi
 check "the agent starts the conversation in todo's channel" until_true 300 handed_over
 check "the commander links the channel"    grep -q "chat\.$DOMAIN/channels/" <<<"$answer"
 
-echo "# 9d. \"my units\" in a private chat: all of bob's units, without asking back"
+echo "# \"my units\" in a private chat: all of bob's units, without asking back"
 # Open WebUI's suggestion sends this as it is. bob is in todo and family by
 # now: a question that only looks needs no choice, so the commander answers
 # for each (from unit.md, or asking the agents), and asks neither which unit
@@ -140,7 +140,7 @@ check "it answers for todo, and whether its app runs" bash -c 'grep -qi "todo" <
 check "without asking which unit, or leave to look" bash -c '! grep -qiE "which unit|which one|want me to|shall i|should i ask|or all" <<<"$0"' "$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
 
-echo "# 9e. next steps as buttons: the follow-ups are the commander's own"
+echo "# next steps as buttons: the follow-ups are the commander's own"
 # Something left to do: the commander offers it with suggest, and Open
 # WebUI's follow-up request for the chat gets those steps (suggest's
 # whole requests), not the LLM's guesses: the request carries only

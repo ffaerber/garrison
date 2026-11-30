@@ -150,14 +150,36 @@ fi
 has_secret setup-token || put_secret setup-token < "$ETC/setup-token"
 (umask 077; printf 'https://%s/setup?token=%s\n' "$DOMAIN" "$(cat "$ETC/setup-token")" > "$ETC/setup-link")
 
+# The installation's own CA, which every part of it trusts, and the
+# certificate of its domain that the CA signs. The deployer signs one more
+# with it per unit, for the unit's apps at *.<unit>.<domain>: a wildcard
+# covers one level only. tls.crt is the certificate followed by the CA, so
+# what trusts that file trusts the CA too. An installation from before the
+# CA had a self-signed tls.crt: it is made again, signed.
+mkdir -p "$ETC/ca"
+chmod 700 "$ETC/ca"
+if [ ! -s "$ETC/ca/ca.key" ]; then
+  (umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+    -subj "/CN=Garrison CA of $DOMAIN" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$ETC/ca/ca.key" -out "$ETC/ca/ca.crt" 2>/dev/null)
+  rm -f "$ETC/tls.crt" "$ETC/tls.key"
+fi
 if [ ! -s "$ETC/tls.crt" ]; then
-  (umask 077; openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 825 \
-    -subj "/CN=$DOMAIN" -addext "subjectAltName=DNS:$DOMAIN,DNS:*.$DOMAIN" \
-    -keyout "$ETC/tls.key" -out "$ETC/tls.crt" 2>/dev/null)
+  (umask 077
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$DOMAIN" \
+      -keyout "$ETC/tls.key" -out "$ETC/ca/domain.csr" 2>/dev/null
+    printf 'subjectAltName=DNS:%s,DNS:*.%s\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' "$DOMAIN" "$DOMAIN" > "$ETC/ca/domain.ext"
+    openssl x509 -req -in "$ETC/ca/domain.csr" -CA "$ETC/ca/ca.crt" -CAkey "$ETC/ca/ca.key" -CAcreateserial \
+      -days 825 -extfile "$ETC/ca/domain.ext" -out "$ETC/ca/domain.crt" 2>/dev/null
+    cat "$ETC/ca/domain.crt" "$ETC/ca/ca.crt" > "$ETC/tls.crt")
+  chmod 644 "$ETC/tls.crt"
 fi
 # One Secret of type tls, keys tls.crt and tls.key: Traefik's default
-# certificate; other pods mount only tls.crt, to trust it.
-has_secret tls || kubectl --namespace garrison create secret tls tls --cert "$ETC/tls.crt" --key "$ETC/tls.key" >/dev/null
+# certificate; other pods mount only tls.crt, to trust it. Made again when
+# the files are new.
+if ! has_secret tls || [ "$(kubectl --namespace garrison get secret tls --output 'jsonpath={.data.tls\.crt}' | base64 -d)" != "$(cat "$ETC/tls.crt")" ]; then
+  kubectl --namespace garrison create secret tls tls --cert "$ETC/tls.crt" --key "$ETC/tls.key" --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
+fi
 
 cat > "$ETC/install.env" <<ENV
 DOMAIN=$DOMAIN
@@ -206,8 +228,8 @@ install -D -m 644 "$ETC/tls.crt" "/etc/docker/certs.d/git.$DOMAIN/ca.crt"
 # With the containerd image store, Docker fetches registry tokens without
 # certs.d, so a self-signed certificate must also be in the system's trust
 # store. Docker reads that store when it starts.
-if [ "$TLS_MODE" = selfsigned ] && ! cmp -s "$ETC/tls.crt" /usr/local/share/ca-certificates/garrison.crt; then
-  install -D -m 644 "$ETC/tls.crt" /usr/local/share/ca-certificates/garrison.crt
+if [ "$TLS_MODE" = selfsigned ] && ! cmp -s "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt; then
+  install -D -m 644 "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt
   update-ca-certificates >/dev/null 2>&1
   systemctl restart docker
 fi

@@ -100,8 +100,15 @@ k3s_node() {
     printf '%s\n' "$want" > "$tmpl"
     restart=1
   fi
+  # An NVIDIA GPU with its driver: the container toolkit, whose runtime k3s
+  # finds and adds to containerd as nvidia, and a label on the node, where
+  # the device plugin (garrison/nvidia) runs and offers nvidia.com/gpu.
+  local labels=
+  if nvidia_gpu; then
+    labels='node-label: ["garrison.io/gpu=nvidia"]'
+  fi
   local config
-  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\n' "$node_name"; [ $# -eq 0 ] || printf '%s\n' "$@")
+  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\n' "$node_name"; [ -z "$labels" ] || printf '%s\n' "$labels"; [ $# -eq 0 ] || printf '%s\n' "$@")
   if [ "$(cat /etc/rancher/k3s/config.yaml 2>/dev/null)" != "$config" ]; then
     (umask 077; printf '%s\n' "$config" > /etc/rancher/k3s/config.yaml)
     restart=1
@@ -115,6 +122,29 @@ k3s_node() {
     curl -fsSL "https://raw.githubusercontent.com/k3s-io/k3s/${K3S_VERSION/+/%2B}/install.sh" -o /tmp/k3s-install.sh
     INSTALL_K3S_VERSION=$K3S_VERSION INSTALL_K3S_EXEC="$exec" sh /tmp/k3s-install.sh >/dev/null
     rm -f /tmp/k3s-install.sh
+  fi
+}
+
+# nvidia_gpu: whether this machine has an NVIDIA GPU that pods can use,
+# installing NVIDIA's container toolkit for it if missing. A GPU without
+# its driver is named, and left alone: the driver needs a reboot.
+nvidia_gpu() {
+  local found= d
+  for d in /sys/bus/pci/devices/*; do
+    [ "$(cat "$d/vendor" 2>/dev/null)" = 0x10de ] || continue
+    case $(cat "$d/class" 2>/dev/null) in 0x03*) found=1 ;; esac
+  done
+  [ -n "$found" ] || return 1
+  if ! command -v nvidia-smi >/dev/null || ! nvidia-smi -L >/dev/null 2>&1; then
+    say "This machine has an NVIDIA GPU without its driver: install it (ubuntu-drivers install --gpgpu), reboot, and run the installer again to use it"
+    return 1
+  fi
+  if ! command -v nvidia-container-runtime >/dev/null; then
+    say "Installing NVIDIA's container toolkit, for the GPU"
+    curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor --yes -o /usr/share/keyrings/nvidia-container-toolkit.gpg
+    curl -fsSL https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list |
+      sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit.gpg] https://#' > /etc/apt/sources.list.d/nvidia-container-toolkit.list
+    apt-get update && apt-get install -y -qq nvidia-container-toolkit >/dev/null
   fi
 }
 

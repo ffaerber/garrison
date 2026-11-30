@@ -25,8 +25,12 @@ const (
 	KindDeploy        = "deploy"
 	KindUndeploy      = "undeploy"
 	KindRestore       = "restore"
-	KindSnapshot      = "snapshot" // a snapshot someone asked for
-	KindMove          = "move"     // an environment moved to another machine
+	KindSnapshot      = "snapshot"  // a snapshot someone asked for
+	KindMove          = "move"      // an environment moved to another machine
+	KindMigration     = "migration" // a migration's steps, in order
+	KindCopy          = "copy"      // a machine's data copied to another
+	KindMirror        = "mirror"    // a repo's copy elsewhere, e.g. on GitHub
+	KindOffsite       = "offsite"   // every machine's data backed up off-site
 	KindRoutine       = "routine"
 	KindAsk           = "ask" // an agent handed work to another
 	KindAlert         = "alert"

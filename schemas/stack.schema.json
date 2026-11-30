@@ -155,8 +155,9 @@
           ],
           "properties": {
             "share": {
-              "$ref": "#/$defs/label",
-              "description": "Library shared between stacks of the unit."
+              "type": "string",
+              "pattern": "^([A-Za-z0-9._-]{1,64}/)?[a-z]([a-z0-9-]{0,61}[a-z0-9])?$",
+              "description": "Library shared between stacks of the unit; <unit>/<share> for another unit's, which it publishes to this one."
             },
             "readonly": {
               "type": "boolean"

@@ -57,9 +57,9 @@ if ! until_true 1800 some; then
 fi
 echo "# news.yaml on main:"
 news_yaml | sed 's/^/      /'
-code=$(sso_login "$tmp/news.jar" "https://news.$DOMAIN/" "$TEST_PASSWORD" "$tmp/news.html" alice 2>&1)
-built() { web -b "$tmp/news.jar" "https://news.$DOMAIN/" | grep -q 'from the last'; }
+code=$(sso_login "$tmp/news.jar" "https://news.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/news.html" alice 2>&1)
+built() { web -b "$tmp/news.jar" "https://news.todo.$DOMAIN/" | grep -q 'from the last'; }
 until_true 900 built || true
-web -b "$tmp/news.jar" "https://news.$DOMAIN/" > "$tmp/page.html" && cp "$tmp/page.html" /home/ubuntu/news-page.html 2>/dev/null || true
+web -b "$tmp/news.jar" "https://news.todo.$DOMAIN/" > "$tmp/page.html" && cp "$tmp/page.html" /home/ubuntu/news-page.html 2>/dev/null || true
 echo "note  the page as alice sees it: /home/ubuntu/news-page.html in the VM"
 }

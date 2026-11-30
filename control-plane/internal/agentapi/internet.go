@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/tls"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -37,6 +38,11 @@ type InternetProxy struct {
 	AnyPort bool
 	// Tunnel is how long a CONNECT may stay open at most.
 	Tunnel time.Duration
+	// KeysDir holds the units' API keys, <unit>/<name>.json, which the
+	// deployer writes (apikeys.go); empty: none.
+	KeysDir string
+	// keyTLS verifies the keys' sites; nil: the system's roots (tests set it).
+	keyTLS *tls.Config
 }
 
 func (p *InternetProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +50,10 @@ func (p *InternetProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="garrison sandbox"`)
 		http.Error(w, "not a sandbox in a turn", http.StatusProxyAuthRequired)
+		return
+	}
+	if name, ok := keyHost(r); ok {
+		p.keyed(w, r, c, name)
 		return
 	}
 	target, err := p.target(r)

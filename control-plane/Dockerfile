@@ -19,7 +19,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # tini is PID 1 and reaps orphans: git leaves helpers behind (git-remote-http
 # of a fetch cut short, detached auto-maintenance), and garrison as PID 1
 # never waited for them, so the deployer gathered zombies until fork failed.
+# restic sends the machines' data off-site, encrypted.
 FROM docker:29-cli
-RUN apk add --no-cache git util-linux-misc sops age tini kubectl
+RUN apk add --no-cache git util-linux-misc sops age tini kubectl restic
 COPY --from=build /garrison /usr/local/bin/garrison
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/garrison"]

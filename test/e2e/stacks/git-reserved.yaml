@@ -1,4 +1,5 @@
-# Claims the hostname "git", which root reserves for Gitea.
+# Named like Gitea's address, git: as the unit is in every app's address,
+# it is git.demo.<domain>, and git.<domain> stays Gitea's.
 stack: git
 unit: demo
 entrypoint: web

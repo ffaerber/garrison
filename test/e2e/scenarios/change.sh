@@ -2,7 +2,7 @@
 # change: bob changes the app through an agent, the developer with Git, on dev, with previews; an agent installs packages.
 section_change() {
 talk_setup || return 0
-echo "# 4. bob changes the app through the agent; carol merges"
+echo "# bob changes the app through the agent; carol merges"
 since=$(last_pr app)
 answer=$(ask_agent todo bob "In the repo app of the unit todo, change the heading of page.html from Todo to Our todos, in both the <title> and the <h1>. Read the file first and propose the whole new file.")
 tpr=$(newest_pr app bob "$since")
@@ -19,14 +19,14 @@ check "carol cannot merge it unapproved"   test "$(merge app carol "$tpr")" != 2
 check "carol approves it"                  test "$(review app carol "$tpr")" = 200
 check "and merges it"                      merges app carol "$tpr" carol
 merged=$(gitea_api "" "$hp/app/pulls/$tpr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merge_commit_sha"])')
-deployed_at() { garrison applied | grep -q "^app todo/todo@main todo $1"; }
+deployed_at() { garrison applied | grep -q "^app todo/todo@main todo.todo $1"; }
 check "its pipeline builds it and the deployer deploys it" until_true 1200 deployed_at "$merged"
-sso_login "$tmp/todo.jar" "https://todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
+sso_login "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
 # Signs in again if the page is not there: after a snapshot boot the login
 # proxy may still have been waiting for Keycloak at the first try.
 heading() {
-  web -b "$tmp/todo.jar" "https://todo.$DOMAIN/" | grep -q "Our todos" && return 0
-  sso_login "$tmp/todo.jar" "https://todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
+  web -b "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" | grep -q "Our todos" && return 0
+  sso_login "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
   return 1
 }
 check "the todo page shows the new heading" until_true 120 heading
@@ -36,7 +36,7 @@ check "its feed has bob's change, through the operator" test -n "$change"
 handled() { thread_has carol "$change" "e['kind'] == 'pr-merged' and e['actor'] == 'carol'" && thread_has carol "$change" "e['kind'] == 'deploy' and e['commit'] == '$merged'"; }
 check "how it was handled: carol merged it, the deployer deployed it" until_true 60 handled
 
-echo "# 4f. bob has the developer agent change the app with Git"
+echo "# bob has the developer agent change the app with Git"
 check "Open WebUI has the developer"       until_true 120 has_model garrison/developer
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -66,7 +66,7 @@ sb=$(sandbox_of todo/developer)
 check "the sandbox cannot push"            test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/git/todo/app.git/info/refs?service=git-receive-pack"')" = 403
 gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$gpr"
 
-echo "# 4h. bob has the developer change dev and merge it there"
+echo "# bob has the developer change dev and merge it there"
 check "alice makes the branch dev"         make_branch alice "$hp/app" dev
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -85,12 +85,12 @@ fi
 check "it proposes it for dev, as bob"     grep -q '"ref":"dev"' <<<"$(gitea_api "" "$hp/app/pulls/${dvpr:-0}")"
 check "it merges it with its own account"  test "$(merged_by "${dvpr:-0}")" = agent-todo-developer
 check "the gateway says it merged for bob" bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob: todo/developer: merge_change \[person\]$"' "$at"
-dev_heading() { web -b "$tmp/dev.jar" "https://dev-todo.$DOMAIN/" | grep -q "Dev todos" && return 0; sso_login "$tmp/dev.jar" "https://dev-todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/dev.html" bob >/dev/null 2>&1; return 1; }
+dev_heading() { web -b "$tmp/dev.jar" "https://dev-todo.todo.$DOMAIN/" | grep -q "Dev todos" && return 0; sso_login "$tmp/dev.jar" "https://dev-todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/dev.html" bob >/dev/null 2>&1; return 1; }
 check "dev-todo deploys it"                until_true 1200 dev_heading
 main_untouched() { ! gitea_api "" "$hp/app/raw/page.html?ref=main" | grep -q "Dev todos"; }
 check "main is untouched"                  main_untouched
 
-echo "# 4i. previews, and the tester tries one for the developer"
+echo "# previews, and the tester tries one for the developer"
 printf '%s\n  preview: { private: true }\n' "$(gitea_api "" "$hp/config/raw/stacks/todo.yaml?ref=main")" > "$tmp/todo-stack.yaml"
 check "alice gives todo previews, carol approves" set_stack todo todo "$tmp/todo-stack.yaml" carol
 # Waits until the routine has seen main, so this push is news to it.
@@ -102,10 +102,10 @@ since=$(last_pr app)
 answer=$(ask_agent todo bob "Clone the repo app of the unit todo, add a file PREVIEW.md with the line: Preview test. Propose it with propose_workspace_changes, titled: Preview test. Do not merge it." developer)
 ppr=$(newest_pr app bob "$since")
 check "it proposes it"                     test -n "$ppr"
-previewed() { garrison applied | grep -q "^app todo/todo@pr-$ppr pr-$ppr-todo "; }
+previewed() { garrison applied | grep -q "^app todo/todo@pr-$ppr pr-$ppr-todo.todo "; }
 check "the pull request gets a preview"    until_true 1200 previewed
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-answer=$(ask_agent todo bob "Ask todo/tester to open https://pr-$ppr-todo.$DOMAIN/ in the browser and tell you the page's main heading. Tell me what it says." developer)
+answer=$(ask_agent todo bob "Ask todo/tester to open https://pr-$ppr-todo.todo.$DOMAIN/ in the browser and tell you the page's main heading. Tell me what it says." developer)
 check "the tester browses it, for bob, asked by the developer" \
   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob: todo/tester: browse \[agent todo/developer\]$"' "$at"
 check "the answer names the heading"       grep -q "Our todos" <<<"$answer"
@@ -113,7 +113,7 @@ gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"
 unpreviewed() { ! garrison applied | grep -q "^app todo/todo@pr-$ppr "; }
 check "closing it takes the preview down"  until_true 300 unpreviewed
 
-echo "# 4k. an agent installs what it needs, from the package registries"
+echo "# an agent installs what it needs, from the package registries"
 printf 'description: Tries things out with the tools it needs\ntools: [list_repos]\ninternet: packages\n' > "$tmp/builder.yaml"
 printf 'You try things out in your sandbox, installing the tools a task needs. Show the commands you ran and what they printed.\n' > "$tmp/builder.md"
 bpr=$(REPO=$gc propose_config builder "Add the builder" "agents/builder/agent.yaml=$tmp/builder.yaml" "agents/builder/prompt.md=$tmp/builder.md")

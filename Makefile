@@ -7,7 +7,7 @@ GO ?= docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/src -w /src
 # container runs as them. Skipped with a local toolchain.
 GO_CACHE_OWNER = docker run --rm -v garrison-gocache:/cache $(GO_IMAGE) chown $(shell id -u):$(shell id -g) /cache
 
-.PHONY: test build tidy golden cache
+.PHONY: test check build tidy golden cache
 cache:
 ifneq ($(GO),go)
 	@$(GO_CACHE_OWNER)
@@ -16,6 +16,11 @@ endif
 test: cache
 	$(GO) vet ./...
 	$(GO) test ./...
+
+# check: what needs no VM, in a minute (test/check.sh). The test on
+# machines is test/vm/steps.sh: its quick tier, or --full.
+check: cache
+	@test/check.sh
 
 build: cache
 	$(GO) build -o bin/garrison ./control-plane/cmd/garrison

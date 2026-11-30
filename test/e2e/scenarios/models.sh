@@ -15,9 +15,8 @@ models_form() {
 # config_pr_in RES: the pull request of garrison/config a form led to.
 config_pr_in() { grep -oE "/c/garrison/config/[0-9]+$" <<<"$1" | grep -oE '[0-9]+$'; }
 
-# approve_and_merge PR: the install's admin approves the change alice
-# proposed, and she merges it once garrison/approval says so.
-approve_and_merge() {
+section_models() {
+  [ -n "${AGENT_MODELS:-}" ] || { echo "skip  no AGENT_MODELS: every agent keeps the default model"; return 0; }
   local cfg=$api/repos/garrison/config res pr pair agent model fields=() provider
   llm() { gitea_api "" "$cfg/raw/llm/$1?ref=main"; }
   check "alice signs in to her dashboard" until_true 60 home_login alice
@@ -36,7 +35,8 @@ approve_and_merge() {
   res=$(models_form action=choose "default=$(llm providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')" "${fields[@]}")
   pr=$(config_pr_in "$res")
   check "alice chooses them in one change" test -n "$pr"
-  check "the install's admin approves it, alice merges it" approve_and_merge "${pr:-0}"
+  # lands: the install's admin approves, alice merges once the check passes.
+  check "the install's admin approves it, alice merges it" lands "${pr:-0}"
   for pair in $AGENT_MODELS; do
     agent=${pair%%=*} model=${pair#*=}
     check "$agent uses $model" grep -qF "model: \"$model\"" <<<"$(gitea_api "" "$cfg/raw/agents/$agent/agent.yaml?ref=main")"

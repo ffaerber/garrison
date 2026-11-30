@@ -55,16 +55,26 @@ type Config struct {
 	Keys         *secrets.Keys   // the units' keys, which decrypt stored secrets; nil: apps with them are left alone
 	LLMKeysDir   string          // where the agent service reads the LLM providers' keys, which garrison's config keeps; empty: not written
 	LoginsDir    string          // where the gateway's browser reads the units' site logins (secrets login-*); empty: not written
+	APIKeysDir   string          // where the agent service reads the units' API keys (secrets apikey-*); empty: not written
+	CADir        string          // the installation's CA (ca.crt, ca.key), which signs each unit's certificate; empty: none
 	Pipe         apply.Pipe      // streams data between machines for moves; apply.NodePipe(Run) if nil
+	Source       apply.Source    // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
+	Restic       Restic          // runs restic; the restic binary if nil
 
 	password string
 	home     string            // HOME for git, holding the .netrc
 	waiting  map[string]string // app environment -> commit whose image is awaited, to log it once
 
-	snapsChanged bool            // the deployer took or restored a snapshot since snapshots.json was written
-	snapsListed  time.Time       // when snapshots.json was last written
-	restoreTried map[string]bool // stack@commit of restore requests carried out or failed
-	moveTried    map[string]bool // stack@commit of move requests tried
+	snapsChanged bool              // the deployer took or restored a snapshot since snapshots.json was written
+	snapsListed  time.Time         // when snapshots.json was last written
+	restoreTried map[string]bool   // stack@commit of restore requests carried out or failed
+	moveTried    map[string]bool   // stack@commit of move requests tried
+	migrated     map[string]bool   // <unit>/<migration>@commit of migrations run
+	copies       copyState         // the copies between machines, when each last ran
+	offsite      offsite           // the off-site backups, when each last ran
+	certs        unitCerts         // the units' certificates
+	mirrored     map[string]bool   // unit/repo with push mirrors the deployer made
+	mirrorErr    map[string]string // a mirror's last error put in the feed
 }
 
 // record adds e, from the deployer, to the feed, if there is one.
@@ -452,6 +462,11 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 			log.Printf("llm keys: %v", err)
 		}
 	}
+	// Copies of each machine's data on another, as garrison's config says.
+	if c.Apps && checkouts["config"] != "" {
+		c.copyMachines(ctx, checkouts["config"])
+		c.backUpOffsite(ctx, checkouts["config"])
+	}
 	// The units' site logins follow every sync too, for the gateway's browser.
 	if c.LoginsDir != "" && c.Keys != nil && c.Apps {
 		cfgDirs := map[string]string{}
@@ -464,6 +479,14 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		}
 		if err := syncLogins(ctx, c.Keys, cfgDirs, c.LoginsDir); err != nil {
 			log.Printf("logins: %v", err)
+		}
+		if err := c.syncMirrors(ctx, c.Keys, cfgDirs); err != nil {
+			log.Printf("mirrors: %v", err)
+		}
+		if c.APIKeysDir != "" {
+			if err := syncAPIKeys(ctx, c.Keys, cfgDirs, c.APIKeysDir); err != nil {
+				log.Printf("api keys: %v", err)
+			}
 		}
 	}
 	// Dashboards follow every sync; Grafana may still be starting, so a

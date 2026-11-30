@@ -114,6 +114,18 @@ func (s *Server) secretsPost(w http.ResponseWriter, r *http.Request, v events.Vi
 			err = s.Secrets.Set(r.Context(), ns, name, value, v.Person)
 		}
 		done, title = "set", fmt.Sprintf("%s set the login %s of %s", v.Person, login, ns)
+	case "apikey":
+		// A service's API key: secret apikey-<name>, which the agent
+		// service adds to the requests of the agents apikeys.yaml names.
+		key := r.PostForm.Get("key")
+		name = secrets.APIKeyPrefix + key
+		var value string
+		if !secrets.APIKeyName.MatchString(key) {
+			err = fmt.Errorf("%w: a key's name is lowercase letters, digits and dashes, at most 26", secrets.ErrInvalid)
+		} else if value, err = secrets.NewAPIKey(r.PostForm.Get("site"), r.PostForm.Get("header"), r.PostForm.Get("value")); err == nil {
+			err = s.Secrets.Set(r.Context(), ns, name, value, v.Person)
+		}
+		done, title = "set", fmt.Sprintf("%s set the API key %s of %s", v.Person, key, ns)
 	case "delete":
 		err = s.Secrets.Delete(r.Context(), ns, name, v.Person)
 		done, title = "deleted", fmt.Sprintf("%s deleted the secret %s of %s", v.Person, name, ns)

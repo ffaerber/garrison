@@ -11,10 +11,16 @@ set -uo pipefail
 
 sections=${*:-system login platform}
 for s in $sections; do
+  # The scenarios of the test tree, or one to run by hand (test/e2e/manual/).
   f=test/e2e/scenarios/$s.sh
-  [ -f "$f" ] || { echo "unknown scenario: $s (test/e2e/scenarios/)" >&2; exit 2; }
+  [ -f "$f" ] || f=test/e2e/manual/$s.sh
+  [ -f "$f" ] || { echo "unknown scenario: $s (test/e2e/scenarios/, test/e2e/manual/)" >&2; exit 2; }
   # shellcheck disable=SC1090
   . "$f"
+  # A scenario whose section is missing is a failure, not a silent pass.
+  if ! declare -F "section_$s" >/dev/null; then
+    echo "FAIL  $f defines no section_$s"; failed=$((failed + 1)); continue
+  fi
   t0=$SECONDS
   "section_$s"
   echo "time  section $s took $(( (SECONDS - t0) / 60 ))m$(( (SECONDS - t0) % 60 ))s"

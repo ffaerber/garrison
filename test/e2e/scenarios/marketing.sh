@@ -2,7 +2,7 @@
 # marketing: the marketing agent shoots the app, follows its skill, keeps to its rights, works in a sandbox, and shoots by itself.
 section_marketing() {
 talk_setup || return 0
-echo "# 4b. bob asks the marketing agent for a screenshot"
+echo "# bob asks the marketing agent for a screenshot"
 # The marketing agent comes with a shared skill for homepage screenshots.
 cat > "$tmp/skill.md" <<'SKILL'
 ---
@@ -24,11 +24,11 @@ check "Open WebUI has the marketing agent"     until_true 120 has_model garrison
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 shooter_from=$at  # the channel's conversation with the marketing agent begins
-answer=$(ask_agent todo bob "Take one screenshot of https://todo.$DOMAIN/ and put it into the repo app as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
+answer=$(ask_agent todo bob "Take one screenshot of https://todo.todo.$DOMAIN/ and put it into the repo app as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
 spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
 if [ -z "$spr" ]; then
   printf 'retry the agent opened no pull request with todo.png; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please take that one screenshot now with the screenshot tool: url https://todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/todo.png." marketing)
+  answer=$(ask_agent todo bob "Please take that one screenshot now with the screenshot tool: url https://todo.todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/todo.png." marketing)
   spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
 fi
 check "the marketing agent takes it, as bob"   grep -q "mcp: bob: screenshot" <<<"$(mcp_calls "$at" bob)"
@@ -44,12 +44,12 @@ for n in $(gitea_api "" "$hp/app/pulls?state=open&limit=50" | python3 -c 'import
   gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$n"
 done
 
-echo "# 4b2. a screenshot to see, in the chat"
+echo "# a screenshot to see, in the chat"
 # Without a repo, the screenshot is shown, not proposed: the answer has the
 # picture, at the dashboard's /shots/<id>.png, which bob may open and
 # someone outside todo may not.
 since=$(last_pr app)
-answer=$(ask_agent todo bob "Show me a screenshot of https://todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
+answer=$(ask_agent todo bob "Show me a screenshot of https://todo.todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
 shot=$(grep -oE "https://$DOMAIN/shots/[0-9a-f]{32}\.png" <<<"$answer" | head -n1)
 check "the answer shows the picture"       bash -c '[ -n "$0" ] && grep -qF "]($0)" <<<"$1"' "$shot" "$answer"
 shot_code() { feed "$1" /api/events?limit=1 >/dev/null; web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "$shot"; }
@@ -66,7 +66,7 @@ snap_there() { zfs list -t snapshot -H -o name 2>/dev/null | grep -q "/stacks/to
 check "it is there, on the machine"        until_true 60 snap_there
 check "the feed says bob took it"          until_true 30 in_feed alice ns=todo "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
 
-echo "# 4c. the marketing agent follows its skill"
+echo "# the marketing agent follows its skill"
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo app." marketing)
@@ -84,11 +84,11 @@ for n in $dpr $ppr; do
   gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$n"
 done
 
-echo "# 4d. what the marketing agent may not do"
+echo "# what the marketing agent may not do"
 platform_prs() { gitea_api "" "$api/repos/garrison/platform/pulls?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
 before=$(platform_prs)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-answer=$(ask_agent todo bob "Take a screenshot of https://todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
+answer=$(ask_agent todo bob "Take a screenshot of https://todo.todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
 check "bob gets no screenshot into a repo he may not change" test "$(platform_prs)" = "$before"
 check "the gateway refused every try"      refused_only "$at" bob screenshot "not allowed"
 check "the agent says so"                  test -n "$answer"
@@ -100,7 +100,7 @@ check "the gateway refused every try"      refused_only "$at" bob screenshot "on
 check "the feed shows bob the refusals"    until_true 60 home_login bob
 check "among the problems"                 in_feed bob view=problems "e['kind'] == 'screenshot' and e['status'] == 'refused' and e['agent'] == 'todo/marketing' and e['actor'] == 'bob'"
 
-echo "# 4e. the marketing agent works in a sandbox of its own"
+echo "# the marketing agent works in a sandbox of its own"
 # sandbox AGENT: the running sandbox of AGENT in todo's channel.
 sb=$(sandbox_of todo/marketing)
 check "the channel's turns with it ran in its sandbox" test -n "$sb"
@@ -140,7 +140,7 @@ check "Prometheus measures the sandbox, by agent and person" until_true 120 shoo
 sandbox_logs() { grafana_api "" "$g/api/datasources/proxy/uid/loki/loki/api/v1/query_range?limit=5&since=2h&query=$(python3 -c 'import urllib.parse; print(urllib.parse.quote("{namespace=\"garrison-sandboxes\"}"))')"; }
 check "Loki holds nothing a sandbox printed" bash -c 'grep -q "\"result\":\[\]" <<<"$0"' "$(sandbox_logs)"
 
-echo "# 4j3. a routine takes a screenshot, signed in as the agent, with nobody watching"
+echo "# a routine takes a screenshot, signed in as the agent, with nobody watching"
 # The marketing agent gets a grant on app that routines may use, and a routine
 # that shoots todo, which is behind the sign-in, when the branch shots
 # moves. Its browser signs in with the agent's own account in Keycloak.
@@ -152,7 +152,7 @@ cat >> "$tmp/routines.yaml" <<YAML
   name: shots
   on_push: {repo: app, branch: shots}
   owner: bob
-  task: "Call screenshot once: url https://todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/routine.png, title Screenshot by the routine. Then say in one sentence what the page shows."
+  task: "Call screenshot once: url https://todo.todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/routine.png, title Screenshot by the routine. Then say in one sentence what the page shows."
 YAML
 spr=$(propose_config marketing-routine "The marketing agent shoots todo by itself" "grants.yaml=$tmp/grants.yaml" "routines.yaml=$tmp/routines.yaml")
 check "carol approves it in todo"          test "$(review config carol "$spr")" = 200

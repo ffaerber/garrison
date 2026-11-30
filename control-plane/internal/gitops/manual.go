@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"garrison/control-plane/internal/apply"
@@ -28,10 +29,11 @@ var ErrNoEnvironment = errors.New("no such environment")
 
 var envName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
-// TakeSnapshot snapshots the environment deployed as envStack (its hostname,
-// e.g. todo or dev-todo) of the unit, for by, and returns the snapshot's
+// TakeSnapshot snapshots the environment deployed as envStack (its name in
+// the unit, e.g. todo or dev-todo, or its stack name, todo.<unit>) of the unit, for by, and returns the snapshot's
 // name; "" if the environment holds no data.
 func (c *Config) TakeSnapshot(ctx context.Context, unit, envStack, by string) (string, error) {
+	envStack = strings.TrimSuffix(envStack, "."+unit)
 	if !envName.MatchString(unit) || !envName.MatchString(envStack) {
 		return "", fmt.Errorf("%w: %s/%s", ErrNoEnvironment, unit, envStack)
 	}
@@ -48,7 +50,7 @@ func (c *Config) TakeSnapshot(ctx context.Context, unit, envStack, by string) (s
 	}
 	var app *App
 	for _, a := range state.Apps {
-		if a.Unit == unit && a.Stack == envStack {
+		if a.Unit == unit && (a.Stack == envStack+"."+unit || a.Stack == envStack) {
 			a := a
 			app = &a
 		}

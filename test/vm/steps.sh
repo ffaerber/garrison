@@ -7,7 +7,9 @@
 # reruns only the fixtures and scenarios it affects, a failure in one does not
 # stop the others, and up to JOBS VMs run at once.
 #
-#   test/vm/steps.sh               every scenario that is not green yet
+#   test/vm/steps.sh               the quick tier (QUICK, below): the platform
+#                                  without agents, about 35 minutes
+#   test/vm/steps.sh --full        every scenario that is not green yet
 #   test/vm/steps.sh routines media  only these, and the fixtures they start from
 #   test/vm/steps.sh --from login  rerun from `login`: it and all that grows from it
 #   test/vm/steps.sh --list        the tree, and what is green, valid or stale
@@ -28,7 +30,7 @@
 #   DEFAULT_MODEL=gpu-box/qwen3.8-27b   the default model the setup chooses
 #   AGENT_MODELS="coder=ollama-cloud/glm-5.3"
 #                                  agents on a model of their own, chosen on
-#                                  the Models page in the agent fixture
+#                                  the Models page in the models fixture
 #   COMFYUI_URL=http://10.0.0.6:8188   a real ComfyUI for media and animalfacts;
 #                                  without it, one on this computer with a GPU,
 #                                  else a fake one
@@ -36,8 +38,9 @@
 #                                  animalfacts; without it, one on this
 #                                  computer's port 8880
 #
-# The scenarios that talk to a real LLM (agent, media, journey, newsroom, ui,
-# and team and what grows from it) use the providers of PROVIDERS.
+# The scenarios that talk to a real LLM (agents, media, animalfacts, journey,
+# newsroom, ui, people, and team and what grows from it) use the providers of
+# PROVIDERS. The quick tier talks to none.
 #
 # A fixture's snapshot, or a scenario's green mark (bin/green/<step>), is
 # valid while the files its step depends on, and those of every step on its
@@ -61,7 +64,9 @@ cd "$ROOT"
 #   1 base [F] - 2 install [F] - 3 login [F] -+- 4.1 platform
 #                                             +- 4.2 crud
 #                                             +- 4.3 ui
-#                                             +- 4.4 agent [F] --- 5.1 media
+#                                             +- 4.4 models [F] -+- 5.1 media
+#                                             |                  +- 5.7 animalfacts
+#                                             |                  +- 5.8 agents
 #                                             +- 4.5 deploy [F] -+- 5.2 journey
 #                                                                +- 5.3 people
 #                                                                +- 5.5 nodes
@@ -82,14 +87,18 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui agent media animalfacts deploy journey people nodes newsroom team roles change marketing routines commander operator leaving guided threads invites)
+STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes newsroom team roles change marketing routines commander operator leaving guided threads invites)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
-  [agent]=login [media]=agent [animalfacts]=agent [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [newsroom]=deploy [team]=deploy
+  [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [newsroom]=deploy [team]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
-  [agent]=4.4 [media]=5.1 [animalfacts]=5.7 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [newsroom]=5.6 [team]=5.4
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [newsroom]=5.6 [team]=5.4
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10)
-FIXTURES=" base install login agent deploy team "
+FIXTURES=" base install login models deploy team "
+# The quick tier: the platform without the LLM, from install to an app of a
+# unit's own deployed (the fixture deploy, with its checks), for a change
+# that needs a quick answer. Every other scenario is in the full tier only.
+QUICK=" platform crud deploy "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -155,7 +164,7 @@ inputs() {
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
     nodes)    echo "$shared" installer/join.sh installer/node.sh host/hosts.sh ;;
     newsroom) echo "$shared" templates/app/news ;;
-    agent)    echo "$shared" test/e2e/scenarios/models.sh ;;
+    models)   echo "$shared" ;;
     team|roles|change|marketing|routines|commander|operator|leaving)
               echo "$shared" test/e2e/apps ;;
     *)        echo "$shared" ;;
@@ -268,12 +277,16 @@ step_platform() {
   smoke platform
 }
 
-# The operator agent talking to the real LLM, with alice's and bob's rights.
-step_agent() {
+# The agents' models, chosen on the Models page as a root admin does
+# (AGENT_MODELS): what the scenarios with agents start from.
+step_models() {
   sync_repo
   put_llm_key
-  in_vm sudo bash -c "cd garrison && AGENT_MODELS='$AGENT_MODELS' WAIT_READY=600 test/e2e/smoke.sh models agent"
+  in_vm sudo bash -c "cd garrison && AGENT_MODELS='$AGENT_MODELS' WAIT_READY=600 test/e2e/smoke.sh models"
 }
+
+# The unit agents talking to the real LLM, with alice's and bob's rights.
+step_agents() { scenario agents; }
 
 # A unit with an app of its own, built by its pipeline on the user
 # runner and deployed by the deployer: todo/app, from the template todo, left running.
@@ -476,7 +489,7 @@ fingerprint() {
       [ "$s" = install ] && echo "PROVIDERS=$PROVIDERS DEFAULT_MODEL=$DEFAULT_MODEL AGENT_MODELS=$AGENT_MODELS"
       [ "$s" = media ] && echo "COMFYUI_URL=$COMFYUI_URL"
       [ "$s" = animalfacts ] && echo "COMFYUI_URL=$COMFYUI_URL TTS_URL=$TTS_URL"
-      [ "$s" = agent ] && echo "AGENT_MODELS=$AGENT_MODELS"
+      [ "$s" = models ] && echo "AGENT_MODELS=$AGENT_MODELS"
       files=$(inputs "$s")
       # Without paths, git ls-files would list the whole repo.
       if [ -n "$files" ]; then
@@ -930,7 +943,7 @@ list() {
 # ---------- main ----------
 
 mkdir -p "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times"
-targets=() from=
+targets=() from= full=
 while [ $# -gt 0 ]; do
   case $1 in
     --list)   list; exit 0 ;;
@@ -939,12 +952,16 @@ while [ $# -gt 0 ]; do
               done
               rm -rf "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times"; exit 0 ;;
     --from)   from=${2:?--from needs a step}; shift 2 ;;
+    --full)   full=1; shift ;;
+    --quick)  full=; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
     *)        targets+=("$1"); shift ;;
   esac
 done
 if [ ${#targets[@]} = 0 ]; then
-  for s in "${STEPS[@]}"; do is_fixture "$s" || targets+=("$s"); done
+  for s in "${STEPS[@]}"; do
+    if [ -n "$full" ]; then is_fixture "$s" || targets+=("$s"); else [[ $QUICK == *" $s "* ]] && targets+=("$s"); fi
+  done
 fi
 for s in "${targets[@]}" $from; do
   [ -n "${NUMBER[$s]:-}" ] || { echo "unknown step: $s (steps: ${STEPS[*]})" >&2; exit 2; }

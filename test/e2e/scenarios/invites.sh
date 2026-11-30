@@ -29,7 +29,7 @@ section_invites() {
   check "carol may not invite without a unit" test "$(people_post carol action=invite unit=)" = 403
   check "nor into garrison"                   test "$(people_post carol action=invite unit=garrison role=member)" = 403
   check "carol may not make password links"   test "$(people_post carol action=reset username=bob)" = 403
-  check "nor from another site's page" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.$DOMAIN" -X POST -d action=invite -d unit= "https://$DOMAIN/people")" = 403
+  check "nor from another site's page" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -d action=invite -d unit= "https://$DOMAIN/people")" = 403
   check "a wrong token opens nothing"         test "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/join?token=$(printf '0%.0s' {1..64})")" = 404
   check "an invite's link is shown once"      test "$(people_post alice action=invite unit= note=once)" = 200
   link=$(link_of alice); token=${link##*token=}

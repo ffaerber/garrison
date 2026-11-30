@@ -2,6 +2,7 @@ package agents
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 
 	"gopkg.in/yaml.v3"
@@ -20,11 +21,20 @@ import (
 // PublishesFile is the file in a unit's config repo.
 const PublishesFile = "publishes.yaml"
 
-// Publish is one entry of publishes.yaml.
+// Publish is one entry of publishes.yaml: a repo's releases, or a share.
+//
+//   - share: movies          # the unit's share movies
+//     to: [cinema]           # may mount it, read-only; ["*"]: every unit
+//     write: false           # true: they may write to it too
 type Publish struct {
 	Releases string   `yaml:"releases"` // a repo of the unit
-	To       []string `yaml:"to"`       // units
+	Share    string   `yaml:"share"`    // a share of the unit
+	Write    bool     `yaml:"write"`    // others may write to the share, not only read it
+	To       []string `yaml:"to"`       // units; "*" for every unit
 }
+
+// shareName is a share's name, as a stack names it.
+var shareName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ParsePublishes reads publishes.yaml; why says what is wrong with it.
 func ParsePublishes(data []byte) (out []Publish, why []string) {
@@ -34,8 +44,18 @@ func ParsePublishes(data []byte) (out []Publish, why []string) {
 	}
 	for i, p := range ps {
 		at := fmt.Sprintf("%s[%d]", PublishesFile, i)
-		if !repoName.MatchString(p.Releases) {
+		switch {
+		case (p.Releases == "") == (p.Share == ""):
+			why = append(why, at+": one of releases (a repo of this unit) and share (one of its shares)")
+			continue
+		case p.Releases != "" && !repoName.MatchString(p.Releases):
 			why = append(why, at+": releases names a repo of this unit")
+			continue
+		case p.Share != "" && !shareName.MatchString(p.Share):
+			why = append(why, at+": share names a share of this unit, e.g. media")
+			continue
+		case p.Releases != "" && p.Write:
+			why = append(why, at+": write is for shares")
 			continue
 		}
 		if len(p.To) == 0 {
@@ -44,7 +64,7 @@ func ParsePublishes(data []byte) (out []Publish, why []string) {
 		}
 		ok := true
 		for _, u := range p.To {
-			if !person.MatchString(u) {
+			if u != "*" && !person.MatchString(u) {
 				why = append(why, fmt.Sprintf("%s: %q is not a unit", at, u))
 				ok = false
 			}
@@ -59,5 +79,20 @@ func ParsePublishes(data []byte) (out []Publish, why []string) {
 // PublishesReleases tells whether ps let unit's routines start on the
 // releases of repo.
 func PublishesReleases(ps []Publish, repo, unit string) bool {
-	return slices.ContainsFunc(ps, func(p Publish) bool { return p.Releases == repo && slices.Contains(p.To, unit) })
+	return slices.ContainsFunc(ps, func(p Publish) bool { return p.Releases != "" && p.Releases == repo && reaches(p, unit) })
+}
+
+// PublishesShare tells whether ps let unit mount share, and write to it.
+func PublishesShare(ps []Publish, share, unit string) (ok, write bool) {
+	for _, p := range ps {
+		if p.Share != "" && p.Share == share && reaches(p, unit) {
+			ok, write = true, write || p.Write
+		}
+	}
+	return ok, write
+}
+
+// reaches tells whether p goes to unit.
+func reaches(p Publish, unit string) bool {
+	return slices.Contains(p.To, unit) || slices.Contains(p.To, "*")
 }

@@ -124,13 +124,13 @@ environments:
 		return out
 	}
 	private := render("main")
-	for svc, host := range map[string]string{"web": "todo", "api": "todo-api"} {
+	for svc, host := range map[string]string{"web": "todo.homepage", "api": "todo-api.homepage"} {
 		ing := private["Ingress/"+svc]
 		ann := ing["metadata"].(map[string]any)["annotations"].(map[string]any)
 		mw := private["Middleware/"+svc+"-ingress"]
 		if envOf(private, svc)[IngressKeyEnv] != "abc123" || mw == nil ||
 			mw["spec"].(map[string]any)["headers"].(map[string]any)["customRequestHeaders"].(map[string]any)["X-Garrison-Ingress"] != "abc123" ||
-			ann["traefik.ingress.kubernetes.io/router.middlewares"] != "sso@file,app-todo-"+svc+"-ingress@kubernetescrd" {
+			ann["traefik.ingress.kubernetes.io/router.middlewares"] != "sso@file,app-homepage-todo-"+svc+"-ingress@kubernetescrd" {
 			t.Errorf("%s: env %v, ingress %v, middleware %v", svc, envOf(private, svc), ing, mw)
 		}
 		rules := ing["spec"].(map[string]any)["rules"].([]any)
@@ -158,7 +158,7 @@ environments:
 			t.Errorf("%s of a public environment got the key", svc)
 		}
 	}
-	if public["Namespace/app-dev-todo"] == nil {
+	if public["Namespace/app-homepage-dev-todo"] == nil {
 		t.Errorf("dev is not in its own namespace: %v", public)
 	}
 }
@@ -185,5 +185,34 @@ func TestMembersInEnv(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "name: WRITERS\n              value: alice,bob") || !strings.Contains(string(out), "value: plain") {
 		t.Errorf("%s", out)
+	}
+}
+
+func TestAnotherUnitsShare(t *testing.T) {
+	if got := ShareClaim("downloads/movies"); got != "share-downloads-movies" {
+		t.Errorf("claim %q", got)
+	}
+	if got := ShareClaim("media"); got != "share-media" {
+		t.Errorf("claim %q", got)
+	}
+}
+
+// With the unit's certificate, every ingress names it for its address.
+func TestIngressesNameTheUnitsCertificate(t *testing.T) {
+	s, err := stack.ParseIn([]byte("entrypoint: web\nservices:\n  web: { image: x/y:1, port: 80 }\n  api: { image: x/api:1, port: 81, public: api }\nenvironments:\n  main: {}\n"), "animalfacts", "filebrowser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Kubernetes(s, Options{Environment: "main", Domain: "garrison.test", TLS: &Cert{Chain: []byte("c"), Key: []byte("k")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"filebrowser.animalfacts.garrison.test", "filebrowser-api.animalfacts.garrison.test"} {
+		if !strings.Contains(string(out), "- hosts:\n        - "+host+"\n      secretName: "+TLSSecret) {
+			t.Errorf("no certificate for %s:\n%s", host, out)
+		}
+	}
+	if strings.Contains(string(out), "tls.key") {
+		t.Error("the key is in the manifests")
 	}
 }

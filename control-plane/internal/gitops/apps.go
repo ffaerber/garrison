@@ -21,7 +21,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/certs"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/hostnames"
 	"garrison/control-plane/internal/render"
@@ -67,7 +69,7 @@ func (c *Config) ingressKey(stack string) string {
 // yet merged, get generated values.
 func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit, cfgDir string) (render.Options, error) {
 	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, IngressKey: c.ingressKey(render.StackName(s, env)),
-		Members: unitPeople(cfgDir)}
+		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit)}
 	if env != stack.MainEnvironment {
 		return o, nil
 	}
@@ -384,6 +386,12 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 			keepUnit(ns)
 			continue
 		}
+		pending, held, merrs := c.pendingMigrations(ctx, ns, cfgDir)
+		for _, err := range merrs {
+			fail(ns, "", cfgCommit, "%v", err)
+		}
+		heldApps := map[string]App{}          // what the held environments would deploy
+		pubs := map[string][]agents.Publish{} // other units' publishes.yaml, read once per sync
 		files, _ := filepath.Glob(filepath.Join(cfgDir, stack.Dir, "*.yaml"))
 		parsed := map[string]*stack.Stack{} // the unit's stacks that could be read, by name
 		for _, file := range files {
@@ -398,6 +406,19 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				fail(ns, "", cfgCommit, "%s/config/%s/%s.yaml: %v", ns, stack.Dir, name, err)
 				keepApp(ns, name)
 				continue
+			}
+			// Another unit's shares only while it publishes them here, and
+			// read-only unless it lets this one write: the stack follows
+			// what the owner says, and redeploys when it changes.
+			var dropped []string
+			s, dropped = c.withPublishes(ctx, s, pubs)
+			if len(dropped) > 0 {
+				log.Printf("apps: %s/%s: deployed without %s: not published to %s (publishes.yaml there)", ns, name, strings.Join(dropped, ", "), ns)
+			}
+			data = append(data, []byte("\x00shares:"+shareSig(s))...)
+			// A new certificate of the unit redeploys its apps, which name it.
+			if crt := c.unitCert(ns); crt != nil {
+				data = append(data, []byte("\x00tls:"+certs.Sum(crt.Chain))...)
 			}
 			// A stack that names {{members}} redeploys when they change.
 			if bytes.Contains(data, []byte("{{members}}")) {
@@ -461,6 +482,12 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 						app.Hosts = append(app.Hosts, h)
 					}
 				}
+				if held[key] {
+					// A migration deploys it, after the steps before.
+					heldApps[key] = app
+					keep(key)
+					continue
+				}
 				if old, ok := prev[key]; ok && !force && old.Spec == spec && (s.Source == "" || old.Commit == commit) {
 					// State written before these were kept gets them here.
 					old.Private, old.Hosts = app.Private, app.Hosts
@@ -520,6 +547,9 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					Key: "deploy:" + key + "@" + commit + ":" + spec})
 			}
 			parsed[name] = s
+		}
+		for _, err := range c.migrate(ctx, ns, cfgDir, pending, parsed, next, heldApps) {
+			fail(ns, "", cfgCommit, "%v", err)
 		}
 		for _, err := range c.moves(ctx, ns, cfgDir, parsed, next) {
 			fail(ns, "", cfgCommit, "%v", err)

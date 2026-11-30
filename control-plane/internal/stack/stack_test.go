@@ -16,11 +16,11 @@ func TestParseSpecExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ env, service, want string }{
-		{"main", "app", "jellyfin"},
-		{"main", "admin", "jellyfin-admin"},
+		{"main", "app", "jellyfin.media"},
+		{"main", "admin", "jellyfin-admin.media"},
 		{"main", "redis", ""},
-		{"dev", "app", "dev-jellyfin"},
-		{"dev", "admin", "dev-jellyfin-admin"},
+		{"dev", "app", "dev-jellyfin.media"},
+		{"dev", "admin", "dev-jellyfin-admin.media"},
 	} {
 		if got := s.ServiceHostname(c.env, c.service); got != c.want {
 			t.Errorf("ServiceHostname(%s, %s) = %q, want %q", c.env, c.service, got, c.want)
@@ -46,11 +46,14 @@ func TestParseDefaultsHostname(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Environments["main"].Hostname; got != "site" {
-		t.Errorf("main hostname = %q, want site", got)
+	if got := s.Environments["main"].Hostname; got != "site.homepage" {
+		t.Errorf("main hostname = %q, want site.homepage", got)
 	}
-	if got := s.Environments["dev"].Hostname; got != "dev-site" {
-		t.Errorf("dev hostname = %q, want dev-site", got)
+	if got := s.Environments["dev"].Hostname; got != "dev-site.homepage" {
+		t.Errorf("dev hostname = %q, want dev-site.homepage", got)
+	}
+	if got := s.Label("dev"); got != "dev-site" {
+		t.Errorf("dev label = %q, want dev-site", got)
 	}
 }
 
@@ -70,7 +73,7 @@ func TestParseRejects(t *testing.T) {
 		},
 		"hostname not following the rule": {
 			minimal + "  dev: { hostname: site-dev }\n",
-			`must have hostname "dev-site"`,
+			`must have hostname "dev-site.homepage"`,
 		},
 		"uppercase name": {
 			strings.Replace(minimal, "stack: site", "stack: Site", 1),
@@ -127,11 +130,11 @@ environments:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Name != "todo" || s.Unit != "homepage" || s.Source != "todo" || s.Environments["dev"].Hostname != "dev-todo" {
+	if s.Name != "todo" || s.Unit != "homepage" || s.Source != "todo" || s.Environments["dev"].Hostname != "dev-todo.homepage" {
 		t.Errorf("%+v", s)
 	}
 	upstream := "entrypoint: web\nservices:\n  web: { image: ghcr.io/immich-app/immich-server:v1.135.3, port: 2283 }\nenvironments:\n  main: { private: true }\n"
-	if s, err := ParseIn([]byte(upstream), "photos", "immich"); err != nil || s.Source != "" || s.Environments["main"].Hostname != "immich" {
+	if s, err := ParseIn([]byte(upstream), "photos", "immich"); err != nil || s.Source != "" || s.Environments["main"].Hostname != "immich.photos" {
 		t.Errorf("upstream: %+v %v", s, err)
 	}
 	for name, c := range map[string]struct{ file, data, want string }{
@@ -165,6 +168,85 @@ func TestParseRestore(t *testing.T) {
 	} {
 		if _, err := ParseRestore([]byte(bad)); err == nil {
 			t.Errorf("%q passed", bad)
+		}
+	}
+}
+
+func TestMigrations(t *testing.T) {
+	m, err := ParseMigration([]byte("steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Applies(); len(got) != 1 || got[0] != "todo/main" {
+		t.Errorf("applies %v", got)
+	}
+	if m.MovedTo(1, "todo", "main") != "node2" || m.MovedTo(0, "todo", "main") != "" || m.MovedTo(1, "todo", "dev") != "" {
+		t.Error("MovedTo")
+	}
+	for _, bad := range []string{"steps: []\n", "steps:\n  - {}\n", "steps:\n  - move: { stack: todo }\n", "steps:\n  - apply: { stack: todo }\n    move: { stack: todo, to: x }\n", "steps:\n  - remove: {}\n"} {
+		if _, err := ParseMigration([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	s := &Stack{Services: map[string]Service{"db": {Volumes: map[string]Volume{"data": {Dataset: "db"}, "lib": {Share: "media"}}}}}
+	alone := WithoutShares(s)
+	if _, ok := alone.Services["db"].Volumes["lib"]; ok || len(alone.Services["db"].Volumes) != 1 || len(s.Services["db"].Volumes) != 2 {
+		t.Errorf("without shares: %+v, the stack: %+v", alone.Services, s.Services)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	c, err := ParseCopies([]byte("copies:\n  - to: { machine: node2 }\n    every: 1h\n    keep: 24\n  - from: [node2]\n    to: { machine: main, pool: backup }\n    every: 6h\n    keep: 4\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Copies[0].To.Pool != "garrison" || c.Copies[0].Every.Hours() != 1 || c.Copies[1].To.Pool != "backup" {
+		t.Errorf("%+v", c.Copies)
+	}
+	for _, bad := range []string{
+		"copies:\n  - to: { machine: node2 }\n    every: 1m\n    keep: 2\n",
+		"copies:\n  - to: { machine: node2 }\n    every: 1h\n",
+		"copies:\n  - to: {}\n    every: 1h\n    keep: 2\n",
+		"copies:\n  - to: { machine: node2 }\n    every: soon\n    keep: 2\n",
+		"copies:\n  - to: { machine: node2 }\n    every: 1h\n    keep: 2\n    where: x\n",
+	} {
+		if _, err := ParseCopies([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestMirrors(t *testing.T) {
+	m, err := ParseMirrors([]byte("mirrors:\n  - repo: app\n    to: https://github.com/me/todo-app.git\n    token: github-todo\n"))
+	if err != nil || m.Mirrors[0].Username != "git" || m.Mirrors[0].Every.Hours() != 8 {
+		t.Fatalf("%+v %v", m, err)
+	}
+	for _, bad := range []string{
+		"mirrors:\n  - repo: config\n    to: https://github.com/me/c.git\n    token: t\n",
+		"mirrors:\n  - repo: app\n    to: http://github.com/me/a.git\n    token: t\n",
+		"mirrors:\n  - repo: app\n    to: https://me:pw@github.com/me/a.git\n    token: t\n",
+		"mirrors:\n  - repo: app\n    to: https://github.com/me/a.git\n",
+		"mirrors:\n  - repo: app\n    to: https://github.com/me/a.git\n    token: t\n    every: 1m\n",
+	} {
+		if _, err := ParseMirrors([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestOffsite(t *testing.T) {
+	o, err := ParseOffsite([]byte("offsite:\n  - to: s3:https://s3.example.com/bucket/garrison\n    password: offsite-password\n    env: offsite-s3\n    every: 24h\n    keep: { daily: 7, monthly: 12 }\n"))
+	if err != nil || o.Offsite[0].Every.Hours() != 24 {
+		t.Fatalf("%+v %v", o, err)
+	}
+	for _, bad := range []string{
+		"offsite:\n  - to: /mnt/usb\n    password: offsite-p\n    every: 24h\n    keep: { daily: 1 }\n",
+		"offsite:\n  - to: s3:x\n    password: db-password\n    every: 24h\n    keep: { daily: 1 }\n",
+		"offsite:\n  - to: s3:x\n    password: offsite-p\n    every: 10m\n    keep: { daily: 1 }\n",
+		"offsite:\n  - to: s3:x\n    password: offsite-p\n    every: 24h\n",
+	} {
+		if _, err := ParseOffsite([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
 		}
 	}
 }

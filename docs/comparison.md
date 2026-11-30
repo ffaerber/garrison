@@ -10,12 +10,13 @@ The others are tools for one developer at one computer: they run several coding 
 
 | | Kind | Agents | Main idea | People | License |
 | --- | --- | --- | --- | --- | --- |
-| **garrison** | Self-hosted platform (Swarm, Gitea, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | — |
+| **garrison** | Self-hosted platform (k3s, Gitea, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | — |
 | **Claude Code** | CLI agent | Itself, with subagents | One strong agent with tools, worktrees, review and tests | One | Proprietary |
 | **[multi-agents](https://github.com/BichengWang/multi-agents)** | Python CLI | Claude Code, Codex, an SDK agent (any model via litellm) | Teams of agents on one task (solo, reviewer, best-of-N, planner), measured against one agent | One | MIT |
 | **[Herdr](https://github.com/ogulcancelik/herdr)** | Terminal multiplexer (Rust) | Detects Claude Code, Codex, Amp… in your terminals | Agent sessions that survive a dropped SSH connection; agents can drive it through a socket API | One | Apache-2.0 |
 | **[Orca](https://github.com/stablyai/orca)** | Desktop app (Stably AI) | Claude Code, Codex, OpenCode, Pi and more | One prompt fanned out to several agents in their own worktrees; compare and merge the best | One | Open source |
 | **[Zed](https://zed.dev)** | Code editor | Its own agent, agents over ACP, agent CLIs as terminal threads | Parallel agent threads in a sidebar, inside the editor | One (plus Zed's collaboration) | GPL / AGPL |
+| **[OpenShell](https://github.com/NVIDIA/OpenShell)** | Sandbox runtime for agents (NVIDIA, now at the CNCF) | Any agent CLI, in a sandbox per agent | Deny-by-default policies in YAML for files, processes and the network, enforced outside the agent | Not its concern | Apache-2.0 |
 
 ## Side by side
 
@@ -39,6 +40,23 @@ The others are tools for one developer at one computer: they run several coding 
 3. **Checks as the reviewer, from multi-agents.** Tests or a build gate a pull request before it is opened, rather than a second LLM.
 4. **Attaching to a running agent, from Herdr.** Garrison's sandboxes already outlive a chat; `garrison attach <unit>/<agent>` from a terminal would be the equivalent of Herdr's sessions.
 5. **Fan-out, from Orca.** One task to several agents, each pull request with its own preview to compare. Low priority: multi-agents' own benchmark (48 tasks: solo 27 solved, reviewer 29, best-of-3 28) found the gain not significant.
+6. **Credential placeholders, from OpenShell.** Keys an agent needs for outside services (a GitHub token for mirrors, an API's key) stay in the agent service; the sandbox sees a placeholder, and the proxy puts the real key in only on requests to that service's endpoints.
+7. **Rules per endpoint and method, from OpenShell.** `internet` names hosts today; a rule could name paths and HTTP methods: may read packages, may not POST.
+8. **A warning on wider rules, from OpenShell.** The approval check of `garrison/config` says plainly when a change gives an agent more internet than before ("scout may now reach api.example.com with POST").
+
+## OpenShell: the sandbox layer
+
+NVIDIA's OpenShell (0.1.x in November 2026, announced in March with its Agent Toolkit) does one part of what Garrison does, the sandbox, in more depth. A gateway starts sandboxes, hands them policies and attaches credentials; in each, a supervisor outside the agent checks every request against the policy, resolves names and opens only approved connections. The agent runs without root and without Linux capabilities, under Landlock for files and seccomp for network calls; on Kubernetes (a Helm chart, with the Agent Sandbox CRDs) a NetworkPolicy closes the rest.
+
+| | Garrison | OpenShell |
+| --- | --- | --- |
+| Isolation | A pod under gVisor, root in gVisor's kernel | Landlock and seccomp, no root |
+| Internet | The agent service's proxy, per agent: package registries and domains | Per program and endpoint, down to HTTP methods |
+| Keys | The LLM key stays in the agent service; site logins are typed by `browse`, unseen | Placeholders in the sandbox, the real key added at the network edge for approved endpoints only |
+| Policy changes | Reviewed in `garrison/config` | A prover warns of risky new rules (e.g. cloud metadata) |
+| Who acts, approvals, Git, units | The core of Garrison | Not its concern |
+
+Not adopted: it is young, its telemetry is on by default (`OPENSHELL_TELEMETRY_ENABLED=false` turns it off; nothing should leave the machines), it adds the Agent Sandbox CRDs, and whether it needs NVIDIA hardware and supports Pi is unclear from the sources. Its ideas are worth borrowing (6 to 8 below, and [ideas.md](ideas.md)).
 
 ## Claude Code as a garrison agent
 
@@ -49,4 +67,5 @@ Instead of going through multi-agents, a unit could have agents that run `claude
 - multi-agents: [GitHub](https://github.com/BichengWang/multi-agents)
 - Herdr: [Tecmint](https://www.tecmint.com/herdr-run-ai-coding-agents-in-linux-terminal/), [README on docs.rs](https://docs.rs/crate/herdr/0.1.0/source/README.md), [DEV Community](https://dev.to/pvgomes/herdr-is-the-throughput-layer-for-coding-agents-1ied)
 - Orca: [Better Stack guide](https://betterstack.com/community/guides/ai/orca-ai/), [PyShine](https://pyshine.com/Orca-Agent-Development-Environment-Parallel-AI-Coding/)
+- OpenShell: [docs](https://docs.nvidia.com/openshell), [GitHub](https://github.com/NVIDIA/OpenShell), [The Register](https://www.theregister.com/ai-and-ml/2026/10/21/nvidia-picks-openshell-to-tame-ai-gents/5304319), [Futurum](https://futurumgroup.com/insights/openshell-redraws-the-agent-control-plane-open-standard-or-product-launch/), [Campus Technology](https://campustechnology.com/articles/2026/03/25/nvidia-intros-open-source-tools-for-building-and-deploying-ai-agents.aspx)
 - Zed: [Parallel agents](https://zed.dev/blog/parallel-agents), [docs](https://zed.dev/docs/ai/parallel-agents.md), [Terminal threads](https://zed.dev/blog/terminal-threads)

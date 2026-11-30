@@ -39,7 +39,8 @@ const (
 	// unit's config) rather than a generated one.
 	LabelStored = "garrison.stored"
 
-	GPUResource = "nvidia.com/gpu" // what the NVIDIA device plugin offers per GPU
+	GPUResource     = "nvidia.com/gpu" // what the NVIDIA device plugin offers per GPU
+	GPURuntimeClass = "nvidia"         // the RuntimeClass of NVIDIA's runtime
 
 	// A private environment's proof that a request came through the
 	// sign-in. Traefik adds the environment's ingress key to what it passes
@@ -71,7 +72,18 @@ type Options struct {
 	// network there, as pods on other machines see it. Empty on one machine
 	// alone, where the host's traffic to its pods always passes.
 	MainAddress string
+	// TLS is the unit's certificate for its apps' addresses, *.<unit>.<domain>
+	// (certs.CA.Unit): the ingresses name it, and apply makes it the
+	// Secret TLSSecret of the namespace. nil: Traefik's default certificate.
+	TLS *Cert
 }
+
+// Cert is a certificate, followed by its CA's, and its key; PEM.
+type Cert struct{ Chain, Key []byte }
+
+// TLSSecret is the Secret of an environment's namespace that holds its
+// unit's certificate.
+const TLSSecret = "unit-tls"
 
 // Stored is the value of a stored secret, and its version, which pods carry
 // as an annotation, so a new version restarts them.
@@ -106,9 +118,13 @@ func StackName(s *stack.Stack, env string) string { return s.Hostname(env) }
 // shortened with a hash where that would pass 63 characters.
 func Namespace(s *stack.Stack, env string) string { return NamespaceOf(StackName(s, env)) }
 
-// NamespaceOf is the namespace of the stack called name.
+// NamespaceOf is the namespace of the stack called name, <label>.<unit>:
+// app-<unit>-<label>, as a namespace has no dots.
 func NamespaceOf(name string) string {
 	ns := "app-" + name
+	if label, unit, ok := strings.Cut(name, "."); ok {
+		ns = "app-" + unit + "-" + label
+	}
 	if len(ns) <= 63 {
 		return ns
 	}
@@ -118,7 +134,7 @@ func NamespaceOf(name string) string {
 
 // DatasetPath is where an environment's own dataset is mounted on the host.
 func DatasetPath(root string, s *stack.Stack, env, dataset string) string {
-	return path.Join(root, s.Unit, "stacks", s.Hostname(env), dataset)
+	return path.Join(root, s.Unit, "stacks", s.Label(env), dataset)
 }
 
 // SharePath is where a unit's shared library was mounted on the host,
@@ -148,7 +164,7 @@ func SharePV(unit, share, ns string) string { return ShareVolume(unit, share) + 
 
 // EnvParent is the dataset that holds an environment's datasets.
 func EnvParent(root string, s *stack.Stack, env string) string {
-	return strings.TrimPrefix(path.Join(root, s.Unit, "stacks", s.Hostname(env)), "/")
+	return strings.TrimPrefix(path.Join(root, s.Unit, "stacks", s.Label(env)), "/")
 }
 
 // ShareParent is the dataset that holds a unit's shares.
@@ -169,7 +185,7 @@ func ShareDataset(root, unit, share string) string {
 // DataClaim and ShareClaim are the PersistentVolumeClaims of an
 // environment's dataset and of a share, in the environment's namespace.
 func DataClaim(dataset string) string { return "data-" + dataset }
-func ShareClaim(share string) string  { return "share-" + share }
+func ShareClaim(share string) string  { return "share-" + strings.ReplaceAll(share, "/", "-") }
 
 // ShareSize is the size of a share's volume, which sets no limit of its
 // own: a share has no size in the stack file; its pool's free space is what
@@ -283,13 +299,14 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		if len(mounts) > 0 {
 			container["volumeMounts"] = mounts
 		}
-		limits := object{}
+		limits, gpu := object{}, false
 		if svc.Resources.Memory != "" {
 			limits["memory"] = svc.Resources.Memory
 		}
 		for _, d := range svc.Devices {
 			if d == "gpu" {
 				limits[GPUResource] = 1
+				gpu = true
 			}
 		}
 		if len(limits) > 0 {
@@ -307,6 +324,11 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		}
 		if len(volumes) > 0 {
 			pod["volumes"] = volumes
+		}
+		if gpu {
+			// NVIDIA's runtime gives the container the GPU the device
+			// plugin assigned (garrison/platform).
+			pod["runtimeClassName"] = GPURuntimeClass
 		}
 		podMeta := object{"labels": labels(LabelService, name)}
 		if len(annotations) > 0 {
@@ -345,11 +367,14 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			}
 			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = mw
 		}
+		ingSpec := object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
+			"path": "/", "pathType": "Prefix",
+			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}
+		if o.TLS != nil {
+			ingSpec["tls"] = []object{{"hosts": []string{routed + "." + o.Domain}, "secretName": TLSSecret}}
+		}
 		objs = append(objs, object{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
-			"metadata": meta(name, ns, labels(LabelService, name), ingressAnn),
-			"spec": object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
-				"path": "/", "pathType": "Prefix",
-				"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}})
+			"metadata": meta(name, ns, labels(LabelService, name), ingressAnn), "spec": ingSpec})
 	}
 	// The claims of the environment's datasets and shares, each bound to its
 	// PersistentVolume by name.
@@ -357,7 +382,8 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	for _, name := range s.ServiceNames() {
 		for _, v := range s.Services[name].Volumes {
 			if v.Share != "" {
-				claims[ShareClaim(v.Share)] = claimObject(ShareClaim(v.Share), ns, SharePV(s.Unit, v.Share, ns), labels())
+				owner, share := v.ShareOf(s.Unit)
+				claims[ShareClaim(v.Share)] = claimObject(ShareClaim(v.Share), ns, SharePV(owner, share, ns), labels())
 			} else {
 				claims[DataClaim(v.Dataset)] = claimObject(DataClaim(v.Dataset), ns, VolumeName(s, o.Environment, v.Dataset), labels())
 			}

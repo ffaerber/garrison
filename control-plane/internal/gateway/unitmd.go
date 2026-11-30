@@ -130,6 +130,12 @@ func (t *Tools) UnitMD(ctx context.Context, as, ns string) (string, error) {
 				if r.OnAlert != nil {
 					when = "on an alert"
 				}
+				if r.OnCheck != nil {
+					when = "when a check fails on a pull request of " + r.OnCheck.Repo
+				}
+				if r.OnEvent != nil {
+					when = "on each " + eventWhen(r.OnEvent)
+				}
 				parts = append(parts, fmt.Sprintf("routine %s (%s)", r.Name, strings.TrimSpace(when)))
 			}
 			if len(parts) > 0 {

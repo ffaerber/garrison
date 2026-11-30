@@ -3,7 +3,7 @@
 section_operator() {
 talk_setup || return 0
 hcid=$(channel_of todo)
-echo "# 7. the operator finds out why an app does not run"
+echo "# the operator finds out why an app does not run"
 # First the operator learns to look by itself when an app keeps failing.
 printf -- '- agent: operator\n  name: on-failure\n  on_alert: { alertname: ServiceFailing }\n  owner: alice\n  task: An app of todo keeps failing. Find out why from its stack'"'"'s tasks and logs, and say what to change, naming the setting.\n' >> "$tmp/routines.yaml"
 opr=$(propose_config operator "The operator looks when an app keeps failing" "routines.yaml=$tmp/routines.yaml")
@@ -13,9 +13,9 @@ check "alice merges it"                    test "$(merge config alice "$opr")" =
 # Its source, todo/quotes, was pushed by the deploy step: todo has several
 # people now, so nobody pushes to main of its repos any more.
 check "alice adds its stack, carol approves" set_stack todo quotes test/e2e/apps/stacks/quotes.yaml carol
-quotes_deployed() { garrison applied | grep -q "^app todo/quotes@main quotes "; }
+quotes_deployed() { garrison applied | grep -q "^app todo/quotes@main quotes.todo "; }
 check "its pipeline builds it and the deployer deploys it" until_true 900 quotes_deployed
-quotes_crashes() { app_crashes quotes web; }
+quotes_crashes() { app_crashes quotes.todo web; }
 check "it does not start"                  until_true 120 quotes_crashes
 am_alerts() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts; }
 quotes_alert() { am_alerts | python3 -c '
@@ -40,16 +40,16 @@ check "it starts the operator, which posts in todo's channel" until_true 600 ale
 check "naming the missing setting"         grep -q QUOTES_FILE <<<"$(alert_post)"
 check "the feed has its run"               in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/operator' and 'ServiceFailing' in e['title']"
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-answer=$(ask_agent todo alice "The quotes app of the unit todo, https://quotes.$DOMAIN/, does not work. Find out why and tell me what to change.")
+answer=$(ask_agent todo alice "The quotes app of the unit todo, https://quotes.todo.$DOMAIN/, does not work. Find out why and tell me what to change.")
 check "it looks at the stack, as alice"    grep -qE "mcp: alice: (stack_status|service_logs)" <<<"$(mcp_calls "$at" alice)"
 check "it names the missing setting"       grep -q QUOTES_FILE <<<"$answer"
 check "alice removes its stack, carol approves" set_stack todo quotes - carol
-quotes_gone() { app_gone quotes; }
+quotes_gone() { app_gone quotes.todo; }
 check "that takes the app down"            until_true 120 quotes_gone
 check "and the alert resolves"             until_true 300 in_feed carol ns=todo "e['kind'] == 'alert' and e['status'] == 'ok' and 'quotes_web' in e['title']"
 gitea_api "" -o /dev/null -X DELETE "$hp/quotes"
 
-echo "# 8. alice has the operator set up a new app, from nothing"
+echo "# alice has the operator set up a new app, from nothing"
 answer=$(ask_agent garrison alice "Set up a new app for us: make a unit photos for our photo apps, and in it the app gallery, a small web app that shows who is visiting: the image traefik/whoami:v1.11 on port 80, behind the sign-in. It comes from elsewhere, so it needs no repo of its own. Propose its stack. You have everything you need; do not ask back.")
 org_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/photos")" = 200 ]; }
 # stack_pr: the open pull request of photos/config by alice that adds stacks/gallery.yaml.
@@ -80,7 +80,7 @@ sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "succes
 }
 check "the approval check passes"          until_true 120 photos_approved
 check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$api/repos/photos/config/pulls/${gpr:-0}/merge")" = 200
-gallery_deployed() { garrison applied | grep -q "^app photos/gallery@main gallery "; }
+gallery_deployed() { garrison applied | grep -q "^app photos/gallery@main gallery.photos "; }
 check "the deployer deploys it"            until_true 300 gallery_deployed
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent garrison bob "Make me a unit bobs for my own apps.")
@@ -88,7 +88,7 @@ check "bob cannot make a unit"        test "$(gitea_api "" -o /dev/null -w '%{ht
 refused_ns() { refused_only "$since" bob create_unit "only root admins may"; }
 check "the gateway refused every try"      refused_ns
 
-echo "# 9. alice has the operator bring todo's data back"
+echo "# alice has the operator bring todo's data back"
 todo_ds=garrison/ns/todo/stacks/todo
 was=$(zfs get -H -o value garrison:restored "$todo_ds")
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -123,7 +123,7 @@ check "the approval check passes"          until_true 120 restore_approved
 check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$hp/config/pulls/${rpr:-0}/merge")" = 200
 restored_again() { v=$(zfs get -H -o value garrison:restored "$todo_ds"); [ "$v" != - ] && [ "$v" != "$was" ]; }
 check "the deployer restores it"           until_true 300 restored_again
-todo_back() { status_is 302 todo / 5; }
+todo_back() { status_is 302 todo.todo / 5; }
 check "todo answers again"                 until_true 180 todo_back
 
 }

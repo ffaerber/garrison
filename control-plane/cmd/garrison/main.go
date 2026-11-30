@@ -34,6 +34,7 @@ import (
 	"garrison/control-plane/internal/agentapi"
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/certs"
 	"garrison/control-plane/internal/dashboards"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gate"
@@ -211,6 +212,7 @@ func applyCmd(args []string) error {
 	fs.StringVar(&o.DataRoot, "data-root", "", "dataset mount that holds all units (default "+render.DefaultDataRoot+")")
 	state := fs.String("state", "/var/lib/garrison/control-plane/claims.json", "file that records held hostnames; shared with the deployer")
 	reservedFile := fs.String("reserved", "", "YAML file with a `reserved` list of hostnames")
+	caDir := fs.String("ca", etcDir+"/ca", "the installation's CA, which signs the unit's certificate for *.<unit>.<domain>; without one, Traefik's default certificate")
 	fs.Parse(args)
 	if fs.NArg() != 1 {
 		return fmt.Errorf("apply needs exactly one stack file")
@@ -228,6 +230,16 @@ func applyCmd(args []string) error {
 		return err
 	}
 	if err := reg.Claim(s); err != nil {
+		return err
+	}
+	// The unit's certificate, as the deployer signs it.
+	if ca, err := certs.Load(*caDir); err == nil {
+		chain, key, err := ca.Unit(s.Unit, o.Domain, time.Now())
+		if err != nil {
+			return err
+		}
+		o.TLS = &render.Cert{Chain: chain, Key: key}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	if err := apply.Stack(context.Background(), apply.NodeExec(apply.Exec), s, o); err != nil {
@@ -286,6 +298,8 @@ func deployCmd(args []string) error {
 	keysDir := fs.String("keys", "", "the units' age keys, which decrypt their stored secrets (e.g. "+etcDir+"/sops); empty: apps with stored secrets are left alone")
 	logins := fs.String("logins", "", "where to write the units' site logins (secrets login-<name>), for the gateway's browser (e.g. "+etcDir+"/logins); empty: not written")
 	llmKeys := fs.String("llm-keys", "", "where to write the LLM providers' keys that garrison's config keeps, for the agent service (e.g. "+etcDir+"/llm-keys); empty: not written")
+	caDir := fs.String("ca", "", "the installation's CA, ca.crt and ca.key (e.g. "+etcDir+"/ca), which signs each unit's certificate for *.<unit>.<domain>; empty: apps get Traefik's default certificate")
+	apiKeys := fs.String("apikeys", "", "where to write the units' API keys (secrets apikey-<name>), for the agent service's proxy (e.g. "+etcDir+"/apikeys); empty: not written")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
 
@@ -315,6 +329,8 @@ func deployCmd(args []string) error {
 		c.Keys = keys
 		c.LLMKeysDir = *llmKeys
 		c.LoginsDir = *logins
+		c.APIKeysDir = *apiKeys
+		c.CADir = *caDir
 	}
 	store, err := feed.store()
 	if err != nil {
@@ -497,8 +513,8 @@ func gatewayCmd(args []string) error {
 	catalog := &gateway.Catalog{Gitea: g}
 	tools := &gateway.Tools{Gitea: g, Run: apply.Exec, WorkDir: *work, Prometheus: *prometheus}
 	// The approval check asks where the deployer would put a changed stack.
-	g.Place = func(ctx context.Context, s *stack.Stack, env string) error {
-		_, err := apply.PlaceEnv(ctx, apply.Exec, s, env)
+	g.Place = func(ctx context.Context, s *stack.Stack, env, own string) error {
+		_, err := apply.PlaceEnvAt(ctx, apply.Exec, s, env, own)
 		return err
 	}
 	if vars["DOMAIN"] != "" {
@@ -736,6 +752,7 @@ func agentsCmd(args []string) error {
 	perPerson := fs.Int("sandbox-per-person", 3, "running sandboxes per person")
 	runtime := fs.String("sandbox-runtime", "runsc", "the runtime sandboxes run under (gVisor), as root; empty: Docker's default, as the image's user")
 	internetListen := fs.String("internet-listen", ":8072", "address to serve the sandboxes' proxy to the internet on")
+	apiKeysDir := fs.String("apikeys", "", "the units' API keys the deployer writes, <unit>/<name>.json, which the proxy adds to the agents' requests to <name>.key.garrison; empty: none")
 	internetProxy := fs.String("internet-proxy", "http://agents:8072", "that address, as sandboxes reach it; empty: no internet for any agent")
 	alertsListen := fs.String("alerts-listen", "", "address to take Alertmanager's webhook on (/alerts), which starts routines with on_alert; empty: none")
 	alertsTokenFile := fs.String("alerts-token-file", "/run/secrets/alerts-token", "the bearer token Alertmanager sends")
@@ -845,7 +862,7 @@ func agentsCmd(args []string) error {
 			sb.Close()
 		}()
 		if *internetProxy != "" {
-			ip := &agentapi.InternetProxy{Server: srv}
+			ip := &agentapi.InternetProxy{Server: srv, KeysDir: *apiKeysDir}
 			// Tests only: addresses that are not public, e.g. a fake web
 			// site in the cluster, which the agents may reach as if it were.
 			if also := vars["INTERNET_ALLOW"]; also != "" {
@@ -879,6 +896,7 @@ func agentsCmd(args []string) error {
 		}
 		if store != nil {
 			routines.Store = store
+			routines.Feed = store // on_event routines read it
 		}
 		// What routines ask people (ask_person), kept with the feed so a
 		// question outlives a restart.

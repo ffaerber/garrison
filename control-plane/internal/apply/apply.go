@@ -75,6 +75,18 @@ func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) er
 	if err := copyPullSecret(ctx, run, ns); err != nil {
 		return err
 	}
+	if o.TLS != nil {
+		// The unit's certificate, which its ingresses name.
+		tls, err := json.Marshal(map[string]any{"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/tls",
+			"metadata": map[string]any{"name": render.TLSSecret, "namespace": ns},
+			"data":     map[string][]byte{"tls.crt": o.TLS.Chain, "tls.key": o.TLS.Key}})
+		if err != nil {
+			return err
+		}
+		if _, err := run(ctx, nil, tls, "kubectl", "apply", "--filename", "-"); err != nil {
+			return err
+		}
+	}
 	seen := map[string]bool{}
 	for _, name := range s.ServiceNames() {
 		for _, sec := range s.Services[name].Secrets {

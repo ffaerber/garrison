@@ -1,10 +1,19 @@
 # Tests
 
-End-to-end tests on a throwaway Multipass VM. The MVP acceptance list in `docs/spec.md` is the target suite.
+End-to-end tests on throwaway Multipass VMs, in two tiers, and the checks that need no VM.
+
+| Run | Takes | Covers |
+| --- | --- | --- |
+| `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
+| `test/vm/steps.sh` | about 35 minutes | the **quick** tier: install with its setup, sign-in, the platform (`platform`), every kind of thing a unit holds (`crud`), an app built and deployed with its dev environment, snapshots, restore, secrets and alerts (`deploy`). No LLM: the same answer every time |
+| `test/vm/steps.sh --full` | 3 to 4 hours | every scenario: the agents on the real LLM, the browser, more machines, media |
+
+What each scenario plays, and which feature it covers, is in `docs/scenarios.md` (Coverage).
 
 ```
-make test                        # unit tests, in a container
-test/vm/steps.sh                 # every scenario that is not green yet, up to JOBS (2) VMs at once
+make check                       # without a VM: Go, scripts, the tree's files
+test/vm/steps.sh                 # the quick tier, what of it is not green yet
+test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it
 test/vm/steps.sh --list          # the tree: each step's kind, state and minutes
@@ -18,6 +27,7 @@ COMFYUI_URL= test/vm/steps.sh media  # media with the fake ComfyUI, though .env 
 test/vm/steps.sh animalfacts     # five narrated shorts on the real ComfyUI and Kokoro (COMFYUI_URL, TTS_URL in .env); watch them in bin/animalfacts/
 LOCAL_MODEL=nemotron-3.5-lightning:latest test/vm/steps.sh   # another model of the local Ollama, without PROVIDERS
 test/e2e/smoke.sh roles          # in a VM: one scenario, test/e2e/scenarios/roles.sh
+test/e2e/smoke.sh newsdemo       # in a VM: one to run by hand, test/e2e/manual/newsdemo.sh
 test/vm/ask-bank.sh garrison-k3s-commander   # ask the agents the questions of test/e2e/questions.tsv, each in a fresh private chat; the answers, with flags for known mistakes, in bin/ask-bank/
 ```
 
@@ -35,7 +45,9 @@ The VMs run Garrison on Kubernetes (`docs/kubernetes.md`).
 1 base [F] - 2 install [F] - 3 login [F] -+- 4.1 platform
                                           +- 4.2 crud
                                           +- 4.3 ui
-                                          +- 4.4 agent [F] --- 5.1 media
+                                          +- 4.4 models [F] -+- 5.1 media
+                                          |                  +- 5.7 animalfacts
+                                          |                  +- 5.8 agents
                                           +- 4.5 deploy [F] -+- 5.2 journey
                                                              +- 5.3 people
                                                              +- 5.5 nodes
@@ -54,16 +66,17 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `base` | fixture | Fresh Ubuntu VM with Docker, ZFS, git and the other base packages, and this repo at `~/garrison`; one virtual NVMe drive, `/dev/loop40` (test/vm/nvme.sh: Multipass attaches no disks, so a loop device on a sparse file, attached at boot before ZFS), on which the install makes Garrison's pool (`POOL_DEVICE`) |
 | `install` | fixture | The installer: Traefik, Keycloak, Gitea, the runner, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
 | `login` | fixture | Signs in through Keycloak as admin, alice and bob, to Gitea, Grafana and Open WebUI, and checks what each may do |
-| `platform` | scenario | The deployer deploying from Gitea, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG) |
-| `crud` | scenario | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
+| `platform` | scenario, quick | The deployer deploying from Gitea, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG) |
+| `crud` | scenario, quick | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
 | `ui` | scenario | In the browser, as alice, bob and the admin: the unit `todo` and its app, built as `deploy` builds it, a dev branch, a screenshot, a second person, routines and a scheduled job. `docs/walkthrough/make.py` takes the walkthrough's pictures from its screenshots |
-| `agent` | fixture | With `AGENT_MODELS` (e.g. `coder=ollama-cloud/glm-5.3`, from the environment or `.env`), alice first puts those agents on those models on the Models page, one pull request that the install's admin approves (`scenarios/models.sh`); the setup added Ollama's cloud with `OLLAMA_API_KEY`. Then bob and alice ask the agents of `garrison` in its channel: logs, metrics, proposals, an LLM provider, the scout's browser under gVisor |
+| `models` | fixture | With `AGENT_MODELS` (e.g. `coder=ollama-cloud/glm-5.3`, from the environment or `.env`), alice puts those agents on those models on the Models page, one pull request that the install's admin approves (`scenarios/models.sh`); without it, nothing to do. No checks of the agents: those are scenarios, so one flaky answer stops no other |
+| `agents` | scenario | Bob and alice ask the agents of `garrison` in its channel: logs, metrics, proposals with each one's rights, an LLM provider through the chat, the scout's browser under gVisor |
 | `media` | scenario | A unit's media library and file browser, `@designer` with the real ComfyUI of this computer when it answers on port 8188 with a GPU (else a fake one), a short, and the chain `software-updates`, which must propose both a semantic-version update and Chrome's next major |
 | `animalfacts` | scenario | A YouTube channel as a unit: `@designer` sets up its project with no workflow given (only models ComfyUI has), then makes five narrated 30-second shorts that must look and sound alike, and `@operator` puts them on a public website (template `channel`). Needs the real ComfyUI on this computer and a text-to-speech service such as Kokoro (`TTS_URL` in `.env`, or one on port 8880 here), else skipped; the shorts land in `bin/animalfacts/` |
-| `deploy` | fixture | The unit `todo`, alice its only person: `todo/app` and `todo/quotes` pushed, the app built on the user runner and deployed as `todo` and `dev-todo`, with the deployer's refusals |
+| `deploy` | fixture, quick | The unit `todo`, alice its only person: `todo/app` and `todo/quotes` pushed, the app built on the user runner and deployed as `todo.todo` and `dev-todo.todo` (`https://todo.todo.<domain>`), with the deployer's refusals, snapshots and a restore, secrets and alerts |
 | `journey` | scenario | Scenario 10: an app from nothing to main, through the operator |
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol then find todo's channel in their sidebar, with its how-to and history; after bob leaves, it is gone from his and Open WebUI refuses him its messages |
-| `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot (`docs/nodes.md`) |
+| `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot; moves, data on two machines refused, migrations, shares between units, copies between the machines, off-site with restic, mirrors (`docs/nodes.md`, `docs/storage.md`) |
 | `newsroom` | scenario | A news page the chain `news-page` keeps current: a fake news site, the coder and the scout, an update merged with nobody watching, and the next day's news (`docs/scenarios.md`) |
 | `team` | fixture | Carol an admin and bob a member, by a config pull request; the developer, tester and desk in `garrison/config`, with their grants in todo. No LLM |
 | `roles` | scenario | Bob cannot raise his own rights; nobody's approval of their own role change counts; no agent may have a grant on config |
