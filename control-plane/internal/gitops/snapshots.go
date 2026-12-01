@@ -68,7 +68,7 @@ func (c *Config) listSnapshots(ctx context.Context) error {
 		if _, err := c.Run(on, nil, nil, "zfs", "list", "-H", "-o", "name", root); err != nil {
 			continue // no app has data there yet
 		}
-		// <root>/<unit>/stacks/<hostname> are three below root; their
+		// <root>/<unit>/stacks/<label> are three below root; their
 		// snapshots one more.
 		m, err := apply.ListSnapshots(on, c.Run, root, 4)
 		if err != nil {
@@ -84,7 +84,9 @@ func (c *Config) listSnapshots(ctx context.Context) error {
 		if len(parts) != 3 || parts[1] != "stacks" {
 			continue
 		}
-		out[parts[2]] = EnvSnapshots{Unit: parts[0], Snapshots: snaps}
+		// By the environment's stack name, <label>.<unit>, as list_stacks
+		// names it; its datasets' folder is its label.
+		out[parts[2]+"."+parts[0]] = EnvSnapshots{Unit: parts[0], Snapshots: snaps}
 	}
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {

@@ -367,6 +367,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		return b.String(), nil
 	case "stack_status":
+		a.Stack = fullStack(a.Unit, a.Stack)
 		if err := t.ownStack(a.Unit, a.Stack); err != nil {
 			return "", err
 		}
@@ -386,6 +387,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		if !ok || !swarmName.MatchString(a.Service) {
 			return "", fmt.Errorf("%w: service %q is not <stack>_<service>", ErrInvalid, a.Service)
 		}
+		stack = fullStack(a.Unit, stack)
 		if err := t.ownStack(a.Unit, stack); err != nil {
 			return "", err
 		}
@@ -395,6 +397,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 	case "take_snapshot":
 		return t.takeSnapshot(ctx, p, a.Unit, a.Stack)
 	case "list_snapshots":
+		a.Stack = fullStack(a.Unit, a.Stack)
 		if err := t.ownStack(a.Unit, a.Stack); err != nil {
 			return "", err
 		}
@@ -413,6 +416,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		fmt.Fprintf(&b, "(as of %s)\n", at.UTC().Format(time.RFC3339))
 		return b.String(), nil
 	case "service_usage":
+		a.Stack = fullStack(a.Unit, a.Stack)
 		if err := t.ownStack(a.Unit, a.Stack); err != nil {
 			return "", err
 		}
@@ -858,6 +862,16 @@ func stackNames(state gitops.State, unit string) map[string]string {
 		out[a.Stack] = a.Commit
 	}
 	return out
+}
+
+// fullStack is an app's environment as the deployer names it,
+// <label>.<unit>, also when stack is only its name in the unit (todo,
+// dev-todo); garrison's stacks keep their names.
+func fullStack(unit, stack string) string {
+	if unit == PlatformUnit || stack == "" || strings.Contains(stack, ".") {
+		return stack
+	}
+	return stack + "." + unit
 }
 
 // ownStack checks that stack is a deployed stack of unit.

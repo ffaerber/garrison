@@ -39,6 +39,7 @@ func ParseRestore(data []byte) (*Restore, error) {
 		r.Environment = MainEnvironment
 	}
 	var why []error
+	r.Stack = OwnName(r.Stack)
 	if !fileName.MatchString(r.Stack) {
 		why = append(why, fmt.Errorf("stack must name a stack of this unit, as in stacks/<stack>.yaml"))
 	}

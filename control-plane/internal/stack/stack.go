@@ -161,6 +161,14 @@ func Parse(data []byte) (*Stack, error) {
 
 var fileName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
+// OwnName is a stack's name in its unit, as a file of the unit's config
+// names it: todo, also when written as its address below the domain,
+// todo.<unit>, as list_stacks shows it.
+func OwnName(name string) string {
+	own, _, _ := strings.Cut(name, ".")
+	return own
+}
+
 // ParseIn validates the stack stacks/<name>.yaml of a unit's config
 // repo, whose place names its stack and unit. Without a source repo,
 // it has only main, and no image of its own build.

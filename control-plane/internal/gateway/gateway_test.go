@@ -185,11 +185,11 @@ func setup(t *testing.T) (*MCP, *fakeGitea) {
 	}))
 	t.Cleanup(prom.Close)
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "applied.json"), []byte(`{"stacks":{"grafana":"0123456789abcdef"},"apps":{"homepage/todo@main":{"unit":"homepage","repo":"todo","environment":"main","stack":"todo","commit":"fedcba9876543210"}}}`), 0o644)
-	os.WriteFile(filepath.Join(dir, "snapshots.json"), []byte(`{"todo":{"unit":"homepage","snapshots":[{"name":"deploy-20261113-150405-abc1234","created":"2026-11-13T15:04:05Z"}]}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "applied.json"), []byte(`{"stacks":{"grafana":"0123456789abcdef"},"apps":{"homepage/todo@main":{"unit":"homepage","repo":"todo","environment":"main","stack":"todo.homepage","commit":"fedcba9876543210"}}}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "snapshots.json"), []byte(`{"todo.homepage":{"unit":"homepage","snapshots":[{"name":"deploy-20261113-150405-abc1234","created":"2026-11-13T15:04:05Z"}]}}`), 0o644)
 	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 		if name == "kubectl" && args[0] == "get" && args[1] == "deployments,statefulsets,daemonsets" && slices.Contains(args, "--all-namespaces") {
-			return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"web","labels":{"garrison.io/stack":"todo","garrison.unit":"homepage"}},
+			return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"web","labels":{"garrison.io/stack":"todo.homepage","garrison.unit":"homepage"}},
 				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"git.example.com/homepage/todo:fedcba987654"}]}}},"status":{"readyReplicas":1}}]}`), nil
 		}
 		if name == "kubectl" && args[0] == "get" && args[1] == "deployments,statefulsets,daemonsets" {
@@ -197,8 +197,8 @@ func setup(t *testing.T) (*MCP, *fakeGitea) {
 				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"grafana/grafana:12"}]}}},"status":{"readyReplicas":1}}]}`), nil
 		}
 		if name == "kubectl" && args[0] == "get" && args[1] == "ingresses" && slices.Contains(args, "--all-namespaces") {
-			return []byte(`{"items":[{"metadata":{"labels":{"garrison.io/stack":"todo"}},"spec":{"rules":[{"host":"todo.example.com"}]}},
-				{"metadata":{"labels":{"garrison.io/stack":"todo"}},"spec":{"rules":[{"host":"dev-todo.example.com"}]}}]}`), nil
+			return []byte(`{"items":[{"metadata":{"labels":{"garrison.io/stack":"todo.homepage"}},"spec":{"rules":[{"host":"todo.homepage.example.com"}]}},
+				{"metadata":{"labels":{"garrison.io/stack":"todo.homepage"}},"spec":{"rules":[{"host":"dev-todo.homepage.example.com"}]}}]}`), nil
 		}
 		if name == "kubectl" && args[0] == "get" && args[1] == "pods" {
 			return []byte(`{"items":[{"metadata":{"name":"grafana-abc"},"status":{"phase":"Running","containerStatuses":[
@@ -312,8 +312,8 @@ func TestEveryoneMayLook(t *testing.T) {
 		t.Errorf("stack_status = %q", text)
 	}
 	text, isErr = callText(t, m, "tok-bob", "list_stacks", map[string]any{"unit": "homepage"})
-	if isErr || !strings.Contains(text, "todo (commit fedcba987654)") || !strings.Contains(text, "  todo_web 1/1 git.example.com/homepage/todo:fedcba987654") || strings.Contains(text, "grafana") ||
-		!strings.Contains(text, "  at https://dev-todo.example.com/\n  at https://todo.example.com/") {
+	if isErr || !strings.Contains(text, "todo.homepage (commit fedcba987654)") || !strings.Contains(text, "  todo.homepage_web 1/1 git.example.com/homepage/todo:fedcba987654") || strings.Contains(text, "grafana") ||
+		!strings.Contains(text, "  at https://dev-todo.homepage.example.com/\n  at https://todo.homepage.example.com/") {
 		t.Errorf("list_stacks homepage = %q", text)
 	}
 	text, isErr = callText(t, m, "tok-bob", "list_snapshots", map[string]any{"unit": "homepage", "stack": "todo"})

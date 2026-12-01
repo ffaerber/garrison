@@ -467,3 +467,43 @@ func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 		t.Errorf("a stack not there: %v", problems)
 	}
 }
+
+// An environment that does not run, as its repo has no branch for it, is
+// not placed: only what runs must be on one machine.
+func TestOnlyEnvironmentsThatRunArePlaced(t *testing.T) {
+	withDev := "source: app\nentrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n  dev: {}\n  preview: {}\n"
+	branches := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case strings.HasSuffix(p, "/config/contents/stacks"):
+			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
+		case strings.HasSuffix(p, "/config/raw/stacks/todo.yaml") && r.URL.Query().Get("ref") != "main":
+			io.WriteString(w, withDev)
+		case strings.HasSuffix(p, "/repos/todo/app"):
+			io.WriteString(w, `{"name":"app"}`)
+		case strings.Contains(p, "/repos/todo/app/branches/"):
+			if !branches[p[strings.LastIndex(p, "/")+1:]] {
+				http.NotFound(w, r)
+				return
+			}
+			io.WriteString(w, `{"commit":{"id":"abc"}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	var asked []string
+	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+		asked = append(asked, env)
+		return nil
+	}}
+	g.stackProblems(context.Background(), "todo", "abc")
+	if strings.Join(asked, " ") != "main" {
+		t.Errorf("placed %v, want main only: dev has no branch, preview is a pattern", asked)
+	}
+	branches["dev"], asked = true, nil
+	g.stackProblems(context.Background(), "todo", "abc")
+	if strings.Join(asked, " ") != "dev main" {
+		t.Errorf("placed %v, want dev and main", asked)
+	}
+}

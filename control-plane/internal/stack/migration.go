@@ -66,6 +66,7 @@ func ParseMigration(data []byte) (*Migration, error) {
 			if st.Move.Environment == "" {
 				st.Move.Environment = MainEnvironment
 			}
+			st.Move.Stack = OwnName(st.Move.Stack)
 			if !fileName.MatchString(st.Move.Stack) || !fileName.MatchString(st.Move.Environment) || !nodeName.MatchString(st.Move.To) {
 				why = append(why, fmt.Errorf("%s: move needs a stack of this unit, an environment and to: a machine", at))
 			}
@@ -73,6 +74,7 @@ func ParseMigration(data []byte) (*Migration, error) {
 			if st.Apply.Environment == "" {
 				st.Apply.Environment = MainEnvironment
 			}
+			st.Apply.Stack = OwnName(st.Apply.Stack)
 			if !fileName.MatchString(st.Apply.Stack) || !fileName.MatchString(st.Apply.Environment) {
 				why = append(why, fmt.Errorf("%s: apply needs a stack of this unit, and an environment", at))
 			}

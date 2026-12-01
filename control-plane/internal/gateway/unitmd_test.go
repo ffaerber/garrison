@@ -20,7 +20,7 @@ func TestUnitMD(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("\n" + md)
-	for _, want := range []string{"# homepage", "People: alice (admins); bob (members)", "## Apps", "- todo: https://dev-todo.example.com/ https://todo.example.com/, at fedcba9, running"} {
+	for _, want := range []string{"# homepage", "People: alice (admins); bob (members)", "## Apps", "- todo.homepage: https://dev-todo.homepage.example.com/ https://todo.homepage.example.com/, at fedcba9, running"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("no %q in\n%s", want, md)
 		}

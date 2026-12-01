@@ -234,8 +234,8 @@ func (g *Gitea) mirrorProblems(ctx context.Context, f configFiles, ns string) ([
 	return out, nil
 }
 
-// placeProblems are the stacks changed from main whose environments the
-// deployer would refuse to place: their data on more than one machine (a
+// placeProblems are the stacks changed from main whose environments that
+// run the deployer would refuse to place: their data on more than one machine (a
 // share elsewhere). Other errors (the cluster not answering) leave it to the
 // deployer, as do stacks unchanged, so that one in trouble does not hold up
 // every other change.
@@ -256,6 +256,17 @@ func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]
 			}
 		}
 		for _, env := range sortedKeys(s.Environments) {
+			// Only what runs: an environment other than main of an app with
+			// its own repo runs while that repo has its branch, and preview
+			// is only the pattern of the pull requests' previews.
+			if env == stack.PreviewEnvironment {
+				continue
+			}
+			if env != stack.MainEnvironment && s.Source != "" {
+				if head, err := g.BranchHead(ctx, ns, s.Source, env); err == nil && head == "" {
+					continue
+				}
+			}
 			var refused *apply.ErrMachines
 			if err := g.Place(ctx, s, env, own[name+"/"+env]); errors.As(err, &refused) {
 				out = append(out, stack.Dir+"/"+name+".yaml: "+err.Error())

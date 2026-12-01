@@ -82,7 +82,7 @@ check "the deployer snapshots its data there first" until_true 300 snapped
 redeployed() { [ "$(kubectl --namespace app-todo-notes get deployment web -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="NOTE")].value}')" = second ] && on_second; }
 check "and deploys it again, on the same machine" until_true 300 redeployed
 snap=$(on_node zfs list -H -t snapshot -o name -s creation -d 1 "$ds" | grep '@deploy-' | tail -n1 | cut -d@ -f2)
-listed() { python3 -c 'import json,sys; sys.exit(0 if any(s["name"] == sys.argv[1] for s in json.load(open("/var/lib/garrison/deployer/snapshots.json"))["notes"]["snapshots"]) else 1)' "$snap" 2>/dev/null; }
+listed() { python3 -c 'import json,sys; sys.exit(0 if any(s["name"] == sys.argv[1] for s in json.load(open("/var/lib/garrison/deployer/snapshots.json"))["notes.todo"]["snapshots"]) else 1)' "$snap" 2>/dev/null; }
 check "the deployer lists it, for list_snapshots" until_true 180 listed
 until_true 120 says_notes 'kept on the second machine'
 check "alice overwrites her page by mistake" write 'oops'
@@ -115,7 +115,7 @@ check "its dataset is on the main machine's pool" zfs list "$ds/notes.todo.html"
 check "with its size as quota"             test "$(zfs get -H -o value quota "$ds/notes.todo.html")" = 1G
 check "and its snapshots"                  bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
 check "her page came along"                until_true 180 says_notes 'kept on the second machine'
-old_kept() { on_node zfs list -H -o name | grep -q "^$ds\.moved-[0-9-]*/notes.html$"; }
+old_kept() { on_node zfs list -H -o name | grep -q "^$ds\.moved-[0-9-]*/notes.todo.html$"; }
 check "the old copy stays there, renamed"  old_kept
 check "alice writes to it there"           write 'moved to the main machine'
 check "and reads it back"                  until_true 60 says_notes 'moved to the main machine'
@@ -164,7 +164,7 @@ two_status() { gitea_api "" "$hp/config/commits/$(gitea_api "" "$hp/config/pulls
 import json,sys
 for s in json.load(sys.stdin).get("statuses") or []:
     if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
-two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z-]*todo would mount data of more than one machine"; }
+two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z.-]*todo would mount data of more than one machine"; }
 check "its approval check fails, before anyone merges it" until_true 120 two_refused
 check "naming both machines"               bash -c 'grep -q "the share media on '"$node"'" <<<"$0" && grep -q "its own data on '"$main"'" <<<"$0"' "$(two_status)"
 [ $failed -eq 0 ] || echo "      the check said: $(two_status | head -c 400)"

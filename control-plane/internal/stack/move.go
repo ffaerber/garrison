@@ -39,6 +39,7 @@ func ParseMove(data []byte) (*Move, error) {
 		m.Environment = MainEnvironment
 	}
 	var why []error
+	m.Stack = OwnName(m.Stack)
 	if !fileName.MatchString(m.Stack) {
 		why = append(why, fmt.Errorf("stack must name a stack of this unit, as in stacks/<stack>.yaml"))
 	}
