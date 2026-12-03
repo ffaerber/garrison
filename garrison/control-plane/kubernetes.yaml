@@ -249,6 +249,10 @@ metadata:
   name: agents
 spec:
   replicas: 1
+  # One agent service at a time: two would both start the routines, and
+  # the new one's start ends the turns left running by the old one, which
+  # must be gone by then (ReportInterrupted).
+  strategy: { type: Recreate }
   selector: { matchLabels: { app: agents } }
   template:
     metadata:

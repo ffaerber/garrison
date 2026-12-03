@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"garrison/control-plane/internal/agents"
@@ -74,6 +75,7 @@ type Server struct {
 	next      nextSteps
 	Events    events.Recorder // the feed, which gets the routines' runs; nil: none
 	Questions *Questions      // what routines asked people (ask_person); nil: they cannot ask
+	stopping  atomic.Bool     // the service is stopping (Stop)
 }
 
 // Headers Open WebUI's connection fills in for each request.

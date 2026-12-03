@@ -18,6 +18,16 @@ import (
 // people: in the unit's channel, naming them, for a turn there, and in the
 // feed for every one, so they know to ask again.
 
+// Stop marks the agent service as stopping (a signal): turns that fail from
+// then on were cut off by it, and stay running for the next start, which
+// ends them and tells their people. A turn that fails while the service
+// stops ends itself as failed otherwise (its sandbox goes away), and its
+// person would never hear of it.
+func (s *Server) Stop() { s.stopping.Store(true) }
+
+// Stopping tells whether Stop was called.
+func (s *Server) Stopping() bool { return s.stopping.Load() }
+
 // Interrupter ends the turns left running (events.Postgres).
 type Interrupter interface {
 	Interrupted(ctx context.Context, started time.Time, why string) ([]events.Trace, error)

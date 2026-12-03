@@ -16,6 +16,10 @@ import (
 type tracing struct {
 	t  events.Tracer
 	id int64
+	// stopping tells whether the agent service is stopping: a turn that
+	// fails then was cut off by it, and stays running for the next start
+	// to end and report (ReportInterrupted).
+	stopping func() bool
 
 	mu       sync.Mutex
 	thinking strings.Builder
@@ -40,7 +44,7 @@ func (s *Server) startTrace(ctx context.Context, a interface{ ID() string }, uni
 	if id == 0 {
 		return nil
 	}
-	tr := &tracing{t: s.Traces, id: id, ch: make(chan events.Step, 256), done: make(chan struct{})}
+	tr := &tracing{t: s.Traces, id: id, ch: make(chan events.Step, 256), done: make(chan struct{}), stopping: s.Stopping}
 	go func() {
 		defer close(tr.done)
 		bg := context.WithoutCancel(ctx)
@@ -135,5 +139,8 @@ func (tr *tracing) end(err error, calls int) {
 	}
 	close(tr.ch)
 	<-tr.done
+	if err != nil && tr.stopping != nil && tr.stopping() {
+		return // cut off by the service stopping: the next start reports it
+	}
 	tr.t.End(context.Background(), tr.id, status, calls)
 }

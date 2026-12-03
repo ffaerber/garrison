@@ -931,6 +931,8 @@ func agentsCmd(args []string) error {
 	server := &http.Server{Addr: *listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
+		// Turns cut off from here on are reported by the next start.
+		srv.Stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		server.Shutdown(shutdown)
