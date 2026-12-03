@@ -82,7 +82,7 @@ cd "$ROOT"
 #                                                                                 +- 6.8 guided
 #                                                                                 +- 6.9 threads
 #                                                                                 +- 6.10 invites
-                                                                                 +- 6.11 stories
+#                                                                                 +- 6.11 stories
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
