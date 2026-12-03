@@ -29,6 +29,8 @@ metadata:
 spec:
   replicas: 1
   strategy: { type: Recreate }
+  # Its image is 1.6 GB: a first start may take long to pull it.
+  progressDeadlineSeconds: 1800
   selector: { matchLabels: { app: openwebui } }
   template:
     metadata:

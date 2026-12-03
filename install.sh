@@ -278,11 +278,12 @@ fi
 
 # ---------- system stack ----------
 # wait_stack NAME: waits until every Deployment, StatefulSet and DaemonSet
-# of the stack has rolled out.
+# of the stack has rolled out: up to 30 minutes, as a first start pulls
+# its images, some large, from registries that are slow some days.
 wait_stack() {
   local w
   for w in $(kubectl --namespace garrison get deployments,statefulsets,daemonsets -l "garrison.io/stack=$1" -o name); do
-    kubectl --namespace garrison rollout status "$w" --timeout 600s >/dev/null || {
+    kubectl --namespace garrison rollout status "$w" --timeout 1800s >/dev/null || {
       kubectl --namespace garrison get pods -l "garrison.io/stack=$1" >&2 || true
       fail "stack $1 did not become ready: $w"
     }

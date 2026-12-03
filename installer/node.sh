@@ -107,8 +107,11 @@ k3s_node() {
   if nvidia_gpu; then
     labels='node-label: ["garrison.io/gpu=nvidia"]'
   fi
+  # Images are pulled side by side: one at a time (the kubelet's default),
+  # Open WebUI's 1.6 GB from a slow ghcr.io held up every other image, the
+  # platform's own too, until the installer gave up.
   local config
-  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\n' "$node_name"; [ -z "$labels" ] || printf '%s\n' "$labels"; [ $# -eq 0 ] || printf '%s\n' "$@")
+  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\nkubelet-arg: ["serialize-image-pulls=false"]\n' "$node_name"; [ -z "$labels" ] || printf '%s\n' "$labels"; [ $# -eq 0 ] || printf '%s\n' "$@")
   if [ "$(cat /etc/rancher/k3s/config.yaml 2>/dev/null)" != "$config" ]; then
     (umask 077; printf '%s\n' "$config" > /etc/rancher/k3s/config.yaml)
     restart=1
