@@ -65,16 +65,17 @@ type Config struct {
 	home     string            // HOME for git, holding the .netrc
 	waiting  map[string]string // app environment -> commit whose image is awaited, to log it once
 
-	snapsChanged bool              // the deployer took or restored a snapshot since snapshots.json was written
-	snapsListed  time.Time         // when snapshots.json was last written
-	restoreTried map[string]bool   // stack@commit of restore requests carried out or failed
-	moveTried    map[string]bool   // stack@commit of move requests tried
-	migrated     map[string]bool   // <unit>/<migration>@commit of migrations run
-	copies       copyState         // the copies between machines, when each last ran
-	offsite      offsite           // the off-site backups, when each last ran
-	certs        unitCerts         // the units' certificates
-	mirrored     map[string]bool   // unit/repo with push mirrors the deployer made
-	mirrorErr    map[string]string // a mirror's last error put in the feed
+	snapsChanged  bool              // the deployer took or restored a snapshot since snapshots.json was written
+	snapsListed   time.Time         // when snapshots.json was last written
+	restoreTried  map[string]bool   // stack@commit of restore requests carried out or failed
+	moveTried     map[string]bool   // stack@commit of move requests tried
+	transferTried map[string]bool   // <unit>/<request>@commit of transfer requests tried
+	migrated      map[string]bool   // <unit>/<migration>@commit of migrations run
+	copies        copyState         // the copies between machines, when each last ran
+	offsite       offsite           // the off-site backups, when each last ran
+	certs         unitCerts         // the units' certificates
+	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
+	mirrorErr     map[string]string // a mirror's last error put in the feed
 }
 
 // record adds e, from the deployer, to the feed, if there is one.

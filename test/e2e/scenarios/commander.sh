@@ -129,6 +129,23 @@ fi
 check "the agent starts the conversation in todo's channel" until_true 300 handed_over
 check "the commander links the channel"    grep -q "chat\.$DOMAIN/channels/" <<<"$answer"
 
+echo "# something that is not what the unit is for: it asks where it belongs"
+# todo is "Our todo list". A news page on freeze dryers asked for in its
+# channel does not belong there by itself: the commander asks which unit
+# (research, a new one, another, or todo all the same) and hands nothing
+# over yet (prompt.md; the freeze-dryer page once went into todo).
+repos() { gitea_api "" "$api/orgs/todo/repos?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(r["name"] for r in json.load(sys.stdin))))'; }
+todo_repos=$(repos)
+# The newest handover of the commander's in todo so far: in_feed prints the newest match.
+last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander'" || echo 0)
+answer=$(ask_agent todo bob "Make me a news page that follows what is new about freeze dryers." commander)
+printf 'it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
+check "it asks where it belongs"           grep -Eqi '\?' <<<"$answer"
+check "naming a unit of its own or research" grep -Eqi 'new unit|own unit|unit of its own|research|another unit|separate unit' <<<"$answer"
+check "and makes nothing in todo"          test "$(repos)" = "$todo_repos"
+nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['id'] > $last_handed" >/dev/null; }
+check "nor hands it to an agent there yet" nothing_handed
+
 echo "# \"my units\" in a private chat: all of bob's units, without asking back"
 # Open WebUI's suggestion sends this as it is. bob is in todo and family by
 # now: a question that only looks needs no choice, so the commander answers

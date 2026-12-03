@@ -96,12 +96,14 @@ type object struct {
 			LastState    struct {
 				Terminated *struct {
 					ExitCode   int       `json:"exitCode"`
+					Reason     string    `json:"reason"`
 					FinishedAt time.Time `json:"finishedAt"`
 				} `json:"terminated"`
 			} `json:"lastState"`
 			State struct {
 				Terminated *struct {
 					ExitCode   int       `json:"exitCode"`
+					Reason     string    `json:"reason"`
 					FinishedAt time.Time `json:"finishedAt"`
 				} `json:"terminated"`
 			} `json:"state"`
@@ -242,7 +244,15 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 // terminated is how a container last ended.
 type terminated = struct {
 	ExitCode   int       `json:"exitCode"`
+	Reason     string    `json:"reason"`
 	FinishedAt time.Time `json:"finishedAt"`
+}
+
+// failedEnd tells whether t is an end in an error of the container's own:
+// one that ended because its machine went down (a reboot) has the reason
+// Unknown, and is none, or every pod would raise an alert after a reboot.
+func failedEnd(t *terminated) bool {
+	return t != nil && t.ExitCode != 0 && t.Reason != "Unknown"
 }
 
 // failures counts the container key's failures within Window, from what
@@ -262,12 +272,12 @@ func (k *Kubernetes) failures(key string, count int, last, current *terminated, 
 		r = &restarts{count: count}
 		k.restarts[key] = r
 		for _, t := range []*terminated{last, current} {
-			if t != nil && t.ExitCode != 0 {
+			if failedEnd(t) {
 				r.failed = append(r.failed, t.FinishedAt)
 			}
 		}
 	} else {
-		if count > r.count && last != nil && last.ExitCode != 0 {
+		if count > r.count && failedEnd(last) {
 			for i := r.count; i < count; i++ {
 				r.failed = append(r.failed, now)
 			}

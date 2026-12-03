@@ -207,6 +207,9 @@ check "dev-todo taken down"                in_feed alice ns=todo "e['kind'] == '
 check "the system stacks' deploys, for everyone" in_feed alice "" "e['kind'] == 'deploy' and e['unit'] == '' and 'traefik' in e['title']"
 page_lists() { local page; page=$(feed alice "/?ns=todo") && grep -q "deployed todo/todo@main at ${fixed:0:7}" <<<"$page"; }
 check "its page lists them"                page_lists
+on_timeline() { feed alice "/timeline?hours=6&ns=todo" | python3 -c 'import json,sys
+d=json.load(sys.stdin); sys.exit(0 if any(e["g"] == "deploy" for e in d["events"]) and all(e["at"] <= d["now"] for e in d["events"]) else 1)'; }
+check "and its timeline, as dots in time"  on_timeline
 check "bob opens it too"                   until_true 60 home_login bob
 check "he sees todo's deploys, as he may read its repos" in_feed bob ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed'"
 

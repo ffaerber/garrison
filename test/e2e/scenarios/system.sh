@@ -44,6 +44,17 @@ check "but not Postgres"                                   bash -c "$(declare -f
 check "nor the user runner's Docker guard"                 bash -c "$(declare -f reaches); ! reaches job guard.garrison.svc.cluster.local 2375"
 check "a pod of the platform without a role cannot reach Postgres" bash -c "$(declare -f reaches); ! reaches garrison $pg 5432"
 check "everyone reaches the installation's names, through Traefik" bash -c "$(declare -f reaches); reaches pod git.$DOMAIN 443"
+# The cluster's DNS answers a single name (gitea.) itself, that it does not
+# exist, instead of asking the machine's server, which may never answer
+# (install.sh, coredns-custom); every other name still resolves.
+# nslookup exits 1 on NXDOMAIN, which pipefail would take for the check's
+# failure: its output is read first.
+single() { local out; out=$(kubectl --namespace garrison exec deployment/deployer -- nslookup -timeout=2 -type=aaaa gitea. 2>&1); grep -q NXDOMAIN <<<"$out"; }
+# CoreDNS takes up coredns-custom when the ConfigMap reaches its pod and it
+# reloads, a minute or two after the install wrote it.
+check "a single name is answered at once, that it does not exist" until_true 180 single
+cluster_name() { kubectl --namespace garrison exec deployment/deployer -- nslookup -timeout=2 sso.garrison.svc.cluster.local 2>&1 | grep -q '^Address: 10\.'; }
+check "and the cluster's own names still resolve" cluster_name
 kubectl delete namespace garrison-check --wait=false >/dev/null 2>&1 || true
 
 }

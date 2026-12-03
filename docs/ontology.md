@@ -121,6 +121,46 @@ unit.md describes one unit. Agents also need the whole: what the organisation is
 - **A new unit is placed, not only made.** The operator's new-unit conversation asks what it is for and for whom; compares that with the other units' purposes in garrison.md and suggests the links that fit ("the website unit announces releases; shall the new app publish its releases there?"), which is reasoning over facts, where the model is good; asks whether it uses the corporate design; then makes the unit with its `unit.yaml`, and proposes each link to the other unit as a pull request its admins approve. `create_unit` takes a purpose, so no unit comes without one.
 - **The map stays coherent**: a monthly routine of the operator reads garrison.md and reports in garrison's channel units without a purpose, or whose purpose no longer matches what they run; units that overlap; links that are likely missing ("todo releases often; no unit announces it"). It proposes; people decide.
 
+## Research and development: topics that grow into units (design)
+
+Not every interest is a project. Someone follows freeze dryers, exhaust systems or a market long before they build anything; when they do (a freeze-dryer business of their own), what was gathered should go with it. So interests live in one unit, `research`, and a topic that becomes a project **graduates** into a unit of its own, taking its repo, page, data, routines and secrets along.
+
+**Where something new goes** (built): agents put an app where it belongs by its purpose, which the unit's description says (unit.md's title). Asked in a unit's channel for something that does not plainly fit (a news page on freeze dryers in a unit for todos), the commander and the operator ask first: another of the person's units, `research`, a new unit, or this one all the same. `create_unit` asks for the purpose. Tested in `commander`. Until `unit.yaml` (the world view, above), the purpose is the Gitea organisation's description.
+
+**The research unit.** Made on first need, by the operator, with the purpose "research: news, notes and plans on topics we follow". One repo per topic, from the template `topic` (the `news` template grown by three files):
+
+| File | What | Kept by |
+| --- | --- | --- |
+| `topics.md` | what to follow, in the person's words: questions, sources to prefer, what to leave out | people |
+| `news.yaml` | what is new, with sources, newest first (the page) | the chain `news-page`, as now |
+| `notes/<date>.md` | what was found that lasts: prices, makers, forums' opinions, regulations | the chain `research`, below |
+| `plan.md` | where this could go: market, costs, risks, open questions, next steps | the chain `research`, on request or monthly |
+
+Each topic is an app (`<topic>.research.<domain>`, the page lists news, notes and the plan) with its routines in research's `routines.yaml`: `news-page` daily, `research` weekly. The chain `research`: the scout searches and reads (pages, forums, shops, through `browse` where a site needs it), the coder writes notes and the plan as a pull request that merges by itself (`merge: auto`, like `news-page`: it changes only that topic's text). An analyst of its own is not needed while the coder's prompt and the chain's steps say what a plan holds; it comes when its prompt grows apart.
+
+**Moving an app between units** (built, tested in `transfer`; the old address does not redirect yet). One request in the source unit's config, like a move between machines:
+
+```yaml
+# research/config/transfers/freezedryer.yaml
+repo: freezedryer            # the repo, with its history, issues and pull requests
+stack: freezedryer           # its stack, every environment, and their data
+to: freezedryer              # the unit it goes to; it exists already
+routines: [freezedryer-news, freezedryer-research]   # its routines, by name
+secrets: [freezedryer]       # its secrets, encrypted again for the new unit
+```
+
+- **Two units agree, in one pull request.** The approval check passes only with an approval by an admin of each unit (a root admin counts for both): the source gives it away, the target takes it in. Agents propose it; they never merge it, whatever their grants: it stops an app and changes its address.
+- **The deployer**, once it is merged, with each step in the feed:
+  1. checks that the target unit exists and that the names are free there;
+  2. transfers the repo in Gitea (its history, pull requests and webhooks go along; Gitea redirects the old address);
+  3. writes the stack, the routines and the secrets (decrypted, then encrypted with the target's key) to the target's config, on `main`, as the platform's account: both units' admins approved exactly these files in the transfer; and takes them out of the source's config in the same way;
+  4. copies the images of the commits it runs to the new unit's name in the registry; stops the app, renames its datasets (`<pool>/research/stacks/freezedryer` → `<pool>/freezedryer/stacks/freezedryer`: a `zfs rename` on the same machine, instant, nothing copied), swaps its volumes for the new unit's there, carries its generated passwords over, and the next sync starts it in the new namespace; the old address is to redirect for 30 days (not yet);
+  5. marks the request done, so it runs once.
+- **Down for seconds**: stop, rename, start. Its data never leaves the machine; a move to another machine is a separate step, as now.
+- **What does not move**: grants (the new unit's people decide what the agents may do there; the transfer's comment lists the old ones as a suggestion), shares it mounts from the old unit (refused, naming them, as a move does: publish them first, or leave them out).
+
+**Graduation** is a transfer into a new unit, offered when someone says the topic has become a project ("we are building our own freeze dryer business"): the operator proposes the new unit with its purpose (from `topics.md`), its people, and the transfer; the person approves both. A topic can also join a unit that exists already, the same way. And back: an app put in the wrong unit moves out by a transfer too, which is how the freeze-dryer page that went into `todo` moves to `research`.
+
 ## Mission command: doctrine as the backbone
 
 Garrison's names and its command structure ([Hierarchical-AI-Agent-Command-Structure.md](Hierarchical-AI-Agent-Command-Structure.md)) come from the military already. Of military ontologies, the formal data models (NATO's JC3IEDM and MIP Information Model, the C2SIM ontology) are built for armies exchanging battlefield data, and too heavy for an organisation of software units; they are not used. Doctrine is used: *mission command* solves what the agents keep running into, independent units acting on their own without asking back, yet in one direction. Its concepts map onto Garrison:
@@ -304,4 +344,5 @@ Turtle and SPARQL are harder to read and review than YAML, and a triple store wo
 4. The corporate design: `garrison/brand`, its stack, the agents' guide, the chain `brand-update`.
 5. The world view: `unit.yaml` with each unit's purpose, `organisation.md`, garrison.md generated and given to the agents; then the operator's new-unit conversation, links proposed to both units, and the coherence routine.
 6. Mission command: `intent` in `ask_agent` and the chains' steps, `tell_at_once` per unit, an after action review after each chain run.
-7. The graph: names and the vocabulary (mapped to ORG, FOAF, schema.org, Dublin Core, PROV-O and SKOS), the graph built from `main` and the deployer's state, the `query` tool; then the shapes, moving the approval check's rules into them one by one; then a unit's own types, typed actions, the export to RDF.
+7. Research and development: the placement rule (built); transfers between units (built, but for the old address's redirect); the template `topic` and the chain `research`; graduation in the operator's prompt.
+8. The graph: names and the vocabulary (mapped to ORG, FOAF, schema.org, Dublin Core, PROV-O and SKOS), the graph built from `main` and the deployer's state, the `query` tool; then the shapes, moving the approval check's rules into them one by one; then a unit's own types, typed actions, the export to RDF.

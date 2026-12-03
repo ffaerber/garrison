@@ -155,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /feed", s.signedIn(s.more))
 	mux.Handle("GET /waiting", s.signedIn(s.waiting))
 	mux.Handle("GET /e/{id}", s.signedIn(s.event))
+	mux.Handle("GET /timeline", s.signedIn(s.timeline))
 	mux.Handle("GET /api/events", s.signedIn(s.apiList))
 	mux.Handle("GET /api/events/{id}", s.signedIn(s.apiEvent))
 	if s.Running != nil {
@@ -446,6 +447,39 @@ func (s *Server) event(w http.ResponseWriter, r *http.Request, v events.Visibili
 		return
 	}
 	s.render(w, "page", p)
+}
+
+// mark is one event on the feed's timeline: just enough to draw it.
+type mark struct {
+	ID     int64  `json:"id"`
+	At     int64  `json:"at"` // milliseconds since 1970
+	Group  string `json:"g"`
+	Status string `json:"s"`
+	Title  string `json:"t"`
+}
+
+// timeline answers the events of the last hours (hours=, at most 31
+// days), with the feed's filters, newest first, for the timeline beside
+// it: where things happened and where nothing did.
+func (s *Server) timeline(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	q, _ := query(r, v)
+	hours, _ := strconv.ParseFloat(r.URL.Query().Get("hours"), 64)
+	if hours <= 0 || hours > 31*24 {
+		hours = 24
+	}
+	q.Since = s.now().Add(-time.Duration(hours * float64(time.Hour)))
+	q.Limit = events.MaxTimeline
+	es, err := s.Events.List(r.Context(), q)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusServiceUnavailable)
+		return
+	}
+	out := make([]mark, 0, len(es))
+	for _, e := range es {
+		out = append(out, mark{ID: e.ID, At: e.At.UnixMilli(), Group: group(e), Status: e.Status, Title: e.Title})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, map[string]any{"now": s.now().UnixMilli(), "events": out})
 }
 
 // apiList answers the feed's filters (ns, view, q, after, before, limit) as JSON.

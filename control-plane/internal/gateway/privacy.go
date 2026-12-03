@@ -199,6 +199,11 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 		return nil, err
 	}
 	out = append(out, more...)
+	more, err = g.transferProblems(ctx, f, ns, parsed)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, more...)
 	more, err = g.mirrorProblems(ctx, f, ns)
 	return append(out, more...), err
 }
@@ -495,4 +500,165 @@ func restoreProblems(ctx context.Context, f configFiles, stacks map[string]*stac
 		}
 	}
 	return out, nil
+}
+
+// transfers are the transfer requests of a unit's config as f has it,
+// transfers/<name>.yaml, by path; problems lists the files that cannot be
+// read as one.
+func transfers(ctx context.Context, f configFiles, ns string) (map[string]*stack.Transfer, []string, error) {
+	entries, err := f.List(ctx, stack.TransferDir)
+	if errors.Is(err, agents.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	out := map[string]*stack.Transfer{}
+	var problems []string
+	for _, e := range entries {
+		path := stack.TransferDir + "/" + e.Name
+		if e.Type != "file" || !strings.HasSuffix(e.Name, ".yaml") {
+			problems = append(problems, path+": "+stack.TransferDir+"/ holds only <name>.yaml files")
+			continue
+		}
+		data, err := f.Read(ctx, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		t, err := stack.ParseTransfer([]byte(data), ns)
+		if err != nil {
+			problems = append(problems, path+": "+strings.ReplaceAll(err.Error(), "\n", "; "))
+			continue
+		}
+		out[path] = t
+	}
+	return out, problems, nil
+}
+
+// transferProblems checks the transfer requests of a unit's config: each
+// names what the unit has (the repo, a valid stack whose source it is, the
+// routines and secrets), a unit that exists and has none of these names
+// yet, and a stack that mounts no shares, which stay with their unit.
+func (g *Gitea) transferProblems(ctx context.Context, f configFiles, ns string, stacks map[string]*stack.Stack) ([]string, error) {
+	list, out, err := transfers(ctx, f, ns)
+	if err != nil || len(list) == 0 {
+		return out, err
+	}
+	exists := func(path string) (bool, error) {
+		status, err := g.do(ctx, "", http.MethodGet, path, nil, nil)
+		if status == http.StatusNotFound {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	var routines []string
+	if data, err := f.Read(ctx, agents.RoutinesFile); err == nil {
+		routines = stack.RoutineNames([]byte(data))
+	} else if !errors.Is(err, agents.ErrNotExist) {
+		return nil, err
+	}
+	for _, path := range slices.Sorted(maps.Keys(list)) {
+		t := list[path]
+		if ok, err := exists("/orgs/" + t.To); err != nil {
+			return nil, err
+		} else if !ok {
+			out = append(out, fmt.Sprintf("%s: there is no unit %s: make it first (create_unit), then transfer", path, t.To))
+			continue
+		}
+		if t.Stack != "" {
+			s, ok := stacks[t.Stack]
+			switch {
+			case !ok:
+				out = append(out, fmt.Sprintf("%s: there is no valid stack %s in %s/", path, t.Stack, stack.Dir))
+			case s.Source != "" && s.Source != t.Repo:
+				out = append(out, fmt.Sprintf("%s: the stack %s deploys the repo %s: name it as repo, so that they go together", path, t.Stack, s.Source))
+			default:
+				if shares, _ := stackShares(s); len(shares) > 0 {
+					out = append(out, fmt.Sprintf("%s: %s mounts the shares %s, which stay with %s: take them out of the stack first", path, t.Stack, strings.Join(shares, ", "), ns))
+				}
+			}
+			if ok, err := exists(fmt.Sprintf("/repos/%s/%s/contents/%s/%s.yaml", t.To, ConfigRepo, stack.Dir, t.Stack)); err != nil {
+				return nil, err
+			} else if ok {
+				out = append(out, fmt.Sprintf("%s: %s has a stack %s already", path, t.To, t.Stack))
+			}
+		}
+		if t.Repo != "" {
+			if ok, err := exists(fmt.Sprintf("/repos/%s/%s", ns, t.Repo)); err != nil {
+				return nil, err
+			} else if !ok {
+				out = append(out, fmt.Sprintf("%s: there is no repo %s/%s", path, ns, t.Repo))
+			}
+			if ok, err := exists(fmt.Sprintf("/repos/%s/%s", t.To, t.Repo)); err != nil {
+				return nil, err
+			} else if ok {
+				out = append(out, fmt.Sprintf("%s: %s has a repo %s already", path, t.To, t.Repo))
+			}
+		}
+		for _, r := range t.Routines {
+			if !slices.Contains(routines, r) {
+				out = append(out, fmt.Sprintf("%s: %s has no routine %s", path, agents.RoutinesFile, r))
+			}
+		}
+		for _, name := range t.Secrets {
+			if _, err := f.Read(ctx, "secrets/"+name+".yaml"); errors.Is(err, agents.ErrNotExist) {
+				out = append(out, fmt.Sprintf("%s: %s has no secret %s", path, ns, name))
+			} else if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
+}
+
+// stackShares are the shares a stack mounts.
+func stackShares(s *stack.Stack) ([]string, bool) {
+	var out []string
+	for _, name := range s.ServiceNames() {
+		for _, v := range s.Services[name].Volumes {
+			if v.Share != "" && !slices.Contains(out, v.Share) {
+				out = append(out, v.Share)
+			}
+		}
+	}
+	return out, len(out) > 0
+}
+
+// transferApproval tells whether each unit the transfers of a config pull
+// request (at ref) go to has approved them: an approval, counted by Gitea or
+// not (they are not in this unit's teams), by an admin of that unit, by its
+// members.yaml on main, or a root admin, who did not write it. why says
+// which unit still has to.
+func (g *Gitea) transferApproval(ctx context.Context, ns, ref string, authors, approvers, roots []string) (bool, string, error) {
+	list, _, err := transfers(ctx, configFiles{g: g, ns: ns, ref: ref}, ns)
+	if err != nil || len(list) == 0 {
+		return true, "", err
+	}
+	var missing []string
+	for _, to := range slices.Sorted(maps.Keys(transferUnits(list))) {
+		var raw string
+		var roster Roster
+		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s", to, ConfigRepo, MembersFile), nil, &raw); err == nil {
+			roster, _ = ParseRoster([]byte(raw))
+		}
+		ok := slices.ContainsFunc(approvers, func(a string) bool {
+			return !slices.Contains(authors, a) && (roster.Role(a) == "admin" || slices.Contains(roots, a))
+		})
+		if !ok {
+			missing = append(missing, to)
+		}
+	}
+	if len(missing) > 0 {
+		return false, fmt.Sprintf("a transfer needs an approval by an admin of %s too, who takes it in (a root admin counts for both)", strings.Join(missing, " and ")), nil
+	}
+	return true, "", nil
+}
+
+// transferUnits are the units a set of transfers go to.
+func transferUnits(list map[string]*stack.Transfer) map[string]bool {
+	out := map[string]bool{}
+	for _, t := range list {
+		out[t.To] = true
+	}
+	return out
 }

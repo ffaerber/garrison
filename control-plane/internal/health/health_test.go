@@ -106,3 +106,35 @@ func TestRestartsInTheSamePodCount(t *testing.T) {
 		t.Errorf("after the window: %d failed, want 0", n)
 	}
 }
+
+// A container that ended because its machine went down (a reboot: reason
+// Unknown) did not fail: after a reboot no pod raises an alert.
+func TestARebootIsNoFailure(t *testing.T) {
+	now := time.Date(2026, 12, 3, 8, 22, 0, 0, time.UTC)
+	reason := "Unknown"
+	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "pods":
+			var cs []string
+			for _, c := range []string{"a", "b", "c", "d", "e"} {
+				cs = append(cs, `{"name":"`+c+`","ready":true,"restartCount":4,"lastState":{"terminated":{"exitCode":255,"reason":"`+reason+`","finishedAt":"`+now.Add(-time.Minute).Format(time.RFC3339)+`"}}}`)
+			}
+			return []byte(`{"items":[{"metadata":{"name":"ctl-1","namespace":"garrison","labels":{"app":"ctl"}},"status":{"phase":"Running","containerStatuses":[` + strings.Join(cs, ",") + `]}}]}`), nil
+		case "ingresses":
+			return []byte(`{"items":[]}`), nil
+		}
+		return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"ctl","namespace":"garrison","labels":{"garrison.io/stack":"openebs"}},
+  "spec":{"replicas":1,"selector":{"matchLabels":{"app":"ctl"}}}}]}`), nil
+	}
+	k := &Kubernetes{Run: run, Now: func() time.Time { return now }}
+	svcs, err := k.Services(context.Background())
+	if err != nil || len(svcs) != 1 || svcs[0].Failed != 0 {
+		t.Fatalf("after a reboot: %+v %v", svcs, err)
+	}
+	// The same, but in an error of its own: five failures.
+	reason = "Error"
+	k = &Kubernetes{Run: run, Now: func() time.Time { return now }}
+	if svcs, _ := k.Services(context.Background()); len(svcs) != 1 || svcs[0].Failed != 5 {
+		t.Errorf("errors of their own: %+v", svcs)
+	}
+}

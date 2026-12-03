@@ -32,16 +32,23 @@ type Query struct {
 	Unit       string
 	Kinds      []string
 	Sources    []string
-	Problems   bool   // only failed or refused
-	Actor      string // only those for this person
-	Status     string // only those with this status
-	Text       string // in title, person, agent or repo
-	Before     int64  // only events with a smaller ID: the next page
-	After      int64  // only events with a greater ID: what is new
+	Problems   bool      // only failed or refused
+	Actor      string    // only those for this person
+	Status     string    // only those with this status
+	Text       string    // in title, person, agent or repo
+	Before     int64     // only events with a smaller ID: the next page
+	After      int64     // only events with a greater ID: what is new
+	Since      time.Time // only events at or after this time: the feed's timeline
 	Limit      int
 }
 
+// MaxTimeline is how many events the timeline of the feed shows at most.
+const MaxTimeline = 3000
+
 func (q Query) limit() int {
+	if !q.Since.IsZero() && q.Limit > 0 && q.Limit <= MaxTimeline {
+		return q.Limit
+	}
 	if q.Limit <= 0 || q.Limit > 500 {
 		return 100
 	}

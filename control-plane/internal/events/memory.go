@@ -140,6 +140,8 @@ func (q Query) matches(e Event) bool {
 		return false
 	case q.After > 0 && e.ID <= q.After:
 		return false
+	case !q.Since.IsZero() && e.At.Before(q.Since):
+		return false
 	case q.Unit != "" && e.Unit != q.Unit:
 		return false
 	case len(q.Kinds) > 0 && !slices.Contains(q.Kinds, e.Kind):

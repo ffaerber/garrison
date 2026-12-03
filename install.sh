@@ -239,6 +239,13 @@ fi
 # only when it starts: its reload watches the Corefile alone, and a pod that
 # started before the file reached it never rewrites. So a changed ConfigMap
 # restarts it.
+# A single name (gitea., db.) is never a name outside the cluster: it is
+# what a lookup ends with once its search domains are tried, as Go and musl
+# do for an address the name lacks (IPv6). CoreDNS answers that it does not
+# exist instead of asking the machine's own server, which may not answer at
+# all: thousands of lookups then waited five seconds each. fallthrough
+# passes every other name on: without it, template answers them SERVFAIL,
+# before the cluster's own names are looked up.
 domain_re=$(printf '%s' "$DOMAIN" | sed 's/\./\\./g')
 coredns=$(kubectl apply -f - <<YAML
 apiVersion: v1
@@ -251,6 +258,11 @@ data:
     rewrite stop {
       name regex ^(.+\.)?$domain_re\.$ traefik.garrison.svc.cluster.local.
       answer auto
+    }
+    template ANY ANY {
+      match "^[^.]+\.\$"
+      rcode NXDOMAIN
+      fallthrough
     }
 YAML
 )

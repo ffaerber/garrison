@@ -207,6 +207,7 @@ The commander is for when someone does not know which agent to ask. It is writte
 - hands a clear, one-off task (a screenshot, a new repo, why an app does not start) to the agent that fits, with `ask_agent`, working in the same unit (or the one named, as `<unit>/<agent>`); in a channel in the background, so that agent posts its answer there itself;
 - for work with back and forth (a feature, a new app), from a private chat hands the person over (`ask_agent` with `mode: hand_over`, a choice the agent must make: an optional flag was left out even when asked for): the agent starts the conversation in the unit's channel, mentioning them, and the commander gives them the link; in a channel, or for a unit they are not in, it tells them which agent to talk to, `@<agent>` in that unit's channel, with its link, and why;
 - asks one question when it cannot tell, and says when no agent fits and what one would need.
+- puts something new (an app, a page, a topic) where it belongs by its purpose, which a unit's description says (unit.md's title): asked in a unit's channel for something that does not plainly fit there (a news page on freeze dryers in a unit for todos), it asks first, naming the choices: another of the person's units, `research` for topics not yet a project of their own, a new unit, or this one all the same. The operator follows the same rule before it makes an app, and `create_unit` asks for that one-line purpose.
 
 Root admins change it like any agent of `garrison`, by a pull request to its folder.
 

@@ -990,11 +990,12 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			// still leave the merge refused. It happens to an admin who
 			// approves in their first visit to Gitea, which makes their
 			// account a moment before the sync puts it in admins.
-			var approvers, uncounted []string
+			var approvers, uncounted, all []string
 			for _, r := range reviews {
 				if r.State != "APPROVED" || r.Stale || r.Dismissed {
 					continue
 				}
+				all = append(all, r.User.Login)
 				if r.Official {
 					approvers = append(approvers, r.User.Login)
 				} else if !slices.Contains(uncounted, r.User.Login) {
@@ -1017,6 +1018,17 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				// request): it goes in, and merging is their review.
 				if only, alone := SoleRoot(authors, people(roots, g.User)); alone {
 					ok, why = true, only+" is the only root admin: merging it is the review"
+				}
+			}
+			if ok && ns != PlatformUnit {
+				// A transfer takes an app to another unit: its admins
+				// take it in.
+				both, whyNot, err := g.transferApproval(ctx, ns, pr.Head.SHA, authors, all, roots)
+				if err != nil {
+					return err
+				}
+				if !both {
+					ok, why = false, whyNot
 				}
 			}
 			desc = why

@@ -366,6 +366,9 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 	if err := reg.Load(c.claimsFile()); err != nil {
 		return prev, []error{err}
 	}
+	// Apps that move to another unit first: the sync below then takes the
+	// old environments down and deploys the new ones.
+	c.transfers(ctx, units, prev)
 	var errs []error
 	// Failures come back on every sync until fixed: the feed gets each once.
 	fail := func(ns, repo, commit string, format string, a ...any) {

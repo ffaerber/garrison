@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -220,5 +221,53 @@ func TestCommitsLinkToGitea(t *testing.T) {
 	body := get(s, "alice", fmt.Sprintf("/e/%d", es[0].ID)).Body.String()
 	if !strings.Contains(body, `href="https://git.home.test/garrison/sso/commit/22bb2201234"`) {
 		t.Errorf("no link to the commit:\n%s", body)
+	}
+}
+
+// The timeline gets the hours asked for, as each may see them, newest
+// first, with just enough of each event to draw it.
+func TestTheTimeline(t *testing.T) {
+	s, m := server()
+	old := time.Now().Add(-30 * time.Hour)
+	m.Record(context.Background(), events.Event{Kind: events.KindDeploy, Unit: "todo", Repo: "app", Title: "deployed long ago", At: old})
+	var got struct {
+		Now    int64 `json:"now"`
+		Events []mark
+	}
+	read := func(who, path string) {
+		w := get(s, who, path)
+		got.Events = nil
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s: %v: %s", path, err, w.Body)
+		}
+	}
+	read("alice", "/timeline")
+	if len(got.Events) == 0 || got.Now == 0 {
+		t.Fatalf("alice's day: %+v", got)
+	}
+	for i, e := range got.Events {
+		if e.Title == "deployed long ago" {
+			t.Error("24 hours hold an event of 30 hours ago")
+		}
+		if i > 0 && e.ID > got.Events[i-1].ID {
+			t.Error("not newest first")
+		}
+		if e.At == 0 || e.Group == "" {
+			t.Errorf("mark: %+v", e)
+		}
+	}
+	read("alice", "/timeline?hours=48")
+	if !slices.ContainsFunc(got.Events, func(e mark) bool { return e.Title == "deployed long ago" && e.Group == "deploy" }) {
+		t.Errorf("48 hours: %+v", got.Events)
+	}
+	read("dave", "/timeline?hours=48")
+	if slices.ContainsFunc(got.Events, func(e mark) bool { return strings.Contains(e.Title, "secret") }) {
+		t.Errorf("dave sees: %+v", got.Events)
+	}
+	read("alice", "/timeline?view=deploys")
+	for _, e := range got.Events {
+		if e.Group != "deploy" {
+			t.Errorf("deploys only: %+v", e)
+		}
 	}
 }

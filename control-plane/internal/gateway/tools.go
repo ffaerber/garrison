@@ -219,10 +219,10 @@ func baseSpecs() []Spec {
 		}, "unit", "name"),
 		spec("create_unit", "Makes a new unit (a Gitea organisation), for an app or a team, as the person asking. Only root admins may. They become its first admin; within a minute it has its config repo with members.yaml and its channel, where the agents work in it.", map[string]any{
 			"name":        str("lowercase letters, digits and dashes, e.g. photos"),
-			"description": str("what it is for"),
+			"description": str("what it is for, in one line (\"our todo app and its data\", \"research: news and notes on topics we follow\"): agents read it to tell which apps belong there; say it from what the person asked for"),
 		}, "name"),
 		spec("create_repo", "Makes a repo in a unit, as the person asking: its admins and root admins may. For an app's own code: the app itself is deployed from stacks/<name>.yaml in the unit's config, which names the repo as its source. With template, it starts with a working app, its Dockerfile and the pipeline that builds its image for every push, and its README says what stack to propose; without, empty but for a README (a template given later fills it while it is still empty). Propose further files with propose_change or propose_patch.", map[string]any{
-			"unit":        nsArg,
+			"unit":        str("the unit the app belongs to by its purpose (unit.md's title says what a unit is for), which is not always the one the request came from"),
 			"repo":        str("lowercase letters, digits and dashes; an app's repo is named after it, e.g. immich"),
 			"description": str("what it holds"),
 			"private":     map[string]any{"type": "boolean", "description": "only the unit's people may read it; default false"},

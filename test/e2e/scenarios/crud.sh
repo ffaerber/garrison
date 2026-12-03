@@ -229,6 +229,49 @@ check "its hostname is free again"         until_true 60 released
 check "its data is kept"                   zfs list $ds/crud.$ns.data
 check "and its secret"                     app_secret crud.$ns token
 
+echo "# changes that conflict"
+# Three proposals on the same file, each from main as it was: A adds one
+# entry, B another, C the same as A. Once A is merged, B conflicts with
+# main and C has nothing left to do. The gateway makes B again on main, as
+# its author, with both entries, and closes C, saying why (conflicts.go).
+cfg=$api/repos/$ns/config
+# open_change FILE TITLE: alice proposes publishes.yaml as FILE, from main,
+# on a branch of the gateway's kind (change/); prints the pull request.
+open_change() {
+  local branch=change/alice-$(date +%s%N | cut -c1-13) body
+  body=$(python3 -c 'import base64,json,sys; print(json.dumps({"branch":"main","new_branch":sys.argv[1],"message":sys.argv[3],"files":[{"operation":"create","path":"publishes.yaml","content":base64.b64encode(open(sys.argv[2],"rb").read()).decode()}]}))' "$branch" "$1" "$2")
+  gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d "$body" "$cfg/contents" &&
+    gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$branch"'","base":"main","title":"'"$2"'"}' "$cfg/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])'
+}
+pa=$(open_change "$(put_file pa '- releases: one\n  to: [lab]\n')" "Publish one")
+pb=$(open_change "$(put_file pb '- releases: two\n  to: [lab]\n')" "Publish two")
+pc=$(open_change "$(put_file pc '- releases: one\n  to: [lab]\n')" "Publish one again")
+check "three changes of publishes.yaml, side by side" test -n "$pa" -a -n "$pb" -a -n "$pc"
+pr_state() { gitea_api "" "$cfg/pulls/$1" | python3 -c 'import json,sys; p=json.load(sys.stdin); print(p["state"], p["merged"])'; }
+approved_check() { gitea_api "" "$cfg/commits/$(gitea_api "" "$cfg/pulls/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
+import json,sys
+sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "success" for s in json.load(sys.stdin).get("statuses") or []) else 1)'; }
+merged_now() { [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$cfg/pulls/$1/merge")" = 200 ]; }
+check "the admin approves the first"       test "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$cfg/pulls/$pa/reviews")" = 200
+check "its check passes"                   until_true 90 approved_check "$pa"
+check "alice merges it"                    until_true 60 merged_now "$pa"
+closed() { [ "$(pr_state "$1")" = "closed False" ]; }
+check "the copy of it is closed"           until_true 180 closed "$pc"
+says_already() { gitea_api "" "$cfg/issues/$pc/comments" | grep -q "already on main"; }
+check "saying its change is already on main" says_already
+check "the other is closed too"            until_true 180 closed "$pb"
+newer=$(gitea_api "" "$cfg/issues/$pb/comments" | python3 -c 'import json,re,sys
+for c in json.load(sys.stdin):
+    m=re.search(r"Replaced by Garrison with [^#]+#(\d+)", c["body"])
+    if m: print(m.group(1)); break')
+check "replaced by a change made again on main" test -n "$newer"
+same_author() { gitea_api "" "$cfg/pulls/${newer:-0}" | python3 -c 'import json,sys; p=json.load(sys.stdin); sys.exit(0 if p["user"]["login"] == "alice" and p["title"] == "Publish two" and p["mergeable"] else 1)'; }
+check "by alice, with the same title, and it merges" until_true 30 same_author
+both() { gitea_api "" "$cfg/pulls/${newer:-0}.diff" | grep -q '^+- releases: two' && gitea_api "" "$cfg/raw/publishes.yaml?ref=$(gitea_api "" "$cfg/pulls/${newer:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')" | grep -q 'releases: one'; }
+check "holding both entries"               both
+check "the feed says what became of them"  until_true 30 in_feed alice ns=$ns "e['kind'] == 'conflict' and e['status'] == 'ok' and 'replaced' in e['title']"
+gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$cfg/pulls/${newer:-0}"
+
 echo "# taking the unit away"
 check "alice adds the app keep"            change_config $ns "" stacks/keep.yaml="$(stack_yaml k1 kept 1Gi)"
 check "it is deployed"                     until_true 300 says keep.$ns 'Name: kept'

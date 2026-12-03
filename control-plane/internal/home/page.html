@@ -75,11 +75,20 @@
 {{if .Notice}}<div class="notice">{{.Notice}} The feed shows what follows, such as its deploy.</div>{{end}}
 <div id="running-box">{{template "running" .}}</div>
 <div id="waiting-box">{{template "waiting" .}}</div>
+<div class="tl">
+<div>
 <div class="panel">
   <ol class="feed" id="feed" data-query="{{.Query}}">{{template "entries" .}}</ol>
   {{if not .Events}}<div class="empty" id="empty">Nothing yet{{if .Filter}} for this filter{{end}}. Pushes, pipelines, deploys and what agents do appear here as they happen.</div>{{end}}
 </div>
 {{if .More}}<button class="more" id="more" data-before="{{.More}}">Older</button>{{end}}
+</div>
+<aside class="rail" id="rail" hidden>
+  <div class="zoom" role="group" aria-label="Span of the timeline"><button data-h="1">1h</button><button data-h="6">6h</button><button data-h="24" aria-pressed="true">24h</button><button data-h="168">7d</button></div>
+  <div class="track" id="track" title="The timeline: click or drag to go to that moment"></div>
+</aside>
+</div>
+<div class="tip" id="tip"></div>
 <script>
 (function () {
   var feed = document.getElementById('feed'), live = document.getElementById('live'), q = feed.dataset.query;
@@ -97,6 +106,7 @@
       t.content.querySelectorAll('li').forEach(function (li) { li.classList.add('fresh'); });
       feed.insertBefore(t.content, feed.firstChild);
       var e = document.getElementById('empty'); if (e) e.remove();
+      if (window.garrisonTimeline) garrisonTimeline.changed(true);
     }).catch(function () { live.classList.add('off'); });
   }
   setInterval(poll, 5000);
@@ -153,17 +163,195 @@
       working.innerHTML = n ? '<i></i>' + n + ' agent' + (n === 1 ? '' : 's') + ' working' : 'no agent working';
     }).catch(function () {});
   }, 5000);
-  new MutationObserver(function () { waiting(); }).observe(feed, {childList: true});
+  // Something new in the feed: what waits may have changed too. The
+  // timeline's own rows (days, gaps, bursts) do not count.
+  new MutationObserver(function (ms) {
+    if (ms.some(function (m) { return [].some.call(m.addedNodes, function (n) { return n.dataset && n.dataset.id; }); })) waiting();
+  }).observe(feed, {childList: true});
   var more = document.getElementById('more');
-  if (more) more.addEventListener('click', function () {
-    fetch('/feed?before=' + more.dataset.before + (q ? '&' + q : ''), {credentials: 'same-origin'}).then(function (r) { return r.text(); }).then(function (html) {
+  // older() loads the next page of the feed; it resolves to false when
+  // there is none.
+  window.garrisonOlder = function () {
+    if (!more || !more.isConnected) return Promise.resolve(false);
+    return fetch('/feed?before=' + more.dataset.before + (q ? '&' + q : ''), {credentials: 'same-origin'}).then(function (r) { return r.text(); }).then(function (html) {
       var t = document.createElement('template');
       t.innerHTML = html;
       var items = t.content.querySelectorAll('li[data-id]');
       feed.appendChild(t.content);
       if (items.length < 60) more.remove(); else more.dataset.before = items[items.length - 1].dataset.id;
+      if (window.garrisonTimeline) garrisonTimeline.changed(false);
+      return items.length > 0;
+    });
+  };
+  if (more) more.addEventListener('click', function () { garrisonOlder(); });
+})();
+</script>
+<script>
+// The feed in time. Every entry shows its clock time; entries close
+// together (less than three minutes apart) form a burst, headed by its span
+// when it has three or more, and long ones show their first few until
+// opened; days are headed, and quiet stretches of ten minutes or more say
+// how long nothing happened. Beside the list, the timeline draws the last
+// hours at true scale, each event a dot in its kind's colour (red: failed),
+// dots too close to tell apart merged into a bar with their count; a band
+// marks what the list shows, and a click or drag goes to that moment,
+// loading older entries until it is there.
+(function () {
+  var feed = document.getElementById('feed'), rail = document.getElementById('rail'), track = document.getElementById('track'), tip = document.getElementById('tip');
+  if (!feed || !rail) return;
+  var q = feed.dataset.query, BURST = 3 * 60e3, QUIET = 10 * 60e3, FOLD = 12, SHOW = 6, opened = {};
+  var two = function (n) { return (n < 10 ? '0' : '') + n; };
+  var hm = function (d) { return two(d.getHours()) + ':' + two(d.getMinutes()); };
+  var clock = function (d) { return hm(d) + ':' + two(d.getSeconds()); };
+  var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]; }); };
+  function dur(ms) { var m = Math.round(ms / 60e3); if (m < 60) return m + ' min'; var h = Math.floor(m / 60); if (h >= 48) return Math.round(h / 24) + ' days'; return h + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : ''); }
+  function dayName(d) {
+    var t = new Date(); t.setHours(0, 0, 0, 0); var x = new Date(d); x.setHours(0, 0, 0, 0);
+    var n = Math.round((t - x) / 864e5);
+    return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : d.toLocaleDateString([], {weekday: 'long', day: 'numeric', month: 'long'});
+  }
+  function at(li) { var t = li.querySelector('time.when'); return t ? new Date(t.getAttribute('datetime')) : null; }
+  function sep(cls, html) { var li = document.createElement('li'); li.className = 'sep ' + cls; li.innerHTML = html; return li; }
+  // decorate rebuilds the rows between the entries.
+  function decorate() {
+    feed.querySelectorAll('li.sep').forEach(function (li) { li.remove(); });
+    var items = [].slice.call(feed.querySelectorAll('li[data-id]')), bursts = [], day = '';
+    items.forEach(function (li) {
+      var d = at(li); if (!d) return;
+      var w = li.querySelector('time.when');
+      if (!w.dataset.ago) { w.dataset.ago = w.textContent; w.title = w.title + ' (' + w.textContent + ')'; }
+      w.textContent = clock(d);
+      var b = bursts[bursts.length - 1];
+      if (b && b.last - d < BURST && dayName(b.last) === dayName(d)) { b.items.push(li); b.last = d; }
+      else bursts.push({items: [li], first: d, last: d});
+    });
+    bursts.forEach(function (b, i) {
+      var head = b.items[0], name = dayName(b.first);
+      if (name !== day) { feed.insertBefore(sep('day', esc(name)), head); day = name; }
+      else if (bursts[i - 1].last - b.first >= QUIET) feed.insertBefore(sep('gap', dur(bursts[i - 1].last - b.first) + ', nothing'), head);
+      var n = b.items.length, key = head.dataset.id, folded = n > FOLD && !opened[key];
+      if (n >= 3) {
+        var kinds = {}; b.items.forEach(function (li) { var m = li.querySelector('.mark'); var g = /failed|refused/.test(m.className) ? 'bad' : (m.className.match(/g-(\w+)/) || [])[1]; kinds[g] = 1; });
+        feed.insertBefore(sep('burst', '<b>' + hm(b.last) + ' – ' + hm(b.first) + '</b><span>' + n + ' events</span><span class="dots">' +
+          Object.keys(kinds).map(function (g) { return '<i class="' + (g === 'bad' ? 'bad' : 'g-' + g) + '"></i>'; }).join('') + '</span>'), head);
+      }
+      b.items.forEach(function (li, j) { li.hidden = folded && j >= SHOW; });
+      if (folded) {
+        var more = sep('unfold', '<button type="button">Show ' + (n - SHOW) + ' more, to ' + hm(b.last) + '</button>');
+        more.querySelector('button').onclick = function () { opened[key] = 1; decorate(); draw(); };
+        b.items[n - 1].after(more);
+      }
+    });
+  }
+  // The timeline.
+  var hours = 24, marks = [], now = Date.now(), clusters = [], busy = false;
+  try { hours = +localStorage.getItem('garrison.timeline.hours') || 24; } catch (e) {}
+  rail.querySelectorAll('.zoom button').forEach(function (b) { b.setAttribute('aria-pressed', +b.dataset.h === hours); });
+  function load() {
+    if (busy) return; busy = true;
+    fetch('/timeline?hours=' + hours + (q ? '&' + q : ''), {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+      if (!r.ok) throw r.status; return r.json();
+    }).then(function (d) {
+      now = d.now; marks = d.events; rail.hidden = false; draw();
+    }).catch(function () {}).then(function () { busy = false; });
+  }
+  var TOP = 14, BOT = 14;
+  function span() { return hours * 3600e3; }
+  function yOf(t, H) { return TOP + (now - t) / span() * (H - TOP - BOT); }
+  function tOf(y, H) { return now - (y - TOP) / (H - TOP - BOT) * span(); }
+  function draw() {
+    if (rail.hidden) return;
+    var W = track.clientWidth, H = track.clientHeight, narrow = W < 90, x0 = narrow ? 22 : 44, cx = x0 + (W - x0) / 2, svg = '';
+    var step = hours <= 1 ? 10 * 60e3 : hours <= 6 ? 3600e3 : hours <= 24 ? 3 * 3600e3 : 24 * 3600e3;
+    var zone = new Date().getTimezoneOffset() * 60e3;
+    svg += '<line x1="' + cx + '" x2="' + cx + '" y1="' + TOP + '" y2="' + (H - BOT) + '" class="axis"/>';
+    for (var t = Math.floor((now - zone) / step) * step + zone; now - t <= span(); t -= step) {
+      var y = yOf(t, H); if (y < TOP + 8) continue;
+      var d = new Date(t), date = step >= 864e5 || (d.getHours() === 0 && d.getMinutes() === 0);
+      // Narrow, the hour alone, or the day of the month.
+      var label = narrow ? (date ? String(d.getDate()) : two(d.getHours())) : date ? d.toLocaleDateString([], {day: 'numeric', month: 'short'}) : hm(d);
+      svg += '<line x1="' + (x0 - 3) + '" x2="' + (W - 6) + '" y1="' + y + '" y2="' + y + '" class="tick"/><text x="' + (x0 - (narrow ? 4 : 6)) + '" y="' + (y + 4) + '" text-anchor="end">' + esc(label) + '</text>';
+    }
+    // What the list shows now.
+    var seen = [].filter.call(feed.querySelectorAll('li[data-id]:not([hidden])'), function (li) { var r = li.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+    if (seen.length) {
+      var a = at(seen[0]), b = at(seen[seen.length - 1]);
+      var y1 = Math.max(TOP - 4, yOf(a, H) - 5), y2 = Math.min(H - BOT + 4, yOf(b, H) + 5);
+      if (y2 > TOP - 4 && y1 < H - BOT + 4) svg += '<rect x="' + x0 + '" y="' + y1 + '" width="' + (W - x0 - 4) + '" height="' + Math.max(6, y2 - y1) + '" rx="5" class="band"/>';
+    }
+    clusters = [];
+    marks.forEach(function (m) {
+      var y = yOf(m.at, H), c = clusters[clusters.length - 1];
+      if (c && y - c.y2 < 7) { c.items.push(m); c.y2 = y; } else clusters.push({y1: y, y2: y, items: [m]});
+    });
+    clusters.forEach(function (c) {
+      var bad = c.items.some(function (m) { return m.s === 'failed' || m.s === 'refused'; }), cls = bad ? 'bad' : 'g-' + c.items[0].g;
+      if (c.items.length === 1) svg += '<circle cx="' + cx + '" cy="' + c.y1 + '" r="4.5" class="' + cls + '"/>';
+      else {
+        var h = Math.max(10, c.y2 - c.y1 + 9);
+        svg += '<rect x="' + (cx - 6) + '" y="' + (c.y1 - 4.5) + '" width="12" height="' + h + '" rx="6" class="' + cls + '"/>';
+        if (c.items.length > 2 && W > 70) svg += '<text x="' + (cx + 10) + '" y="' + (c.y1 + h / 2 - 1) + '" class="count">' + c.items.length + '</text>';
+      }
+    });
+    svg += '<text x="' + (W - 6) + '" y="' + (TOP - 2) + '" text-anchor="end" class="count">now</text>';
+    track.innerHTML = '<svg aria-hidden="true">' + svg + '</svg>';
+  }
+  // go shows the entry nearest the moment at height y, loading older
+  // pages of the feed (up to 20) until it is there.
+  var going = 0;
+  function go(y) {
+    if (!marks.length) return;
+    var t = tOf(y, track.clientHeight), best = marks[0];
+    marks.forEach(function (m) { if (Math.abs(m.at - t) < Math.abs(best.at - t)) best = m; });
+    var mine = ++going, tries = 0;
+    (function find() {
+      if (mine !== going) return;
+      var li = feed.querySelector('li[data-id="' + best.id + '"]');
+      if (!li) {
+        if (tries++ < 20 && window.garrisonOlder) garrisonOlder().then(function (more) { if (more) find(); });
+        return;
+      }
+      if (li.hidden) {
+        var p = li.previousElementSibling; while (p && !(p.classList.contains('burst') || p.classList.contains('day') || p.classList.contains('gap'))) p = p.previousElementSibling;
+        var n = p ? p.nextElementSibling : feed.firstElementChild; while (n && !n.dataset.id) n = n.nextElementSibling;
+        if (n) { opened[n.dataset.id] = 1; decorate(); }
+      }
+      feed.querySelectorAll('li.hit').forEach(function (x) { x.classList.remove('hit'); });
+      li.classList.add('hit');
+      li.scrollIntoView({block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+    })();
+  }
+  var dragging = false;
+  function yIn(ev) { return ev.clientY - track.getBoundingClientRect().top; }
+  track.addEventListener('pointerdown', function (ev) { dragging = true; track.setPointerCapture(ev.pointerId); go(yIn(ev)); });
+  track.addEventListener('pointermove', function (ev) {
+    var y = yIn(ev);
+    if (dragging) { go(y); return; }
+    var c = clusters.filter(function (c) { return y >= c.y1 - 6 && y <= c.y2 + 6; })[0];
+    if (!c) { tip.style.display = 'none'; return; }
+    var e = c.items, first = new Date(e[e.length - 1].at), last = new Date(e[0].at);
+    tip.textContent = e.length === 1 ? clock(last) + '  ' + e[0].t : hm(first) + ' – ' + hm(last) + ' · ' + e.length + ' events: ' + e.slice(0, 3).map(function (m) { return m.t; }).join(' · ') + (e.length > 3 ? ' …' : '');
+    var r = track.getBoundingClientRect();
+    tip.style.display = 'block'; tip.style.top = Math.min(innerHeight - 70, ev.clientY - 10) + 'px'; tip.style.left = Math.max(8, r.left - 276) + 'px';
+  });
+  track.addEventListener('pointerup', function () { dragging = false; });
+  track.addEventListener('pointercancel', function () { dragging = false; });
+  track.addEventListener('pointerleave', function () { tip.style.display = 'none'; });
+  rail.querySelectorAll('.zoom button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      hours = +b.dataset.h;
+      try { localStorage.setItem('garrison.timeline.hours', hours); } catch (e) {}
+      rail.querySelectorAll('.zoom button').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
+      load();
     });
   });
+  var queued = false;
+  addEventListener('scroll', function () { if (!queued) { queued = true; requestAnimationFrame(function () { queued = false; draw(); }); } }, {passive: true});
+  if (window.ResizeObserver) new ResizeObserver(draw).observe(track);
+  window.garrisonTimeline = {changed: function (fresh) { decorate(); if (fresh) load(); else draw(); }};
+  decorate();
+  load();
+  setInterval(function () { if (!document.hidden) load(); }, 60000);
 })();
 </script>
 {{end}}
@@ -578,7 +766,38 @@ ul.files { list-style: none; margin: 0; padding: 0; font-size: 14px; display: gr
 .trace .step pre { margin-top: 6px; max-height: 320px; }
 .trace .said { white-space: pre-wrap; }
 .trace .bad summary { color: var(--failed, #c0392b); }
+/* The feed in time: its rows between entries, and the timeline beside it. */
+.tl { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 14px; align-items: start; }
+.tl > * { min-width: 0; }
+.feed li.sep { display: flex; gap: 10px; align-items: center; padding: 6px 14px; font-size: 13px; color: var(--muted); }
+.feed li.sep.day { font-weight: 650; color: var(--text); background: var(--hover); }
+.feed li.sep.gap { border-top-style: dashed; justify-content: center; font-style: italic; padding: 10px 14px; }
+.feed li.sep.burst { border-top-color: transparent; padding-bottom: 0; }
+.feed li.sep.burst b { color: var(--text); font-weight: 650; font-variant-numeric: tabular-nums; }
+.feed li.sep .dots { display: flex; gap: 3px; }
+.feed li.sep .dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--g); }
+.feed li.sep .dots i.bad { background: var(--failed); }
+.feed li.sep.unfold { border-top-color: transparent; padding-top: 0; }
+.feed li.sep.unfold button { font: inherit; color: var(--accent); background: none; border: 0; padding: 2px 0 2px 36px; cursor: pointer; }
+.feed li.hit { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.when { font-variant-numeric: tabular-nums; }
+.rail { position: sticky; top: 12px; display: grid; grid-template-rows: auto 1fr; gap: 6px; height: calc(100vh - 24px); max-height: 760px; min-height: 340px; }
+.rail .zoom { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.rail .zoom button { font: inherit; font-size: 12px; border: 0; background: none; color: var(--text); padding: 5px 0; cursor: pointer; }
+.rail .zoom button + button { border-left: 1px solid var(--line); }
+.rail .zoom button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.track { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; touch-action: none; user-select: none; }
+.track svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.track text { font-size: 11px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.track text.count { fill: var(--text); font-weight: 600; }
+.track .axis { stroke: var(--line); stroke-width: 2; } .track .tick { stroke: var(--line); }
+.track .band { fill: var(--accent); opacity: .14; }
+.track circle, .track rect:not(.band) { fill: var(--g); } .track .bad { --g: var(--failed); }
+.tip { position: fixed; z-index: 5; pointer-events: none; background: var(--text); color: var(--bg); font-size: 12px; padding: 6px 8px; border-radius: 6px; max-width: 260px; display: none; }
 @media (max-width: 600px) {
+  .tl { grid-template-columns: minmax(0, 1fr) 60px; gap: 8px; }
+  .rail .zoom { grid-template-columns: 1fr 1fr; }
+  .feed li.sep { padding: 6px 10px; }
   .feed li { grid-template-columns: 26px 1fr; }
   .when { grid-column: 2; }
   .live { margin-left: 0; }

@@ -165,6 +165,9 @@ func (p *Postgres) List(ctx context.Context, q Query) ([]Event, error) {
 	if q.After > 0 {
 		where += " AND id > " + arg(q.After)
 	}
+	if !q.Since.IsZero() {
+		where += " AND at >= " + arg(q.Since)
+	}
 	rows, err := p.Pool.Query(ctx, "SELECT "+columns+" FROM events WHERE "+where+" ORDER BY id DESC LIMIT "+arg(q.limit()), args...)
 	if err != nil {
 		return nil, err

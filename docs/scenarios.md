@@ -23,6 +23,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `nodes` | More machines (no agents) |
 | `agents` | The unit agents in garrison's channel (from the fixture `models`) |
 | `newsroom` | A news page agents keep current |
+| `transfer` | An app moving to another unit (no agents) |
 
 ## Coverage: which scenario tests which feature
 
@@ -34,20 +35,21 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Sign-in, roles in Gitea, Grafana, Open WebUI | `login` | quick |
 | System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
-| Units, members, repos, `main` alone and with others, agents' files, apps with data, the unit removed and made again | `crud` | quick |
+| Units, members, repos, `main` alone and with others, agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts | `deploy` | quick |
 | The agents in the chat, with each person's rights, an LLM provider through the chat, the scout's browser | `agents` | full |
 | Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |
 | Changes through agents, Git, dev, previews, packages | `change` | full |
 | Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | full |
 | Routines on push, asking their person, on another unit's release | `routines` | full |
-| The commander, handing over, next steps as buttons | `commander` | full |
+| The commander, handing over, asking where something new belongs, next steps as buttons | `commander` | full |
 | The operator: why an app fails (`on_alert`), a new app from nothing, a restore | `operator` | full |
 | Leaving, the desk, private repos and agents, read-only agents | `leaving` | full |
 | An app from nothing to main, through the operator | `journey` | full |
 | Joining and leaving in the browser, invites | `people`, `invites` | full |
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
 | A chain keeping a news page current | `newsroom` | full |
+| An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
@@ -370,6 +372,14 @@ Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, wi
 9. **Copies on the other machine:** alice, a root admin, asks in `garrison/config` for copies of each machine's data on the other (`storage/copies.yaml`), and another root admin approves. The feed says each machine's data was copied; todo's database and notes' page are in the main machine's pool as a copy, with their snapshots and never mounted, and the main machine's (todo's dev database, the platform's data) in the second's. The Storage dashboard shows them by unit.
 10. **Off-site:** alice sets the password of a restic repository (a REST server in the cluster stands in for the other place) as a secret of garrison and asks for off-site backups in `garrison/config`; another root admin approves. The feed says every machine's data is off-site, one stream per machine and dataset, and the main machine's data comes back from there with `restic dump | zfs receive`, todo's dev database in it.
 11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/app to be copied to GitHub: Gitea's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
+
+## An app moving to another unit
+
+Played by `transfer` (`test/e2e/scenarios/transfer.sh`), from the fixture `deploy`, without agents.
+
+1. **Before:** alice signs in to todo's app at `todo.todo` and adds a todo. She makes the unit `lab`, and gives todo a routine (`jars`) and a secret (`jar-token`) that belong to the app.
+2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `app`, the stack `todo`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
+3. **The move:** the feed says it moved. The repo is `lab/app`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `todo.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/todo/todo.lab.todo-db`), not copied; the old environment is gone.
 
 ## A news page agents keep current
 
