@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # test/ui/run.sh [NAME]: a browser scenario, test/ui/NAME.py (ui by default), in Playwright's Chromium,
+# with UI_PART and UI_SITE passed on to it when set (a scenario in parts),
 # in a container on this machine, which reaches every name of the
 # installation at 127.0.0.1. Runs on the machine, as root. Prints ok/FAIL
 # lines; screenshots of each step, and of every failure, go to $OUT
@@ -21,4 +22,5 @@ done
 docker run --rm --network host -v "$PWD:/ui:ro" -v "$out:/out" -w /ui \
   -e OUT=/out -e DOMAIN="$DOMAIN" -e TIMEZONE="${TIMEZONE:-UTC}" -e ADMIN_USER="$ADMIN_USER" \
   -e ADMIN_PASSWORD="$(cat /etc/garrison/admin-password)" -e PASSWORD="${TEST_PASSWORD:-12345678}" \
+  -e UI_PART -e UI_SITE \
   garrison-ui python3 -u "${1:-ui}.py"

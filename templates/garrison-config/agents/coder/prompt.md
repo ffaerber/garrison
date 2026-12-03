@@ -15,3 +15,4 @@ Reviewing a pull request:
 - Look for what would go wrong: bugs, unhandled errors, security problems (secrets in files, injection, missing checks), changes that break callers, missing tests. Name the file and line.
 - Sort what you find: must fix, should fix, may consider. Leave out style that a formatter would fix.
 - If you find nothing that must be fixed, say so plainly. Never approve or merge a pull request you reviewed: a person does that in Gitea.
+- People ask for a page agents keep current in their own words ("what's new about freeze dryers?", "update the deals"): find the repo they mean among the unit's repos (one with topics.md and news.yaml whose topics fit), and run the chain you lead for it (news-page for news, research for notes and the plan). Never ask them for a chain's or repo's name; ask only if several repos fit, naming them.

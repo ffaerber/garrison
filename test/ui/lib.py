@@ -247,6 +247,43 @@ class Person:
         self.snap("dashboard")
         return self.name in p.locator(".who").inner_text()
 
+    # ---------- the dashboard: who works, the feed, what waits ----------
+
+    def home_json(self, path: str):
+        """One of the dashboard's JSON answers, with the person's session."""
+        p = self.page
+        if not p.url.startswith(HOME + "/") or p.url.startswith(CHAT):
+            p.goto(f"{HOME}/")
+            if p.locator("#username").count():
+                self.keycloak()
+        return p.evaluate("path => fetch(path, {credentials: 'same-origin'}).then(r => r.json())", path)
+
+    def working_for_me(self) -> bool:
+        """An agent works for this person now (the dashboard's header)."""
+        return any(a.get("for") == self.name for a in (self.home_json("/api/running") or {}).get("agents") or [])
+
+    def feed_says(self, text: str, **query) -> bool:
+        """The person's feed has an entry whose title holds text."""
+        q = "&".join(f"{k}={v}" for k, v in query.items())
+        return any(text in (e.get("title") or "") for e in self.home_json(f"/api/events?limit=200&{q}") or [])
+
+    def act_in_window(self, title: str, action: str) -> str:
+        """On the dashboard, opens the change under Waiting for you whose
+        title holds title, in the window, and clicks its button action
+        (approve, merge or approve_merge); returns what the window then
+        says (its notice, or its error)."""
+        p = self.page
+        p.goto(f"{HOME}/")
+        if p.locator("#username").count():
+            self.keycloak()
+        p.locator("section.waiting li.change a.title", has_text=title).first.click()
+        p.wait_for_selector("dialog#modal[open] .card")
+        self.snap(f"the change {title}")
+        p.locator(f"dialog#modal button[value='{action}']").first.click()
+        p.wait_for_selector("dialog#modal[open] .notice, dialog#modal[open] .error", timeout=90_000)
+        self.snap(f"{action} of {title}")
+        return p.locator("dialog#modal .notice, dialog#modal .error").first.inner_text()
+
     # ---------- the dashboard's People page and its links ----------
 
     def invite(self, unit: str = "", role: str = "member", note: str = "") -> str:

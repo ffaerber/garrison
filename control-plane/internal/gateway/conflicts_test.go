@@ -147,3 +147,54 @@ func TestTheSameChangeIsClosed(t *testing.T) {
 		t.Errorf("closed %v", closed)
 	}
 }
+
+// A pull request Gitea merged without recording it (its head is on main,
+// merge_base is the head) is marked merged; where Gitea refuses that, it
+// is closed, saying so.
+func TestALandedPullRequestIsFinished(t *testing.T) {
+	for _, manual := range []bool{true, false} {
+		var did []string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p := strings.TrimPrefix(r.URL.Path, "/api/v1")
+			body, _ := io.ReadAll(r.Body)
+			switch {
+			case p == "/orgs/lab/repos":
+				io.WriteString(w, `[{"name":"config"}]`)
+			case p == "/repos/lab/config/pulls" && r.Method == http.MethodGet:
+				io.WriteString(w, `[{"number":1,"merge_base":"h1","mergeable":true,"user":{"login":"alice"},"base":{"ref":"main","sha":"m2"},"head":{"ref":"change/alice-1","sha":"h1"}}]`)
+			case p == "/repos/lab/config/pulls/1" && r.Method == http.MethodGet:
+				io.WriteString(w, `{"state":"open","merged":false,"merge_base":"h1","head":{"sha":"h1"},"base":{"ref":"main","sha":"m2"}}`)
+			case p == "/repos/lab/config/pulls/1/merge":
+				did = append(did, "merge "+string(body))
+				if !manual {
+					w.WriteHeader(http.StatusMethodNotAllowed)
+					io.WriteString(w, `{"message":"manual merge is not allowed"}`)
+					return
+				}
+				io.WriteString(w, "{}")
+			case strings.HasSuffix(p, "/comments"):
+				did = append(did, "comment")
+				io.WriteString(w, "{}")
+			case r.Method == http.MethodPatch:
+				did = append(did, "close")
+				io.WriteString(w, "{}")
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+		for range 2 { // the second time, nothing new
+			if err := m.keepCurrent(context.Background(), "lab"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := `merge {"Do":"manually-merged","merge_commit_id":"m2"}`
+		if !manual {
+			want += ",comment,close"
+		}
+		if strings.Join(did, ",") != want {
+			t.Errorf("manual merge allowed %v: %v", manual, did)
+		}
+		srv.Close()
+	}
+}

@@ -57,6 +57,21 @@ func (m *Members) keepCurrent(ctx context.Context, ns string) error {
 			continue
 		}
 		for _, pr := range prs {
+			// Merged in fact, but not recorded (Gitea's "try again later"
+			// after it merged): it can never be merged again.
+			if pr.Head.SHA != "" && pr.MergeBase == pr.Head.SHA && pr.Base.SHA != pr.Head.SHA {
+				key := fmt.Sprintf("%s/%s#%d landed", ns, r.Name, pr.Number)
+				if m.current[key] != pr.Base.SHA {
+					m.current[key] = pr.Base.SHA
+					if done, err := g.finishLanded(ctx, ns, r.Name, pr.Number); err != nil {
+						logRepair(key, "cannot record its merge: "+err.Error())
+					} else if done != "" {
+						logRepair(key, done)
+						m.recordConflict(ctx, ns, r.Name, pr.Number, "ok", done, "")
+					}
+				}
+				continue
+			}
 			if !strings.HasPrefix(pr.Head.Ref, ChangeBranch) && !strings.HasPrefix(pr.Head.Ref, "agent/") {
 				continue
 			}

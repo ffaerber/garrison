@@ -274,5 +274,50 @@ func (g *Gitea) Merge(ctx context.Context, person, ns, repo string, n int) error
 		case <-time.After(2 * time.Second):
 		}
 	}
+	// Gitea can merge and still answer "try again later", leaving the pull
+	// request open with its change on the base: then it is merged.
+	if done, ferr := g.finishLanded(ctx, ns, repo, n); ferr == nil && done != "" {
+		return nil
+	}
 	return err
+}
+
+// finishLanded marks a pull request merged whose change is on its base
+// already, while Gitea still has it open: it merged it, then answered "try
+// again later" and never recorded it (its head is where it merged from,
+// merge_base). Gitea's "manually merged" names the base's commit; where it
+// refuses, the pull request is closed with a comment that says so. done
+// says what was done; "" if the pull request is not such a one.
+func (g *Gitea) finishLanded(ctx context.Context, ns, repo string, n int) (string, error) {
+	var pr struct {
+		State     string `json:"state"`
+		Merged    bool   `json:"merged"`
+		MergeBase string `json:"merge_base"`
+		Head      struct {
+			SHA string `json:"sha"`
+		} `json:"head"`
+		Base struct {
+			Ref string `json:"ref"`
+			SHA string `json:"sha"`
+		} `json:"base"`
+	}
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls/%d", ns, repo, n), nil, &pr); err != nil {
+		return "", err
+	}
+	if pr.State != "open" || pr.Merged || pr.Head.SHA == "" || pr.MergeBase != pr.Head.SHA || pr.Base.SHA == pr.Head.SHA {
+		return "", nil
+	}
+	path := fmt.Sprintf("/repos/%s/%s/pulls/%d", ns, repo, n)
+	if _, err := g.do(ctx, "", http.MethodPost, path+"/merge", map[string]any{"Do": "manually-merged", "merge_commit_id": pr.Base.SHA}, nil); err == nil {
+		return fmt.Sprintf("marked %s/%s#%d merged: its change is on %s (%.12s), but Gitea had not recorded the merge", ns, repo, n, pr.Base.Ref, pr.Base.SHA), nil
+	}
+	if _, err := g.do(ctx, "", http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", ns, repo, n), map[string]string{
+		"body": fmt.Sprintf("Its change is on %s already (%.12s): Gitea merged it but did not record the merge. Closed by Garrison; nothing is lost.", pr.Base.Ref, pr.Base.SHA),
+	}, nil); err != nil {
+		return "", err
+	}
+	if _, err := g.do(ctx, "", http.MethodPatch, path, map[string]string{"state": "closed"}, nil); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("closed %s/%s#%d: its change is on %s (%.12s), but Gitea had not recorded the merge", ns, repo, n, pr.Base.Ref, pr.Base.SHA), nil
 }

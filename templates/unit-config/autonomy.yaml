@@ -1,0 +1,9 @@
+# Human in the loop. Off (decide: agents): the agents build, merge and
+# deploy this unit's code and config by themselves once the checks pass,
+# so a new unit gets going without waiting for anyone; the channel and the
+# dashboard's feed say what they merged. On (decide: people): every change
+# waits for a person's approval, under Waiting for you on the dashboard.
+# Turn it on when the unit's apps have users or matter: on its page on the
+# dashboard, at once. Members, this file, restores, moves, transfers and
+# secrets always wait for a person.
+decide: agents

@@ -148,6 +148,11 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		!slices.Contains(coder.Tools, "merge_change") || coder.Internet.All {
 		t.Errorf("coder: chains %+v, asks %v, internet %s", coder.Chains, coder.Asks, coder.Internet)
 	}
+	// The chain research: led by the coder too, merging by itself.
+	research := slices.IndexFunc(coder.Chains, func(c Chain) bool { return c.Name == "research" })
+	if research < 0 || coder.Chains[research].MergeMode() != MergeAuto || len(coder.Chains[research].Steps) != 3 {
+		t.Errorf("coder's chains: %+v", coder.Chains)
+	}
 	i := slices.IndexFunc(got, func(a Agent) bool { return a.Name == OperatorName })
 	if want := Operator(PlatformUnit, all); i < 0 || got[i].Prompt != want.Prompt || !slices.Equal(got[i].Tools, want.Tools) {
 		t.Errorf("written operator differs from the built-in one: %+v", got)

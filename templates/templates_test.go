@@ -41,6 +41,21 @@ func TestAppFilesNews(t *testing.T) {
 	}
 }
 
+func TestAppFilesTopic(t *testing.T) {
+	files := AppFiles("topic", "research", "freezedryers")
+	for _, p := range []string{"go.mod", "go.sum", "main.go", "news.go", "research.go", "main_test.go", "page.html", "news.yaml", "topics.md", "plan.md", "notes/README.md", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
+		if _, ok := files[p]; !ok {
+			t.Errorf("no %s in %v", p, keys(files))
+		}
+	}
+	if !strings.Contains(files["README.md"], "source: freezedryers") || !strings.Contains(files["README.md"], `image: "{{registry}}/research/freezedryers:{{commit}}"`) {
+		t.Errorf("README.md: %s", files["README.md"])
+	}
+	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("todo", "me", "x")[".gitea/workflows/pipeline.yaml"] {
+		t.Error("topic's pipeline differs from todo's")
+	}
+}
+
 func TestAppFilesUnknown(t *testing.T) {
 	for _, name := range []string{"", "static-web", "../unit-config", "todo/.."} {
 		if AppFiles(name, "lab", "example") != nil {

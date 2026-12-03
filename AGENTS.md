@@ -27,7 +27,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | To change | Edit | Notes |
 | --- | --- | --- |
 | A chain of command, and whether its work is merged by itself | `templates/garrison-config/chains/<name>.yaml` (`merge: review`, `ask` or `auto`) | Parsed in `control-plane/internal/agents/chains.go`; a routine's run is held to `merge` in `gateway/grants.go` (`mergeChange`) |
-| An app template | `templates/app/<name>/` | Offered by `create_repo`; Go files and go.mod as `.tmpl`. `todo`, and `news` for the chain `news-page` |
+| An app template | `templates/app/<name>/` | Offered by `create_repo`; Go files and go.mod as `.tmpl`. `todo`, `news` for the chain `news-page`, `topic` for a research topic (chains `news-page` and `research`) |
 | An agent's prompt, tools, skills | `templates/garrison-config/agents/<name>/` | Compiled into the control plane (`templates/templates.go`). The agent list is tested in `control-plane/internal/agents/agents_test.go` |
 | A tool agents can call | `control-plane/internal/gateway/tools.go` plus its handler | Also list it in the agent's `agent.yaml` `tools:` |
 | How a stack file becomes Kubernetes objects | `control-plane/internal/render/kubernetes.go`, `schemas/stack.schema.json` | Golden files: `make golden` |
@@ -66,7 +66,7 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 ## Conventions
 
 - **Everything through Git.** Platform state lives in a repo and changes by pull request. Code that pushes to `main` directly is the exception (secrets, by the platform's account) and says why.
-- **Agents never merge their own way past people.** They propose; people approve. Rights beyond the person's come only from a reviewed grant.
+- **Human in the loop, per unit.** A new unit starts with it off (`autonomy.yaml`, `decide: agents`): its agents build, merge and deploy by themselves, to bootstrap quickly. An admin turns it on when the unit's apps have users or matter, at once; then agents propose and people approve, and rights beyond the person's come only from a reviewed grant. Members, the switch itself, restores, moves, transfers and secrets always wait for a person (`agents.PeopleDecide`).
 - **Comments and docs** say what and why in plain sentences, present tense. A comment above a function starts with its name and arguments, e.g. `# set_config NS PATH FILE [APPROVER]: ...`. Keep `docs/status.md` and the relevant doc in step with a change.
 - **Tests** go with changes: a Go test for logic, a scenario check for behaviour on a real install.
 - Never put secrets, API keys or personal data in the repo, in prompts, or in requests to outside services. The LLM key reaches a VM only as a file (`put_llm_key` in `test/vm/steps.sh`).

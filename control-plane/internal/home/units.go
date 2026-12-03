@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/events"
 )
 
@@ -26,14 +27,32 @@ type UnitPages interface {
 	PersonUnitsMD(ctx context.Context, person string) (string, error)
 }
 
+// Autonomy is who decides on a unit's changes (autonomy.yaml): the
+// gateway's.
+type Autonomy interface {
+	Autonomy(ctx context.Context, ns string) (agents.Autonomy, error)
+	MayDecide(ctx context.Context, ns, person string) (bool, error)
+	// SetDecide switches it: at once back to people; to the agents as a
+	// pull request, whose number it gives.
+	SetDecide(ctx context.Context, ns, person, decide string) (int, error)
+}
+
+// unitPath is a unit's name in an address.
+var unitPath = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
 // ErrUnitHidden: the person cannot see the unit.
 var ErrUnitHidden = errors.New("unit hidden")
 
 type unitsView struct {
-	Unit string        // one unit's page; "" for the person's units
-	Body template.HTML // unit.md, rendered
-	Raw  string        // the link to the Markdown
-	Err  string
+	Unit string // one unit's page; "" for the person's units
+	// Who decides there: agents or people; MayDecide if the person may
+	// switch it. Empty on the list of units.
+	Decide    string
+	MayDecide bool
+	Notice    string
+	Body      template.HTML // unit.md, rendered
+	Raw       string        // the link to the Markdown
+	Err       string
 }
 
 func (s *Server) unitsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
@@ -60,8 +79,50 @@ func (s *Server) unitsPage(w http.ResponseWriter, r *http.Request, v events.Visi
 		view.Err = "It cannot be read right now: " + err.Error()
 	default:
 		view.Body = renderMD(md)
+		if unit != "" && s.Autonomy != nil {
+			if a, err := s.Autonomy.Autonomy(r.Context(), unit); err == nil {
+				view.Decide = a.Decide
+				view.MayDecide, _ = s.Autonomy.MayDecide(r.Context(), unit, v.Person)
+			}
+		}
+	}
+	switch r.URL.Query().Get("done") {
+	case "people":
+		view.Notice = "The human in the loop is on: from now on, every change waits for an approval."
 	}
 	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), UnitsPage: view})
+}
+
+// decidePost switches who decides in a unit, for one of its admins: back
+// to people at once, to the agents as a change to approve, which it opens.
+func (s *Server) decidePost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	unit := r.PathValue("unit")
+	if s.Autonomy == nil || !unitPath.MatchString(unit) {
+		http.NotFound(w, r)
+		return
+	}
+	if r.Header.Get("Origin") != "https://"+s.Domain {
+		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
+		return
+	}
+	decide := r.FormValue("decide")
+	n, err := s.Autonomy.SetDecide(r.Context(), unit, v.Person, decide)
+	if err != nil {
+		log.Printf("home: %s: decide %s in %s: %v", v.Person, decide, unit, err)
+		http.Error(w, err.Error(), http.StatusForbidden)
+		return
+	}
+	title := fmt.Sprintf("%s turned the human in the loop on in %s", v.Person, unit)
+	if decide == agents.DecideAgents {
+		title = fmt.Sprintf("%s proposed to turn the human in the loop off in %s", v.Person, unit)
+	}
+	s.Events.Record(r.Context(), events.Event{Source: events.SourceHome, Kind: events.KindAutonomy, Status: events.StatusOK,
+		Unit: unit, Repo: "config", PR: n, Actor: v.Person, Title: title})
+	if n > 0 {
+		http.Redirect(w, r, fmt.Sprintf("/c/%s/config/%d", unit, n), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/u/"+url.PathEscape(unit)+"?done="+decide, http.StatusSeeOther)
 }
 
 func (s *Server) unitMarkdown(w http.ResponseWriter, r *http.Request, v events.Visibility, unit string) {

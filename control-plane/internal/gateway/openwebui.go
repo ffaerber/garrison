@@ -305,7 +305,7 @@ const legacyHowTo = "**How to ask the agent of this unit**"
 func (o *OpenWebUI) howTo(ns Unit, list []agents.Agent, commander string) string {
 	ask := ""
 	if commander != "" {
-		ask = "\n\nNot sure which agent fits? Ask `@" + commander + "`: it finds the agent for what you want, and hands the work over or tells you whom to ask."
+		ask = "\n\nNot sure which agent fits? Ask `@" + commander + "` in your own words, e.g. `@" + commander + " what's new about freeze dryers?` or `@" + commander + " why is our app down?`: it finds the agent for what you want, and hands the work over or tells you whom to ask."
 	}
 	if len(list) == 0 {
 		return HowToMarker + "\n\nThere are no agents yet. Root admins add them as folders under agents/ in garrison/config." + ask

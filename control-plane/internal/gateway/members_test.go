@@ -295,11 +295,11 @@ func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
 	ctx := context.Background()
 
 	// alice alone: nothing to protect.
-	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}); err != nil || len(writes) != 0 {
+	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}, false); err != nil || len(writes) != 0 {
 		t.Fatalf("alone: %v %v", writes, err)
 	}
 	// bob joins: main of each app repo, not config, takes approved pull requests only.
-	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}); err != nil {
+	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, false); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(writes, ",") != "POST example,POST notes" || rules["config"] != nil {
@@ -310,18 +310,18 @@ func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
 		t.Errorf("rule: %v", r)
 	}
 	// Again: unchanged, not written.
-	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}})
+	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, false)
 	if len(writes) != 2 {
 		t.Errorf("written again: %v", writes)
 	}
 	// Someone loosens it by hand: put back.
 	rules["notes"]["enable_push"] = true
-	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice", "bob"}})
+	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice", "bob"}}, false)
 	if writes[len(writes)-1] != "PATCH notes" || rules["notes"]["enable_push"] != false {
 		t.Errorf("not put back: %v", writes)
 	}
 	// bob leaves: free again. Being listed twice does not make two people.
-	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"alice"}})
+	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"alice"}}, false)
 	if len(rules) != 0 {
 		t.Errorf("still protected: %v", rules)
 	}

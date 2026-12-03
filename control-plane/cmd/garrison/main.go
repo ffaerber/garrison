@@ -906,6 +906,10 @@ func agentsCmd(args []string) error {
 		}
 		go srv.Questions.Run(ctx)
 		go routines.Run(ctx)
+		if store != nil {
+			// Turns cut off by the last stop: ended, and their people told.
+			go srv.ReportInterrupted(ctx, store)
+		}
 		if *alertsListen != "" {
 			token, err := os.ReadFile(*alertsTokenFile)
 			if err != nil {
@@ -1030,6 +1034,7 @@ func homeCmd(args []string) error {
 	}
 	if *gatewayURL != "" {
 		s.Units = home.RemoteUnits(*gatewayURL, gateway.ServiceKey(g.Password))
+		s.Autonomy = g
 	}
 	if store != nil {
 		s.Traces, s.Shots = store, store

@@ -27,6 +27,7 @@ type grantsGitea struct {
 	merged   []string
 	patched  []string         // as whom
 	feed     []map[string]any // the repo's activity, newest first
+	autonomy string           // homepage's autonomy.yaml; none if empty
 }
 
 func newGrantsGitea() *grantsGitea {
@@ -46,6 +47,12 @@ func (f *grantsGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/repos/homepage/config/raw/members.yaml":
 		io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
+	case p == "/repos/homepage/config/raw/autonomy.yaml":
+		if f.autonomy == "" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, f.autonomy)
 	// garrison's agent dev, to which homepage gives a grant.
 	case p == "/orgs/homepage":
 		io.WriteString(w, "{}")
@@ -413,5 +420,35 @@ func TestPrivateAgentsReachOnlyTheRegistries(t *testing.T) {
 	if len(problems) != 2 || !strings.HasPrefix(problems[0], "wide: wide reaches") || !strings.HasPrefix(problems[1], "listed: listed reaches") ||
 		!strings.Contains(problems[0], "internet: packages") {
 		t.Errorf("problems %q", problems)
+	}
+}
+
+// Where the unit's agents decide, an agent without a grant merges a change
+// of one of its people, with the platform's account and no approval;
+// where people decide, it may not.
+func TestAgentsDecide(t *testing.T) {
+	f := newGrantsGitea()
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	helper := &agents.Agent{Unit: "homepage", Name: "helper", Tools: []string{"propose_patch", "merge_change"}}
+	ctx := context.Background()
+	bob := Person{Name: "bob", StartedBy: "person"}
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "main"})
+	if _, err := tools.Call(ctx, bob, helper, "propose_patch", raw); err != nil {
+		t.Fatal(err)
+	}
+	merge, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": 1})
+	if _, err := tools.Call(ctx, bob, helper, "merge_change", merge); err == nil || !strings.Contains(err.Error(), "has no grant") {
+		t.Fatalf("people decide: %v", err)
+	}
+	f.autonomy = agents.AutonomyText(agents.DecideAgents)
+	// Someone not in the unit gets nothing of it.
+	if _, err := tools.Call(ctx, Person{Name: "carol", StartedBy: "person"}, helper, "merge_change", merge); err == nil || len(f.merged) > 0 {
+		t.Errorf("carol, not in homepage, had an agent merge: %v", err)
+	}
+	out, err := tools.Call(ctx, bob, helper, "merge_change", merge)
+	if err != nil || !strings.Contains(out, "the human in the loop is off in homepage") || strings.Join(f.merged, ",") != "1 by " {
+		t.Fatalf("agents decide: %q %v, merged %v", out, err, f.merged)
 	}
 }

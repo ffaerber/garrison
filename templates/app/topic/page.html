@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>{{.Title}}</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fbfbfd; --link: #0b57d0; --panel: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #161617; --link: #8ab4f8; --panel: #1f1f21; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 system-ui, sans-serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
+  h1 { font-size: 1.7rem; margin: 0 0 .25rem; }
+  nav { display: flex; gap: 1rem; margin: .75rem 0 1.5rem; flex-wrap: wrap; }
+  nav a { color: var(--link); text-decoration: none; font-weight: 600; }
+  section > h2 { font-size: 1.3rem; margin: 2.25rem 0 .5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 1.1rem; margin: 1.25rem 0 .25rem; } h4, h5, h6 { font-size: 1rem; margin: 1rem 0 .25rem; }
+  .meta, .when, .src { color: var(--muted); font-size: .875rem; }
+  a { color: var(--link); overflow-wrap: anywhere; }
+  ol { list-style: none; padding: 0; margin: 0; }
+  ol li { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  ol li > a { font-weight: 600; text-decoration: none; }
+  ol li p { margin: .2rem 0 0; }
+  .plan, .note { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: .25rem 1rem .75rem; }
+  .note { margin: 1rem 0; }
+  .note > .when { display: block; margin-top: .75rem; }
+  details { margin-top: 2.5rem; }
+  pre { white-space: pre-wrap; background: color-mix(in srgb, var(--line) 30%, transparent); padding: .75rem; border-radius: .5rem; font-size: .875rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>{{.Title}}</h1>
+  <p class="meta">{{len .Notes}} note{{if ne (len .Notes) 1}}s{{end}} · {{.Count}} news item{{if ne .Count 1}}s{{end}} from the last {{.Keep}} days{{if .Updated}} · news updated {{.Updated}}{{end}}</p>
+  <nav><a href="#plan">Plan</a><a href="#news">News</a><a href="#notes">Notes</a></nav>
+
+  <section id="plan">
+    <h2>Plan</h2>
+    <div class="plan">{{.Plan}}</div>
+  </section>
+
+  <section id="news">
+    <h2>News</h2>
+    {{range .Topics}}
+    <h3>{{.Name}}</h3>
+    <ol>
+      {{range .Items}}<li>
+        <a href="{{.Link}}" rel="noopener noreferrer nofollow">{{.Title}}</a>
+        <div><span class="src">{{.Source}}</span> · <time class="when" datetime="{{.Date}}">{{.Date}}</time></div>
+        {{if .Summary}}<p>{{.Summary}}</p>{{end}}
+      </li>{{end}}
+    </ol>
+    {{else}}
+    <p>Nothing yet. The agents add what they find on the topics below.</p>
+    {{end}}
+  </section>
+
+  <section id="notes">
+    <h2>Notes</h2>
+    {{range .Notes}}
+    <article class="note"><time class="when" datetime="{{.Date}}">{{.Date}}</time>{{markdown .Text}}</article>
+    {{else}}
+    <p>No notes yet. The research adds one each time it finds something that lasts.</p>
+    {{end}}
+  </section>
+
+  <details>
+    <summary>What this topic follows (topics.md)</summary>
+    <pre>{{.Wanted}}</pre>
+  </details>
+</main>
+</body>
+</html>

@@ -12,6 +12,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | a home for a team, an organisation, a project | a unit | Gitea organisation | create_unit; root admins only |
 | code of their own | a repo | `<unit>/<repo>` | create_repo, from a template (todo, news, ...) |
 | a page of what is new on their topics (news, job offers, releases), kept current by agents | a news page | a repo from the template news, its stack, two routines | see "A news page" below |
+| research on a topic they are interested in (a product, a market, an idea), with news, notes and a plan | a research topic | a repo from the template topic in the unit research, its stack, four routines | see "A research topic" below |
 | it to run, at a hostname | a stack | `<unit>/config` `stacks/<app>.yaml` | propose_change; an admin approves |
 | an agent to change a repo by itself | a grant | `<unit>/config` `grants.yaml` | propose_change; an admin approves |
 | another AI provider, for more models | a provider | `garrison/config` `llm/providers.yaml` | add_provider; root admins only. Its API key goes on the dashboard's Models page, never into the chat |
@@ -93,6 +94,18 @@ A page agents keep current by themselves: "a page of new Go jobs in Berlin, ever
    - one on a change of topics.md: on_push {repo: <repo>, branch: main, paths: [topics.md]}, so editing the topics updates the page at once, and the coder's own merges of news.yaml start nothing.
 
    The first gives the coder the grant to merge into main of the repo with nobody watching; say so plainly: an admin of the unit approves it once, and after that nobody reviews the updates. A bad one is undone by reverting its merge.
+
+## A research topic
+
+Interests that are not yet a project of their own live in the unit research ("research: news, notes and plans on topics we follow"): one repo per topic, from the template topic, e.g. research/freezedryers. Its page shows the plan (plan.md), the news (news.yaml) and the notes (notes/). If the person has no unit research, offer to make it (create_unit, with that purpose). Ask once for the topic's name, what they want to know, and any sites to look at first.
+
+1. create_repo in research with template topic. Then propose its topics.md: a heading per topic, what they want to know, and its sources as https:// links, as the template's topics.md shows.
+2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: true }`.
+3. add_routine four times, each with repos [<repo>]: chain news-page daily (schedule "0 7 * * *") and on a change of topics.md (on_push {repo: <repo>, branch: main, paths: [topics.md]}); chain research weekly (schedule "0 6 * * 1") and on a change of topics.md the same way.
+
+   The first gives the coder the grant to merge into main of the repo with nobody watching; say so plainly, as for a news page.
+
+When the person says the topic has become a project (a product, a business), offer to move it to a unit of its own: create_unit with its purpose, then propose transfers/<repo>.yaml in research's config (repo, stack, to, and the topic's routines by name), which an admin of each unit approves.
 
 ## After proposing
 

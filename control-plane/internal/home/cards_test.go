@@ -243,3 +243,29 @@ func TestApproveAndMergeInOneClick(t *testing.T) {
 		t.Error("alice is offered to approve her own")
 	}
 }
+
+// In the dashboard's window, a change is its card alone, and its buttons
+// keep it there: a merge shows the change, merged, not the dashboard.
+func TestACardInTheWindow(t *testing.T) {
+	s, _ := server()
+	f := newFakeChanges()
+	s.Changes = f
+	body := get(s, "bob", "/c/todo/config/4?part=1").Body.String()
+	if !strings.Contains(body, "A screenshot every morning") || strings.Contains(body, "<html") || strings.Contains(body, "← Feed") {
+		t.Errorf("the window's card:\n%s", body)
+	}
+	if full := get(s, "bob", "/c/todo/config/4").Body.String(); !strings.Contains(full, "<html") || !strings.Contains(full, "← Feed") {
+		t.Error("the full page lost its frame")
+	}
+	w := post(s, "bob", "https://home.test", "/c/todo/config/4?part=1", url.Values{"action": {"approve"}})
+	if w.Header().Get("Location") != "/c/todo/config/4?done=approve&part=1" {
+		t.Errorf("approving in the window: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	w = post(s, "alice", "https://home.test", "/c/todo/config/4?part=1", url.Values{"action": {"merge"}})
+	if !f.merged || w.Header().Get("Location") != "/c/todo/config/4?done=merge&part=1" {
+		t.Errorf("merging in the window: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if body := get(s, "alice", "/c/todo/config/4?done=merge&part=1").Body.String(); !strings.Contains(body, "You merged it.") || strings.Contains(body, "<html") {
+		t.Errorf("after merging in the window:\n%s", body)
+	}
+}

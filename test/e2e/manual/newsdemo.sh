@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# newsdemo: the news page of newsroom on the real web, with topics of your
+# newsdemo: a news page like research's on the real web, with topics of your
 # own, to see what the chain news-page finds. Not in the test tree: its
 # results depend on the day's news. Run it on a clone of the fixture deploy,
 # with NEWS_TOPICS naming a topics.md in the VM (default: the template's):

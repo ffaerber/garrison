@@ -125,6 +125,14 @@ for e in json.load(sys.stdin)["thread"]:
 sys.exit(1)' "$3"
 }
 
+# human_on NS: alice turns the human in the loop on in the unit NS, on its
+# page on the dashboard (a new unit starts with it off), and its config
+# says so at once.
+human_on() {
+  [ -s "$tmp/home-alice.jar" ] || until_true 60 home_login alice || return 1
+  [ "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" --data-urlencode decide=people "https://$DOMAIN/u/$1/decide")" = 303 ] &&
+    gitea_api "" -f "$api/repos/$1/config/raw/autonomy.yaml" | grep -q '^decide: people'
+}
 # set_config NS PATH FILE|- [APPROVER]: alice proposes the file PATH of the
 # unit NS's config as FILE, or its removal with -; APPROVER (by default
 # the local admin, a root admin) approves it, and alice merges it once the

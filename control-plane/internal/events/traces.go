@@ -293,3 +293,47 @@ func (l *Lazy) Trace(ctx context.Context, id int64, v Visibility) (Trace, bool, 
 	}
 	return pg.Trace(ctx, id, v)
 }
+
+// Interrupted ends the turns begun before the agent service started (at
+// started) and still running, and the agents' events still running from
+// then, as failed with why: the service stopped while they ran (a restart,
+// a deploy) and nothing finishes them now. Turns begun since are its own.
+// It gives back the turns ended, for the agent service to tell their
+// people.
+func (p *Postgres) Interrupted(ctx context.Context, started time.Time, why string) ([]Trace, error) {
+	step, err := json.Marshal([]Step{{Kind: "error", Text: why, At: time.Now().UTC()}})
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.Pool.Query(ctx, `
+UPDATE agent_traces SET updated = now(), status = 'failed', steps = steps || $1::jsonb
+WHERE status = 'running' AND at < $2
+RETURNING id, at, unit, agent, person, chat, started_by, shared, task`, string(step), started)
+	if err != nil {
+		return nil, err
+	}
+	var out []Trace
+	for rows.Next() {
+		var t Trace
+		if err := rows.Scan(&t.ID, &t.At, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Task); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		t.Status = StatusFailed
+		out = append(out, t)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_, err = p.Pool.Exec(ctx, `UPDATE events SET updated = now(), status = 'failed', detail = $2 WHERE source = $1 AND status = 'running' AND at < $3`, SourceAgents, why, started)
+	return out, err
+}
+
+func (l *Lazy) Interrupted(ctx context.Context, started time.Time, why string) ([]Trace, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.Interrupted(ctx, started, why)
+}

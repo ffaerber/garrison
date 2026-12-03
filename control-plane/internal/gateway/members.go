@@ -543,7 +543,16 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 	if _, alone := roster.Only(); err == nil && alone {
 		required = 0
 	}
-	if err := m.protect(ctx, ns, []string{"admins", RootTeam}, required); err != nil {
+	// Where agents decide, no approval is needed: garrison/approval still
+	// keeps what stays with people (agents.PeopleDecide).
+	auto, aerr := m.Gitea.Autonomy(ctx, ns)
+	if aerr != nil {
+		return aerr
+	}
+	if auto.Agents() {
+		required = 0
+	}
+	if err := m.protect(ctx, ns, []string{"admins", RootTeam}, required, auto.Agents()); err != nil {
 		return err
 	}
 	if err != nil {
@@ -558,7 +567,7 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 		return err
 	}
 	m.deleteMerged(ctx, ns)
-	if err := m.protectApps(ctx, ns, roster); err != nil {
+	if err := m.protectApps(ctx, ns, roster, auto.Agents()); err != nil {
 		return err
 	}
 	return m.approvals(ctx, ns, &roster, roots)
@@ -664,7 +673,7 @@ func (m *Members) platform(ctx context.Context, roots []string) error {
 	if len(people(roots, m.Gitea.User)) == 1 {
 		required = 0
 	}
-	if err := m.protect(ctx, ns, []string{RootTeam}, required); err != nil {
+	if err := m.protect(ctx, ns, []string{RootTeam}, required, false); err != nil {
 		return err
 	}
 	if err := m.syncTeam(ctx, ns, RootTeam, teams[RootTeam], roots); err != nil {
@@ -757,7 +766,12 @@ func (m *Members) syncTeam(ctx context.Context, ns, name string, id int64, want 
 // mergers are the teams that approve and merge. Only the platform's own
 // account pushes there: the dashboard's secrets form writes the encrypted
 // secrets an admin sets (secrets.Store), which have no diff to review.
-func (m *Members) protect(ctx context.Context, ns string, mergers []string, approvals int) error {
+func (m *Members) protect(ctx context.Context, ns string, mergers []string, approvals int, platformMerges bool) error {
+	// Where agents decide, the platform's account merges what they decide.
+	byName := []string{}
+	if platformMerges {
+		byName = []string{m.Gitea.User}
+	}
 	rule := map[string]any{
 		"rule_name":                    "main",
 		"enable_push":                  true,
@@ -767,7 +781,7 @@ func (m *Members) protect(ctx context.Context, ns string, mergers []string, appr
 		"push_whitelist_deploy_keys":   false,
 		"enable_merge_whitelist":       true,
 		"merge_whitelist_teams":        mergers,
-		"merge_whitelist_usernames":    []string{},
+		"merge_whitelist_usernames":    byName,
 		"enable_approvals_whitelist":   true,
 		"approvals_whitelist_teams":    mergers,
 		"approvals_whitelist_username": []string{},
@@ -811,17 +825,19 @@ func (m *Members) setRule(ctx context.Context, ns, repo string, rule map[string]
 }
 
 // protectApps keeps main of a unit's other repos, its apps': a
-// unit of one person pushes and merges there freely; one of more
+// unit of one person, or one whose agents decide, pushes and merges there freely; one of more
 // changes main only by pull requests another of its people approved, so
 // nobody deploys alone what the others have not seen. The platform owns
 // this rule: one set by hand is replaced.
-func (m *Members) protectApps(ctx context.Context, ns string, roster Roster) error {
+func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, agentsDecide bool) error {
 	people := map[string]bool{}
 	for _, p := range slices.Concat(roster.Admins, roster.Members) {
 		people[p] = true
 	}
 	var rule map[string]any
-	if len(people) > 1 {
+	// Where agents decide (autonomy.yaml), main takes changes without an
+	// approval, as in a unit of one person.
+	if len(people) > 1 && !agentsDecide {
 		rule = map[string]any{
 			"rule_name":                    "main",
 			"enable_push":                  false,
@@ -1018,6 +1034,16 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				// request): it goes in, and merging is their review.
 				if only, alone := SoleRoot(authors, people(roots, g.User)); alone {
 					ok, why = true, only+" is the only root admin: merging it is the review"
+				}
+			}
+			if !ok && ns != PlatformUnit {
+				// Where agents decide, a change of what does not stay with
+				// people needs no approval; taking the decision back from
+				// the agents never does.
+				if free, whyFree, err := g.agentsDecide(ctx, ns, pr.Number, pr.Head.SHA); err != nil {
+					return err
+				} else if free {
+					ok, why = true, whyFree
 				}
 			}
 			if ok && ns != PlatformUnit {

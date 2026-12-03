@@ -1044,7 +1044,7 @@ func TestTheHowToNamesTheCommander(t *testing.T) {
 	o := &OpenWebUI{}
 	list := []agents.Agent{{Unit: "todo", Name: "operator", Description: "Runs todo"}}
 	for _, l := range [][]agents.Agent{list, nil} {
-		if got := o.howTo(Unit{Name: "todo"}, l, "commander"); !strings.Contains(got, "Not sure which agent fits? Ask `@commander`") {
+		if got := o.howTo(Unit{Name: "todo"}, l, "commander"); !strings.Contains(got, "Not sure which agent fits? Ask `@commander` in your own words") {
 			t.Errorf("how-to with a commander:\n%s", got)
 		}
 	}

@@ -65,6 +65,15 @@ func (s *Server) showCard(w http.ResponseWriter, r *http.Request, v events.Visib
 		return
 	}
 	view.Card = c
+	if part(r) {
+		// Only the change, for the dashboard's window over itself.
+		s.agentNames()
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if err := page.ExecuteTemplate(w, "cardbody", view); err != nil {
+			log.Printf("home: card %s/%s#%d: %v", ns, repo, n, err)
+		}
+		return
+	}
 	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Card: view})
 }
 
@@ -122,9 +131,15 @@ func (s *Server) cardPost(w http.ResponseWriter, r *http.Request, v events.Visib
 		return
 	}
 	s.record(r, ns, repo, n, v.Person, title)
-	if action == "approve" {
-		// Approving alone keeps the change open: its page shows what comes next.
-		http.Redirect(w, r, changes.Path(ns, repo, n)+"?done="+action, http.StatusSeeOther)
+	if action == "approve" || part(r) {
+		// Approving alone keeps the change open: its page shows what comes
+		// next. From the dashboard's window, a merge too: the window shows
+		// the change, merged, and the list of what waits refreshes.
+		to := changes.Path(ns, repo, n) + "?done=" + action
+		if part(r) {
+			to += "&part=1"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
 		return
 	}
 	// A merge is done with: back to the dashboard, saying so, whether it was
@@ -179,3 +194,6 @@ func (s *Server) mergeSoon(ctx context.Context, person, ns, repo string, n int) 
 		}
 	}
 }
+
+// part tells whether the dashboard's window asks, for the change alone.
+func part(r *http.Request) bool { return r.URL.Query().Get("part") == "1" }

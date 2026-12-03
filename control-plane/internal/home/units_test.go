@@ -2,9 +2,12 @@ package home
 
 import (
 	"context"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/events"
 )
 
@@ -64,5 +67,63 @@ func TestShotsAreServedToWhomMaySee(t *testing.T) {
 	}
 	if w := get(s, "carl", "/shots/nothing.png"); w.Code != 404 {
 		t.Errorf("no such shot: %d", w.Code)
+	}
+}
+
+// fakeAutonomy: todo, where alice is the admin; set records each switch.
+type fakeAutonomy struct {
+	decide string
+	set    []string
+}
+
+func (f *fakeAutonomy) Autonomy(_ context.Context, ns string) (agents.Autonomy, error) {
+	return agents.Autonomy{Decide: f.decide}, nil
+}
+func (f *fakeAutonomy) MayDecide(_ context.Context, ns, person string) (bool, error) {
+	return person == "alice", nil
+}
+func (f *fakeAutonomy) SetDecide(_ context.Context, ns, person, decide string) (int, error) {
+	f.set = append(f.set, person+" "+decide)
+	if decide == agents.DecideAgents {
+		return 7, nil // a change to approve
+	}
+	f.decide = decide
+	return 0, nil
+}
+
+// A unit's page says who decides; its admins switch it: to the agents as
+// a change to approve, back to people at once.
+func TestWhoDecides(t *testing.T) {
+	s, m := server()
+	s.Units = fakeUnitPages{"todo": "# todo\n"}
+	f := &fakeAutonomy{decide: agents.DecidePeople}
+	s.Autonomy = f
+	if body := get(s, "bob", "/u/todo").Body.String(); !strings.Contains(body, "<b>On.</b>") || strings.Contains(body, `value="agents"`) {
+		t.Errorf("bob, a member, sees:\n%s", body)
+	}
+	if body := get(s, "alice", "/u/todo").Body.String(); !strings.Contains(body, `<button name="decide" value="agents"`) {
+		t.Errorf("alice, its admin, sees no switch")
+	}
+	if w := post(s, "alice", "https://shop.home.test", "/u/todo/decide", url.Values{"decide": {"agents"}}); w.Code != http.StatusForbidden {
+		t.Errorf("a post from an app: %d", w.Code)
+	}
+	w := post(s, "alice", "https://home.test", "/u/todo/decide", url.Values{"decide": {"agents"}})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/c/todo/config/7" {
+		t.Errorf("to the agents: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	f.decide = agents.DecideAgents
+	if body := get(s, "alice", "/u/todo").Body.String(); !strings.Contains(body, "<b>Off.</b>") || !strings.Contains(body, `value="people"`) {
+		t.Errorf("where agents decide:\n%s", body)
+	}
+	w = post(s, "alice", "https://home.test", "/u/todo/decide", url.Values{"decide": {"people"}})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/u/todo?done=people" || f.decide != agents.DecidePeople {
+		t.Errorf("back to people: %d %q %s", w.Code, w.Header().Get("Location"), f.decide)
+	}
+	if strings.Join(f.set, ",") != "alice agents,alice people" {
+		t.Errorf("switched: %v", f.set)
+	}
+	es, _ := m.List(context.Background(), events.Query{Visibility: events.Visibility{All: true}, Kinds: []string{events.KindAutonomy}})
+	if len(es) != 2 {
+		t.Errorf("the feed has %d switches", len(es))
 	}
 }

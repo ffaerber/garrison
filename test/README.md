@@ -51,7 +51,7 @@ The VMs run Garrison on Kubernetes (`docs/kubernetes.md`).
                                           +- 4.5 deploy [F] -+- 5.2 journey
                                                              +- 5.3 people
                                                              +- 5.5 nodes
-                                                             +- 5.6 newsroom
+                                                             +- 5.6 research
                                                              +- 5.4 team [F] -+- 6.1 roles      6.5 commander
                                                                               +- 6.2 change     6.6 operator
                                                                               +- 6.3 marketing  6.7 leaving
@@ -77,7 +77,8 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `journey` | scenario | Scenario 10: an app from nothing to main, through the operator |
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol then find todo's channel in their sidebar, with its how-to and history; after bob leaves, it is gone from his and Open WebUI refuses him its messages |
 | `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot; moves, data on two machines refused, migrations, shares between units, copies between the machines, off-site with restic, mirrors (`docs/nodes.md`, `docs/storage.md`) |
-| `newsroom` | scenario | A news page the chain `news-page` keeps current: a fake news site, the coder and the scout, an update merged with nobody watching, and the next day's news (`docs/scenarios.md`) |
+| `stories` | scenario | The user stories of `docs/stories.md`, in the browser: news asked for in plain words, cut off by a restart and asked again (S2, S8) |
+| `research` | scenario | A research topic in the unit research, kept current by the chains `news-page` and `research`: a fake news site and forum, the coder and the scout, news, a note with its sources and the plan, merged with nobody watching, then asking first (`docs/scenarios.md`) |
 | `team` | fixture | Carol an admin and bob a member, by a config pull request; the developer, tester and desk in `garrison/config`, with their grants in todo. No LLM |
 | `roles` | scenario | Bob cannot raise his own rights; nobody's approval of their own role change counts; no agent may have a grant on config |
 | `change` | scenario | Bob changes the app through an agent and carol merges; the developer with Git, on dev, with previews the tester tries; an agent installs packages |
@@ -96,7 +97,7 @@ A full run takes about 45 minutes; one scenario, about 2 minutes to clone its fi
 
 ## A news page on the real web
 
-`test/e2e/scenarios/newsdemo.sh` is not in the tree: it sets up the news page of `newsroom` with topics of your own, and the agents look on the real web, so what it finds depends on the day. Run it in a clone of the fixture `deploy`, with your `topics.md` copied into the VM:
+`test/e2e/scenarios/newsdemo.sh` is not in the tree: it sets up a news page like the one of `research` with topics of your own, and the agents look on the real web, so what it finds depends on the day. Run it in a clone of the fixture `deploy`, with your `topics.md` copied into the VM:
 
 ```
 multipass clone garrison-k3s-deploy --name garrison-k3s-newsdemo   # once garrison-k3s-deploy is stopped

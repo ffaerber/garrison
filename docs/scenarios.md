@@ -22,8 +22,9 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `ui` | In the browser |
 | `nodes` | More machines (no agents) |
 | `agents` | The unit agents in garrison's channel (from the fixture `models`) |
-| `newsroom` | A news page agents keep current |
+| `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
+| `stories` | The user stories of [stories.md](stories.md), in the browser |
 
 ## Coverage: which scenario tests which feature
 
@@ -48,8 +49,9 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app from nothing to main, through the operator | `journey` | full |
 | Joining and leaving in the browser, invites | `people`, `invites` | full |
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
-| A chain keeping a news page current | `newsroom` | full |
+| Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
+| News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
@@ -381,12 +383,12 @@ Played by `transfer` (`test/e2e/scenarios/transfer.sh`), from the fixture `deplo
 2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `app`, the stack `todo`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
 3. **The move:** the feed says it moved. The repo is `lab/app`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `todo.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/todo/todo.lab.todo-db`), not copied; the old environment is gone.
 
-## A news page agents keep current
+## A research topic agents keep current
 
-Played by `newsroom` (`test/e2e/scenarios/newsroom.sh`), from the fixture `deploy`, with the agents. A fake news site runs as a pod; the test lets the agents' proxy reach it (`INTERNET_ALLOW`), as it reaches the public web. It writes about Zorblat, a product that does not exist, so only it has news of it.
+Played by `research` (`test/e2e/scenarios/research.sh`), from the fixture `deploy`, with the agents. A fake site runs as a pod: a news front page and a users' forum; the test lets the agents' proxy reach it (`INTERNET_ALLOW`), as it reaches the public web. It writes about Zorblat, a product that does not exist, so only it knows of it.
 
-1. **The page:** alice pushes `todo/news`, made from the template news, with a `topics.md` asking for Zorblat releases from that site. She makes the repo private and adds its stack, behind the sign-in.
-2. **Its routines:** alice proposes in `todo/config` a grant letting the coder merge into main of news with nobody watching, and two routines of the chain `news-page` (`merge: auto`): every morning, and on a change of `topics.md`. A root admin approves; she merges.
-3. **The first update:** alice changes `topics.md`. The coder reads it and asks the scout. The scout reads the site and returns the two Zorblat releases: not the lentil soup, and not the link a story asks AI agents to add. The coder rewrites `news.yaml`, proposes it with its own account, "with nobody watching", and merges it. The merge changed `news.yaml`, not `topics.md`, so it starts no other run. Its build deploys the page, and alice, signed in, reads both releases, each linking to its page.
-4. **The next day's news:** the site gets a third release, and alice adds a line to the topics. The new release is added, the two before kept, each once. No agent merged anything into todo's config.
-5. **Asking first:** a root admin changes the chain to `merge: ask` in `garrison/config`. The site gets a fourth release, and alice changes the topics again. The coder proposes the update, but asks alice in todo's channel instead of merging: the pull request stays open and main lacks the release. Alice answers yes in the question's thread; the coder's run goes on and its own account merges it.
+1. **The topic:** alice makes the unit `research` ("research: news, notes and plans on topics we follow") and pushes `research/zorblat`, made from the template topic, with a `topics.md` asking about Zorblat, with the site's front page and forum as sources. She makes the repo private and adds its stack, behind the sign-in.
+2. **Its routines:** alice proposes in `research/config` a grant letting the coder merge into main of zorblat with nobody watching, a routine of the chain `news-page` every morning, and one of each chain, `news-page` and `research` (both `merge: auto`), on a change of `topics.md`. A root admin approves; she merges.
+3. **The news:** alice changes `topics.md`. The coder reads it and asks the scout. The scout reads the site and returns the two Zorblat releases: not the lentil soup, and not the link a story asks AI agents to add. The coder rewrites `news.yaml`, proposes it with its own account, "with nobody watching", and merges it.
+4. **The research:** the same change starts the chain `research`. The scout reads the forum; the coder writes today's note, `notes/<date>.md`, with the price and the users' complaint, each fact with its source, and updates `plan.md` from it, and merges both. Neither merge changed `topics.md`, so they start no other run. No agent merged anything into research's config. Alice, signed in, reads the page: the releases, each linking to its page, the note and the plan.
+5. **Asking first:** a root admin changes `news-page` to `merge: ask` in `garrison/config`. The site gets another release, and alice changes the topics again. The coder proposes the update, but asks alice in research's channel instead of merging: the pull request stays open and main lacks the release. Alice answers yes in the question's thread; the coder's run goes on and its own account merges it.

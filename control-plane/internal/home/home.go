@@ -71,6 +71,9 @@ type Server struct {
 	Invites events.Invites
 	// Units, if set, backs the Units page: each unit's unit.md.
 	Units UnitPages
+	// Autonomy is who decides in a unit, and its switch on the unit's
+	// page; nil: not shown.
+	Autonomy Autonomy
 	// Snapshots, if set, takes snapshots from the Apps page.
 	Snapshots Snapshots
 	// Shots, if set, serves the screenshots agents showed in a chat.
@@ -146,6 +149,7 @@ func (s *Server) Handler() http.Handler {
 	if s.Units != nil {
 		mux.Handle("GET /u", s.signedIn(s.unitsPage))
 		mux.Handle("GET /u/{unit}", s.signedIn(s.unitsPage))
+		mux.Handle("POST /u/{unit}/decide", s.signedIn(s.decidePost))
 	}
 	if s.People != nil && s.Invites != nil {
 		mux.Handle("GET /people", s.signedIn(s.peoplePage))

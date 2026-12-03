@@ -39,7 +39,7 @@
 #                                  computer's port 8880
 #
 # The scenarios that talk to a real LLM (agents, media, animalfacts, journey,
-# newsroom, ui, people, and team and what grows from it) use the providers of
+# research, ui, people, and team and what grows from it) use the providers of
 # PROVIDERS. The quick tier talks to none.
 #
 # A fixture's snapshot, or a scenario's green mark (bin/green/<step>), is
@@ -70,7 +70,7 @@ cd "$ROOT"
 #                                             +- 4.5 deploy [F] -+- 5.2 journey
 #                                                                +- 5.3 people
 #                                                                +- 5.5 nodes
-#                                                                +- 5.6 newsroom
+#                                                                +- 5.6 research
 #                                                                +- 5.9 transfer
 #                                                                +- 5.4 team [F] -+- 6.1 roles
 #                                                                                 +- 6.2 change
@@ -82,19 +82,20 @@ cd "$ROOT"
 #                                                                                 +- 6.8 guided
 #                                                                                 +- 6.9 threads
 #                                                                                 +- 6.10 invites
+                                                                                 +- 6.11 stories
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes newsroom transfer team roles change marketing routines commander operator leaving guided threads invites)
+STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [newsroom]=deploy [transfer]=deploy [team]=deploy
-  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team)
+  [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [team]=deploy
+  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [newsroom]=5.6 [transfer]=5.9 [team]=5.4
-  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10)
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [team]=5.4
+  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
 # unit's own deployed (the fixture deploy, with its checks), for a change
@@ -159,12 +160,12 @@ inputs() {
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     deploy)   echo "$shared" templates/app test/e2e/apps/quotes installer/push-repo.sh ;;
-    ui|people|guided|threads|invites)
+    ui|people|guided|threads|invites|stories)
               echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
     nodes)    echo "$shared" installer/join.sh installer/node.sh host/hosts.sh ;;
-    newsroom) echo "$shared" templates/app/news ;;
+    research) echo "$shared" templates/app/topic templates/garrison-config/chains ;;
     models)   echo "$shared" ;;
     team|roles|change|marketing|routines|commander|operator|leaving)
               echo "$shared" test/e2e/apps ;;
@@ -307,6 +308,7 @@ scenario() {
 step_team()      { scenario team; }
 step_roles()     { scenario roles; }
 step_invites()   { browser_scenario invites; }
+step_stories()   { browser_scenario stories; }
 step_change()    { scenario change; }
 step_marketing() { scenario marketing; }
 step_routines()  { scenario routines; }
@@ -330,10 +332,10 @@ step_transfer() {
   smoke transfer
 }
 
-step_newsroom() {
+step_research() {
   sync_repo
   put_llm_key
-  smoke newsroom
+  smoke research
 }
 
 # The browser scenarios (test/ui/NAME.py): people click and type in Gitea,

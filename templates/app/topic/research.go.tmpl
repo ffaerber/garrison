@@ -1,0 +1,165 @@
+package main
+
+import (
+	"fmt"
+	"html"
+	"html/template"
+	"io/fs"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// What the research of a topic found and where it could go: notes, one
+// file per day of findings (notes/<YYYY-MM-DD>.md, or with a word after the
+// date), and plan.md, kept current from them. The chain research writes
+// them; people may too. Both are Markdown, shown as escaped text with
+// headings, lists and https:// links only.
+
+// Limits of the notes and the plan.
+const (
+	maxNotes     = 400
+	maxNoteBytes = 20000
+	maxPlanBytes = 30000
+)
+
+// noteName is a note's file name: its date, and a few words if it likes.
+var noteName = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})(-[a-z0-9]+(-[a-z0-9]+)*)?\.md$`)
+
+// Note is one note: its file's name, its date, and its text.
+type Note struct {
+	Name, Date, Text string
+}
+
+// ParseNotes reads the notes of dir in fsys (README.md says what they
+// are, and is not one), newest first, and checks their names and sizes.
+func ParseNotes(fsys fs.FS, dir string) ([]Note, error) {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	var out []Note
+	var problems []string
+	for _, e := range entries {
+		if e.Name() == "README.md" {
+			continue
+		}
+		m := noteName.FindStringSubmatch(e.Name())
+		if e.IsDir() || m == nil {
+			problems = append(problems, fmt.Sprintf("notes/%s: a note is notes/<YYYY-MM-DD>.md, or with a few words after the date", e.Name()))
+			continue
+		}
+		data, err := fs.ReadFile(fsys, dir+"/"+e.Name())
+		if err != nil {
+			return nil, err
+		}
+		if err := checkText(data, maxNoteBytes); err != nil {
+			problems = append(problems, "notes/"+e.Name()+": "+err.Error())
+			continue
+		}
+		out = append(out, Note{Name: e.Name(), Date: m[1], Text: string(data)})
+	}
+	if len(out) > maxNotes {
+		problems = append(problems, fmt.Sprintf("at most %d notes", maxNotes))
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(problems, "; "))
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name > out[j].Name })
+	return out, nil
+}
+
+// CheckPlan checks plan.md.
+func CheckPlan(data []byte) error {
+	if err := checkText(data, maxPlanBytes); err != nil {
+		return fmt.Errorf("plan.md: %w", err)
+	}
+	return nil
+}
+
+func checkText(data []byte, max int) error {
+	switch {
+	case len(data) > max:
+		return fmt.Errorf("longer than %d bytes", max)
+	case !utf8.Valid(data):
+		return fmt.Errorf("not UTF-8 text")
+	case strings.ContainsAny(string(data), "\x00"):
+		return fmt.Errorf("holds control characters")
+	}
+	return nil
+}
+
+// link is a Markdown link, [text](https://...), or a bare https:// address.
+var link = regexp.MustCompile(`\[([^\]]+)\]\((https://[^)\s]+)\)|https://[^\s<>()\[\]]+`)
+
+// Markdown shows a note or the plan as HTML: headings (#, ##, ###), lists
+// (- or *), paragraphs and https:// links; everything else is text,
+// escaped. A heading # becomes h3, so it stays below the page's own.
+func Markdown(md string) template.HTML {
+	var b strings.Builder
+	var para []string
+	inList := false
+	flush := func() {
+		if len(para) > 0 {
+			b.WriteString("<p>" + inline(strings.Join(para, " ")) + "</p>\n")
+			para = nil
+		}
+	}
+	closeList := func() {
+		if inList {
+			b.WriteString("</ul>\n")
+			inList = false
+		}
+	}
+	for _, line := range strings.Split(md, "\n") {
+		t := strings.TrimSpace(line)
+		switch {
+		case t == "":
+			flush()
+			closeList()
+		case strings.HasPrefix(t, "#"):
+			flush()
+			closeList()
+			level := len(t) - len(strings.TrimLeft(t, "#"))
+			text := strings.TrimSpace(strings.TrimLeft(t, "#"))
+			tag := fmt.Sprintf("h%d", min(level+2, 6))
+			b.WriteString("<" + tag + ">" + inline(text) + "</" + tag + ">\n")
+		case strings.HasPrefix(t, "- ") || strings.HasPrefix(t, "* "):
+			flush()
+			if !inList {
+				b.WriteString("<ul>\n")
+				inList = true
+			}
+			b.WriteString("<li>" + inline(strings.TrimSpace(t[2:])) + "</li>\n")
+		default:
+			closeList()
+			para = append(para, t)
+		}
+	}
+	flush()
+	closeList()
+	return template.HTML(b.String())
+}
+
+// inline escapes text and turns its https:// links into links.
+func inline(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range link.FindAllStringSubmatchIndex(s, -1) {
+		b.WriteString(html.EscapeString(s[last:m[0]]))
+		text, href := s[m[0]:m[1]], s[m[0]:m[1]]
+		if m[2] >= 0 {
+			text, href = s[m[2]:m[3]], s[m[4]:m[5]]
+		}
+		if u, err := url.Parse(href); err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil {
+			b.WriteString(`<a href="` + html.EscapeString(href) + `" rel="noopener noreferrer nofollow">` + html.EscapeString(text) + `</a>`)
+		} else {
+			b.WriteString(html.EscapeString(s[m[0]:m[1]]))
+		}
+		last = m[1]
+	}
+	b.WriteString(html.EscapeString(s[last:]))
+	return b.String()
+}

@@ -19,6 +19,10 @@ check "the todo app's source goes to todo/app" installer/push-repo.sh --update t
 # A config repo is there once its files are: members.yaml, on main.
 has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/${1:-todo}/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "todo has its config"            until_true 120 has_config
+starts_off() { gitea_api "" -f "$api/repos/todo/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
+check "a new unit starts with the human in the loop off" starts_off
+# The scenarios from here on are about people approving: todo has it on.
+check "alice turns it on, on todo's page"  human_on todo
 # The talk step's quotes app, which fails for a missing setting: pushed now,
 # while alice is todo's only person. Once it has more, the members sync
 # protects main of every repo, and a push right after making the repo would

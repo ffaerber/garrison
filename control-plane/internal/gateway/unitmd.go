@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/hmac"
 	"fmt"
+	"garrison/control-plane/internal/agents"
 	"net/http"
 	"net/url"
 	"slices"
@@ -51,6 +52,11 @@ func (t *Tools) UnitMD(ctx context.Context, as, ns string) (string, error) {
 				fmt.Fprintf(&b, "; %s (members)", strings.Join(r.Members, ", "))
 			}
 			b.WriteString(". Admins approve and merge changes; members push to its repos.\n\n")
+		}
+		if auto, err := g.Autonomy(ctx, ns); err == nil && auto.Agents() {
+			b.WriteString("Human in the loop: off (" + agents.AutonomyFile + "). Build what you are asked for without asking whether it is a good idea: merge your changes yourself with merge_change once their checks pass, and say what you merged, with its link. Members, " + agents.AutonomyFile + ", restores, moves, transfers and secrets still wait for a person: leave those open for an admin.\n\n")
+		} else if err == nil {
+			b.WriteString("Human in the loop: on. Every change you propose waits for a person's approval; give its link.\n\n")
 		}
 	}
 

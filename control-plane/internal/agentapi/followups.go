@@ -292,5 +292,5 @@ func (f *Followups) welcomeText(ns string) string {
 		"- `@operator make the repo app in %[1]s from the template todo, and put it online as todo`\n"+
 		"- `@operator every Monday at 8, check that todo answers and tell us here`\n"+
 		"- `@operator add bob to %[1]s as a member`\n\n"+
-		"What I propose waits for you %[2]s: it says in plain words what it changes, and you merge it with a click. Nothing changes before.", ns, where)
+		"The human in the loop is off, as in every new unit: the agents build, merge and deploy what you ask for by themselves, and say here what they changed, so you see quickly whether it works. When %[1]s's apps have users or matter, turn it on on the dashboard (%[1]s's page under Units): from then on, every change waits for you %[2]s, and you merge it with a click.", ns, where)
 }

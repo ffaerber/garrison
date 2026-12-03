@@ -18,21 +18,27 @@
   <div id="modal-body"></div>
 </dialog>
 <script>
-// An entry's details open in a window over the page; its address, /e/<id>,
-// still opens the full page when typed, shared or opened in a new tab.
+// An entry's details, /e/<id>, and a change waiting for someone,
+// /c/<unit>/<repo>/<n>, open in a window over the page; their addresses
+// still open the full page when typed, shared or opened in a new tab. A
+// change's buttons (Approve, Merge), in the window or in the list of what
+// waits, post in the background and show what came of it in the window;
+// the list then refreshes.
 (function () {
   var modal = document.getElementById('modal'), body = document.getElementById('modal-body'), pushed = false, base = location.href;
   if (!modal.showModal) return;
+  var own = /^\/(e\/\d+|c\/[^\/]+\/[^\/]+\/\d+)$/;
+  function shown(html, href, push) {
+    body.innerHTML = html;
+    body.scrollTop = 0;
+    if (!modal.open) modal.showModal();
+    if (push) { history.pushState({modal: href}, '', href); pushed = true; }
+  }
   function open(href, push) {
     fetch(href + (href.indexOf('?') < 0 ? '?' : '&') + 'part=1', {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
       if (!r.ok) throw r.status;
       return r.text();
-    }).then(function (html) {
-      body.innerHTML = html;
-      body.scrollTop = 0;
-      if (!modal.open) modal.showModal();
-      if (push) { history.pushState({modal: href}, '', href); pushed = true; }
-    }).catch(function () { location.href = href; });
+    }).then(function (html) { shown(html, href, push); }).catch(function () { location.href = href; });
   }
   function close(fromHistory) {
     if (!modal.open) return;
@@ -41,17 +47,30 @@
     if (!fromHistory && pushed) { pushed = false; history.back(); }
   }
   document.addEventListener('click', function (ev) {
-    var a = ev.target.closest('a[href^="/e/"]');
-    if (!a || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0 || /\/e\/\d+$/.test(location.pathname) && !modal.open) return;
+    var a = ev.target.closest('a[href^="/e/"], a[href^="/c/"]');
+    if (!a || !own.test(a.getAttribute('href').split('?')[0]) || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0 || own.test(location.pathname) && !modal.open) return;
     ev.preventDefault();
     if (modal.open) { history.replaceState({modal: a.getAttribute('href')}, '', a.getAttribute('href')); open(a.getAttribute('href'), false); }
     else open(a.getAttribute('href'), true);
+  });
+  document.addEventListener('submit', function (ev) {
+    var form = ev.target, action = form.getAttribute('action') || '';
+    if (!/^\/c\//.test(action) || (own.test(location.pathname) && !modal.open)) return;
+    ev.preventDefault();
+    var data = new URLSearchParams(new FormData(form));
+    if (ev.submitter && ev.submitter.name) data.set(ev.submitter.name, ev.submitter.value);
+    form.querySelectorAll('button').forEach(function (b) { b.disabled = true; });
+    var href = action.split('?')[0];
+    fetch(href + '?part=1', {method: 'POST', body: data, credentials: 'same-origin'}).then(function (r) { return r.text(); }).then(function (html) {
+      if (modal.open) { history.replaceState({modal: href}, '', href); shown(html, href, false); } else shown(html, href, true);
+      document.dispatchEvent(new CustomEvent('garrison:changed'));
+    }).catch(function () { form.submit(); });
   });
   modal.querySelector('.close').addEventListener('click', function () { close(false); });
   modal.addEventListener('click', function (ev) { if (ev.target === modal) close(false); });
   modal.addEventListener('cancel', function (ev) { ev.preventDefault(); close(false); });
   window.addEventListener('popstate', function () {
-    if (/\/e\/\d+$/.test(location.pathname)) { open(location.pathname, false); pushed = true; }
+    if (own.test(location.pathname)) { open(location.pathname, false); pushed = true; }
     else { pushed = false; close(true); }
   });
 })();
@@ -149,6 +168,8 @@
   }
   count();
   setInterval(waiting, 20000);
+  // A change approved or merged in the window: the list follows at once.
+  document.addEventListener('garrison:changed', waiting);
   // Who works now changes by the second: every 5 seconds, while the page is seen.
   var runningBox = document.getElementById('running-box'), working = document.querySelector('.working');
   if (working) setInterval(function () {
@@ -440,8 +461,10 @@
 {{end}}
 {{end}}
 
-{{define "card"}}{{$c := .Card}}
-<a class="back" href="/">← Feed</a>
+{{define "card"}}<a class="back" href="/">← Feed</a>
+{{template "cardbody" .}}{{end}}
+
+{{define "cardbody"}}{{$c := .Card}}
 {{if .Notice}}<div class="notice" style="margin-top:10px">{{.Notice}}{{if $c.Merged}}{{if $c.Deploys}} The deployer takes it from here: it shows up in the feed as it deploys.{{end}}{{end}}</div>{{end}}
 {{if .Error}}<div class="error" style="margin-top:10px">{{.Error}}</div>{{end}}
 <div class="panel head card" style="margin-top:10px">
@@ -766,6 +789,10 @@ ul.files { list-style: none; margin: 0; padding: 0; font-size: 14px; display: gr
 .trace .step pre { margin-top: 6px; max-height: 320px; }
 .trace .said { white-space: pre-wrap; }
 .trace .bad summary { color: var(--failed, #c0392b); }
+.panel.decide { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 12px 16px; margin: 10px 0; flex-wrap: wrap; }
+.panel.decide h2 { margin: 0 0 4px; font-size: 15px; }
+.panel.decide p { margin: 0; max-width: 62ch; color: var(--muted); }
+.panel.decide p b { color: var(--text); }
 /* The feed in time: its rows between entries, and the timeline beside it. */
 .tl { display: grid; grid-template-columns: minmax(0, 1fr) 112px; gap: 14px; align-items: start; }
 .tl > * { min-width: 0; }
@@ -988,6 +1015,15 @@ ul.files { list-style: none; margin: 0; padding: 0; font-size: 14px; display: gr
 {{if .Unit}}<a class="back" href="/u">← Your units</a>{{else}}<h1>Your units</h1>
 <p class="note">Each unit as it is now: its people, apps, repos and the agents' rights there. Generated as you look, from Git and the cluster; the agents get the same with every turn.</p>{{end}}
 {{if .Err}}<div class="error">{{.Err}}</div>{{end}}
+{{if .Notice}}<div class="notice" style="margin-top:10px">{{.Notice}}</div>{{end}}
+{{if .Decide}}<div class="panel decide"><div>
+  <h2>Human in the loop</h2>
+  {{if eq .Decide "agents"}}<p><b>Off.</b> The agents build and merge this unit's code and config by themselves once the checks pass; the feed and the channel say what they merged. Turn it on when its apps have users or matter. Members, restores, moves, transfers and secrets always wait for a person.</p>
+  {{else}}<p><b>On.</b> Every change waits for a person's approval, under Waiting for you.</p>{{end}}
+  </div>{{if .MayDecide}}<form method="post" action="/u/{{.Unit}}/decide">
+  {{if eq .Decide "agents"}}<button name="decide" value="people" class="primary" title="At once, without a review">Turn on</button>
+  {{else}}<button name="decide" value="agents" title="Proposed as a change, which another admin approves">Turn off</button>{{end}}
+  </form>{{end}}</div>{{end}}
 <div class="panel head unitmd">{{.Body}}</div>
 {{if .Raw}}<p class="hint"><a href="{{.Raw}}">As Markdown</a>: unit.md, as an agent reads it.</p>{{end}}
 {{end}}

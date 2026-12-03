@@ -170,6 +170,15 @@ func (t *Tools) proposer(ctx context.Context, p Person, agent *agents.Agent, org
 			return AgentAccount(agent), true, nil
 		}
 	}
+	if p.Unattended && agent != nil && agent.Unit == org {
+		// Where agents decide, a routine proposes without a grant, by the
+		// platform's account, naming the agent and its owner.
+		if auto, err := t.Gitea.Autonomy(ctx, org); err != nil {
+			return "", false, err
+		} else if auto.Agents() {
+			return t.Gitea.User, true, nil
+		}
+	}
 	if p.Unattended {
 		return "", false, refused{fmt.Sprintf("this run has no person, and %s has no grant with unattended: true to propose in %s/%s", agentID(agent), org, repo)}
 	}
@@ -275,6 +284,34 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		return "", err
 	}
 	grant, ok := agent.GrantFor(repo, pr.Base.Ref, agents.LevelMerge, role, p.Unattended)
+	// Where the unit's agents decide (autonomy.yaml), any agent working
+	// there merges for its people, its code and its config: the platform's
+	// account makes the merge, naming the agent and whom it was for.
+	decided := false
+	if !ok && role != "" {
+		auto, err := g.Autonomy(ctx, org)
+		if err != nil {
+			return "", err
+		}
+		if auto.Agents() {
+			decided, ok = true, true
+			grant = agents.Grant{Agent: agent.Name, Repo: repo, Branch: pr.Base.Ref, Level: agents.LevelAutonomous}
+			if repo == ConfigRepo {
+				keep, err := g.peopleKeep(ctx, org, number)
+				if err != nil {
+					return "", err
+				}
+				if len(keep) > 0 {
+					return "", refused{fmt.Sprintf("%s always wait for a person, even with the human in the loop off: leave it open for an admin of %s, and give its link", strings.Join(keep, ", "), org)}
+				}
+				if passed, st, err := g.approvalPassed(ctx, org, pr.Head.SHA); err != nil {
+					return "", err
+				} else if !passed {
+					return "", refused{fmt.Sprintf("its approval check is not green yet (%s); wait a moment and try again", st)}
+				}
+			}
+		}
+	}
 	if !ok {
 		return "", refused{fmt.Sprintf("%s has no grant to merge into %s of %s/%s for %s (role: %s%s). Say so: a person allowed to merges it in Gitea, or an admin of %s adds a grant in %s of %s/config",
 			agent.ID(), pr.Base.Ref, org, repo, p.asker(), roleName(role), map[bool]string{true: ", with nobody watching"}[p.Unattended], org, agents.GrantsFile, org)}
@@ -351,7 +388,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		}
 	}
 	others := slices.DeleteFunc(slices.Clone(askers), func(n string) bool { return n == p.asker() })
-	if len(others) > 0 {
+	if len(others) > 0 && !decided { // where agents decide, nobody approves
 		var reviews []struct {
 			User struct {
 				Login string `json:"login"`
@@ -379,6 +416,10 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	}
 	account := AgentAccount(agent)
 	msg := fmt.Sprintf("Merge %s/%s#%d\n\n%s", org, repo, number, askedBy(p, agent, role))
+	if decided {
+		account = ""
+		msg += fmt.Sprintf("\nMerged by %s itself: the human in the loop is off in %s (%s).", agent.ID(), org, agents.AutonomyFile)
+	}
 	// Gitea checks whether it merges cleanly after each push; it says so
 	// itself, rather than this trusting a check still running.
 	if status, err := g.do(ctx, account, http.MethodPost, path+"/merge", map[string]any{
@@ -394,6 +435,9 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		return "", err
 	}
 	out := fmt.Sprintf("Merged %s/%s#%d into %s with the account %s. %s", org, repo, number, pr.Base.Ref, account, askedBy(p, agent, role))
+	if decided {
+		out = fmt.Sprintf("Merged %s/%s#%d into %s: the human in the loop is off in %s, so no person had to approve it. %s Say what you merged, with its link.", org, repo, number, pr.Base.Ref, org, askedBy(p, agent, role))
+	}
 	if grant.Level == agents.LevelAutonomous {
 		out += fmt.Sprintf(" The deployer deploys %s once its pipeline has built the image, usually within minutes.", pr.Base.Ref)
 	}

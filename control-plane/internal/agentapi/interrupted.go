@@ -1,0 +1,93 @@
+package agentapi
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+	"time"
+
+	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/gateway"
+)
+
+// Interrupted runs: when the agent service stops (a restart, a deploy of the
+// control plane), the turns it was running stop with it, and nothing would
+// ever finish them: their traces stayed "running" and the person got no
+// answer. When it starts again, it ends them as failed and tells their
+// people: in the unit's channel, naming them, for a turn there, and in the
+// feed for every one, so they know to ask again.
+
+// Interrupter ends the turns left running (events.Postgres).
+type Interrupter interface {
+	Interrupted(ctx context.Context, started time.Time, why string) ([]events.Trace, error)
+}
+
+// InterruptedWhy is what an interrupted turn's trace and events say.
+const InterruptedWhy = "Cut off: the agent service restarted while this ran (a restart or an update of Garrison). Nothing was finished; ask again."
+
+// ReportInterrupted ends the turns left running from before this start of
+// the agent service and tells their people. The database may not answer
+// yet right after a start: it tries again every 5 seconds, for up to 10
+// minutes; turns begun meanwhile are this start's own and left alone.
+func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
+	started := time.Now()
+	var list []events.Trace
+	deadline := time.Now().Add(10 * time.Minute)
+	for {
+		var err error
+		list, err = store.Interrupted(ctx, started, InterruptedWhy)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			log.Printf("interrupted: cannot end the turns left running: %v", err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+	for _, t := range list {
+		// A turn another agent asked for is part of the one that asked:
+		// that one is told, once.
+		if strings.HasPrefix(t.StartedBy, "agent ") {
+			continue
+		}
+		task := taskLine(t.Task, 160)
+		log.Printf("interrupted: %s for %s (%s): %s", t.Agent, t.Person, t.StartedBy, task)
+		if s.Events != nil {
+			ev := events.Event{Source: events.SourceAgents, Kind: events.KindInterrupted, Status: events.StatusFailed,
+				Unit: t.Unit, Actor: t.Person, Agent: t.Agent, StartedBy: t.StartedBy,
+				Title:  fmt.Sprintf("%s's work for %s was cut off by a restart: ask again", t.Agent, t.Person),
+				Detail: "It was asked: " + task, Key: fmt.Sprintf("interrupted:%d", t.ID)}
+			if t.Shared {
+				ev.Audience = events.AudienceMembers
+			}
+			s.Events.Record(ctx, ev)
+		}
+		channel, inChannel := strings.CutPrefix(t.Chat, "channel:")
+		if !inChannel || s.Poster == nil || t.Person == "" {
+			continue
+		}
+		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: channel, Mention: t.Person,
+			Text: fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. Nothing was changed by it. Please ask me again.", task)}); err != nil {
+			log.Printf("interrupted: %s: post: %v", t.Agent, err)
+		}
+	}
+}
+
+// taskLine is the first line of a task that says something, cut to n bytes.
+func taskLine(s string, n int) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			if len(l) > n {
+				l = l[:n] + "…"
+			}
+			return l
+		}
+	}
+	return ""
+}
