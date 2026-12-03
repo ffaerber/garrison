@@ -144,6 +144,14 @@ notes=$api/repos/$ns/notes
 put_main() { gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"branch":"main","message":"'"$1"'","content":"bm90ZQo="}' "$notes/contents/$1.txt"; }
 check "alone in crud, alice pushes to notes' main" test "$(put_main alone)" = 201
 check "alice adds bob as a member"         change_config $ns "" members.yaml="$(put_file m5 'admins: [alice]\nmembers: [bob]\n')"
+# A new unit starts with the human in the loop off: its main takes pushes
+# and merges without approvals, with two people too. Once it is on, it
+# takes only changes another of them approved.
+starts_off() { gitea_api "" -f "$api/repos/$ns/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
+check "crud started with the human in the loop off" starts_off
+sleep 20 # the members sync's next round, which would protect main if it should
+check "so with two people, main still takes a push" test "$(put_main "off-$(date +%s%N)")" = 201
+check "alice turns the human in the loop on, on crud's page" human_on $ns
 refused_main() { [ "$(put_main "shared-$(date +%s%N)")" != 201 ]; }
 check "with two people, main takes no direct push" until_true 60 refused_main
 check "alice proposes a change instead"    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"branch":"main","new_branch":"tidy","message":"Tidy","content":"bm90ZQo="}' "$notes/contents/tidy.txt")" = 201

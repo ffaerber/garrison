@@ -36,7 +36,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Sign-in, roles in Gitea, Grafana, Open WebUI | `login` | quick |
 | System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
-| Units, members, repos, `main` alone and with others, agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
+| Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts | `deploy` | quick |
 | The agents in the chat, with each person's rights, an LLM provider through the chat, the scout's browser | `agents` | full |
 | Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |

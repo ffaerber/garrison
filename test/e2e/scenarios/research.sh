@@ -178,7 +178,10 @@ if ! until_true 1500 noted; then
   update "Research Zorblat on its users' forum: its price and what users complain about" && until_true 1500 noted
 fi
 check "a note of today holds the forum's price and complaint" noted
-check "each fact with its source"          bash -c 'grep -q "](http" <<<"$0"' "$(note)"
+# The site serves http:// only, which notes may not link: the coder names
+# the source and its address instead.
+sourced() { local n; n=$(note) && grep -q "](https://\|$site_ip" <<<"$n"; }
+check "each fact with its source"          sourced
 planned() { gitea_api "" -f "$hp/zorblat/raw/plan.md?ref=main" | grep -q '2,400\|2400\|Windows\|windows'; }
 check "the plan says what follows from it" planned
 check "nor the link a page asked for, in the note" bash -c '! grep -q evil.example <<<"$0"' "$(note)"
@@ -195,7 +198,9 @@ check "and none after them"                test "$(runs)" = "$before"
 built() { [ "$(gitea_api "" "$hp/zorblat/actions/tasks?limit=20" | python3 -c 'import json,sys; h=sys.argv[1]; r=[x for x in json.load(sys.stdin).get("workflow_runs",[]) if x["head_sha"]==h]; print(r[0]["status"] if r else "")' "$(main_head)")" = success ]; }
 check "the merge is built"                 until_true 900 built
 code=$(sso_login "$tmp/zorblat.jar" "https://zorblat.research.$DOMAIN/" "$TEST_PASSWORD" "$tmp/zorblat.html" alice 2>&1)
-page_has() { web -b "$tmp/zorblat.jar" "https://zorblat.research.$DOMAIN/" | grep -q "$1"; }
+# The page is read whole first: grep -q stops reading at its first match,
+# and pipefail takes curl's "Failed writing body" for a failure.
+page_has() { local page; page=$(web -b "$tmp/zorblat.jar" "https://zorblat.research.$DOMAIN/") && grep -q "$1" <<<"$page"; }
 check "alice signs in and reads the page"  until_true 300 page_has "Zorblat 2.1 adds a dark mode"
 check "each story links to its page"       page_has 'href="https://zorblat.example/news/zorblat-2-0"'
 check "with the note"                      page_has "Research of $today"

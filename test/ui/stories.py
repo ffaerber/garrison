@@ -30,10 +30,12 @@ if PART == "ask":
 
 if PART == "after":
     section("S8: cut off by a restart, she is told")
-    check("alice signs in to Open WebUI", alice.sign_in_chat)
+    # Right after the agent service restarted, Open WebUI can take a while
+    # to load: it asks the service for its models. A person would reload.
+    check("alice signs in to Open WebUI", lambda: until(180, alice.sign_in_chat, every=10))
+    cid = alice.channel(NS)
 
     def told():
-        cid = alice.channel(NS)
         for m in alice.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50"):
             c = m.get("content") or ""
             if "cut off" in c and "alice" in c:
@@ -43,7 +45,7 @@ if PART == "after":
     check("so does her feed", lambda: until(60, alice.feed_says, "cut off by a restart", ns=NS))
 
     section("S2: asked again, the news reaches her page")
-    cid = alice.channel(NS)
+    alice.channel(NS)
     msg = alice.say("commander", ASK)
     check("she asks again, the same way", lambda: bool(msg))
 
