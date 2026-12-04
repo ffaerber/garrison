@@ -137,13 +137,14 @@ echo "# something that is not what the unit is for: it asks where it belongs"
 repos() { gitea_api "" "$api/orgs/todo/repos?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(r["name"] for r in json.load(sys.stdin))))'; }
 todo_repos=$(repos)
 # The newest handover of the commander's in todo so far: in_feed prints the newest match.
+# A handover starts with an event running; its end, a later event, is no new one.
 last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander'" || echo 0)
 answer=$(ask_agent todo bob "Make me a news page that follows what is new about freeze dryers." commander)
 printf 'it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
 check "it asks where it belongs"           grep -Eqi '\?' <<<"$answer"
 check "naming a unit of its own or research" grep -Eqi 'new unit|own unit|unit of its own|research|another unit|separate unit' <<<"$answer"
 check "and makes nothing in todo"          test "$(repos)" = "$todo_repos"
-nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['id'] > $last_handed" >/dev/null; }
+nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['status'] == 'running' and e['started_by'] == 'agent todo/commander' and e['id'] > $last_handed" >/dev/null; }
 check "nor hands it to an agent there yet" nothing_handed
 
 echo "# \"my units\" in a private chat: all of bob's units, without asking back"

@@ -96,6 +96,13 @@ func scan(rows pgx.Rows) ([]Event, error) {
 
 // Record keeps e. It waits at most a few seconds and logs a failure:
 // the work it describes goes on.
+//
+// The feed is a log: an event, once kept, never changes. A record with a
+// key already kept is the same event again (a redelivered webhook) while
+// its status is the latest one's of that key, and is left out; with
+// another status (a routine's run that ended, an alert resolved) it is a
+// new event, at the time it is recorded, keyed <key>~<n>, which takes what
+// the record leaves empty (its unit, people, title ...) from the latest.
 func (p *Postgres) Record(ctx context.Context, e Event) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
@@ -104,18 +111,32 @@ func (p *Postgres) Record(ctx context.Context, e Event) {
 	if e.Key != "" {
 		key = e.Key
 	}
-	_, err := p.Pool.Exec(ctx, `
+	tag, err := p.Pool.Exec(ctx, `
 INSERT INTO events (at, updated, source, kind, status, unit, repo, audience, actor, agent, started_by, title, detail, link, commit, pr, key)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
-ON CONFLICT (key) DO UPDATE SET
-  status = excluded.status, updated = excluded.updated,
-  title  = coalesce(nullif(excluded.title, ''), events.title),
-  detail = coalesce(nullif(excluded.detail, ''), events.detail),
-  link   = coalesce(nullif(excluded.link, ''), events.link),
-  commit = coalesce(nullif(excluded.commit, ''), events.commit),
-  pr     = coalesce(nullif(excluded.pr, 0), events.pr)`,
+ON CONFLICT (key) DO NOTHING`,
 		e.At, e.Updated, e.Source, e.Kind, e.Status, e.Unit, e.Repo, e.Audience, e.Actor, e.Agent, e.StartedBy,
 		e.Title, e.Detail, e.Link, e.Commit, e.PR, key)
+	if err == nil && tag.RowsAffected() == 0 && e.Key != "" {
+		_, err = p.Pool.Exec(ctx, `
+WITH family AS (
+  SELECT * FROM events WHERE key = $16::text OR left(key, length($16::text) + 1) = $16::text || '~'
+), latest AS (
+  SELECT * FROM family ORDER BY id DESC LIMIT 1
+)
+INSERT INTO events (at, updated, source, kind, status, unit, repo, audience, actor, agent, started_by, title, detail, link, commit, pr, key)
+SELECT $1::timestamptz, $1::timestamptz,
+  coalesce(nullif($2::text, ''), l.source), coalesce(nullif($3::text, ''), l.kind), $4::text,
+  coalesce(nullif($5::text, ''), l.unit), coalesce(nullif($6::text, ''), l.repo), coalesce(nullif($7::text, ''), l.audience),
+  coalesce(nullif($8::text, ''), l.actor), coalesce(nullif($9::text, ''), l.agent), coalesce(nullif($10::text, ''), l.started_by),
+  coalesce(nullif($11::text, ''), l.title), coalesce(nullif($12::text, ''), l.detail), coalesce(nullif($13::text, ''), l.link),
+  coalesce(nullif($14::text, ''), l.commit), coalesce(nullif($15::int, 0), l.pr),
+  $16::text || '~' || (SELECT count(*) FROM family)
+FROM latest l WHERE l.status <> $4::text
+ON CONFLICT (key) DO NOTHING`,
+			e.Updated, e.Source, e.Kind, e.Status, e.Unit, e.Repo, e.Audience, e.Actor, e.Agent, e.StartedBy,
+			e.Title, e.Detail, e.Link, e.Commit, e.PR, e.Key)
+	}
 	if err != nil {
 		log.Printf("events: not recorded: %s %s/%s %q: %v", e.Kind, e.Unit, e.Repo, e.Title, err)
 	}

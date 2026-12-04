@@ -98,9 +98,11 @@ check "alice adds its stack, behind the sign-in" set_stack research zorblat "$tm
 page_up() { app_up zorblat.research && [ "$(req zorblat.research -o /dev/null -w '%{http_code}' "https://zorblat.research.$DOMAIN/" 2>/dev/null)" = 302 ]; }
 check "the page runs, and asks visitors to sign in" until_true 900 page_up
 
-echo "# the chains news-page and research keep it current, merging by themselves"
+echo "# its upkeep.yaml, from the template, keeps it current: the chains news-page and research"
+# The routines come from research/zorblat's upkeep.yaml (the template
+# topic's), for research's first admin, alice; the grant lets the coder's
+# own account merge them, with nobody watching.
 gitea_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
-gitea_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
 cat >> "$tmp/grants.yaml" <<'YAML'
 - agent: coder
   repo: zorblat
@@ -109,32 +111,21 @@ cat >> "$tmp/grants.yaml" <<'YAML'
   for: members
   unattended: true
 YAML
-cat >> "$tmp/routines.yaml" <<'YAML'
-- chain: news-page
-  name: zorblat-news
-  schedule: "0 7 * * *"
-  owner: alice
-  task: "The topic is the repo zorblat of research."
-- chain: news-page
-  name: zorblat-topics
-  on_push: {repo: zorblat, branch: main, paths: [topics.md]}
-  owner: alice
-  task: "The topic is the repo zorblat of research; its topics.md changed."
-- chain: research
-  name: zorblat-research
-  on_push: {repo: zorblat, branch: main, paths: [topics.md]}
-  owner: alice
-  task: "The topic is the repo zorblat of research; its topics.md changed: research it."
-YAML
-npr=$(propose_config zorblat-routines "The topic's routines" "grants.yaml=$tmp/grants.yaml" "routines.yaml=$tmp/routines.yaml")
-check "a root admin approves them"         test "$(review config "" "$npr")" = 200
+npr=$(propose_config zorblat-grant "The coder merges the topic's updates" "grants.yaml=$tmp/grants.yaml")
+check "a root admin approves the grant"    test "$(review config "" "$npr")" = 200
 check "the approval check passes"          until_true 90 approval_is "$npr" success
-check "alice merges them"                  merges config alice "$npr"
+check "alice merges it"                    merges config alice "$npr"
 # routine_head NAME: the commit of zorblat's main the routine last saw.
 routine_head() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'research/coder/$1'" 2>/dev/null | tr -d '[:space:]'; }
 main_head() { gitea_api "" "$hp/zorblat/branches/main" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])'; }
-seen() { [ -n "$(routine_head zorblat-topics)" ] && [ -n "$(routine_head zorblat-research)" ]; }
+seen() { [ -n "$(routine_head upkeep-zorblat-topics)" ] && [ -n "$(routine_head upkeep-zorblat-study-topics)" ]; }
 check "its routines have seen main"        until_true 180 seen
+# The heartbeat: the deployer watches news.yaml, which the template keeps
+# fresh within 3 days, without an agent.
+deployer_metrics() { kubectl --namespace garrison exec -i deployment/prometheus -- wget -qO- "http://deployer:8090/metrics" 2>/dev/null; }
+watched() { local m; m=$(deployer_metrics) && grep -q 'garrison_upkeep_within_seconds{unit="research",repo="zorblat",file="news.yaml"} 259200' <<<"$m" &&
+  grep -q 'garrison_upkeep_age_seconds{unit="research",repo="zorblat",file="news.yaml"}' <<<"$m"; }
+check "the deployer watches news.yaml's age" until_true 600 watched
 
 # news_yaml: news.yaml on main of research/zorblat.
 news_yaml() { gitea_api "" -f "$hp/zorblat/raw/news.yaml?ref=main"; }
@@ -189,7 +180,7 @@ nothing_else() { ! gitea_api "" "$hp/config/pulls?state=closed&limit=50" | grep 
 check "nothing of research's config was merged by an agent" nothing_else
 # The merges changed news.yaml, notes and the plan, not topics.md: the
 # routines see main move and start nothing.
-moved_on() { [ "$(routine_head zorblat-topics)" = "$(main_head)" ] && [ "$(routine_head zorblat-research)" = "$(main_head)" ]; }
+moved_on() { [ "$(routine_head upkeep-zorblat-topics)" = "$(main_head)" ] && [ "$(routine_head upkeep-zorblat-study-topics)" = "$(main_head)" ]; }
 check "their own merges start no other run" until_true 180 moved_on
 runs() { feed alice "/api/events?limit=500&ns=research" | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin) if e.get("kind") == "routine" and "zorblat-" in e.get("title","")))'; }
 before=$(runs)

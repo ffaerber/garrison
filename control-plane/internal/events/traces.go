@@ -295,8 +295,8 @@ func (l *Lazy) Trace(ctx context.Context, id int64, v Visibility) (Trace, bool, 
 }
 
 // Interrupted ends the turns begun before the agent service started (at
-// started) and still running, and the agents' events still running from
-// then, as failed with why: the service stopped while they ran (a restart,
+// started) and still running, as failed with why (their events in the feed
+// stay as they are, as events never change): the service stopped while they ran (a restart,
 // a deploy) and nothing finishes them now. Turns begun since are its own.
 // It gives back the turns ended, for the agent service to tell their
 // people.
@@ -326,8 +326,9 @@ RETURNING id, at, unit, agent, person, chat, started_by, shared, task`, string(s
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	_, err = p.Pool.Exec(ctx, `UPDATE events SET updated = now(), status = 'failed', detail = $2 WHERE source = $1 AND status = 'running' AND at < $3`, SourceAgents, why, started)
-	return out, err
+	// Their events in the feed stay as they were: an event never changes.
+	// The agent service records that each was cut off (KindInterrupted).
+	return out, nil
 }
 
 func (l *Lazy) Interrupted(ctx context.Context, started time.Time, why string) ([]Trace, error) {

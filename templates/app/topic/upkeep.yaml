@@ -1,0 +1,27 @@
+# What this topic needs to stay current: Garrison's upkeep (docs/agents.md,
+# Upkeep). Each task becomes a routine of the unit, for its first admin
+# unless the unit's config/upkeep.yaml names another or turns it off.
+fresh:
+  - file: news.yaml     # older than this: the alert UpkeepStale
+    within: 3d
+tasks:
+  - name: news
+    chain: news-page
+    schedule: "0 7 * * *"
+    do: Update the news of this topic from its topics.md.
+  - name: topics
+    chain: news-page
+    on_push: [topics.md]
+    do: Its topics.md changed; update the news for them.
+  - name: study
+    chain: research
+    schedule: "0 6 * * 1"
+    do: Research this topic, write the week's note with its sources and keep the plan current.
+  - name: study-topics
+    chain: research
+    on_push: [topics.md]
+    do: Its topics.md changed; research what is new in them.
+  - name: stale
+    chain: news-page
+    on_stale: true
+    do: The news went stale. Update them, and say what kept them from updating.

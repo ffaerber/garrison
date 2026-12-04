@@ -18,6 +18,18 @@
   <div id="modal-body"></div>
 </dialog>
 <script>
+// A link to another address (Gitea, the chat, Grafana, an app) opens in a
+// new window, so the dashboard stays open; one on the dashboard stays in
+// it. One handler for the whole page, so entries the feed adds later and
+// what the window shows follow it too.
+document.addEventListener('click', function (ev) {
+  var a = ev.target.closest && ev.target.closest('a[href]');
+  if (!a || a.target || !/^https?:$/.test(a.protocol) || a.origin === location.origin) return;
+  a.target = '_blank';
+  a.rel = 'noopener';
+}, true);
+</script>
+<script>
 // An entry's details, /e/<id>, and a change waiting for someone,
 // /c/<unit>/<repo>/<n>, open in a window over the page; their addresses
 // still open the full page when typed, shared or opened in a new tab. A
@@ -220,7 +232,7 @@
 (function () {
   var feed = document.getElementById('feed'), rail = document.getElementById('rail'), track = document.getElementById('track'), tip = document.getElementById('tip');
   if (!feed || !rail) return;
-  var q = feed.dataset.query, BURST = 3 * 60e3, QUIET = 10 * 60e3, FOLD = 12, SHOW = 6, opened = {};
+  var q = feed.dataset.query, BURST = 3 * 60e3, QUIET = 10 * 60e3, FOLD = 12, SHOW = 6, opened = {}, shown = {};
   var two = function (n) { return (n < 10 ? '0' : '') + n; };
   var hm = function (d) { return two(d.getHours()) + ':' + two(d.getMinutes()); };
   var clock = function (d) { return hm(d) + ':' + two(d.getSeconds()); };
@@ -250,15 +262,20 @@
       var head = b.items[0], name = dayName(b.first);
       if (name !== day) { feed.insertBefore(sep('day', esc(name)), head); day = name; }
       else if (bursts[i - 1].last - b.first >= QUIET) feed.insertBefore(sep('gap', dur(bursts[i - 1].last - b.first) + ', nothing'), head);
-      var n = b.items.length, key = head.dataset.id, folded = n > FOLD && !opened[key];
+      // A burst is known by its oldest entry, which new ones arriving above
+      // it do not change: one opened stays open.
+      var n = b.items.length, key = b.items[n - 1].dataset.id, folded = n > FOLD && !opened[key];
       if (n >= 3) {
         var kinds = {}; b.items.forEach(function (li) { var m = li.querySelector('.mark'); var g = /failed|refused/.test(m.className) ? 'bad' : (m.className.match(/g-(\w+)/) || [])[1]; kinds[g] = 1; });
         feed.insertBefore(sep('burst', '<b>' + hm(b.last) + ' – ' + hm(b.first) + '</b><span>' + n + ' events</span><span class="dots">' +
           Object.keys(kinds).map(function (g) { return '<i class="' + (g === 'bad' ? 'bad' : 'g-' + g) + '"></i>'; }).join('') + '</span>'), head);
       }
-      b.items.forEach(function (li, j) { li.hidden = folded && j >= SHOW; });
-      if (folded) {
-        var more = sep('unfold', '<button type="button">Show ' + (n - SHOW) + ' more, to ' + hm(b.last) + '</button>');
+      // What was shown stays shown: entries arriving never fold away those
+      // the person is reading.
+      var hidden = 0;
+      b.items.forEach(function (li, j) { li.hidden = folded && j >= SHOW && !shown[li.dataset.id]; if (li.hidden) hidden++; else shown[li.dataset.id] = 1; });
+      if (folded && hidden) {
+        var more = sep('unfold', '<button type="button">Show ' + hidden + ' more, to ' + hm(b.last) + '</button>');
         more.querySelector('button').onclick = function () { opened[key] = 1; decorate(); draw(); };
         b.items[n - 1].after(more);
       }
@@ -413,11 +430,11 @@
 {{define "entries"}}{{$now := .Now}}{{range .Events}}{{template "entry" (entry . $now false)}}{{end}}{{end}}
 
 {{define "entry"}}{{$e := .E}}<li data-id="{{$e.ID}}"{{if .This}} class="this"{{end}}>
-  <span class="mark g-{{group $e}} s-{{$e.Status}} {{$e.Status}}" title="{{$e.Kind}}, {{$e.Status}}">{{svg (icon $e)}}</span>
+  <span class="mark g-{{group $e}} s-{{$e.Status}} {{$e.Status}}" title="{{$e.Kind}}, {{said $e.Status}}">{{svg (icon $e)}}</span>
   <div>
     <a class="title" href="/e/{{$e.ID}}">{{title $e}}</a>
     <div class="meta">
-      {{if ne $e.Status "info"}}{{if ne $e.Status "ok"}}<span class="status {{$e.Status}}">{{$e.Status}}</span>{{end}}{{end}}
+      {{if ne $e.Status "info"}}{{if ne $e.Status "ok"}}<span class="status {{$e.Status}}">{{said $e.Status}}</span>{{end}}{{end}}
       {{if $e.Unit}}<a class="chip" href="/?ns={{$e.Unit}}">{{$e.Unit}}{{if $e.Repo}}/{{$e.Repo}}{{end}}</a>{{else}}<span class="chip">garrison</span>{{end}}
       {{if $e.Agent}}<span class="chip">{{agent $e.Agent}}</span>{{end}}
       <span>{{$e.Kind}}</span>
@@ -433,7 +450,7 @@
 
 {{define "eventbody"}}{{$e := .Event}}{{$now := .Now}}
 <div class="panel head" style="margin-top:10px">
-  <div class="meta"><span class="mark g-{{group $e}} s-{{$e.Status}} {{$e.Status}}" style="margin:0">{{svg (icon $e)}}</span><span class="status {{$e.Status}}">{{$e.Status}}</span><span>{{$e.Kind}}</span></div>
+  <div class="meta"><span class="mark g-{{group $e}} s-{{$e.Status}} {{$e.Status}}" style="margin:0">{{svg (icon $e)}}</span><span class="status {{$e.Status}}">{{said $e.Status}}</span><span>{{$e.Kind}}</span></div>
   <h1>{{title $e}}</h1>
   <dl>
     <dt>When</dt><dd><time datetime="{{iso $e.At}}">{{stamp $e.At}}</time> ({{ago $now $e.At}}){{if ne $e.Updated $e.At}}, last changed {{stamp $e.Updated}}{{end}}</dd>
@@ -480,7 +497,7 @@
   {{if $c.Open}}<form class="actions" method="post" action="{{card $c}}">
     {{if and (not $c.Mine) (not $c.Approved) (ne $c.CheckState "failed")}}<button name="action" value="approve_merge" class="primary" title="Approve it and merge it as soon as its checks pass">Approve and merge</button>
     <button name="action" value="approve">Approve only</button>{{else}}{{if not $c.Mine}}{{if not $c.Approved}}<button name="action" value="approve">Approve</button>{{end}}{{end}}
-    <button name="action" value="merge" class="{{if $c.Ready}}primary{{end}}">Merge</button>{{end}}
+    <button name="action" value="merge"{{if $c.Ready}} class="primary"{{else}} disabled title="{{$c.Waits}}"{{end}}>Merge</button>{{end}}
     <a class="gitea" href="{{$c.URL}}">See it in Gitea</a>
   </form>{{else}}<p><a class="gitea" href="{{$c.URL}}">See it in Gitea</a></p>{{end}}
 </div>
@@ -742,6 +759,7 @@ button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; 
 button:hover { background: var(--hover); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { color: var(--failed); }
+button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; background: var(--panel); }
 .setform, .loginform { display: grid; gap: 12px; }
 .setform label, .loginform label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
 .setform input, .setform textarea, .loginform input { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; }

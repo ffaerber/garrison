@@ -14,6 +14,10 @@ tests:
         values: '0+10x20'
       - series: 'traefik_service_requests_total{service="app-todo-web-http@kubernetes",code="200"}'
         values: '0+10x20'
+      - series: 'garrison_upkeep_age_seconds{unit="research",repo="news",file="news.yaml"}'
+        values: '172000+30x60'
+      - series: 'garrison_upkeep_within_seconds{unit="research",repo="news",file="news.yaml"}'
+        values: '172800x60'
     alert_rule_test:
       - eval_time: 3m
         alertname: ServiceFailing
@@ -22,6 +26,16 @@ tests:
             exp_annotations:
               summary: "quotes_web keeps failing: 4 tasks failed in 10 minutes"
               description: "The service quotes_web of the app quotes (main) in todo starts and fails again. Its tasks (stack_status) and logs (service_logs) say why."
+      - eval_time: 10m
+        alertname: UpkeepStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: UpkeepStale
+        exp_alerts:
+          - exp_labels: { severity: warning, unit: research, repo: news, file: news.yaml }
+            exp_annotations:
+              summary: "news.yaml of news is stale"
+              description: "news.yaml of research/news has not changed for 2d 0h 16m 40s, longer than its upkeep.yaml allows."
       - eval_time: 9m
         alertname: HighErrorRate
         exp_alerts:

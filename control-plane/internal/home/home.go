@@ -108,6 +108,15 @@ var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
 	"entry":  func(e events.Event, now time.Time, this bool) entry { return entry{E: e, Now: now, This: this} },
 	"card":   func(c changes.Card) string { return changes.Path(c.Unit, c.Repo, c.Number) },
 	"join":   func(s []string) string { return strings.Join(s, ", ") },
+	// said is an event's status as the feed says it: an event never
+	// changes, so one recorded as running says that it started; how it
+	// ended is a later event.
+	"said": func(status string) string {
+		if status == events.StatusRunning {
+			return "started"
+		}
+		return status
+	},
 	"chain":  func(s []string) string { return strings.Join(s, " → ") },
 	"where":  where,
 	"took":   took,

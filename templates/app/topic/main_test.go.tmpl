@@ -207,3 +207,13 @@ func TestPage(t *testing.T) {
 		t.Errorf("healthz: %d", w.Code)
 	}
 }
+
+// An example in a comment, as the template's topics.md has one, is no
+// topic: the agents would follow it.
+func TestAnExampleIsNoTopic(t *testing.T) {
+	w := ParseTopics("# Page\n\n<!--\n## Kubernetes releases\n\nSources:\n- https://github.com/k3s-io/k3s/releases\n-->\n\n## Jobs\n\n<!-- ## Not this -->\n")
+	if _, ok := w["kubernetes releases"]; ok || len(w) != 1 {
+		t.Errorf("topics: %v", w)
+	}
+}
+

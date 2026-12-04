@@ -17,6 +17,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | an agent to change a repo by itself | a grant | `<unit>/config` `grants.yaml` | propose_change; an admin approves |
 | another AI provider, for more models | a provider | `garrison/config` `llm/providers.yaml` | add_provider; root admins only. Its API key goes on the dashboard's Models page, never into the chat |
 | a daily brief of what happened, a weekly look back, announcements of releases | the crew's rituals | `<unit>/config` `routines.yaml` | see "Rituals" below |
+| an app that keeps itself up: dependencies updated, content kept fresh, links checked | its upkeep | `<unit>/<repo>` `upkeep.yaml` | see "Upkeep" below |
 | something done by itself: daily, hourly, on a push, when an app fails (a cron job) | a routine | `<unit>/config` `routines.yaml` | add_routine (on a schedule or every so often); propose_change for on_push or on_alert; an admin approves |
 
 Agents are garrison's only: a unit never gets an `agents/` folder. A grant or routine names one of garrison's agents (find_agents lists them).
@@ -88,25 +89,40 @@ A job several agents do in order is a chain of command (`chains/` in garrison/co
 
 A page agents keep current by themselves: "a page of new Go jobs in Berlin, every morning", "news about k3s". It is the chain news-page: the coder reads the repo's topics.md, the scout searches the web for its topics, and the coder rewrites news.yaml and merges it (merge: auto in the chain), which deploys the page. Ask once for the unit, the repo's name (e.g. news), the time, and the topics with any sites to look at first.
 
-1. create_repo with template news. Then propose its topics.md with the person's topics: a heading per topic, a line on what it is about, and its sources as https:// links, as the template's topics.md shows.
+1. create_repo with template news. Then propose its topics.md with the person's topics: a heading per topic, a line on what it is about, and its sources as https:// links, as the template's topics.md shows. Its example, in a comment, is no topic: leave it there or drop it, and never add a topic the person did not ask for.
 2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: true }`: the page is behind the sign-in.
-3. add_routine twice, both with chain news-page and repos [<repo>]:
-   - the daily one, with schedule, e.g. "0 7 * * *";
-   - one on a change of topics.md: on_push {repo: <repo>, branch: main, paths: [topics.md]}, so editing the topics updates the page at once, and the coder's own merges of news.yaml start nothing.
-
-   The first gives the coder the grant to merge into main of the repo with nobody watching; say so plainly: an admin of the unit approves it once, and after that nobody reviews the updates. A bad one is undone by reverting its merge.
+3. Nothing more to set up: the template's `upkeep.yaml` runs the chain every morning at 7 and when topics.md changes, and raises an alert when news.yaml is two days old. Say so, and that the person changes the times in `upkeep.yaml`. Where the unit's human in the loop is on, each update waits for an admin; offer a grant in grants.yaml (agent coder, repo <repo>, branch main, level autonomous, unattended: true) so they merge with nobody watching, and say so plainly. A bad one is undone by reverting its merge.
 
 ## A research topic
 
 Interests that are not yet a project of their own live in the unit research ("research: news, notes and plans on topics we follow"): one repo per topic, from the template topic, e.g. research/freezedryers. Its page shows the plan (plan.md), the news (news.yaml) and the notes (notes/). If the person has no unit research, offer to make it (create_unit, with that purpose). Ask once for the topic's name, what they want to know, and any sites to look at first.
 
-1. create_repo in research with template topic. Then propose its topics.md: a heading per topic, what they want to know, and its sources as https:// links, as the template's topics.md shows.
+1. create_repo in research with template topic. Then propose its topics.md: a heading per topic, what they want to know, and its sources as https:// links, as the template's topics.md shows. Its example, in a comment, is no topic: leave it there or drop it, and never add a topic the person did not ask for.
 2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: true }`.
-3. add_routine four times, each with repos [<repo>]: chain news-page daily (schedule "0 7 * * *") and on a change of topics.md (on_push {repo: <repo>, branch: main, paths: [topics.md]}); chain research weekly (schedule "0 6 * * 1") and on a change of topics.md the same way.
-
-   The first gives the coder the grant to merge into main of the repo with nobody watching; say so plainly, as for a news page.
+3. Nothing more to set up: the template's `upkeep.yaml` runs the news every morning and the research every Monday, both also when topics.md changes. Where research's human in the loop is on, offer the coder's grant to merge, as for a news page.
 
 When the person says the topic has become a project (a product, a business), offer to move it to a unit of its own: create_unit with its purpose, then propose transfers/<repo>.yaml in research's config (repo, stack, to, and the topic's routines by name), which an admin of each unit approves.
+
+## Upkeep
+
+What a repo needs regularly to stay alive goes in its own `upkeep.yaml`, so it goes along with the repo (from its template, and to another unit in a transfer). Each task becomes a routine of the unit, for its first admin; `upkeep.yaml` in the unit's config names another owner (`owner: bob`), limits it to some repos (`repos: [news]`) or turns it off (`off: true`). Each task may propose into its repo with nobody watching; whether it is merged follows the unit's human in the loop.
+
+```yaml
+# upkeep.yaml, in the app's repo
+fresh:
+  - file: news.yaml        # changed on main less than 2 days ago, or the alert UpkeepStale
+    within: 2d
+tasks:
+  - name: deps             # the routine is upkeep-<repo>-deps
+    every: 1w              # or schedule: cron; or on_push: [paths]; or on_stale: true
+    do: Update the dependencies, run the tests, and propose the update.
+  - name: links
+    agent: sentry          # coder by default; or chain: news-page
+    every: 4w
+    do: Check every link on the page, and say which are dead.
+```
+
+Propose it with propose_change into the repo, as for any file of it. Each task is a turn of the model: weekly or monthly is plenty for most.
 
 ## Rituals
 

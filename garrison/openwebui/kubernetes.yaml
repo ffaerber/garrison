@@ -104,6 +104,11 @@ spec:
             - { name: ENABLE_DIRECT_CONNECTIONS, value: "False" }
             - { name: ENABLE_COMMUNITY_SHARING, value: "False" }
             - { name: ENABLE_VERSION_UPDATE_CHECK, value: "False" }
+            # Its own document search embeds with a model it downloads from
+            # Hugging Face at its first start, which once took over half an
+            # hour and failed the install. Garrison's agents do not use it:
+            # an external engine means nothing is downloaded at start.
+            - { name: RAG_EMBEDDING_ENGINE, value: "openai" }
             - { name: ANONYMIZED_TELEMETRY, value: "False" }
             - { name: DO_NOT_TRACK, value: "True" }
             - { name: SCARF_NO_ANALYTICS, value: "True" }

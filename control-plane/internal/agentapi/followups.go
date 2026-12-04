@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 	"time"
 
@@ -30,15 +29,15 @@ type Followups struct {
 	// Dashboard is the dashboard's address, https://<domain>, for the
 	// welcome; "": the welcome points to Gitea.
 	Dashboard string
+	// Platform is the platform's Gitea account, which merges for the
+	// agents where a unit's human in the loop is off: a merge by it is
+	// told as the agent's, for its person.
+	Platform string
 
 	after    int64
 	started  bool
 	waiting  []awaited
 	welcomes []welcome
-	// unfinished are deploys read while still running: the deployer
-	// updates an event in place when it ends, under the same ID, which the
-	// feed read from after does not show again. Each is read again by ID.
-	unfinished map[int64]time.Time
 }
 
 // welcome is the greeting of a unit just set up, still to be posted:
@@ -66,7 +65,7 @@ type awaited struct {
 // first.
 const followupWait = 45 * time.Minute
 
-var askedByNote = regexp.MustCompile(`(?m)^(?:Changes added, a|A)sked by ([A-Za-z0-9._-]+)(?: \(not in [a-z0-9-]+\))? through ([a-z0-9-]+/[a-z0-9-]+)[,.]`)
+var askedByNote = events.AskedBy
 
 func (f *Followups) now() time.Time {
 	if f.Now != nil {
@@ -110,22 +109,6 @@ func (f *Followups) Check(ctx context.Context) {
 		log.Printf("followups: %v", err)
 		return
 	}
-	// Deploys read before they ended, read again: oldest first, like the rest.
-	for id, since := range f.unfinished {
-		e, ok, err := f.Feed.Get(ctx, id, all)
-		switch {
-		case err != nil:
-			log.Printf("followups: event %d: %v", id, err)
-			continue
-		case !ok || f.now().Sub(since) > followupWait:
-			delete(f.unfinished, id)
-			continue
-		case e.Status != events.StatusOK && e.Status != events.StatusFailed:
-			continue
-		}
-		delete(f.unfinished, id)
-		f.deployed(ctx, e)
-	}
 	// Oldest first.
 	for i := len(es) - 1; i >= 0; i-- {
 		e := es[i]
@@ -136,13 +119,8 @@ func (f *Followups) Check(ctx context.Context) {
 		case events.KindPRMerged:
 			f.merged(ctx, e)
 		case events.KindDeploy:
-			if e.Status != events.StatusOK && e.Status != events.StatusFailed {
-				if f.unfinished == nil {
-					f.unfinished = map[int64]time.Time{}
-				}
-				f.unfinished[e.ID] = f.now()
-				continue
-			}
+			// A deploy that started says nothing yet: how it ended is an
+			// event of its own, later (events never change).
 			f.deployed(ctx, e)
 		case events.KindUnit:
 			if e.Unit != "" && e.Actor != "" {
@@ -226,7 +204,12 @@ func (f *Followups) merged(ctx context.Context, e events.Event) {
 	}
 	if !strings.HasPrefix(e.Actor, "agent-") {
 		// An agent that merged it with its own account said so already.
-		text := fmt.Sprintf("Your change [%s](%s) (%s/%s#%d) is merged, by %s.", c.Title, c.URL, c.Unit, c.Repo, c.Number, e.Actor)
+		by := "by " + e.Actor
+		if (f.Platform != "" && e.Actor == f.Platform) || (e.Agent == agent && e.Actor == person) {
+			// Merged for the agent, where the unit's agents decide.
+			by = fmt.Sprintf("by %s for you, as the human in the loop is off in %s", agent, c.Unit)
+		}
+		text := fmt.Sprintf("Your change [%s](%s) (%s/%s#%d) is merged, %s.", c.Title, c.URL, c.Unit, c.Repo, c.Number, by)
 		if then != "" {
 			text += " " + then
 		}

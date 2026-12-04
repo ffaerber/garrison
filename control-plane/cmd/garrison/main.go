@@ -343,7 +343,9 @@ func deployCmd(args []string) error {
 		// waits for the answer.
 		onEvent = func(event, delivery string, body []byte) {
 			go func() {
-				for _, e := range events.FromGitea(event, delivery, body) {
+				// The platform's account, this one, works for the agents:
+				// the feed names them instead.
+				for _, e := range events.FromGiteaFor(c.User, event, delivery, body) {
 					store.Record(context.Background(), e)
 				}
 			}()
@@ -377,7 +379,7 @@ func deployCmd(args []string) error {
 		}
 		wake := &hooks.Wake{}
 		c.Wake = wake.Subscribe()
-		cluster := &health.Kubernetes{Run: apply.Exec}
+		cluster := &health.Kubernetes{Run: apply.Exec, More: c.UpkeepMetrics}
 		extra := map[string]http.Handler{
 			"GET /metrics": cluster.Handler(),
 			// The dashboard's Apps page: every address and what runs behind it.
@@ -893,7 +895,7 @@ func agentsCmd(args []string) error {
 		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
 			// Agents say in the channel when their changes are merged and live.
-			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain}).Run(ctx, 10*time.Second)
+			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain, Platform: g.User}).Run(ctx, 10*time.Second)
 		}
 		if store != nil {
 			routines.Store = store

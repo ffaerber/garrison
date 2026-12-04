@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
@@ -27,11 +28,25 @@ type Verifier interface {
 	Verify(ctx context.Context, token string) (Person, error)
 }
 
+// LateVerifier also accepts a token that expired at most grace ago, still
+// signed by the realm: for an agent's turn, which carries the token the
+// person's request came with and may outlast it.
+type LateVerifier interface {
+	VerifyWithin(ctx context.Context, token string, grace time.Duration) (Person, error)
+}
+
+// TokenGrace is how long after a person's token expired the agent service
+// may still act with it: the longest turn (agents.MaxTurn), with a margin.
+// Keycloak's access tokens live minutes, a turn up to half an hour (the
+// coder, asked by the commander, once failed halfway with 401s).
+const TokenGrace = agents.MaxTurn + 5*time.Minute
+
 // KeycloakVerifier accepts access tokens of the installation's Keycloak realm
 // that were issued to one of the allowed clients, e.g. Open WebUI, which
 // forwards each person's own token (its "OAuth" tool server auth).
 type KeycloakVerifier struct {
 	verifier *oidc.IDTokenVerifier
+	late     *oidc.IDTokenVerifier // the same, without the expiry, checked in VerifyWithin
 	clients  []string
 }
 
@@ -45,7 +60,8 @@ func NewKeycloakVerifier(ctx context.Context, issuer string, clients []string) (
 		return nil, err
 	}
 	// Access tokens carry the client in azp, not aud; that is checked below.
-	return &KeycloakVerifier{verifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}), clients: clients}, nil
+	return &KeycloakVerifier{verifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}),
+		late: provider.Verifier(&oidc.Config{SkipClientIDCheck: true, SkipExpiryCheck: true}), clients: clients}, nil
 }
 
 func (k *KeycloakVerifier) Verify(ctx context.Context, raw string) (Person, error) {
@@ -53,6 +69,22 @@ func (k *KeycloakVerifier) Verify(ctx context.Context, raw string) (Person, erro
 	if err != nil {
 		return Person{}, err
 	}
+	return k.person(tok)
+}
+
+// VerifyWithin is Verify for a token that may have expired up to grace ago.
+func (k *KeycloakVerifier) VerifyWithin(ctx context.Context, raw string, grace time.Duration) (Person, error) {
+	tok, err := k.late.Verify(ctx, raw)
+	if err != nil {
+		return Person{}, err
+	}
+	if late := time.Since(tok.Expiry); !tok.Expiry.IsZero() && late > grace {
+		return Person{}, fmt.Errorf("token expired %s ago, more than a turn takes", late.Round(time.Second))
+	}
+	return k.person(tok)
+}
+
+func (k *KeycloakVerifier) person(tok *oidc.IDToken) (Person, error) {
 	var c struct {
 		Azp      string   `json:"azp"`
 		Type     string   `json:"typ"`
@@ -200,7 +232,15 @@ func (m *MCP) person(w http.ResponseWriter, r *http.Request, agent *agents.Agent
 		http.Error(w, "a Keycloak access token is required", http.StatusUnauthorized)
 		return Person{}, false
 	}
-	p, err := m.Verifier.Verify(r.Context(), raw)
+	// From the agent service, a turn's token may have expired while the
+	// turn ran: it is still taken, for as long as a turn may take.
+	var p Person
+	var err error
+	if late, ok := m.Verifier.(LateVerifier); ok && service {
+		p, err = late.VerifyWithin(r.Context(), raw, TokenGrace)
+	} else {
+		p, err = m.Verifier.Verify(r.Context(), raw)
+	}
 	if err != nil {
 		log.Printf("mcp: refused token: %v", err)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="garrison", error="invalid_token"`)

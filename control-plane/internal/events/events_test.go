@@ -77,7 +77,9 @@ func TestSkillLessons(t *testing.T) {
 			lessons = append(lessons, e.Status+" "+e.Title)
 		}
 	}
-	want := []string{"ok scout may learn the skill e2e-sources, proposed in #7: merged", "ok scout learnt the skill e2e-sources: alice merged #7"}
+	// The proposal stays as it was said; its merge is an event of its own.
+	want := []string{"waiting scout may learn the skill e2e-sources, proposed in #7: a root admin reviews it",
+		"ok scout may learn the skill e2e-sources, proposed in #7: merged", "ok scout learnt the skill e2e-sources: alice merged #7"}
 	if strings.Join(lessons, "|") != strings.Join(want, "|") {
 		t.Errorf("lessons:\n%q\nwant\n%q", lessons, want)
 	}
@@ -95,12 +97,17 @@ func TestSkillLessons(t *testing.T) {
 	}
 }
 
-func TestKeyUpdatesTheRecord(t *testing.T) {
+// An event never changes: the same key and status again is left out;
+// another status is a new event, with what the first said.
+func TestAnEventNeverChanges(t *testing.T) {
 	m := &Memory{}
 	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusRunning, Title: "nightly runs", Key: "r1"})
+	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusRunning, Title: "nightly runs", Key: "r1"})
+	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Detail: "all fine", Key: "r1"})
 	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Detail: "all fine", Key: "r1"})
 	all := m.All()
-	if len(all) != 1 || all[0].Status != StatusOK || all[0].Title != "nightly runs" || all[0].Detail != "all fine" {
+	if len(all) != 2 || all[0].Status != StatusRunning || all[0].Detail != "" ||
+		all[1].Status != StatusOK || all[1].Title != "nightly runs" || all[1].Detail != "all fine" || all[1].Key != "r1~1" {
 		t.Errorf("%+v", all)
 	}
 }
@@ -144,7 +151,7 @@ func TestRelatedFollowsThePullRequestToItsDeploy(t *testing.T) {
 	m.Record(ctx, app(Event{Kind: KindPipeline, Commit: "m"}))                                                                                                     // 5
 	m.Record(ctx, app(Event{Kind: KindDeploy, Commit: "m"}))                                                                                                       // 6
 	m.Record(ctx, app(Event{Kind: KindPush, Commit: "other"}))                                                                                                     // 7
-	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Key: "r"})
+	m.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Key: "r"})                                                                                            // 8: its end, an event of its own
 	all := Visibility{All: true}
 	merged, _, _ := m.Get(ctx, 4, all)
 	got, _ := m.Related(ctx, merged, all)
@@ -153,7 +160,7 @@ func TestRelatedFollowsThePullRequestToItsDeploy(t *testing.T) {
 	}
 	run, _, _ := m.Get(ctx, 1, all)
 	got, _ = m.Related(ctx, run, all)
-	if ids := idsOf(got); ids != "1 2 3 4" {
+	if ids := idsOf(got); ids != "1 2 3 4 8" {
 		t.Errorf("the routine's thread: %s", ids)
 	}
 }

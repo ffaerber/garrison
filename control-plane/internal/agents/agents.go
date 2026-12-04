@@ -306,9 +306,27 @@ func Bindings(ctx context.Context, f Files, defs []Agent) (map[string][]Grant, m
 	} else if !errors.Is(err, ErrNotExist) {
 		return nil, nil, nil, err
 	}
-	seen := map[string]bool{}
+	// The routines the unit's repos ask for in their upkeep.yaml, checked
+	// with its own; each may propose into its repo with nobody watching.
+	upkeep, upkeepRepo, why, err := unitUpkeep(ctx, f)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	problems = append(problems, why...)
+	type entry struct {
+		at string
+		r  Routine
+	}
+	var all []entry
 	for i, r := range rs {
-		at := fmt.Sprintf("%s: [%d]", RoutinesFile, i)
+		all = append(all, entry{fmt.Sprintf("%s: [%d]", RoutinesFile, i), r})
+	}
+	for _, r := range upkeep {
+		all = append(all, entry{upkeepRepo[r.Name] + "/" + UpkeepFile + ": " + strings.TrimPrefix(r.Name, "upkeep-"+upkeepRepo[r.Name]+"-"), r})
+	}
+	seen := map[string]bool{}
+	for _, en := range all {
+		at, r := en.at, en.r
 		r.Agent = NameOf(r.Agent)
 		if r.Chain != "" {
 			c, ok := ChainNamed(defs, r.Chain)
@@ -340,6 +358,9 @@ func Bindings(ctx context.Context, f Files, defs []Agent) (map[string][]Grant, m
 			continue
 		}
 		routines[r.Agent] = append(routines[r.Agent], ok...)
+		if repo := upkeepRepo[r.Name]; repo != "" && !slices.ContainsFunc(grants[r.Agent], func(g Grant) bool { return g.Repo == repo && g.Unattended }) {
+			grants[r.Agent] = append(grants[r.Agent], Grant{Agent: r.Agent, Repo: repo, Level: LevelPropose, For: ForMembers, Unattended: true})
+		}
 	}
 	// What the unit publishes to others is checked with the rest, though
 	// only other units' routines read it (Gitea.Publishes).
@@ -714,6 +735,8 @@ const Platform = `How Garrison works:
 - An app's data and the shares it mounts must be on one machine. If a change is refused for that, the refusal names the ways out; a fix of several steps goes in one change with migrations/<name>.yaml (steps: - move: { stack, environment, to }, then - apply: { stack, environment }), proposed together with the stack in one propose_patch.
 - One request, one change: what belongs together (an app's stack, its routines, its grants) is proposed together, with propose_patch and all its files, on one branch. Changes to the same file side by side conflict as soon as one is merged. If a pull request conflicts all the same, Garrison closes it when its change is already on main, and makes it again on main when its conflicts are in the lists of a config (routines.yaml, grants.yaml, members.yaml); otherwise make your change again on main as it is now.
 - Each service of the app needs its image, with a fixed version: databases, caches (e.g. valkey/valkey:8-alpine for Redis) and workers too.
+- What another agent does: when a request needs what your tools cannot do (a unit, a repo, a stack, routines or grants are the operator's; code the coder's; pictures and videos the designer's; the web the scout's; what goes out in public the herald's), do not do a part of it, nor propose what depends on something that is not there (a stack for a repo nobody made). Say plainly what you cannot do and which agent can. If you may ask it (ask_agent), hand it over; else give the person the whole request to send, with suggest, e.g. "@operator make the repo site in superfreeeze from the template todo and put it online at site.superfreeeze". When you cannot tell which agent, name the commander.
+- When a check refuses your change because something is missing, do not try the same again: say what is missing and who makes it.
 `
 
 // offline is said to agents without internet.

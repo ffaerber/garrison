@@ -26,7 +26,7 @@ const (
 const (
 	StatusInfo    = "info"    // it happened
 	StatusOK      = "ok"      // it was done
-	StatusRunning = "running" // it is being done; a later record with the same key says how it ended
+	StatusRunning = "running" // it started; a later record with the same key, a new event, says how it ended
 	StatusWaiting = "waiting" // it waits for something, e.g. an image
 	StatusFailed  = "failed"
 	StatusRefused = "refused" // a rule said no
@@ -67,8 +67,10 @@ type Event struct {
 	PR     int    `json:"pr,omitempty"`
 
 	// Key makes recording idempotent: a second record with the same key
-	// updates the first (its status, title, detail and link), e.g. a
-	// redelivered webhook or a routine's run that ended.
+	// and status is left out (a redelivered webhook); with another status
+	// it is a new event, which keeps what the first said unless it says
+	// otherwise (a routine's run that ended, an alert resolved). An event
+	// kept never changes.
 	Key string `json:"key,omitempty"`
 }
 

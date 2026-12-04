@@ -76,6 +76,7 @@ type Config struct {
 	certs         unitCerts         // the units' certificates
 	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
 	mirrorErr     map[string]string // a mirror's last error put in the feed
+	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
 }
 
 // record adds e, from the deployer, to the feed, if there is one.
@@ -417,7 +418,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		if err := system.Deploy(ctx, c.Run, system.Stack{Name: r.Name, Dir: dir}, c.Env); err != nil {
 			errs = append(errs, fmt.Errorf("deploy %s: %w", r.Name, err))
 			c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Commit: commit,
-				Title: fmt.Sprintf("the system stack %s at %.7s did not deploy", r.Name, commit), Detail: err.Error(),
+				Title: fmt.Sprintf("the system stack %s did not deploy", r.Name), Detail: err.Error(),
 				Key: "deploy-failed:" + c.Org + "/" + r.Name + "@" + commit})
 			if old, ok := prev.Stacks[r.Name]; ok {
 				next.Stacks[r.Name] = old // still running, at the old commit
@@ -427,7 +428,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		next.Stacks[r.Name] = commit
 		log.Printf("deployed %s at %.12s", r.Name, commit)
 		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Repo: "", Commit: commit,
-			Title: fmt.Sprintf("deployed the system stack %s at %.7s", r.Name, commit)})
+			Title: fmt.Sprintf("deployed the system stack %s", r.Name)})
 	}
 	for _, name := range prev.Names() {
 		if present[name] {
@@ -512,6 +513,7 @@ func (c *Config) Serve(ctx context.Context, interval time.Duration) error {
 		} else {
 			force = false
 		}
+		c.upkeepDue(ctx, time.Now())
 		if !hooks.Sleep(ctx, interval, c.Wake) {
 			return nil
 		}

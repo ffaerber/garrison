@@ -504,15 +504,19 @@ func TestTheFeedGetsDeploysWaitsAndRemovals(t *testing.T) {
 		}
 		got = append(got, e.Kind+" "+e.Status+" "+e.Repo+"@"+e.Commit[:min(4, len(e.Commit))])
 	}
-	want := "deploy ok todo@bbbb|deploy ok todo@aaaa|undeploy ok todo@" // dev waited first
+	// dev waited first; its deploy is an event of its own, after.
+	want := "deploy waiting todo@bbbb|deploy ok todo@aaaa|deploy ok todo@bbbb|undeploy ok todo@"
 	if strings.Join(got, "|") != want {
 		t.Errorf("feed:\n%s\nwant\n%s", strings.Join(got, "|"), want)
 	}
-	// dev's wait became its deploy: the same entry, by its key.
+	var dev []string
 	for _, e := range feed.All() {
-		if e.Commit == "bbbbbbbbbbbb2222" && !strings.HasPrefix(e.Title, "deployed homepage/todo@dev") {
-			t.Errorf("dev's entry: %+v", e)
+		if e.Commit == "bbbbbbbbbbbb2222" {
+			dev = append(dev, e.Title)
 		}
+	}
+	if len(dev) != 2 || !strings.Contains(dev[0], "waits for its image") || !strings.HasPrefix(dev[1], "deployed homepage/todo@dev") {
+		t.Errorf("dev's entries: %q", dev)
 	}
 }
 

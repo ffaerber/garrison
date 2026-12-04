@@ -105,7 +105,7 @@ func TestARoutineAsksItsPersonAndGoesOn(t *testing.T) {
 	if len(waiting()) != 0 {
 		t.Error("still waiting")
 	}
-	if es, _ := feed.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Kinds: []string{events.KindQuestion}}); len(es) != 1 || es[0].Status != events.StatusOK || !strings.Contains(es[0].Detail, "bob answered: Green, please.") {
+	if es, _ := feed.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Kinds: []string{events.KindQuestion}}); len(es) != 2 || es[0].Status != events.StatusOK || !strings.Contains(es[0].Detail, "bob answered: Green, please.") || es[1].Status != events.StatusWaiting {
 		t.Errorf("the question in the feed: %+v", es)
 	}
 

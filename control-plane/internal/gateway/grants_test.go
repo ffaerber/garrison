@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"garrison/control-plane/internal/agents"
 )
@@ -468,5 +469,44 @@ func TestAgentsDecide(t *testing.T) {
 	onto, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "main", "branch": f.prs[1]["head"].(map[string]any)["ref"]})
 	if _, err := tools.Call(ctx, bob, herald, "propose_patch", onto); err == nil {
 		t.Error("the herald added to an agent's change")
+	}
+}
+
+// lateVerifier: "expired" is a person's token that expired while a turn
+// ran; Verify refuses it, VerifyWithin takes it within the grace.
+type lateVerifier struct{ fakeVerifier }
+
+func (l lateVerifier) VerifyWithin(ctx context.Context, tok string, grace time.Duration) (Person, error) {
+	if tok == "expired" && grace >= agents.MaxTurn {
+		return Person{Name: "alice"}, nil
+	}
+	return l.Verify(ctx, tok)
+}
+
+// A turn may outlast the person's token: the agent service, with its key,
+// still acts with it; nobody else does.
+func TestATurnOutlastsItsToken(t *testing.T) {
+	m, _ := setup(t)
+	m.ServiceKey = ServiceKey("pw")
+	m.Verifier = lateVerifier{fakeVerifier{}}
+	call := func(h map[string]string) int {
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
+		r.Header.Set("Authorization", "Bearer expired")
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		m.ServeHTTP(w, r)
+		return w.Code
+	}
+	if c := call(map[string]string{ServiceHeader: m.ServiceKey}); c != http.StatusOK {
+		t.Errorf("from the agent service: %d", c)
+	}
+	if c := call(nil); c != http.StatusUnauthorized {
+		t.Errorf("without its key: %d", c)
+	}
+	if c := call(map[string]string{ServiceHeader: "wrong"}); c != http.StatusUnauthorized {
+		t.Errorf("with a wrong key: %d", c)
 	}
 }

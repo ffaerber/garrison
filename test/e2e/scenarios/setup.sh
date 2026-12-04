@@ -52,7 +52,8 @@ section_setup() {
   check "saving completes the setup"     bash -c 'grep -q "^200" <<<"$0" && grep -q "Garrison is ready" '"$tmp/setup.html" "$(setup_form action=save "default=$SETUP_DEFAULT")"
   llm() { gitea_api "" "$api/repos/garrison/config/raw/llm/$1?ref=main"; }
   check "garrison's config has the providers and the default" grep -qF "default: \"$SETUP_DEFAULT\"" <<<"$(llm providers.yaml)"
-  check "the default is on, the other models off" bash -c 'grep -qF "\"$1\": {enabled: true" <<<"$0" && grep -q "{enabled: false" <<<"$0"' "$(llm models.yaml)" "$SETUP_DEFAULT"
+  # Only the default is on; a provider may offer no other model.
+  check "the default is on, the other models off" bash -c 'grep -qF "\"$1\": {enabled: true" <<<"$0" && [ "$(grep -v "^ *#" <<<"$0" | grep -c "enabled: true")" = 1 ]' "$(llm models.yaml)" "$SETUP_DEFAULT"
   check "the setup is closed now, even with its link" grep -q '^303' <<<"$(web -o /dev/null -w '%{http_code}' "$link")"
   check "owner signs in; the dashboard first has Gitea make the account" until_true 60 owner_first_visit
   check "after opening Gitea once, the dashboard is owner's" until_true 60 owner_dashboard

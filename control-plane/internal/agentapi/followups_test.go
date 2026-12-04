@@ -202,3 +202,23 @@ func TestADeployReadWhileRunningIsSaidOnceItEnds(t *testing.T) {
 		t.Errorf("posts: %+v", posts)
 	}
 }
+
+// Where a unit's agents decide, the platform's account merges for them:
+// the person is told which agent it was, for them, not the account.
+func TestAMergeForTheAgentsSaysSo(t *testing.T) {
+	ctx := context.Background()
+	feed := &events.Memory{}
+	poster := &fakePoster{}
+	cards := fakeCards{"research/news#2": {Unit: "research", Repo: "news", Number: 2, Title: "News of 2026-12-04", URL: "https://git/research/news/pulls/2",
+		Base: "main", Body: "Asked by alice through research/coder."}}
+	f := &Followups{Feed: feed, Cards: cards, Poster: poster, Platform: "admin"}
+	f.Check(ctx)
+	feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK,
+		Unit: "research", Repo: "news", PR: 2, Actor: "admin", Commit: "c2", Key: "m2"})
+	f.Check(ctx)
+	posts := poster.all()
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "is merged, by research/coder for you, as the human in the loop is off in research.") ||
+		strings.Contains(posts[0].Text, "by admin") {
+		t.Errorf("posts: %+v", posts)
+	}
+}

@@ -138,3 +138,43 @@ func TestARebootIsNoFailure(t *testing.T) {
 		t.Errorf("errors of their own: %+v", svcs)
 	}
 }
+
+// In a machine's first minutes after it became ready, containers that fail
+// on the way up (OpenEBS's sidecars before its plugin) do not count; later
+// failures do.
+func TestTheFirstMinutesAfterABootDoNotCount(t *testing.T) {
+	up := time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC)
+	now, restarts := up.Add(2*time.Minute), 3
+	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "nodes":
+			return []byte(`{"items":[{"metadata":{"name":"main"},"status":{"conditions":[{"type":"Ready","status":"True","lastTransitionTime":"` + up.Format(time.RFC3339) + `"}]}}]}`), nil
+		case "pods":
+			return []byte(`{"items":[{"metadata":{"name":"ctl-1","namespace":"garrison","labels":{"app":"ctl"}},"spec":{"nodeName":"main"},"status":{"phase":"Running","containerStatuses":[
+ {"name":"csi-provisioner","ready":true,"restartCount":` + fmt.Sprint(restarts) + `,"lastState":{"terminated":{"exitCode":2,"reason":"Error","finishedAt":"` + now.Add(-30*time.Second).Format(time.RFC3339) + `"}}}]}}]}`), nil
+		case "ingresses":
+			return []byte(`{"items":[]}`), nil
+		}
+		return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"ctl","namespace":"garrison","labels":{"garrison.io/stack":"openebs"}},
+  "spec":{"replicas":1,"selector":{"matchLabels":{"app":"ctl"}}}}]}`), nil
+	}
+	k := &Kubernetes{Run: run, Now: func() time.Time { return now }}
+	failed := func() int {
+		svcs, err := k.Services(context.Background())
+		if err != nil || len(svcs) != 1 {
+			t.Fatal(svcs, err)
+		}
+		return svcs[0].Failed
+	}
+	if n := failed(); n != 0 {
+		t.Errorf("right after the boot: %d failed, want 0", n)
+	}
+	now = up.Add(Settle + time.Minute)
+	if n := failed(); n != 0 {
+		t.Errorf("settled, with only the boot's failures: %d failed, want 0", n)
+	}
+	now, restarts = now.Add(time.Minute), 5
+	if n := failed(); n != 2 {
+		t.Errorf("two failures after settling: %d, want 2", n)
+	}
+}

@@ -225,6 +225,26 @@ The agents are a small crew with one culture and roles that do not overlap: peop
 - **The feed for agents** (`read_feed`: unit, hours, 24 by default, at most two weeks): the unit's feed as the person (a routine's owner) sees it on the dashboard, one line per event, oldest first, with links. The commander, the sentry, the herald and the operator have it.
 - **Rituals**, offered by the operator (its skill build) as routines: the morning brief (the commander, weekdays at 8:00, from the last 24 hours: what changed, failed, waits and is under way), the weekly retro (the commander, Fridays at 16:00: what went well and wrong, what was learnt, what to change, each with who) and announcements (the herald, `on_release` of an app, proposing release notes for a person to merge). The welcome in a new unit's channel offers them.
 
+## Upkeep
+
+What an app's repo needs regularly to stay alive (dependencies updated, content kept fresh, links checked) the repo says itself, in `upkeep.yaml`, so it goes along with it: from its template (`news` and `topic` have one) and to another unit in a transfer. The unit decides whether it runs and for whom, in `upkeep.yaml` of its config (`owner`, `repos`, `off: true`); without one, it runs for the unit's first admin.
+
+```yaml
+# upkeep.yaml, in the app's repo
+fresh:
+  - file: news.yaml        # must change on main at least every 2 days
+    within: 2d
+tasks:
+  - name: news             # the routine upkeep-<repo>-news
+    chain: news-page       # or agent: sentry; the coder by default
+    schedule: "0 7 * * *"  # or every: 1w, on_push: [topics.md], on_stale: true
+    do: Update the news from topics.md.
+```
+
+- **Tasks** become routines of the unit (`agents.Bindings`, read through the gateway, which keeps the repos' files a minute), checked with the unit's own, each with a grant to propose into its repo with nobody watching; whether it is merged follows the unit's human in the loop (or a grant to merge it). A task named wrong is left out and named in the unit's problems.
+- **Freshness** is the heartbeat, without a model: every 5 minutes the deployer reads each repo's `upkeep.yaml` and when each `fresh` file last changed on main, and says so on `/metrics` (`garrison_upkeep_age_seconds`, `garrison_upkeep_within_seconds`). Prometheus raises `UpkeepStale` when one is older than it may be, for 15 minutes; a task with `on_stale: true` starts on it.
+- `tell:` is reserved for telling other units of changes; `publishes.yaml` says that today.
+
 ## Runs without a person
 
 Routines: work one of garrison's agents does in a unit by itself, in `routines.yaml` of the unit's config. A routine is a one-shot task: the agent service starts the agent, as it works in that unit, and gives it the task as its prompt.

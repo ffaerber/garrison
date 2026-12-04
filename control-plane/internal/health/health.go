@@ -31,6 +31,9 @@ type Kubernetes struct {
 
 	mu       sync.Mutex
 	restarts map[string]*restarts // by namespace/pod/container
+	// More, if set, gives more lines for /metrics, in Prometheus's text
+	// format: the deployer's upkeep freshness.
+	More func() string
 }
 
 // restarts is what is known of one container's failures. Kubernetes
@@ -43,6 +46,12 @@ type restarts struct {
 
 // Window is how far back failed containers count.
 const Window = 10 * time.Minute
+
+// Settle is how long after a machine became ready its containers' failures
+// do not count: after a boot, some start before what they need (OpenEBS's
+// sidecars before its plugin's socket) and fail a few times on the way up.
+// A reboot is no failure (docs/stories.md, S6), and raises no alert.
+const Settle = 5 * time.Minute
 
 // Service is one workload's health. The names are those Swarm's had:
 // Desired and Running are pods, Failed the containers that ended in an
@@ -63,6 +72,8 @@ type object struct {
 		Annotations map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
+		// Of a pod: the machine it runs on.
+		NodeName string `json:"nodeName"`
 		// Of an Ingress:
 		Rules []struct {
 			Host string `json:"host"`
@@ -86,6 +97,12 @@ type object struct {
 		} `json:"selector"`
 	} `json:"spec"`
 	Status struct {
+		// Of a node: Ready's last change is when it came up.
+		Conditions []struct {
+			Type               string    `json:"type"`
+			Status             string    `json:"status"`
+			LastTransitionTime time.Time `json:"lastTransitionTime"`
+		} `json:"conditions"`
 		DesiredNumberScheduled int `json:"desiredNumberScheduled"`
 		// Of a pod:
 		Phase             string `json:"phase"`
@@ -176,6 +193,17 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 	if err != nil {
 		return nil, nil, err
 	}
+	// When each machine became ready; without them, every failure counts.
+	nodeReady := map[string]time.Time{}
+	if nodes, err := k.list(ctx, "nodes"); err == nil {
+		for _, n := range nodes {
+			for _, c := range n.Status.Conditions {
+				if c.Type == "Ready" && c.Status == "True" {
+					nodeReady[n.Metadata.Name] = c.LastTransitionTime
+				}
+			}
+		}
+	}
 	pods, err := k.list(ctx, "pods")
 	if err != nil {
 		return nil, nil, err
@@ -228,7 +256,7 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 			for _, c := range p.Status.ContainerStatuses {
 				ready = ready && c.Ready
 				h.Failed += k.failures(p.Metadata.Namespace+"/"+p.Metadata.Name+"/"+c.Name, c.RestartCount,
-					c.LastState.Terminated, c.State.Terminated, now, seen)
+					c.LastState.Terminated, c.State.Terminated, now, nodeReady[p.Spec.NodeName].Add(Settle), seen)
 			}
 			if ready {
 				h.Running++
@@ -259,8 +287,9 @@ func failedEnd(t *terminated) bool {
 // it shows now (restartCount, its last and current termination) and what
 // was seen of it before. The first time, only the terminations it shows
 // count; after that, each restart after an error counts, at the time it is
-// seen, so none is lost between two looks.
-func (k *Kubernetes) failures(key string, count int, last, current *terminated, now time.Time, seen map[string]bool) int {
+// seen, so none is lost between two looks. Failures before settled (its
+// machine's first minutes, Settle) do not count.
+func (k *Kubernetes) failures(key string, count int, last, current *terminated, now, settled time.Time, seen map[string]bool) int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	if k.restarts == nil {
@@ -286,7 +315,7 @@ func (k *Kubernetes) failures(key string, count int, last, current *terminated, 
 	}
 	kept := r.failed[:0]
 	for _, t := range r.failed {
-		if now.Sub(t) < Window {
+		if now.Sub(t) < Window && !t.Before(settled) {
 			kept = append(kept, t)
 		}
 	}
@@ -335,6 +364,9 @@ func (k *Kubernetes) Handler() http.Handler {
 		}
 		b.WriteString("# HELP garrison_cluster_up Whether the Kubernetes API answered.\n# TYPE garrison_cluster_up gauge\n")
 		fmt.Fprintf(&b, "garrison_cluster_up %d\n", up)
+		if k.More != nil {
+			b.WriteString(k.More())
+		}
 		for _, m := range []struct {
 			name, help string
 			v          func(Service) int

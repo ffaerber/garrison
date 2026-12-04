@@ -688,8 +688,10 @@ func TestAlertsStartRoutines(t *testing.T) {
 			mine = append(mine, e)
 		}
 	}
-	if len(mine) != 1 || mine[0].Status != events.StatusOK || mine[0].Title != "resolved: ServiceDown: quotes_web does not run" ||
-		mine[0].Audience != events.AudienceMembers || !strings.Contains(mine[0].Detail, "0 of 1 tasks run.") {
+	// Firing, then resolved: two events, the first as it was said.
+	if len(mine) != 2 || mine[0].Status != events.StatusFailed || mine[0].Title != "ServiceDown: quotes_web does not run" ||
+		mine[1].Status != events.StatusOK || mine[1].Title != "resolved: ServiceDown: quotes_web does not run" ||
+		mine[1].Audience != events.AudienceMembers || !strings.Contains(mine[1].Detail, "0 of 1 tasks run.") {
 		t.Errorf("feed: %+v", mine)
 	}
 	ran := false

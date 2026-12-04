@@ -269,3 +269,20 @@ func TestACardInTheWindow(t *testing.T) {
 		t.Errorf("after merging in the window:\n%s", body)
 	}
 }
+
+// A change's card offers Merge only when it can be merged: alice's own,
+// not approved yet, shows it disabled, saying what it waits for.
+func TestMergeIsDisabledUntilReady(t *testing.T) {
+	s, _ := server()
+	f := newFakeChanges()
+	s.Changes = f
+	body := get(s, "alice", "/c/todo/config/4").Body.String()
+	if !strings.Contains(body, `value="merge" disabled title="It waits for an approval from someone who did not propose it."`) {
+		t.Errorf("alice's own change, not approved, offers Merge:\n%s", body)
+	}
+	f.approved = []string{"bob"}
+	body = get(s, "alice", "/c/todo/config/4").Body.String()
+	if !strings.Contains(body, `value="merge" class="primary"`) || strings.Contains(body, `value="merge" disabled`) {
+		t.Errorf("approved, it offers no Merge:\n%s", body)
+	}
+}

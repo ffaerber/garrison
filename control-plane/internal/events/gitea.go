@@ -294,3 +294,14 @@ func firstLine(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	return s
 }
+
+// PRBody is the body of the pull request a delivery is about, "" for none.
+func PRBody(body []byte) string {
+	var p struct {
+		PullRequest struct {
+			Body string `json:"body"`
+		} `json:"pull_request"`
+	}
+	json.Unmarshal(body, &p)
+	return p.PullRequest.Body
+}

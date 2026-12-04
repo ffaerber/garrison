@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -27,37 +28,49 @@ func (m *Memory) Record(_ context.Context, e Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e = e.clean(m.now())
+	// As Postgres.Record: an event kept never changes; the same key with
+	// the same status is left out, with another it is a new event.
 	if e.Key != "" {
+		n, latest := 0, -1
 		for i, old := range m.events {
-			if old.Key == e.Key {
-				m.events[i] = merge(old, e)
+			if old.Key == e.Key || strings.HasPrefix(old.Key, e.Key+"~") {
+				n, latest = n+1, i
+			}
+		}
+		if latest >= 0 {
+			if m.events[latest].Status == e.Status {
 				return
 			}
+			e = fill(m.events[latest], e)
+			e.Key = fmt.Sprintf("%s~%d", e.Key, n)
 		}
 	}
 	e.ID = int64(len(m.events) + 1)
 	m.events = append(m.events, e)
 }
 
-// merge is what a second record with the same key changes.
-func merge(old, e Event) Event {
-	old.Status, old.Updated = e.Status, e.Updated
-	if e.Title != "" {
-		old.Title = e.Title
-	}
-	if e.Detail != "" {
-		old.Detail = e.Detail
-	}
-	if e.Link != "" {
-		old.Link = e.Link
+// fill is a new event of the same key as was: e, at the time it was
+// recorded, with what it leaves empty taken from was.
+func fill(was, e Event) Event {
+	out := was
+	out.ID, out.At, out.Updated, out.Status = 0, e.Updated, e.Updated, e.Status
+	for _, f := range []struct {
+		to *string
+		v  string
+	}{
+		{&out.Source, e.Source}, {&out.Kind, e.Kind}, {&out.Unit, e.Unit}, {&out.Repo, e.Repo}, {&out.Audience, e.Audience},
+		{&out.Actor, e.Actor}, {&out.Agent, e.Agent}, {&out.StartedBy, e.StartedBy}, {&out.Title, e.Title},
+		{&out.Detail, e.Detail}, {&out.Link, e.Link}, {&out.Commit, e.Commit},
+	} {
+		if f.v != "" {
+			*f.to = f.v
+		}
 	}
 	if e.PR != 0 {
-		old.PR = e.PR
+		out.PR = e.PR
 	}
-	if e.Commit != "" {
-		old.Commit = e.Commit
-	}
-	return old
+	out.Key = e.Key
+	return out
 }
 
 // All returns every event, oldest first.

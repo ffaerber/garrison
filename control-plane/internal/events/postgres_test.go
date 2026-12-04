@@ -29,17 +29,25 @@ func TestPostgres(t *testing.T) {
 	pg.Record(ctx, Event{Kind: KindPush, Unit: "todo", Repo: "secret", Title: "private, again", Key: "p"})
 	pg.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Detail: "done", Key: "r"})
 
+	pg.Record(ctx, Event{Kind: KindRoutine, Status: StatusOK, Detail: "done", Key: "r"}) // again: the same event
+
+	// An event never changes: the push again is left out; the run's end is
+	// an event of its own, with what its start said.
 	all := Visibility{All: true}
 	es, err := pg.List(ctx, Query{Visibility: all})
-	if err != nil || len(es) != 5 {
+	if err != nil || len(es) != 6 {
 		t.Fatalf("all: %v %+v", err, es)
 	}
-	if es[0].Title != "private, again" && es[0].Title != "private" {
-		t.Errorf("newest first: %+v", es[0])
+	if e := es[0]; e.Kind != KindRoutine || e.Status != StatusOK || e.Detail != "done" || e.Title != "runs" || e.Actor != "bob" ||
+		e.Unit != "todo" || e.Audience != AudienceMembers || e.StartedBy != "routine todo/dev/n" || e.Key != "r~1" {
+		t.Errorf("the run's end, newest: %+v", e)
+	}
+	if e := es[1]; e.Title != "private" {
+		t.Errorf("the push, as first kept: %+v", e)
 	}
 	r, ok, _ := pg.Get(ctx, 1, all)
-	if !ok || r.Status != StatusOK || r.Detail != "done" || r.Title != "runs" {
-		t.Errorf("the routine's run after its end: %+v", r)
+	if !ok || r.Status != StatusRunning || r.Detail != "" || r.Title != "runs" {
+		t.Errorf("the run's start, unchanged: %+v", r)
 	}
 	outsider := Visibility{Person: "dave", Repos: map[string]bool{"todo/app": true, "todo/config": true}}
 	es, _ = pg.List(ctx, Query{Visibility: outsider})
@@ -47,11 +55,12 @@ func TestPostgres(t *testing.T) {
 		t.Errorf("an outsider sees %+v", es)
 	}
 	es, _ = pg.List(ctx, Query{Visibility: Visibility{Person: "bob"}})
-	if len(es) != 1 || es[0].Kind != KindRoutine {
+	if len(es) != 2 || es[0].Kind != KindRoutine || es[1].Kind != KindRoutine {
 		t.Errorf("bob, outside, sees what he did: %+v", es)
 	}
+	// Its thread: its start, its call, the merge, and its end.
 	thread, err := pg.Related(ctx, r, all)
-	if err != nil || len(thread) != 3 {
+	if err != nil || len(thread) != 4 || thread[3].Key != "r~1" {
 		t.Errorf("the routine's thread: %v %+v", err, thread)
 	}
 	es, _ = pg.List(ctx, Query{Visibility: all, Kinds: []string{KindDeploy}, Text: "DEPLOY"})
@@ -59,7 +68,7 @@ func TestPostgres(t *testing.T) {
 		t.Errorf("filtered: %+v", es)
 	}
 	es, _ = pg.List(ctx, Query{Visibility: all, After: 3})
-	if len(es) != 2 {
+	if len(es) != 3 {
 		t.Errorf("after 3: %+v", es)
 	}
 	ns, _ := pg.Units(ctx, outsider)
