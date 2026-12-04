@@ -61,6 +61,23 @@ check("Open WebUI shows its channel in alice's sidebar", until, 20, lambda: alic
 check("bob, not in it, does not see it", lambda: not bob.has_channel(NS))
 
 
+def loop_on():
+    """On the unit's page on the dashboard, alice turns the human in the
+    loop on: a new unit starts with it off, and this scenario is about
+    people approving and merging."""
+    p = alice.page
+    p.goto(f"{HOME}/u/{NS}")
+    on = p.locator(".panel.decide").get_by_role("button", name="Turn on")
+    if on.count():  # not again once it is on
+        on.click()
+        p.wait_for_load_state("domcontentloaded")
+        alice.snap("the human in the loop on")
+    return "On." in p.locator(".panel.decide").inner_text() and "decide: people" in (raw(NS, "config", "autonomy.yaml") or "")
+
+
+check("a new unit has the human in the loop off; alice turns it on, on its page", until, 60, loop_on, every=5)
+
+
 def channel_has(person, text):
     cid = next(c["id"] for c in person.owui("/api/v1/channels/") if c["name"] == NS)
     return next((m for m in person.owui(f"/api/v1/channels/{cid}/messages?skip=0&limit=50") if text in (m.get("content") or "")), None)

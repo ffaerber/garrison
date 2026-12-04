@@ -78,6 +78,7 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol then find todo's channel in their sidebar, with its how-to and history; after bob leaves, it is gone from his and Open WebUI refuses him its messages |
 | `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot; moves, data on two machines refused, migrations, shares between units, copies between the machines, off-site with restic, mirrors (`docs/nodes.md`, `docs/storage.md`) |
 | `stories` | scenario | The user stories of `docs/stories.md`, in the browser: news asked for in plain words, cut off by a restart and asked again (S2, S8) |
+| `autonomy` | scenario | The human in the loop in the browser: a new unit's page built and merged by its agents, members waiting for alice, the switch turned on, bob's SEO change approved and merged in the dashboard's window, the switch turned off by carol's approval (S9, S4) |
 | `research` | scenario | A research topic in the unit research, kept current by the chains `news-page` and `research`: a fake news site and forum, the coder and the scout, news, a note with its sources and the plan, merged with nobody watching, then asking first (`docs/scenarios.md`) |
 | `team` | fixture | Carol an admin and bob a member, by a config pull request; the developer, tester and desk in `garrison/config`, with their grants in todo. No LLM |
 | `roles` | scenario | Bob cannot raise his own rights; nobody's approval of their own role change counts; no agent may have a grant on config |
@@ -114,7 +115,17 @@ It prints `news.yaml` and leaves the page running at `https://news.<domain>/` (s
 
 ## Opening the test installation in a browser
 
-A green run points this computer's DNS at the VM and opens Keycloak (`OPEN=0` skips that). By hand:
+To try the newest Garrison yourself, play on one of the test fixtures; there is no VM of your own to keep in step:
+
+```
+test/vm/steps.sh --play          # models: installed, sign-in and AI models set up, no units yet
+test/vm/steps.sh --play team     # or todo with its app, alice, bob and carol, the agents
+test/vm/steps.sh --play off      # done: runs may use it again
+```
+
+It builds the fixture if it is stale, resets its VM (`garrison-k3s-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
+
+Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (`OPEN=0` skips that). By hand:
 
 ```
 test/vm/dns.sh          # *.garrison.test resolves to the VM from this computer

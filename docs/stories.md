@@ -13,12 +13,12 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S1 | I want an app running | partly (`journey`, `ui`: by API or by `@operator`, not through Approve on the dashboard) |
 | S2 | Agents keep my news page current | partly (`stories`: asked in plain words; `research`: by routines) |
 | S3 | I follow a topic, and it grows into a business | partly (`research`, `transfer`, separately) |
-| S4 | Make my blog SEO friendly | no |
+| S4 | Make my blog SEO friendly | partly (`autonomy`: a member's change approved and merged in the dashboard's window; no preview or sentry yet) |
 | S5 | When one app changes, another unit's agent hears of it | partly (`routines` 4j4, by API) |
 | S6 | Something is broken: what happened? | partly (`operator` 7, by API) |
 | S7 | Someone joins, someone leaves | yes (`people`, `invites`) |
 | S8 | I asked, and something went wrong on the way | partly (`stories`: a restart during an update) |
-| S9 | My new unit builds itself; later I want to approve | partly (`deploy`: a new unit starts with it off, turned on on its page) |
+| S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
 
 ### S1. I want an app running
 
@@ -114,4 +114,4 @@ Edge cases: turning it on while an agent is about to merge (refused from then on
 
 ## Testing them
 
-Each story becomes a browser test in `test/ui/stories.py`, from the fixture `team` (alice, bob and carol, the unit todo with its app, the agents with a real LLM): it types into Open WebUI as the person, clicks on the dashboard, and checks what the person sees (the answer, the card, the feed, the app). As the agents use a real model, a test checks what happened (pull requests, merges, the page), never the wording, and retries once with a plainer request. The order to build them in: S2 and S8 (built), S9 (a unit building itself, then the human in the loop on), S4 (a change through the dashboard's window), S5, S1 by the commander, S3.
+Each story becomes a browser test in `test/ui/stories.py`, from the fixture `team` (alice, bob and carol, the unit todo with its app, the agents with a real LLM): it types into Open WebUI as the person, clicks on the dashboard, and checks what the person sees (the answer, the card, the feed, the app). As the agents use a real model, a test checks what happened (pull requests, merges, the page), never the wording, and retries once with a plainer request. The order to build them in: S2 and S8, S9 and S4 (built: `stories`, `autonomy`), S4's preview and sentry, S5, S1 by the commander, S3.

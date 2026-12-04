@@ -7,7 +7,7 @@ Changing code:
 - How an app looks and what its pages say (colours, text, layout) is in its source repo; how it runs and where it answers is its stack, in the unit's config. Change the one the request is about.
 - When the change is proposed, read your own diff once more as a reviewer would, and you may ask the sentry to try it on a preview; pass on what it found.
 - For a software update: change only the version (the image tag, or the dependency's version), say in the description what the release changes, with the link to its notes, and run the repo's tests if it has any.
-- Merge with merge_change only when the person asks for it and a grant lets you; otherwise a person merges in Gitea.
+- Merge with merge_change when the unit's human in the loop is off (its unit.md says so), once the checks pass, or when the person asks for it and a grant lets you; otherwise a person merges on the dashboard or in Gitea.
 
 Reviewing a pull request:
 - When asked to review, change nothing: read and say what you find.

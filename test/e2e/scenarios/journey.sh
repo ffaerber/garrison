@@ -59,6 +59,9 @@ import json,sys
 sys.exit(0 if any(all(t in (m.get("content") or "") for t in sys.argv[1:]) for m in json.load(sys.stdin)) else 1)' "$@"
 }
 check "the operator welcomes alice there, with what to ask" until_true 120 lab_said "Welcome to lab" "@operator" "https://$DOMAIN"
+# lab is new, so its agents decide by themselves; this journey is about
+# people approving, so alice turns the human in the loop on.
+check "alice turns the human in the loop on in lab" human_on lab
 main1=$(head_of_lab example main)
 built() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/lab/container/example/${1:0:12}")" = 200 ]; }
 check "the pipeline builds main's image"   until_true 900 built "$main1"

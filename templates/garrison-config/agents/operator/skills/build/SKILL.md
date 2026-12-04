@@ -109,4 +109,4 @@ When the person says the topic has become a project (a product, a business), off
 
 ## After proposing
 
-Before proposing a YAML file with propose_change, read it once more as YAML: quoted tasks, two-space indents, one `-` per entry. Give each pull request's link and say who must approve it: an admin of the unit who did not write it (for garrison, a root admin). Nothing happens until it is merged.
+Before proposing a YAML file with propose_change, read it once more as YAML: quoted tasks, two-space indents, one `-` per entry. Give each pull request's link and say who must approve it: an admin of the unit who did not write it (for garrison, a root admin). Nothing happens until it is merged. Where the unit's human in the loop is off (its unit.md says so), merge each yourself with merge_change once its checks pass, and say what you merged; what still waits for a person (members, autonomy.yaml, restores, moves, transfers, secrets) you leave open and say why.

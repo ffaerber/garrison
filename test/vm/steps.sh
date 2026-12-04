@@ -14,6 +14,15 @@
 #   test/vm/steps.sh --from login  rerun from `login`: it and all that grows from it
 #   test/vm/steps.sh --list        the tree, and what is green, valid or stale
 #   test/vm/steps.sh --clean       delete the VMs, their snapshots and the green marks
+#   test/vm/steps.sh --play [FIXTURE]  yours to try in the browser: the fixture
+#                                  (models, deploy or team; models by default:
+#                                  installed, models set up, no units), built
+#                                  if stale, reset to its snapshot and booted,
+#                                  with *.<domain> pointing at it. Later runs
+#                                  leave it running, and refuse what would
+#                                  reset it until you stop playing
+#   test/vm/steps.sh --play off    stop playing: its VM stops, and runs may
+#                                  use it again
 #   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 2, fewer
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
@@ -83,19 +92,20 @@ cd "$ROOT"
 #                                                                                 +- 6.9 threads
 #                                                                                 +- 6.10 invites
 #                                                                                 +- 6.11 stories
+#                                                                                 +- 6.12 autonomy
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories)
+STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [team]=deploy
-  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team)
+  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [team]=5.4
-  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11)
+  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
 # unit's own deployed (the fixture deploy, with its checks), for a change
@@ -160,7 +170,7 @@ inputs() {
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     deploy)   echo "$shared" templates/app test/e2e/apps/quotes installer/push-repo.sh ;;
-    ui|people|guided|threads|invites|stories)
+    ui|people|guided|threads|invites|stories|autonomy)
               echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
@@ -309,6 +319,7 @@ step_team()      { scenario team; }
 step_roles()     { scenario roles; }
 step_invites()   { browser_scenario invites; }
 step_stories()   { browser_scenario stories; }
+step_autonomy()  { browser_scenario autonomy; }
 step_change()    { scenario change; }
 step_marketing() { scenario marketing; }
 step_routines()  { scenario routines; }
@@ -686,10 +697,12 @@ clone_from() {
 # free_gb: the memory the host has available, in whole GB.
 free_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
 
-# running_vms: how many VMs of ours run (or boot) now.
+# running_vms: how many VMs of ours run (or boot) now, but the one someone
+# plays on (its memory counts in free_gb all the same).
 running_vms() {
-  multipass list --format csv 2>/dev/null | awk -F, -v p="$BASE_VM" \
-    'NR > 1 && ($1 == p || index($1, p "-") == 1) && $2 !~ /^(Stopped|Deleted|Suspended)$/' | wc -l
+  local mine=; [ -z "$(playing)" ] || mine=$(vm_of "$(playing)")
+  multipass list --format csv 2>/dev/null | awk -F, -v p="$BASE_VM" -v mine="$mine" \
+    'NR > 1 && ($1 == p || index($1, p "-") == 1) && $1 != mine && $2 !~ /^(Stopped|Deleted|Suspended)$/' | wc -l
 }
 
 # start_vm NAME: boots the VM once fewer than JOBS of ours run and the host
@@ -719,6 +732,7 @@ stop_leftovers() {
   local v
   for v in $(multipass list --format csv 2>/dev/null | awk -F, -v p="$BASE_VM" \
       'NR > 1 && ($1 == p || index($1, p "-") == 1) && $2 !~ /^(Stopped|Deleted|Suspended)$/ { print $1 }'); do
+    [ -n "$(playing)" ] && [ "$v" = "$(vm_of "$(playing)")" ] && continue   # someone plays on it
     say "Stopping $v, left running by an earlier run"
     multipass stop "$v" >/dev/null 2>&1 || multipass stop --force "$v" >/dev/null 2>&1 || true
   done
@@ -950,24 +964,63 @@ list() {
   done
 }
 
+# ---------- playing: one fixture, yours in the browser ----------
+
+# playing: the fixture someone plays on now (bin/play), if any.
+playing() { cat "$ROOT/bin/play" 2>/dev/null || true; }
+
+# play FIXTURE: resets the fixture's VM to its snapshot, boots it, points
+# this computer's DNS at it and opens the browser; runs leave it alone
+# until `--play off`.
+play() {
+  VM=$(vm_of "$1")
+  say "Resetting $VM to ${NUMBER[$1]} $1, for you to play with"
+  multipass stop "$VM" >/dev/null 2>&1 || multipass stop --force "$VM" >/dev/null 2>&1 || true
+  multipass restore --destructive "$VM.$1" >/dev/null
+  start_vm "$VM"
+  readdress && settle || { say "$VM did not come up"; return 1; }
+  echo "$1" > "$ROOT/bin/play"
+  VM=$VM test/vm/dns.sh
+  # shellcheck disable=SC1090
+  local url=https://$(. "$ANSWERS" && echo "$DOMAIN")
+  say "$VM is yours: $url ('test/vm/steps.sh --play off' to give it back)"
+  if command -v xdg-open >/dev/null && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    xdg-open "$url" >/dev/null 2>&1 8>&- &
+  fi
+}
+
 # ---------- main ----------
 
 mkdir -p "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times"
-targets=() from= full=
+targets=() from= full= play_on=
 while [ $# -gt 0 ]; do
   case $1 in
     --list)   list; exit 0 ;;
     --clean)  for v in $(multipass list --format csv | awk -F, -v p="$VM" 'NR > 1 && ($1 == p || index($1, p "-") == 1) { print $1 }'); do
                 multipass delete --purge "$v"; echo "deleted $v"
               done
-              rm -rf "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times"; exit 0 ;;
+              rm -rf "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times" "$ROOT/bin/play"; exit 0 ;;
     --from)   from=${2:?--from needs a step}; shift 2 ;;
+    --play)   play_on=models; shift
+              case ${1:-} in models|deploy|team) play_on=$1; shift ;; off) play_on=off; shift ;; esac ;;
     --full)   full=1; shift ;;
     --quick)  full=; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
     *)        targets+=("$1"); shift ;;
   esac
 done
+if [ "$play_on" = off ]; then
+  if [ -n "$(playing)" ]; then
+    VM=$(vm_of "$(playing)"); multipass stop "$VM" >/dev/null 2>&1 || true
+    echo "stopped $VM; runs may use it again"
+  fi
+  rm -f "$ROOT/bin/play"; exit 0
+fi
+if [ -n "$play_on" ]; then
+  # A new fixture to play with replaces the old one.
+  rm -f "$ROOT/bin/play"
+  targets+=("$play_on")
+fi
 if [ ${#targets[@]} = 0 ]; then
   for s in "${STEPS[@]}"; do
     if [ -n "$full" ]; then is_fixture "$s" || targets+=("$s"); else [[ $QUICK == *" $s "* ]] && targets+=("$s"); fi
@@ -982,6 +1035,12 @@ for t in "${targets[@]}"; do
 done
 # One run at a time: it may then stop whatever VM of ours is still running.
 # Opened without emptying it: a run refused here keeps the running one's ID.
+# Someone plays on a fixture: what would reset its VM waits until they stop.
+if [ -n "$(playing)" ] && needed "$(playing)"; then
+  echo "$(vm_of "$(playing)") is in use for playing (fixture $(playing)), and this run would reset it." >&2
+  echo "Stop playing first: test/vm/steps.sh --play off" >&2
+  exit 1
+fi
 exec 8>>"$ROOT/bin/lock-run"
 flock -n 8 || { echo "another test/vm/steps.sh is running (bin/lock-run)" >&2; exit 1; }
 echo $$ > "$ROOT/bin/lock-run"   # its process ID, for test/vm/watch.py
@@ -1021,8 +1080,10 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 say "Green: ${targets[*]}"
-# The browser goes to the fixture with the apps, todo's.
-if [ "${OPEN:-1}" != 0 ] && needed deploy && VM=$(vm_of deploy) exists; then
+[ -z "$play_on" ] || { play "$play_on"; exit $?; }
+# The browser goes to the fixture with the apps, todo's, unless someone
+# plays on another one.
+if [ "${OPEN:-1}" != 0 ] && [ -z "$(playing)" ] && needed deploy && VM=$(vm_of deploy) exists; then
   multipass start "$(vm_of deploy)" >/dev/null 2>&1 || true
   VM=$(vm_of deploy) test/vm/dns.sh
   # shellcheck disable=SC1090

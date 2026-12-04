@@ -52,10 +52,12 @@ gitea_api "" -o /dev/null -X DELETE "$hp/quotes"
 echo "# alice has the operator set up a new app, from nothing"
 answer=$(ask_agent garrison alice "Set up a new app for us: make a unit photos for our photo apps, and in it the app gallery, a small web app that shows who is visiting: the image traefik/whoami:v1.11 on port 80, behind the sign-in. It comes from elsewhere, so it needs no repo of its own. Propose its stack. You have everything you need; do not ask back.")
 org_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/photos")" = 200 ]; }
-# stack_pr: the open pull request of photos/config by alice that adds stacks/gallery.yaml.
+# stack_pr: the pull request of photos/config by alice that adds
+# stacks/gallery.yaml, open, or merged already: photos is new, so its human
+# in the loop is off and the operator may merge it itself.
 stack_pr() {
   local n
-  for n in $(gitea_api "" "$api/repos/photos/config/pulls?state=open&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="alice"]' 2>/dev/null); do
+  for n in $(gitea_api "" "$api/repos/photos/config/pulls?state=all&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="alice" and (p["state"]=="open" or p.get("merged"))]' 2>/dev/null); do
     gitea_api "" "$api/repos/photos/config/pulls/$n/files" | grep -q '"filename":"stacks/gallery.yaml"' && { echo "$n"; return 0; }
   done
   return 1
@@ -72,6 +74,12 @@ check "it proposes stacks/gallery.yaml in photos' config, as alice" test -n "$gp
 check "no repo for it, and nothing in garrison" bash -c '[ "$0" = 404 ] && [ "$1" = 404 ]' "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/photos/gallery")" "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/gallery")"
 gitea_api "" "$api/repos/photos/config/raw/stacks/gallery.yaml?ref=$(gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)" > "$tmp/gallery.yaml"
 check "one the deployer takes"             garrison validate --in photos "$tmp/gallery.yaml"
+gpr_merged() { gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | grep -q '"merged":true'; }
+if gpr_merged; then
+  echo "info  the operator merged it itself: photos is new, its human in the loop off"
+  merged_by_agents() { gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["merged_by"]["login"] != "alice" else 1)'; }
+  check "merged by the agents, not by alice" merged_by_agents
+else
 check "a root admin who did not write it approves" test "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$api/repos/photos/config/pulls/${gpr:-0}/reviews")" = 200
 photos_approved() {
   gitea_api "" "$api/repos/photos/config/commits/$(gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
@@ -80,6 +88,7 @@ sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "succes
 }
 check "the approval check passes"          until_true 120 photos_approved
 check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$api/repos/photos/config/pulls/${gpr:-0}/merge")" = 200
+fi
 gallery_deployed() { garrison applied | grep -q "^app photos/gallery@main gallery.photos "; }
 check "the deployer deploys it"            until_true 300 gallery_deployed
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
