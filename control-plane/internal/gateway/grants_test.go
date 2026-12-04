@@ -451,4 +451,22 @@ func TestAgentsDecide(t *testing.T) {
 	if err != nil || !strings.Contains(out, "the human in the loop is off in homepage") || strings.Join(f.merged, ",") != "1 by " {
 		t.Fatalf("agents decide: %q %v, merged %v", out, err, f.merged)
 	}
+	// What the herald writes for the public goes on a branch of its own,
+	// which no agent merges, even here.
+	herald := &agents.Agent{Unit: "homepage", Name: "herald", Public: true, Tools: []string{"propose_patch"}}
+	if _, err := tools.Call(ctx, bob, herald, "propose_patch", raw); err != nil {
+		t.Fatal(err)
+	}
+	if ref := f.prs[2]["head"].(map[string]any)["ref"].(string); !strings.HasPrefix(ref, "public/herald/bob-") {
+		t.Fatalf("the herald's branch: %s", ref)
+	}
+	news, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": 2})
+	if _, err := tools.Call(ctx, bob, helper, "merge_change", news); err == nil || !strings.Contains(err.Error(), "speaks for homepage in public") || len(f.merged) != 1 {
+		t.Errorf("an agent merged the herald's post: %v, merged %v", err, f.merged)
+	}
+	// Nor does it add to a change an agent may merge.
+	onto, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "main", "branch": f.prs[1]["head"].(map[string]any)["ref"]})
+	if _, err := tools.Call(ctx, bob, herald, "propose_patch", onto); err == nil {
+		t.Error("the herald added to an agent's change")
+	}
 }

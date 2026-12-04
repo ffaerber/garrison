@@ -90,3 +90,28 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 **To watch:** terminating TLS means the proxy sees the content of those requests: only for hosts named with paths or methods, logged as now, never for the rest.
 
+
+## Devices: other hardware, sensors and switches
+
+**Problem:** Garrison runs on Ubuntu machines only. A Raspberry Pi, an ESP32 with a sensor, or the smart devices already in a home or office (air conditioning, smart plugs) are outside it, and agents cannot read a sensor or switch anything.
+
+**Idea:** small Linux boards join as machines (arm64 images, hardware as node labels, devices for pods without privilege); microcontrollers and smart devices become devices that Garrison discovers by listening, and that a person decides about in `devices.yaml`: **owned** (Garrison installs its firmware with ESPHome, once over USB, then over Wi-Fi, from a repo), **allied** (used through the interface it has, firmware untouched), or **ignored**. Agents then read sensors and, where people allow it, switch things. The whole design: [devices.md](devices.md).
+
+## A bookkeeper: costs, books, taxes and payments
+
+**Problem:** nobody in the crew keeps track of money: what Garrison itself costs (the models' tokens, power, hardware), what the units spend and earn, receipts, taxes, and payments. People do it by hand, outside Garrison.
+
+**Idea:** an eighth default agent, the **bookkeeper**: meticulous, conservative and calm; every number has a source and every entry a receipt; wary of urgency, as "pay today" is what fraud looks like. It works only for a unit's admins (`visible: members`), and its books are in a private repo. Built in phases, by risk:
+
+1. **What Garrison costs (read only).** Tokens per turn are already in the agents' traces: a price per model in `llm/models.yaml` gives the models' cost per unit, agent and month. Power from the machines' own sensors in Prometheus (or a smart plug, [devices.md](devices.md)), times the tariff, split by the units' CPU use. Hardware: its price over its useful life. A monthly cost report per unit, as a routine, like the morning brief.
+2. **The books in Git.** Plain-text bookkeeping (Beancount or hledger) in a unit's private repo `books`, with receipts as files beside the ledger. The bookkeeper proposes entries as pull requests, a person merges them: every booking has an author, a review and a history that cannot be changed unnoticed (what rules such as Germany's GoBD ask for).
+3. **Reading the outside world (read only).**
+   - **Mail:** invoices and receipts become proposed entries. Everything in a mail is untrusted data: it only extracts and flags what is unusual (a changed bank account is the most common invoice fraud), and nothing in a mail ever makes it act.
+   - **Bank accounts:** read only, through the banks' official open-banking interfaces (PSD2 in the EU); it reconciles every transaction with a booking, and every invoice with a payment.
+   - **Bitcoin and Ethereum:** watch only, by addresses or public keys; no private key.
+4. **Taxes.** It prepares VAT summaries, an overview of expenses and exports for an accountant (DATEV in Germany); it files nothing. Rules differ by country and change, and a person or an accountant signs.
+5. **Payments.** It prepares them; a person carries them out outside Garrison: a bank transfer approved with the bank's own strong authentication (its app or TAN), a crypto transaction signed on a hardware wallet. It never holds a private key or a bank password, so neither a compromised agent, a forged mail nor a model's mistake moves money. Small recurring payments to fixed recipients ("the server's rent, at most €50 a month") could later become a reviewed grant, once the rest has proven itself.
+
+**One rule for the crew:** what always waits for a person becomes one category instead of a list of cases: anything with an irreversible effect outside Garrison. Speaking in public (the herald), acting in the physical world (devices), moving money (the bookkeeper). Every later agent falls under it by itself.
+
+**Start with** phase 1: it needs nothing from outside, and answers "what does each unit cost us?".

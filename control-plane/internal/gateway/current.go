@@ -72,7 +72,7 @@ func (m *Members) keepCurrent(ctx context.Context, ns string) error {
 				}
 				continue
 			}
-			if !strings.HasPrefix(pr.Head.Ref, ChangeBranch) && !strings.HasPrefix(pr.Head.Ref, "agent/") {
+			if !strings.HasPrefix(pr.Head.Ref, ChangeBranch) && !strings.HasPrefix(pr.Head.Ref, "agent/") && !strings.HasPrefix(pr.Head.Ref, PublicBranch) {
 				continue
 			}
 			if pr.MergeBase == "" || pr.Base.SHA == "" || pr.MergeBase == pr.Base.SHA {

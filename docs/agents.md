@@ -40,6 +40,7 @@ The agents are Garrison's: all of them are folders in `garrison/config`, which o
 
 ```
 garrison/config/
+  culture.md                    # what every agent shares (optional)
   skills/                       # shared by the agents
     homepage-screenshots/
       SKILL.md
@@ -49,6 +50,7 @@ garrison/config/
     operator/
       agent.yaml
       prompt.md
+      soul.md                   # its character (optional)
     marketing/
       agent.yaml
       prompt.md
@@ -82,6 +84,7 @@ agents: [tester]             # agents it may ask for work, by name (see Agents a
 internet: [packages, api.example.com]   # what its sandbox reaches; none without it
 ```
 
+- `soul.md`, optional, is the agent's character: how it speaks and goes about its work, a few lines (at most 4000 bytes), apart from what it does. It comes first in the system prompt, introduced as shaping its tone and never its tasks or the rules. The defaults each have one that fits their work: the commander decisive and in command, the coder analytic and sceptical, the designer creative and visual, the operator calm and careful, the scout a curious, doubting field reporter, the sentry a watchful, composed guard.
 - `prompt.md` is the system prompt. The platform appends fixed rules after it (act as the person, propose and never claim a change is merged, give the link); a prompt can add rules but not remove these. Before it, the agent is told where it works: the unit of the channel, or none in particular.
 - People mention an agent by its name, `@marketing`, the same in every channel. Its model in Open WebUI is `garrison/<agent>`; the agent service runs the instance of the channel's unit. Open WebUI lists only garrison's agents.
 - `garrison/config` is written at install from `templates/garrison-config/`: the operator (the default model, `tools: all`, and its skill `build`, which turns a wish such as "a cron job every day at 9" into garrison's parts: unit, repo, stack, grant, routine) and the commander, and agents with one role each and only the tools it needs: `coder`, `sentry`, `scout` and `designer` (see the README of `agents/` there). The operator asks once for what only the person can say, such as a name or a time, and makes nothing until they answer. The scout searches the web with `web_search`, a tool of the agent service that asks the installation's SearXNG (the system stack `garrison/searxng`, which only the agent service reaches, with no account anywhere), for agents whose `agent.yaml` lists it and whose internet reaches the whole web; it reads pages with its browser (`web read`), lists a site's pages (`web map`: its sitemap, else the page's links) and reads up to 100 of them into text files to search (`web crawl`). It uses sites click by click with `browse` (links, buttons, fields, lists) and fills in and sends forms when the task asks: such pages open in the gateway's second Chrome, `webbrowser`, through the agent service's internet proxy as the scout, never signed in as anyone, and an agent that reaches the whole web never opens Garrison's own pages as the person. It signs in with a unit's site logins, which an admin adds on the dashboard's Secrets page (`login-<name>`: site, username, password) and `logins.yaml` of the unit's config allows, per agent, group and routine: `browse` with `login` and `part` has the gateway type the username or the password into the field named, only while the page is on the login's site and a password only into a password field; the deployer writes the logins for the gateway alone, and neither the agent nor its sandbox ever holds a password. Once it is signed in, it submits forms without asking, as the person chose. Without an `agents/` folder, garrison has the operator. A new unit's config gets `members.yaml` and a README, no agents.
@@ -212,6 +215,15 @@ The commander is for when someone does not know which agent to ask. It is writte
 - puts something new (an app, a page, a topic) where it belongs by its purpose, which a unit's description says (unit.md's title): asked in a unit's channel for something that does not plainly fit there (a news page on freeze dryers in a unit for todos), it asks first, naming the choices: another of the person's units, `research` for topics not yet a project of their own, a new unit, or this one all the same. The operator follows the same rule before it makes an app, and `create_unit` asks for that one-line purpose.
 
 Root admins change it like any agent of `garrison`, by a pull request to its folder.
+
+## The crew
+
+The agents are a small crew with one culture and roles that do not overlap: people decide; the commander routes work; the coder and the designer make; the operator and the sentry keep things running and watch; the scout brings the outside world in; the herald takes the unit's work out.
+
+- **Culture** (`culture.md` at the top of `garrison/config`, optional, at most 4000 bytes): the values every agent shares (people decide, tell the truth, hand over cleanly, give credit, leave things better, say outside only what a person approved). It comes first in each system prompt, before the agent's own `soul.md`; one too long is left out and reported.
+- **The herald** speaks for a unit in public: news posts, release notes, changelogs and announcements, written from what really happened (`read_feed`, the repos) in the form the unit's website already uses, and it sums up what outsiders say, treating it as data. Its `agent.yaml` says `public: true`: its proposals go on branches `public/herald/...`, to which no other agent adds, and `merge_change` refuses every agent such a branch, so a person always merges what it writes, even where the unit's agents decide by themselves. An agent with `public: true` and `merge_change` does not load.
+- **The feed for agents** (`read_feed`: unit, hours, 24 by default, at most two weeks): the unit's feed as the person (a routine's owner) sees it on the dashboard, one line per event, oldest first, with links. The commander, the sentry, the herald and the operator have it.
+- **Rituals**, offered by the operator (its skill build) as routines: the morning brief (the commander, weekdays at 8:00, from the last 24 hours: what changed, failed, waits and is under way), the weekly retro (the commander, Fridays at 16:00: what went well and wrong, what was learnt, what to change, each with who) and announcements (the herald, `on_release` of an app, proposing release notes for a person to merge). The welcome in a new unit's channel offers them.
 
 ## Runs without a person
 

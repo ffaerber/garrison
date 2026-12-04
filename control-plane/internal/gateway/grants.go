@@ -187,14 +187,20 @@ func (t *Tools) proposer(ctx context.Context, p Person, agent *agents.Agent, org
 
 // newBranch is the branch of a new proposal: change/<person>-<ms> when made
 // as the person, agent/<agent>/<person>-<ms> when made by the agent's
-// account.
+// account, public/<agent>/<person>-<ms> for a public agent's either way.
 func newBranch(p Person, agent *agents.Agent, viaAgent bool) string {
 	ms := time.Now().UnixNano() / 1e6
+	if agent != nil && agent.Public {
+		return fmt.Sprintf("%s%s-%d", publicBranch(agent), p.asker(), ms)
+	}
 	if viaAgent {
 		return fmt.Sprintf("%s%s-%d", agent.Branch(), p.asker(), ms)
 	}
 	return fmt.Sprintf("%s%s-%d", ChangeBranch, p.Name, ms)
 }
+
+// publicBranch is the prefix of a public agent's branches.
+func publicBranch(a *agents.Agent) string { return PublicBranch + a.Name + "/" }
 
 // askedBy is the line the gateway writes into an agent's pull requests,
 // and into a comment for each later addition, naming whom it was for.
@@ -272,6 +278,8 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	switch {
 	case pr.Merged:
 		return fmt.Sprintf("%s/%s#%d is merged already.", org, repo, number), nil
+	case strings.HasPrefix(pr.Head.Ref, PublicBranch):
+		return "", refused{fmt.Sprintf("%s/%s#%d speaks for %s in public: a person always merges it, even with the human in the loop off. Leave it open and give its link", org, repo, number, org)}
 	case pr.State != "open":
 		return "", refused{fmt.Sprintf("%s/%s#%d is closed", org, repo, number)}
 	case pr.Head.Repo.FullName != org+"/"+repo:
@@ -469,8 +477,13 @@ func (t *Tools) proposePatch(ctx context.Context, p Person, agent *agents.Agent,
 		Fresh: newBranch(p, agent, viaAgent), Prefixes: []string{ChangeBranch},
 		Patch: a.Patch, Title: a.Title, Description: a.Description,
 	}
-	if agent != nil {
+	if agent != nil && agent.Public {
+		// Only to its own public changes, never to one an agent may merge.
+		pp.Prefixes = []string{publicBranch(agent)}
+	} else if agent != nil {
 		pp.Prefixes = append(pp.Prefixes, agent.Branch())
+	}
+	if agent != nil {
 		role := "member"
 		if viaAgent {
 			if role, err = t.role(ctx, p, a.Unit); err != nil {

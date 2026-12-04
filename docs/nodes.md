@@ -44,7 +44,7 @@ The environment's volumes stay on that machine. Its datasets are at `garrison/ns
 
 **GPUs, built, not yet tried on real hardware** (the test VMs have none). A service asks for one with `devices: [gpu]`, which becomes a limit of `nvidia.com/gpu: 1` and NVIDIA's runtime (`runtimeClassName: nvidia`). Where the installer (`install.sh`, `--join`) finds an NVIDIA GPU (PCI vendor 10de, a display controller) whose driver answers (`nvidia-smi -L`), it installs NVIDIA's container toolkit, whose runtime k3s adds to containerd as `nvidia`, and labels the node `garrison.io/gpu=nvidia`; there NVIDIA's device plugin (`garrison/platform`) offers each GPU to Kubernetes, which runs such a pod only on a machine with a free one. A GPU without its driver is named and left alone: install it (`ubuntu-drivers install --gpgpu`), reboot, and run the installer again. Everything else runs on any machine, or on its data's.
 
-The rest is a design:
+The rest is a design (and beyond machines, sensors and other devices: [devices.md](devices.md), an idea):
 
 **Machines say what they have.** At install and join, and again at every boot, each machine's hardware becomes labels on its node: `garrison.io/gpu: nvidia`, `garrison.io/gpu-memory: 24Gi`, `garrison.io/arch: arm64`, `garrison.io/disk: nvme`, and one per known USB device (`garrison.io/usb-zigbee`, `garrison.io/usb-coral`). The labels are written by the platform, never by a stack, so an app cannot claim hardware it lacks.
 

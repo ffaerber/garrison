@@ -79,7 +79,7 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 	// The gateway's tools, and the agent service's generate_media, generate_speech and web_search; the
 	// gateway's own test checks these are all.
 	all := []string{"list_units", "read_unit", "list_stacks", "stack_status", "service_logs", "service_usage", "list_snapshots", "take_snapshot",
-		"query_metrics", "list_members", "list_models", "list_repos", "list_files", "read_file", "list_changes",
+		"query_metrics", "list_members", "list_models", "list_repos", "list_files", "read_file", "list_changes", "read_feed",
 		"propose_change", "propose_patch", "create_unit", "create_repo", "create_branch", "merge_change", "browse", "screenshot", "generate_media", "generate_speech", "web_search", "propose_skill", "suggest"}
 	got, problems, err := Load(context.Background(), files, files, PlatformUnit, all)
 	if err != nil {
@@ -90,7 +90,7 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		names = append(names, a.Name)
 	}
 	slices.Sort(names)
-	if want := []string{"coder", "commander", "designer", "operator", "scout", "sentry"}; len(problems) > 0 || !slices.Equal(names, want) {
+	if want := []string{"coder", "commander", "designer", "herald", "operator", "scout", "sentry"}; len(problems) > 0 || !slices.Equal(names, want) {
 		t.Fatalf("got %v, want %v; %v", names, want, problems)
 	}
 	// Each has a role of its own, and only the tools it needs: only the
@@ -114,6 +114,21 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		}
 		if a.Name == "scout" && !slices.Contains(a.Tools, "web_search") {
 			t.Errorf("the scout has no web_search")
+		}
+		// Only the herald speaks in public, and a person merges what it
+		// writes; it starts from what happened, as do the commander's
+		// briefs and the sentry.
+		if (a.Name == "herald") != a.Public {
+			t.Errorf("%s: public %v", a.Name, a.Public)
+		}
+		if a.Name == "herald" && (slices.Contains(a.Tools, "merge_change") || !slices.Contains(a.Tools, "read_feed")) {
+			t.Errorf("herald's tools: %v", a.Tools)
+		}
+		if (a.Name == "commander" || a.Name == "sentry") && !slices.Contains(a.Tools, "read_feed") {
+			t.Errorf("%s cannot read the feed", a.Name)
+		}
+		if a.Culture == "" || a.Soul == "" {
+			t.Errorf("%s has no culture or no character", a.Name)
 		}
 	}
 	// The leads of the chains propose skills for the agents they ask;
@@ -167,8 +182,9 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 	}
 	c := got[i]
 	// It acts only through other agents; its tools only read: which units
-	// the person is in, what each is (unit.md), and the models.
-	if !c.AsksAny() || !slices.Equal(c.Tools, []string{"list_units", "read_unit", "list_models", "suggest"}) || c.Prompt != CommanderPrompt || c.Description == "" {
+	// the person is in, what each is (unit.md), what happened there (its
+	// feed, for briefs and retros), and the models.
+	if !c.AsksAny() || !slices.Equal(c.Tools, []string{"list_units", "read_unit", "list_models", "read_feed", "suggest"}) || c.Prompt != CommanderPrompt || c.Description == "" {
 		t.Errorf("commander = %+v", c)
 	}
 	if !c.MayAsk("todo/developer") || !c.MayAsk("operator") || c.MayAsk("garrison/commander") || c.MayAsk("lab/commander") {

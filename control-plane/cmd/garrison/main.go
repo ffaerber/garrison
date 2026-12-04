@@ -527,6 +527,7 @@ func gatewayCmd(args []string) error {
 	tools.Deployer, tools.ServiceKey = *deployerURL, serviceKey
 	if store != nil {
 		tools.Shots = store // screenshots shown in a chat
+		tools.Feed = store  // read_feed
 	}
 	tools.LoginsDir = *loginsDir
 	if *browser != "" {

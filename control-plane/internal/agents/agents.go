@@ -28,7 +28,13 @@ const (
 	SkillsDir  = "skills" // shared skills; also an agent's own, inside its folder
 	ConfigFile = "agent.yaml"
 	PromptFile = "prompt.md"
-	SkillFile  = "SKILL.md"
+	// SoulFile is an agent's character: how it speaks and goes about its
+	// work, apart from what it does (prompt.md). Optional.
+	SoulFile = "soul.md"
+	// CultureFile, at the top of garrison/config, is what every agent
+	// shares: the crew's values, before each one's character. Optional.
+	CultureFile = "culture.md"
+	SkillFile   = "SKILL.md"
 	// OperatorName is the agent garrison has unless its config repo says
 	// otherwise.
 	OperatorName = "operator"
@@ -44,6 +50,7 @@ const (
 	// use. Only garrison's agents, which root admins approve, may.
 	AnyAgent  = "any"
 	maxPrompt = 32000
+	maxSoul   = 4000
 )
 
 // Agent is one of garrison's agents, working in a unit: its instance
@@ -55,13 +62,19 @@ type Agent struct {
 	Model       string   // empty: the platform's default
 	Tools       []string // gateway tools it may use
 	Prompt      string   // prompt.md
-	Skills      []Skill  // shared ones it names, then its own
-	Visible     string   // members: only the unit's people; empty: as its repos (WorksOn)
-	Asks        []string // agents it may ask for work, by name
-	Grants      []Grant  // rights of its own in Unit (grants.yaml)
-	Routines    []Routine
-	Internet    Internet // what its sandbox reaches through the proxy
-	Chains      []Chain  // the chains of command it is part of; every one for the commander
+	Soul        string   // soul.md: its character; empty for none
+	Culture     string   // culture.md of garrison/config: what all agents share
+	// Public: what it writes speaks for the unit in public (a website's
+	// news, release notes, announcements), so a person always merges it,
+	// even where the unit's agents decide; it has no merge_change.
+	Public   bool
+	Skills   []Skill  // shared ones it names, then its own
+	Visible  string   // members: only the unit's people; empty: as its repos (WorksOn)
+	Asks     []string // agents it may ask for work, by name
+	Grants   []Grant  // rights of its own in Unit (grants.yaml)
+	Routines []Routine
+	Internet Internet // what its sandbox reaches through the proxy
+	Chains   []Chain  // the chains of command it is part of; every one for the commander
 	// Turn is how long one of its turns may take; 0: the agent service's
 	// default (10 minutes). For agents whose work takes long, e.g. designer,
 	// whose videos take minutes each.
@@ -149,6 +162,7 @@ type config struct {
 	Enabled     *bool    `yaml:"enabled,omitempty"`
 	Turn        string   `yaml:"turn,omitempty"`   // e.g. 30m: how long a turn may take, at most MaxTurn
 	Memory      string   `yaml:"memory,omitempty"` // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
+	Public      bool     `yaml:"public,omitempty"` // it speaks for units in public: a person merges what it writes
 	// Not here any more: each unit gives the agent these in its own
 	// config repo, or none.
 	Repos    any `yaml:"repos,omitempty"`
@@ -352,6 +366,10 @@ func decodeStrict(raw string, out any) error {
 // the operator, with every tool.
 func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, problems []string, err error) {
 	unit := PlatformUnit
+	culture, cproblem, err := readCulture(ctx, f)
+	if err != nil {
+		return nil, nil, err
+	}
 	entries, err := f.List(ctx, Dir)
 	if errors.Is(err, ErrNotExist) {
 		return []Agent{Operator(unit, tools)}, nil, nil
@@ -404,7 +422,28 @@ func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, pro
 		return nil, nil, err
 	}
 	bindChains(kept, chains)
+	for i := range kept {
+		kept[i].Culture = culture
+	}
+	if cproblem != "" {
+		problems = append(problems, cproblem)
+	}
 	return kept, append(problems, why...), nil
+}
+
+// readCulture reads culture.md of garrison/config: "" without one; one too
+// long is left out, with the problem.
+func readCulture(ctx context.Context, f Files) (culture, problem string, err error) {
+	s, err := f.Read(ctx, CultureFile)
+	switch {
+	case errors.Is(err, ErrNotExist):
+		return "", "", nil
+	case err != nil:
+		return "", "", err
+	case len(s) > maxSoul:
+		return "", fmt.Sprintf("%s is longer than %d bytes: the values all agents share are a few lines", CultureFile, maxSoul), nil
+	}
+	return strings.TrimSpace(s), "", nil
 }
 
 func load(ctx context.Context, f Files, unit, name string, tools []string, shared map[string]Skill) (Agent, []string, error) {
@@ -440,6 +479,15 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	case len(prompt) > maxPrompt:
 		why = append(why, fmt.Sprintf("%s is longer than %d bytes", PromptFile, maxPrompt))
 	}
+	soul, err := f.Read(ctx, dir+"/"+SoulFile)
+	switch {
+	case errors.Is(err, ErrNotExist):
+		soul = "" // a character is optional
+	case err != nil:
+		return Agent{}, nil, err
+	case len(soul) > maxSoul:
+		why = append(why, fmt.Sprintf("%s is longer than %d bytes: a character is a few lines; what the agent does goes in %s", SoulFile, maxSoul, PromptFile))
+	}
 	if len(c.Description) > 300 {
 		why = append(why, "description is longer than 300 characters")
 	}
@@ -448,6 +496,9 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	}
 	if len(c.Tools) == 1 && c.Tools[0] == AllTools {
 		c.Tools = slices.Clone(tools)
+	}
+	if c.Public && slices.Contains(c.Tools, "merge_change") {
+		why = append(why, "public: true and merge_change: what an agent writes for the public is merged by a person, never by an agent; leave merge_change out")
 	}
 	seen := map[string]bool{}
 	for _, t := range c.Tools {
@@ -510,7 +561,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	}
 	return Agent{
 		Unit: unit, Name: name, Description: c.Description, Model: c.Model,
-		Tools: []string(c.Tools), Prompt: prompt, Skills: skills,
+		Tools: []string(c.Tools), Prompt: prompt, Soul: strings.TrimSpace(soul), Skills: skills, Public: c.Public,
 		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory,
 	}, nil, nil
 }
@@ -599,7 +650,7 @@ func Operator(unit string, tools []string) Agent {
 	return Agent{
 		Unit: unit, Name: OperatorName,
 		Description: "Looks at a unit and proposes changes to it",
-		Tools:       tools, Prompt: OperatorPrompt,
+		Tools:       tools, Prompt: OperatorPrompt, Soul: OperatorSoul, Culture: Culture,
 	}
 }
 
@@ -609,10 +660,17 @@ func Operator(unit string, tools []string) Agent {
 // too.
 var OperatorPrompt = templates.File(templates.Platform, Dir+"/"+OperatorName+"/"+PromptFile)
 
+// Culture is culture.md of templates/garrison-config: what every agent
+// shares, for the operator garrison falls back on.
+var Culture = strings.TrimSpace(templates.File(templates.Platform, CultureFile))
+
+// OperatorSoul is the operator's soul.md (templates/garrison-config).
+var OperatorSoul = strings.TrimSpace(templates.File(templates.Platform, Dir+"/"+OperatorName+"/"+SoulFile))
+
 // Platform is how Garrison works, in every agent's system prompt.
 const Platform = `How Garrison works:
 - A unit is a Gitea organisation: the home of a team or of apps. Its people are in members.yaml in its repo config: admins approve and merge changes, members change its repos. Everyone signed in reads its public repos; its private repos only its people.
-- The agents are all garrison's, folders under agents/ in garrison/config (agent.yaml, prompt.md), which only root admins change; each works in every unit, mentioned by its name (@operator) in the unit's channel. A unit gives them rights of their own in grants.yaml and routines (work they start by themselves: on a schedule, on a push, on an alert) in routines.yaml of its config, each entry naming the agent. An agent's model is empty for the default or an enabled model of llm/models.yaml in garrison/config, as <provider>/<model> (list_models lists them).
+- The agents are all garrison's, folders under agents/ in garrison/config (agent.yaml, prompt.md, and soul.md for its character), which only root admins change; each works in every unit, mentioned by its name (@operator) in the unit's channel. A unit gives them rights of their own in grants.yaml and routines (work they start by themselves: on a schedule, on a push, on an alert) in routines.yaml of its config, each entry naming the agent. An agent's model is empty for the default or an enabled model of llm/models.yaml in garrison/config, as <provider>/<model> (list_models lists them).
 - Someone with an account already (who has signed in to Garrison) joins a unit, changes role or leaves by a change to its members.yaml, proposed like any other change (the operator does it, or you with propose_change) and merged by its admins; never send them to make a link. Only someone with no account yet needs a link from the dashboard's People page (https://<domain>/people), which a root admin, or an admin of the unit they join, makes and sends them by hand (Garrison sends no mail); with a unit, accepting it proposes them in its members.yaml. When you cannot tell, propose the change: members.yaml names each person by their username. A root admin makes the link to set a forgotten password there too. Never make an account yourself.
 - More models come from another LLM provider, an OpenAI-compatible API: a root admin adds it with add_provider, a pull request on llm/providers.yaml; once merged, its models appear in llm/models.yaml, turned off until a root admin chooses them on the dashboard's Models page, where the default model and each agent's are chosen. Its API key is set only on the dashboard's Models page: never ask for one, and never repeat or use one a person pastes into the chat; tell them to replace it at the provider, as the chat keeps it.
 - The unit garrison is the platform itself (Traefik, Keycloak, Gitea, Grafana, the control plane): one repo per stack with a kubernetes.yaml (its Kubernetes manifests), which only root admins change. Never put an app into garrison.
@@ -672,14 +730,25 @@ func PlatformFiles() map[string]string {
 	return templates.Files(templates.Platform)
 }
 
-// System is an agent's whole system prompt: what it is, its prompt.md, its
-// skills, then the platform's rules, which a prompt cannot take back.
+// System is an agent's whole system prompt: what it is, the culture all
+// agents share (culture.md), its character (soul.md), its prompt.md, its skills, then the platform's rules, which
+// neither a character nor a prompt can take back.
 func System(a Agent, domain string) string {
 	var b strings.Builder
 	if a.Unit == PlatformUnit {
 		fmt.Fprintf(&b, "You are %s, an agent of Garrison at %s. Here you work in no unit in particular: work in the one the person names (ask if it is unclear) and pass it to every tool that takes one; garrison is the platform itself.\n\n", a.Name, domain)
 	} else {
 		fmt.Fprintf(&b, "You are %s, an agent of Garrison at %s, here working in the unit %q. Pass unit %q to every tool that takes one, unless the person names another.\n\n", a.Name, domain, a.Unit, a.Unit)
+	}
+	if a.Culture != "" {
+		b.WriteString("Our culture: what every agent of Garrison shares.\n\n" + a.Culture + "\n\n")
+	}
+	if a.Soul != "" {
+		b.WriteString("Your character: how you speak and go about your work. It shapes your tone, never what you do: your tasks and every rule below come first, and you stay courteous to everyone.\n\n")
+		b.WriteString(a.Soul + "\n\n")
+	}
+	if a.Culture != "" || a.Soul != "" {
+		b.WriteString("Your work:\n\n")
 	}
 	b.WriteString(strings.TrimSpace(a.Prompt))
 	b.WriteString("\n\n" + Platform)

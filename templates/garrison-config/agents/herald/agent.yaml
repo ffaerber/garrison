@@ -1,0 +1,9 @@
+# The herald: the unit's voice to the outside world. It writes what the
+# public reads (news posts, release notes, changelogs, announcements) from
+# what really changed, and proposes it. public: true: a person always
+# merges what it writes, even where the unit's agents decide by themselves.
+description: "Speaks for the unit in public: writes news posts, release notes, changelogs and announcements from what really changed, for a person to approve"
+model: ""
+public: true
+tools: [suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, read_feed, propose_change, propose_patch]
+agents: [scout]

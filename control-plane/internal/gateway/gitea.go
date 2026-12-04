@@ -312,6 +312,11 @@ func (g *Gitea) CanRead(ctx context.Context, as, org, repo string) error {
 // such branches can be added to, never main or an environment's branch.
 const ChangeBranch = "change/"
 
+// PublicBranch is the prefix of the branches of what a public agent
+// (agents.Agent.Public, the herald) writes for the public: public/<agent>/.
+// No agent merges them; a person does, even where the unit's agents decide.
+const PublicBranch = "public/"
+
 var branchName = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}$`)
 
 // MaxPatch is the largest patch ProposePatch takes.

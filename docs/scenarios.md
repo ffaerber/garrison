@@ -26,6 +26,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `transfer` | An app moving to another unit (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the dashboard's window (stories S9, S4), in the browser |
+| `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
 
 ## Coverage: which scenario tests which feature
 
@@ -54,6 +55,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person, the switch on its page, changes approved and merged in the dashboard's window (S9, S4) | `autonomy` | full |
+| The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 

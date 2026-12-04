@@ -291,6 +291,8 @@ func (f *Followups) welcomeText(ns string) string {
 	return fmt.Sprintf("Welcome to %[1]s, your new unit. This is its channel: only its people read it, and here the agents work in %[1]s. Ask me in words, for example:\n\n"+
 		"- `@operator make the repo app in %[1]s from the template todo, and put it online as todo`\n"+
 		"- `@operator every Monday at 8, check that todo answers and tell us here`\n"+
-		"- `@operator add bob to %[1]s as a member`\n\n"+
+		"- `@operator add bob to %[1]s as a member`\n"+
+		"- `@operator give us a morning brief every weekday, and a retro on Fridays`\n"+
+		"- `@herald write the news post for our first release`\n\n"+
 		"The human in the loop is off, as in every new unit: the agents build, merge and deploy what you ask for by themselves, and say here what they changed, so you see quickly whether it works. When %[1]s's apps have users or matter, turn it on on the dashboard (%[1]s's page under Units): from then on, every change waits for you %[2]s, and you merge it with a click.", ns, where)
 }

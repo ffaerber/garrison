@@ -175,7 +175,17 @@ class Person:
         self.name, self.password = name, password
         self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1400, "height": 900})
         self.ctx.set_default_timeout(30_000)
+        # Open WebUI keeps whether its sidebar is open in localStorage, and
+        # has two buttons named "Open Sidebar": one in the narrow rail, which
+        # opens it, and one in the open sidebar, which closes it. Each page
+        # starts with it open, and nothing clicks either button.
+        self.ctx.add_init_script("try { localStorage.setItem('sidebar', 'true') } catch (e) {}")
         self.page: Page = self.ctx.new_page()
+        # Open WebUI's release notes ("What's New") open once per person,
+        # some seconds after a page loads, over whatever was to be clicked:
+        # Playwright closes them whenever they are in the way.
+        self.page.add_locator_handler(self.page.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes"),
+                                      self._close_release_notes, no_wait_after=True)
         Person.all.append(self)
 
     def snap(self, what: str):
@@ -358,21 +368,33 @@ class Person:
 
     # ---------- Open WebUI ----------
 
+    def _close_release_notes(self, dialog=None):
+        """Closes Open WebUI's release notes: its Okay button (whatever its
+        apostrophe), else Escape; then waits for the dialog to be gone."""
+        p = self.page
+        dialog = dialog or p.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes")
+        try:
+            ok = dialog.get_by_role("button", name=re.compile(r"^\s*Okay", re.I))
+            if ok.count():
+                ok.first.click(timeout=5_000, force=True)
+            else:
+                p.keyboard.press("Escape")
+            dialog.first.wait_for(state="hidden", timeout=5_000)
+        except Exception:  # noqa: BLE001 - Escape as the last word
+            p.keyboard.press("Escape")
+
     def dismiss(self):
         """Closes Open WebUI's release notes, shown at a first sign-in."""
         p = self.page
         p.wait_for_timeout(1500)
-        ok = p.get_by_text("Okay, Let's Go!")
-        if ok.count():
-            ok.click()
+        if p.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes").count():
+            self._close_release_notes()
 
     def channel(self, name: str):
         """Opens a channel from the sidebar."""
         p = self.page
         p.goto(f"{CHAT}/")
         self.dismiss()
-        if p.locator("button[aria-label='Open Sidebar']").first.is_visible():
-            p.locator("button[aria-label='Open Sidebar']").first.click()
         # By its address: the link's text gains an unread count.
         cid = next(c["id"] for c in self.owui("/api/v1/channels/") if c["name"] == name)
         link = p.locator(f"a[href$='/channels/{cid}']")
@@ -389,8 +411,8 @@ class Person:
                     raise
             if p.locator("a[href*='/channels/']").count():
                 p.reload()  # open, without it
-            elif p.get_by_text("Channels", exact=True).count():
-                p.get_by_text("Channels", exact=True).click()  # closed
+            elif p.get_by_text("Channels", exact=True).first.is_visible():
+                p.get_by_text("Channels", exact=True).first.click()  # closed
         link.first.click()
         p.wait_for_url(f"{CHAT}/channels/**")
         p.wait_for_selector("#chat-input")
@@ -527,14 +549,12 @@ class Person:
                 self.sign_in_chat()
             p.goto(f"{CHAT}/")
             self.dismiss()
-            if p.locator("button[aria-label='Open Sidebar']").first.is_visible():
-                p.locator("button[aria-label='Open Sidebar']").first.click()
             try:
                 garrison.first.wait_for(timeout=15_000)
                 break
             except Exception:  # noqa: BLE001 - closed, or not loaded yet
                 # The section may be closed: a click opens it.
-                if p.get_by_text("Channels", exact=True).count():
+                if p.get_by_text("Channels", exact=True).first.is_visible():
                     p.get_by_text("Channels", exact=True).first.click()
                     try:
                         garrison.first.wait_for(timeout=5_000)

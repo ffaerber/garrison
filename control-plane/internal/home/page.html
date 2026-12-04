@@ -1018,7 +1018,7 @@ ul.files { list-style: none; margin: 0; padding: 0; font-size: 14px; display: gr
 {{if .Notice}}<div class="notice" style="margin-top:10px">{{.Notice}}</div>{{end}}
 {{if .Decide}}<div class="panel decide"><div>
   <h2>Human in the loop</h2>
-  {{if eq .Decide "agents"}}<p><b>Off.</b> The agents build and merge this unit's code and config by themselves once the checks pass; the feed and the channel say what they merged. Turn it on when its apps have users or matter. Members, restores, moves, transfers and secrets always wait for a person.</p>
+  {{if eq .Decide "agents"}}<p><b>Off.</b> The agents build and merge this unit's code and config by themselves once the checks pass; the feed and the channel say what they merged. Turn it on when its apps have users or matter. Members, restores, moves, transfers, secrets and what the herald writes for the public always wait for a person.</p>
   {{else}}<p><b>On.</b> Every change waits for a person's approval, under Waiting for you.</p>{{end}}
   </div>{{if .MayDecide}}<form method="post" action="/u/{{.Unit}}/decide">
   {{if eq .Decide "agents"}}<button name="decide" value="people" class="primary" title="At once, without a review">Turn on</button>

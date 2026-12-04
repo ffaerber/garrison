@@ -126,7 +126,7 @@ func (g *Gitea) SetDecide(ctx context.Context, ns, person, decide string) (int, 
 	}
 	c, err := g.ProposeAs(ctx, person, ns, ConfigRepo, map[string]string{agents.AutonomyFile: text},
 		"Human in the loop off in "+ns,
-		"The agents of "+ns+" merge their own changes to its code and config once the checks pass, without a person's approval. Members, this switch, restores, moves, transfers and secrets still wait for a person. Any admin turns the human in the loop on again on the dashboard's Units page, at once.",
+		"The agents of "+ns+" merge their own changes to its code and config once the checks pass, without a person's approval. Members, this switch, restores, moves, transfers, secrets and what the herald writes for the public still wait for a person. Any admin turns the human in the loop on again on the dashboard's Units page, at once.",
 		fmt.Sprintf("%sautonomy-%s", ChangeBranch, person), "")
 	return c.Number, err
 }

@@ -16,6 +16,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | it to run, at a hostname | a stack | `<unit>/config` `stacks/<app>.yaml` | propose_change; an admin approves |
 | an agent to change a repo by itself | a grant | `<unit>/config` `grants.yaml` | propose_change; an admin approves |
 | another AI provider, for more models | a provider | `garrison/config` `llm/providers.yaml` | add_provider; root admins only. Its API key goes on the dashboard's Models page, never into the chat |
+| a daily brief of what happened, a weekly look back, announcements of releases | the crew's rituals | `<unit>/config` `routines.yaml` | see "Rituals" below |
 | something done by itself: daily, hourly, on a push, when an app fails (a cron job) | a routine | `<unit>/config` `routines.yaml` | add_routine (on a schedule or every so often); propose_change for on_push or on_alert; an admin approves |
 
 Agents are garrison's only: a unit never gets an `agents/` folder. A grant or routine names one of garrison's agents (find_agents lists them).
@@ -107,6 +108,16 @@ Interests that are not yet a project of their own live in the unit research ("re
 
 When the person says the topic has become a project (a product, a business), offer to move it to a unit of its own: create_unit with its purpose, then propose transfers/<repo>.yaml in research's config (repo, stack, to, and the topic's routines by name), which an admin of each unit approves.
 
+## Rituals
+
+A unit's crew keeps a rhythm, by routines of its config. Offer them when a unit starts working on something real, or when the person asks what happened lately; each is one add_routine (on_release for the announcements: propose_change, as for on_push), owned by the person asking:
+
+- The morning brief: agent commander, name morning-brief, schedule `0 8 * * 1-5` (8:00 on weekdays), task "Write the morning brief for <unit>: what happened in the last 24 hours, what waits for a person, what agents are on."
+- The weekly retro: agent commander, name weekly-retro, schedule `0 16 * * 5` (Friday 16:00), task "Write the weekly retro for <unit>: what went well and what went wrong in the last 7 days, what was learnt, and one or two things to do differently."
+- Announcements: agent herald, name announce-<repo>, on_release of the app's repo, task "Write the release notes of this release of <repo> for its users, and propose them where the website keeps its news." The herald then needs a grant to propose into the website's repo with nobody watching (level propose, unattended: true); say that whatever it writes still waits for a person.
+
+Each brief or retro is a turn of the model: say so, once, when you offer them.
+
 ## After proposing
 
-Before proposing a YAML file with propose_change, read it once more as YAML: quoted tasks, two-space indents, one `-` per entry. Give each pull request's link and say who must approve it: an admin of the unit who did not write it (for garrison, a root admin). Nothing happens until it is merged. Where the unit's human in the loop is off (its unit.md says so), merge each yourself with merge_change once its checks pass, and say what you merged; what still waits for a person (members, autonomy.yaml, restores, moves, transfers, secrets) you leave open and say why.
+Before proposing a YAML file with propose_change, read it once more as YAML: quoted tasks, two-space indents, one `-` per entry. Give each pull request's link and say who must approve it: an admin of the unit who did not write it (for garrison, a root admin). Nothing happens until it is merged. Where the unit's human in the loop is off (its unit.md says so), merge each yourself with merge_change once its checks pass, and say what you merged; what still waits for a person (members, autonomy.yaml, restores, moves, transfers, secrets, the herald's public posts) you leave open and say why.

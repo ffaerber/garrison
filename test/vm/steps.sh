@@ -93,19 +93,20 @@ cd "$ROOT"
 #                                                                                 +- 6.10 invites
 #                                                                                 +- 6.11 stories
 #                                                                                 +- 6.12 autonomy
+#                                                                                 +- 6.13 crew
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy)
+STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [team]=deploy
-  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team)
+  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [team]=5.4
-  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12)
+  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
 # unit's own deployed (the fixture deploy, with its checks), for a change
@@ -177,7 +178,7 @@ inputs() {
     nodes)    echo "$shared" installer/join.sh installer/node.sh host/hosts.sh ;;
     research) echo "$shared" templates/app/topic templates/garrison-config/chains ;;
     models)   echo "$shared" ;;
-    team|roles|change|marketing|routines|commander|operator|leaving)
+    team|roles|change|marketing|routines|commander|operator|leaving|crew)
               echo "$shared" test/e2e/apps ;;
     *)        echo "$shared" ;;
   esac
@@ -324,6 +325,7 @@ step_change()    { scenario change; }
 step_marketing() { scenario marketing; }
 step_routines()  { scenario routines; }
 step_commander() { scenario commander; }
+step_crew()      { scenario crew; }
 step_operator()  { scenario operator; }
 step_leaving()   { scenario leaving; }
 
@@ -530,12 +532,25 @@ snapshot_of() {
     awk -F, -v vm="$VM" -v s="$1" '{ gsub(/"/, "") } $1 == vm && $2 == s { print $4 }'
 }
 
-valid() { local have; have=$(snapshot_of "$1"); [ -n "$have" ] && [ "$have" = "$(fingerprint "$1")" ]; }
+# stamp STEP: what a step's snapshot or green mark records: the
+# fingerprint of its files, and the stamp of the parent's snapshot it was
+# made from. A fixture built on an older snapshot of its parent is thus
+# stale once the parent is made again, and a run takes it when the step
+# starts, so files changed while it runs are never credited to it.
+stamp() {
+  local p=${PARENT[$1]:-} from=
+  [ -z "$p" ] || from=$(VM=$(vm_of "$p") snapshot_of "$p")
+  printf '%s\n%s\n' "$(fingerprint "$1")" "$from" | sha256sum | cut -c1-16
+}
+
+valid() { local have; have=$(snapshot_of "$1"); [ -n "$have" ] && [ "$have" = "$(stamp "$1")" ]; }
 
 # Multipass changes snapshots only while the VM is stopped.
+# save STEP [STAMP]: the snapshot of STEP, recording STAMP (taken when the
+# step started; stamp now without one).
 save() {
-  local step=$1 fp
-  fp=$(fingerprint "$step")
+  local step=$1 fp=${2:-}
+  [ -n "$fp" ] || fp=$(stamp "$step")
   local t0=$SECONDS
   say "Saving snapshot ${NUMBER[$step]} $step"
   # A guest that does not power off within Multipass's five minutes (it
@@ -777,7 +792,7 @@ run_step() {
 # trunk LAST: base, install and login, in $VM, from the newest valid snapshot,
 # up to LAST.
 trunk() {
-  local last=$1 s resume= steps=() rc
+  local last=$1 s resume= steps=() rc fp
   read -r -a steps <<<"$(path "$last")"
   if exists; then
     for s in "${steps[@]}"; do
@@ -801,13 +816,14 @@ trunk() {
       [ "$s" = "$resume" ] && go=yes
       continue
     fi
+    fp=$(stamp "$s")
     run_step "$s"
     rc=$?
     if [ $rc != 0 ]; then
       status "$s" failed
       return $rc
     fi
-    save "$s"
+    save "$s" "$fp"
     rc=$?
     if [ $rc != 0 ]; then
       status "$s" failed
@@ -844,7 +860,7 @@ lost_to_multipass() {
 # from it. Logs to bin/steps-STEP.log.
 fixture_job() {
   set +e
-  local s=$1 log=$ROOT/bin/steps-$1.log rc=0 try daemon
+  local s=$1 log=$ROOT/bin/steps-$1.log rc=0 try daemon fp
   VM=$(vm_of "$s")
   if exists && valid "$s"; then
     status "$s" "green already"
@@ -855,9 +871,10 @@ fixture_job() {
     for try in 1 2; do
       daemon=$(pidof multipassd || true)
       {
+        fp=$(stamp "$s")
         fresh "$s"; rc=$?
         if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
-        if [ $rc = 0 ]; then save "$s"; rc=$?; fi
+        if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
         multipass stop "$VM" >/dev/null 2>&1
       } >> "$log" 2>&1
       [ $rc = 0 ] && break
@@ -884,7 +901,7 @@ scenario_job() {
   set +e
   local s=$1 log=$ROOT/bin/steps-$1.log fp rc=0 try daemon
   VM=$(vm_of "$s")
-  fp=$(fingerprint "$s")
+  fp=$(stamp "$s")
   if [ "$(green_of "$s")" = "$fp" ]; then
     status "$s" "green already"
     return 0
@@ -956,7 +973,7 @@ list() {
     else
       kind=scenario; have=$(green_of "$s")
     fi
-    want=$(fingerprint "$s")
+    want=$(stamp "$s")
     if [ -z "$have" ]; then state=none; elif [ "$have" = "$want" ]; then state=green; else state=stale; fi
     took=-; [ -f "$ROOT/bin/times/$s" ] && took=$(minutes "$(cat "$ROOT/bin/times/$s")")
     indent=$(printf '%*s' $(( ($(path "$s" | wc -w) - 1) * 2 )) '')
