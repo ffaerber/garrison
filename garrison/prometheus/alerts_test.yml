@@ -18,7 +18,22 @@ tests:
         values: '172000+30x60'
       - series: 'garrison_upkeep_within_seconds{unit="research",repo="news",file="news.yaml"}'
         values: '172800x60'
+      - series: 'node_filesystem_avail_bytes{instance="m",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '9x40'
+      - series: 'node_filesystem_size_bytes{instance="m",device="/dev/sda1",fstype="ext4",mountpoint="/"}'
+        values: '100x40'
+      - series: 'node_filesystem_avail_bytes{instance="m",device="/dev/sda1",fstype="ext4",mountpoint="/etc/hosts"}'
+        values: '9x40'
+      - series: 'node_filesystem_size_bytes{instance="m",device="/dev/sda1",fstype="ext4",mountpoint="/etc/hosts"}'
+        values: '100x40'
     alert_rule_test:
+      - eval_time: 15m
+        alertname: DiskAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: m, device: /dev/sda1, fstype: ext4, mountpoint: / }
+            exp_annotations:
+              summary: "/ has 9% free"
+              description: "The filesystem / (/dev/sda1) on m is more than 90% full."
       - eval_time: 3m
         alertname: ServiceFailing
         exp_alerts:

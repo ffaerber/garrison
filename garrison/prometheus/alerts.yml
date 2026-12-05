@@ -49,7 +49,9 @@ groups:
           summary: "{{ $labels.file }} of {{ $labels.repo }} is stale"
           description: "{{ $labels.file }} of {{ $labels.unit }}/{{ $labels.repo }} has not changed for {{ $value | humanizeDuration }}, longer than its upkeep.yaml allows."
       - alert: DiskAlmostFull
-        expr: node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs|zfs"} / node_filesystem_size_bytes < 0.1
+        # Files mounted into the exporter's own container (/etc/hosts,
+        # /etc/hostname) show as filesystems of their disk: one disk, one alert.
+        expr: node_filesystem_avail_bytes{fstype=~"ext4|xfs|btrfs|zfs",mountpoint!~"/etc/.+"} / node_filesystem_size_bytes < 0.1
         for: 10m
         labels: { severity: critical }
         annotations:

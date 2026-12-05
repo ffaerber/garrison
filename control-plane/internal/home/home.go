@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /{$}", s.signedIn(s.feed))
 	mux.Handle("GET /feed", s.signedIn(s.more))
 	mux.Handle("GET /waiting", s.signedIn(s.waiting))
+	mux.Handle("GET /inbox", s.signedIn(s.inbox))
 	mux.Handle("GET /e/{id}", s.signedIn(s.event))
 	mux.Handle("GET /timeline", s.signedIn(s.timeline))
 	mux.Handle("GET /api/events", s.signedIn(s.apiList))
@@ -315,6 +316,8 @@ type feedPage struct {
 	Events     []events.Event
 	Waiting    []events.Event // questions agents asked this person, still open
 	Cards      []changes.Card // pull requests waiting for this person, or theirs
+	Broken     []events.Event // what failed last in their units (inbox.go)
+	Inbox      bool           // the inbox page
 	Card       *cardView      // the page of one change
 	Units      []string
 	Views      []struct{ Name, Label string }
@@ -382,21 +385,23 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request, v events.Visibilit
 		p.More = es[len(es)-1].ID
 	}
 	p.Units, _ = s.Events.Units(r.Context(), v)
-	s.waitingFor(r.Context(), v, &p)
+	s.waitingFor(r.Context(), v, &p, feedChanges)
 	p.Running = s.runningFor(r.Context(), v)
 	s.render(w, "page", p)
 }
 
 // waitingFor fills in what waits for the person: the questions agents asked
-// them, still open, and the pull requests waiting for them, or theirs.
-func (s *Server) waitingFor(ctx context.Context, v events.Visibility, p *feedPage) {
+// them, still open, what is broken in their units, and up to limit pull
+// requests waiting for them, or theirs.
+func (s *Server) waitingFor(ctx context.Context, v events.Visibility, p *feedPage, limit int) {
 	p.Waiting, _ = s.Events.List(ctx, events.Query{Visibility: v, Kinds: []string{events.KindQuestion},
 		Actor: v.Person, Status: events.StatusWaiting, Limit: 20})
+	p.Broken = s.broken(ctx, v)
 	if s.Changes != nil {
 		// The page waits for the changes a few seconds at most: what
 		// agents ask, above them, is shown either way.
 		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		cards, err := s.Changes.Waiting(ctx, v.Person, 10)
+		cards, err := s.Changes.Waiting(ctx, v.Person, limit)
 		cancel()
 		if err != nil {
 			log.Printf("home: %s: waiting changes: %v", v.Person, err)
@@ -405,10 +410,15 @@ func (s *Server) waitingFor(ctx context.Context, v events.Visibility, p *feedPag
 	}
 }
 
-// waiting answers the page's live updates of what waits for the person.
+// waiting answers the page's live updates of what waits for the person:
+// the feed's, the inbox's (?inbox=1, all of it) and the header's count.
 func (s *Server) waiting(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	p := feedPage{Now: s.now(), Fragment: true}
-	s.waitingFor(r.Context(), v, &p)
+	p := feedPage{Now: s.now(), Fragment: true, Inbox: r.URL.Query().Get("inbox") == "1"}
+	limit := feedChanges
+	if p.Inbox {
+		limit = inboxChanges
+	}
+	s.waitingFor(r.Context(), v, &p, limit)
 	w.Header().Set("Cache-Control", "no-store")
 	s.render(w, "waiting", p)
 }

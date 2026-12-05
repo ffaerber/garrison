@@ -417,7 +417,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		}
 		if err := system.Deploy(ctx, c.Run, system.Stack{Name: r.Name, Dir: dir}, c.Env); err != nil {
 			errs = append(errs, fmt.Errorf("deploy %s: %w", r.Name, err))
-			c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Commit: commit,
+			c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Repo: r.Name, Commit: commit,
 				Title: fmt.Sprintf("the system stack %s did not deploy", r.Name), Detail: err.Error(),
 				Key: "deploy-failed:" + c.Org + "/" + r.Name + "@" + commit})
 			if old, ok := prev.Stacks[r.Name]; ok {
@@ -427,7 +427,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		}
 		next.Stacks[r.Name] = commit
 		log.Printf("deployed %s at %.12s", r.Name, commit)
-		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Repo: "", Commit: commit,
+		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Repo: r.Name, Commit: commit,
 			Title: fmt.Sprintf("deployed the system stack %s", r.Name)})
 	}
 	for _, name := range prev.Names() {

@@ -56,7 +56,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
-| A new unit building itself (the human in the loop off), members still waiting for a person, the switch on its page, changes approved and merged in the dashboard's window (S9, S4) | `autonomy` | full |
+| A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the dashboard's window (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |

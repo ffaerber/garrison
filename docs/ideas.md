@@ -30,7 +30,7 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 - **Units and repos:** a list of units, their repos, a repo's files and history, its pull requests and its apps and previews, all read and changed as the signed-in person through the gateway, which already has these as tools; it would need a plain API for a web page next to its MCP endpoint.
 - **Agents in the page:** "start agent" on a unit or a repo opens a chat with its agent, or a coding agent with the repo already set, talking to the agent service directly (it speaks the OpenAI streaming API that Open WebUI uses). Sandboxes, workspaces and pull requests stay as they are.
 - **Routines:** per agent a list of its routines (schedule, owner, last run and its answer), with a button to run one now. Editing one opens a pull request on `agent.yaml`, so Git stays the truth and changes stay reviewed.
-- **Inbox:** pull requests to approve, previews to look at, failed deploys and pipelines, as the spec describes.
+- **Inbox:** built (`/inbox`: questions, changes, what is broken); previews to look at are not in it yet.
 
 **Before Gitea's UI can close,** the front end must cover what people do there: pull requests (diff, approve, merge, including the approvals of `members.yaml`), files and history, and pipeline status and logs.
 
@@ -115,3 +115,35 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 **One rule for the crew:** what always waits for a person becomes one category instead of a list of cases: anything with an irreversible effect outside Garrison. Speaking in public (the herald), acting in the physical world (devices), moving money (the bookkeeper). Every later agent falls under it by itself.
 
 **Start with** phase 1: it needs nothing from outside, and answers "what does each unit cost us?".
+
+## A mixture of agents: the commander learning to route
+
+**The picture:** a mixture-of-experts model has experts, parts of one network that each specialise, and a router that sends each token to a few of them. Garrison is a mixture of agents: the agents are the experts (coder, scout, designer, sentry, herald, each with a role, tools, rights and a character), and the commander with `find_agents` and the chains of command is the router. Only the agents a task needs run.
+
+| Mixture of experts | Garrison |
+| --- | --- |
+| Experts specialise in training | Agents specialise by prompt, soul, skills, tools and grants |
+| The router picks experts per token | The commander picks agents per task; chains fix the order for known jobs |
+| Fixed after training, in one file | Files in Git: an agent or a chain is added or changed by pull request, per unit and use case |
+| The router learns from the loss, unseen | The routing is written down; every hand-over is in the feed, and a change to it is reviewed |
+
+What a mixture of experts has and Garrison lacks: **the router learns from results.** Garrison records everything a run did, but nothing feeds back into how the next one is routed.
+
+**Idea: the commander reviews chains by their results and proposes better ones.**
+
+1. **What each run did, step by step.** A chain's run already leaves: each agent's turn (`agent_traces`: its tools, what it said, how long, its tokens, failed or not), the hand-overs (`ask_agent`, kind `ask` in the feed), and the outcome (the pull request merged, refused, closed or reworked; its pipeline and deploy; a person's reply). Tied together by the run (`started_by`), this is the run's whole story: who did what, what it cost, what came of it.
+2. **A tool to read it:** `chain_runs` (chain, unit, days) gives the commander each run's steps and outcome, and per step its share: time, tokens, whether its output was used (a scout's sources cited in the coder's change, a designer's picture in the page) or ignored, whether it failed and was retried.
+3. **A review, as a ritual:** a routine of the commander (weekly, or after every n runs of a chain) reads the runs and looks for:
+   - **steps that add nothing:** an agent whose output is never used, or always the same ("the scout found nothing new" five runs in a row): skip it, or run it only when a condition holds (`when:` on a step, e.g. only if `topics.md` changed);
+   - **steps that fail or repeat:** an agent that hands back for a missing tool, or whose change is reworked by the next: a different agent, a skill, or a grant is missing;
+   - **a better order or a shortcut:** the coder asking the scout again after it already did; two steps that could run side by side;
+   - **the wrong model:** a step that fails often on its model and works when retried on another.
+4. **A proposal, never a silent change:** the commander proposes the new chain as a pull request in `garrison/config` (`chains/<name>.yaml`), explaining each change with the runs behind it ("the scout's step found nothing new in 9 of the last 10 runs; it now runs only when topics.md changed"). A root admin merges it, as for any change of the platform; the next runs show whether it was better, and the next review says so.
+5. **Routing for new requests, too:** beyond chains, the commander sees per agent and kind of task how often its work was merged as is, reworked or handed back, and prefers the agent that does it best ("design requests: the designer's merged 8 of 9"), saying why when it hands over.
+
+**Later, from the same picture:**
+- **Two experts at once (top-k):** for important or uncertain work, two agents, or one on two models, each propose; a third or a person picks, and the review counts which won.
+- **Load balancing:** routing sees who is busy (the dashboard's "agents working") and which models are free, and queues or picks an equally able agent.
+- **New experts where a gap shows:** repeated hand-backs for the same missing tool or skill lead the operator to propose a new agent, skill or grant.
+
+**Order:** `chain_runs` from the traces and the feed (the data is there); the commander's chain review as a ritual with its pull request; `when:` on chain steps; then routing advice for new requests. Tested with the chain `news-page`, whose scout step can be made to find nothing new.

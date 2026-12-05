@@ -86,6 +86,15 @@ def waits_for(person, repo, n):
     return p.locator(f"section.waiting li.change a.title[href='/c/{NS}/{repo}/{n}']").count() > 0
 
 
+def in_inbox(person, repo, n):
+    """The change repo#n is in person's inbox, and the header counts it."""
+    p = person.page
+    p.goto(f"{HOME}/inbox")
+    badge = p.locator("#inbox-count")
+    return (p.locator(f"#waiting-box li.change a.title[href='/c/{NS}/{repo}/{n}']").count() > 0
+            and badge.is_visible() and int(badge.inner_text().rstrip("+")) >= 1)
+
+
 def nothing_waits(person):
     p = person.page
     p.goto(f"{HOME}/")
@@ -156,6 +165,8 @@ mpr = check("alice asks for bob and carol; the operator proposes members.yaml", 
             members_pr)
 check("and leaves it open for a person", lambda: not gitea(f"/repos/{NS}/config/pulls/{mpr or 0}").get("merged"))
 check("it waits on alice's dashboard", until, 60, waits_for, alice, "config", mpr or 0)
+check("and in her inbox, counted in the header", until, 60, in_inbox, alice, "config", mpr or 0)
+alice.snap("the inbox: a member's change waits for alice")
 check("alice merges it in the window (the unit's only person, she needs no other approval)",
       act, alice, "config", mpr or 0, "merge")
 check("bob and carol are in deals", until, 60,

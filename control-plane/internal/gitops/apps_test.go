@@ -45,6 +45,7 @@ type fakeApps struct {
 	zfsAway  bool                         // zfs get fails, as while the cluster starts
 	composes map[string]string            // Swarm stack -> the compose file it was last deployed with
 	calls    []string
+	missing  map[string]bool // org/repo Gitea does not have (yet)
 }
 
 func (f *fakeApps) api(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +151,9 @@ func (f *fakeApps) run(_ context.Context, _ []string, stdin []byte, name string,
 		return []byte(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"registry-pull"},"data":{".dockerconfigjson":"e30="}}`), nil
 	case name == "git" && (slices.Contains(args, "clone") || slices.Contains(args, "reset")):
 		dir := dirArg()
+		if repo, _, _ := strings.Cut(branchOf(dir), "@"); f.missing[repo] {
+			return nil, errors.New("exit status 128: remote: Repository not found")
+		}
 		os.RemoveAll(dir)
 		os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
 		for file, content := range f.files[branchOf(dir)] {
@@ -745,5 +749,30 @@ func TestAnotherUnitsShareFollowsItsPublishes(t *testing.T) {
 	}
 	if sig := shareSig(got); sig != "web/movies=downloads/movies:ro" {
 		t.Errorf("sig %q", sig)
+	}
+}
+
+// A unit made a moment ago has no config until the gateway sets it up:
+// nothing to report then. A unit whose apps run and whose config is gone
+// is in the feed.
+func TestANewUnitWithoutConfigIsNoFailure(t *testing.T) {
+	c, f := setupApps(t)
+	feed := &events.Memory{}
+	c.Events = feed
+	ctx := context.Background()
+	f.missing = map[string]bool{"homepage/config": true}
+	if _, errs := c.syncApps(ctx, false, map[string]App{}); len(errs) > 0 || len(feed.All()) > 0 {
+		t.Errorf("a unit without config yet: %v %+v", errs, feed.All())
+	}
+	f.missing = nil
+	apps, _ := c.syncApps(ctx, false, map[string]App{})
+	f.missing = map[string]bool{"homepage/config": true}
+	kept, errs := c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || len(kept) != len(apps) {
+		t.Errorf("its config gone: %v, %d of %d apps kept", errs, len(kept), len(apps))
+	}
+	last := feed.All()[len(feed.All())-1]
+	if last.Status != events.StatusFailed || !strings.Contains(last.Title, "fetch homepage/config") {
+		t.Errorf("not in the feed: %+v", last)
 	}
 }

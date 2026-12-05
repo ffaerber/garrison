@@ -347,6 +347,14 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 			}
 		}
 	}
+	deployedIn := func(ns string) bool {
+		for _, a := range prev {
+			if a.Unit == ns {
+				return true
+			}
+		}
+		return false
+	}
 	keepUnit := func(ns string) {
 		for k, a := range prev {
 			if a.Unit == ns {
@@ -385,6 +393,13 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 		cfgDir := filepath.Join(c.WorkDir, "apps", ns, "config", "@main")
 		cfgCommit, err := c.checkout(ctx, ns, "config", "main", cfgDir)
 		if err != nil {
+			// A unit just made has no config for a few seconds, until the
+			// gateway sets it up: with nothing deployed there is nothing to
+			// report. A config gone from a unit with apps is.
+			if strings.Contains(err.Error(), "Repository not found") && !deployedIn(ns) {
+				log.Printf("apps: %s has no config yet", ns)
+				continue
+			}
 			fail(ns, "", "", "fetch %s/config: %v", ns, err)
 			keepUnit(ns)
 			continue

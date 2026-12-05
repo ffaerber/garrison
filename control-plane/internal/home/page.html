@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{if .Event}}{{.Event.Title}} · {{else if .Card}}{{.Card.Card.Title}} · {{else if .Secrets}}Secrets · {{else if .Models}}Models · {{else if .PeoplePage}}People · {{else if .UnitsPage}}{{if .UnitsPage.Unit}}{{.UnitsPage.Unit}} · {{end}}Units · {{else if .AppsPage}}Apps · {{end}}Garrison</title>
+<title>{{if .Event}}{{.Event.Title}} · {{else if .Card}}{{.Card.Card.Title}} · {{else if .Secrets}}Secrets · {{else if .Models}}Models · {{else if .PeoplePage}}People · {{else if .UnitsPage}}{{if .UnitsPage.Unit}}{{.UnitsPage.Unit}} · {{end}}Units · {{else if .AppsPage}}Apps · {{else if .Inbox}}Inbox · {{end}}Garrison</title>
 <style>
 {{template "css"}}</style>
 </head>
 <body>
 {{sprite}}
-<header><div class="bar"><a class="brand" href="/">Garrison</a>{{if or .HasSecrets .HasApps .HasAgents .HasUnits .HasPeople}}<nav class="nav"><a href="/"{{if not (or .Secrets .Models .AppsPage .AgentsPage .TracePage .PeoplePage .UnitsPage)}} class="on"{{end}}>Feed</a>{{if .HasUnits}}<a href="/u"{{if .UnitsPage}} class="on"{{end}}>Units</a>{{end}}{{if .HasAgents}}<a href="/agents"{{if or .AgentsPage .TracePage}} class="on"{{end}}>Agents</a>{{end}}{{if .HasApps}}<a href="/apps"{{if .AppsPage}} class="on"{{end}}>Apps</a>{{end}}{{if .HasPeople}}<a href="/people"{{if .PeoplePage}} class="on"{{end}}>People</a>{{end}}{{if .HasSecrets}}<a href="/secrets"{{if .Secrets}} class="on"{{end}}>Secrets</a>{{end}}{{if .HasModels}}<a href="/models"{{if .Models}} class="on"{{end}}>Models</a>{{end}}</nav>{{end}}{{if ge .Working 0}}<a class="working{{if .Working}} busy{{end}}" href="/#running" title="Agents working now, in every unit">{{if .Working}}<i></i>{{.Working}} agent{{if ne .Working 1}}s{{end}} working{{else}}no agent working{{end}}</a>{{end}}<span class="who">{{.Who}}{{if .All}} · root admin{{end}}</span></div></header>
+<header><div class="bar"><a class="brand" href="/">Garrison</a>{{if or .HasSecrets .HasApps .HasAgents .HasUnits .HasPeople}}<nav class="nav"><a href="/"{{if not (or .Secrets .Models .AppsPage .AgentsPage .TracePage .PeoplePage .UnitsPage .Inbox)}} class="on"{{end}}>Feed</a><a href="/inbox"{{if .Inbox}} class="on"{{end}}>Inbox<b class="count" id="inbox-count" hidden></b></a>{{if .HasUnits}}<a href="/u"{{if .UnitsPage}} class="on"{{end}}>Units</a>{{end}}{{if .HasAgents}}<a href="/agents"{{if or .AgentsPage .TracePage}} class="on"{{end}}>Agents</a>{{end}}{{if .HasApps}}<a href="/apps"{{if .AppsPage}} class="on"{{end}}>Apps</a>{{end}}{{if .HasPeople}}<a href="/people"{{if .PeoplePage}} class="on"{{end}}>People</a>{{end}}{{if .HasSecrets}}<a href="/secrets"{{if .Secrets}} class="on"{{end}}>Secrets</a>{{end}}{{if .HasModels}}<a href="/models"{{if .Models}} class="on"{{end}}>Models</a>{{end}}</nav>{{end}}{{if ge .Working 0}}<a class="working{{if .Working}} busy{{end}}" href="/#running" title="Agents working now, in every unit">{{if .Working}}<i></i>{{.Working}} agent{{if ne .Working 1}}s{{end}} working{{else}}no agent working{{end}}</a>{{end}}<span class="who">{{.Who}}{{if .All}} · root admin{{end}}</span></div></header>
 <main>
-{{if .Event}}{{template "event" .}}{{else if .Card}}{{template "card" .Card}}{{else if .Secrets}}{{template "secrets" .Secrets}}{{else if .Models}}{{template "models" .Models}}{{else if .PeoplePage}}{{template "people" .PeoplePage}}{{else if .UnitsPage}}{{template "units" .UnitsPage}}{{else if .AppsPage}}{{template "apps" .AppsPage}}{{else if .AgentsPage}}{{template "agents" .AgentsPage}}{{else if .TracePage}}{{template "trace" .TracePage}}{{else}}{{template "feed" .}}{{end}}
+{{if .Event}}{{template "event" .}}{{else if .Card}}{{template "card" .Card}}{{else if .Secrets}}{{template "secrets" .Secrets}}{{else if .Models}}{{template "models" .Models}}{{else if .PeoplePage}}{{template "people" .PeoplePage}}{{else if .UnitsPage}}{{template "units" .UnitsPage}}{{else if .AppsPage}}{{template "apps" .AppsPage}}{{else if .AgentsPage}}{{template "agents" .AgentsPage}}{{else if .TracePage}}{{template "trace" .TracePage}}{{else if .Inbox}}{{template "inbox" .}}{{else}}{{template "feed" .}}{{end}}
 </main>
 <dialog id="modal" aria-label="Details">
   <button class="close" type="button" aria-label="Close" title="Close (Esc)">&times;</button>
@@ -87,6 +87,34 @@ document.addEventListener('click', function (ev) {
   });
 })();
 </script>
+<script>
+// The inbox's count in the header, on every page: what /waiting lists. On
+// the inbox page the list itself refreshes too; the feed refreshes its own
+// and tells this its count (garrison:waiting).
+(function () {
+  var badge = document.getElementById('inbox-count');
+  if (!badge) return;
+  function show(n) { badge.hidden = !n; badge.textContent = n > 9 ? '9+' : n; }
+  document.addEventListener('garrison:waiting', function (ev) { show(ev.detail); });
+  var box = document.getElementById('waiting-box');
+  if (box && !box.dataset.inbox) return;   // the feed's script counts
+  function load() {
+    if (document.hidden) return;
+    fetch('/waiting' + (box ? '?inbox=1' : ''), {credentials: 'same-origin', cache: 'no-store'}).then(function (r) {
+      if (!r.ok) throw r.status;
+      return r.text();
+    }).then(function (html) {
+      if (box) box.innerHTML = html;
+      var t = document.createElement('div'); t.innerHTML = html;
+      show(t.querySelectorAll('li[data-key]').length);
+    }).catch(function () {});
+  }
+  if (box) show(box.querySelectorAll('li[data-key]').length); else load();
+  setInterval(load, 30000);
+  document.addEventListener('garrison:changed', load);
+  document.addEventListener('visibilitychange', load);
+})();
+</script>
 </body>
 </html>{{end}}
 
@@ -147,7 +175,7 @@ document.addEventListener('click', function (ev) {
   // short tone and shows its count in the tab's title.
   var box = document.getElementById('waiting-box'), title = document.title, audio, busy = false;
   function keys() { var k = {}; box.querySelectorAll('li[data-key]').forEach(function (li) { k[li.dataset.key] = true; }); return k; }
-  function count() { var n = box.querySelectorAll('li[data-key]').length; document.title = (n ? '(' + n + ') ' : '') + title; }
+  function count() { var n = box.querySelectorAll('li[data-key]').length; document.title = (n ? '(' + n + ') ' : '') + title; document.dispatchEvent(new CustomEvent('garrison:waiting', {detail: n})); }
   function unlock() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {} }
   ['click', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, unlock, {once: true}); });
   function chime() {
@@ -394,8 +422,8 @@ document.addEventListener('click', function (ev) {
 </script>
 {{end}}
 
-{{define "waiting"}}{{if or .Waiting .Cards}}{{$now := .Now}}<section class="waiting" aria-labelledby="waiting">
-  <h2 id="waiting">Waiting for you</h2>
+{{define "waiting"}}{{if or .Waiting .Cards .Broken}}{{$now := .Now}}<section class="waiting" aria-labelledby="waiting">
+  {{if not .Inbox}}<h2 id="waiting">Waiting for you <a class="all" href="/inbox">all</a></h2>{{end}}
   <div class="panel"><ol class="feed">{{range .Waiting}}<li data-key="q{{.ID}}">
     <span class="mark g-agent s-waiting waiting" title="question, waiting"></span>
     <div>
@@ -412,8 +440,21 @@ document.addEventListener('click', function (ev) {
       {{else if .Ready}}<form class="quick" method="post" action="{{card .}}"><button name="action" value="merge" class="primary">Merge</button></form>{{end}}{{end}}
     </div>
     <time class="when" datetime="{{iso .Created}}" title="{{stamp .Created}}">{{ago $now .Created}}</time>
+  </li>{{end}}{{range .Broken}}<li class="broken" data-key="b{{.ID}}">
+    <span class="mark g-{{group .}} s-failed failed" title="{{.Kind}}, still {{said .Status}}">{{svg (icon .)}}</span>
+    <div>
+      <a class="title" href="/e/{{.ID}}">{{title .}}</a>
+      <div class="meta"><span class="chip">{{if .Unit}}{{.Unit}}{{if .Repo}}/{{.Repo}}{{end}}{{else}}garrison{{end}}</span><span>{{.Kind}}</span><span>· broken until it works again</span></div>
+    </div>
+    <time class="when" datetime="{{iso .At}}" title="{{stamp .At}}">{{ago $now .At}}</time>
   </li>{{end}}</ol></div>
-</section>{{end}}{{end}}
+</section>{{else if .Inbox}}<div class="empty">Nothing waits for you: no questions, no changes to approve or merge, nothing broken in your units.</div>{{end}}{{end}}
+
+{{define "inbox"}}
+<h1>Inbox</h1>
+<p class="hint">What waits for you: questions agents asked you, changes yours to approve or merge (and yours, waiting), and what is broken in your units until it works again.</p>
+<div id="waiting-box" data-inbox="1">{{template "waiting" .}}</div>
+{{end}}
 
 {{define "running"}}{{with .Running}}{{if or .Shown .Hidden .Error}}{{$now := .Now}}<section class="running" id="running" aria-labelledby="running-h">
   <h2 id="running-h">Working now: {{.Total}} agent{{if ne .Total 1}}s{{end}}{{if gt .Units 1}} in {{.Units}} units{{end}}</h2>
@@ -738,6 +779,8 @@ code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .nav { display: flex; gap: 4px; }
 .nav a { text-decoration: none; padding: 4px 10px; border-radius: 8px; color: var(--muted); font-size: 14px; }
 .nav a.on { color: var(--text); background: var(--chip); }
+.nav .count { margin-left: 6px; padding: 0 6px; border-radius: 9px; background: var(--failed); color: #fff; font-size: 12px; font-weight: 600; }
+.waiting h2 .all { font-size: 13px; font-weight: normal; margin-left: 8px; }
 .nav a:not(.on):hover { background: var(--hover); }
 .note { color: var(--muted); font-size: 14px; max-width: 70ch; margin: 0 0 14px; }
 .waiting { margin-bottom: 16px; }
