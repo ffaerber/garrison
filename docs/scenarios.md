@@ -24,6 +24,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `agents` | The unit agents in garrison's channel (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
+| `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the dashboard's window (stories S9, S4), in the browser |
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
@@ -53,6 +54,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
+| A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person, the switch on its page, changes approved and merged in the dashboard's window (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
@@ -386,6 +388,15 @@ Played by `transfer` (`test/e2e/scenarios/transfer.sh`), from the fixture `deplo
 1. **Before:** alice signs in to todo's app at `todo.todo` and adds a todo. She makes the unit `lab`, and gives todo a routine (`jars`) and a secret (`jar-token`) that belong to the app.
 2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `app`, the stack `todo`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
 3. **The move:** the feed says it moved. The repo is `lab/app`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `todo.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/todo/todo.lab.todo-db`), not copied; the old environment is gone.
+
+## A power loss
+
+Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, without agents. `steps.sh` resets the VM as a power loss would (no shutdown) and, unlike after a snapshot's boot, does not settle it: a machine at home gets no help either.
+
+1. **The platform:** within 15 minutes of the boot every pod of the platform runs again, none is left Unknown, and Gitea, chat, Keycloak and the dashboard answer.
+2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/app, and its pipeline builds it with BuildKit.
+3. **The app:** todo answers, alice opens it, its database answers.
+4. **No alert for the boot:** neither ServiceFailing nor ServiceDown fires.
 
 ## A research topic agents keep current
 
