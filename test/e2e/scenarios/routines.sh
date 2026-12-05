@@ -92,8 +92,9 @@ sys.exit(1)'
 check "the routine goes on, and says so in the thread" until_true 600 asker_reply
 check "with bob's answer"                  grep -qi green <<<"$(asker_reply)"
 check "the question is answered in the feed" in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['status'] == 'ok' and 'Green' in e['detail']"
-# The feed itself still lists the question; the list above it is gone.
-not_waiting() { local page; page=$(feed bob /) && ! grep -q "Waiting for you" <<<"$page"; }
+# The feed itself still lists the question; the list above it no longer
+# offers to answer it (what is broken in todo may still wait there).
+not_waiting() { local page; page=$(feed bob /) && ! grep -q 'class="answer"' <<<"$page"; }
 check "bob's dashboard no longer lists it" until_true 60 not_waiting
 
 echo "# another unit's routine starts on todo's releases, once todo publishes them"

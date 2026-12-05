@@ -66,3 +66,20 @@ func TestTheInbox(t *testing.T) {
 		t.Errorf("nothing waiting, and no word of it:\n%s", body)
 	}
 }
+
+// A question answered is a later event of its key: it no longer waits.
+func TestAnAnsweredQuestionNoLongerWaits(t *testing.T) {
+	qs := []events.Event{ // newest first
+		{ID: 5, Key: "q:2~1", Status: events.StatusOK},
+		{ID: 4, Key: "q:3", Status: events.StatusWaiting},
+		{ID: 3, Key: "q:2", Status: events.StatusWaiting},
+		{ID: 2, Key: "q:1", Status: events.StatusWaiting},
+	}
+	got := stillWaiting(qs, 20)
+	if len(got) != 2 || got[0].ID != 4 || got[1].ID != 2 {
+		t.Errorf("waiting: %+v, want 4 and 2", got)
+	}
+	if got := stillWaiting(qs, 1); len(got) != 1 || got[0].ID != 4 {
+		t.Errorf("at most one: %+v", got)
+	}
+}

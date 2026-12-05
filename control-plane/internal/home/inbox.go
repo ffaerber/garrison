@@ -2,6 +2,7 @@ package home
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"net/http"
 	"strings"
@@ -50,6 +51,26 @@ func stillBroken(es []events.Event, all bool) []events.Event {
 			continue
 		}
 		out = append(out, e)
+	}
+	return out
+}
+
+// stillWaiting picks, from questions newest first, at most n whose newest
+// event waits: an answer (or a timeout) is a later event of the same key,
+// and the question it ends stays in the feed as it was.
+func stillWaiting(qs []events.Event, n int) []events.Event {
+	seen := map[string]bool{}
+	var out []events.Event
+	for _, e := range qs {
+		k, _, _ := strings.Cut(e.Key, "~")
+		if k == "" {
+			k = fmt.Sprint(e.ID)
+		}
+		first := !seen[k]
+		seen[k] = true
+		if first && e.Status == events.StatusWaiting && len(out) < n {
+			out = append(out, e)
+		}
 	}
 	return out
 }

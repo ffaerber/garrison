@@ -36,6 +36,9 @@ code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: 
 check "alice creates the unit animalfacts" bash -c "[ $code = 201 ] || [ $code = 422 ]"
 af_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/animalfacts/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "animalfacts has its config"         until_true 120 af_config
+# animalfacts is new, so its agents would merge by themselves; here alice
+# merges what they propose, so she turns the human in the loop on.
+check "alice turns the human in the loop on" human_on animalfacts
 python3 -c '
 import re,sys
 print(re.search(r"## Media\n.*?```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' templates/unit-config/README.md > "$tmp/af-files.yaml"

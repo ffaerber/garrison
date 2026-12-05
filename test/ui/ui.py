@@ -232,7 +232,9 @@ def waiting_for_bob():
 
 check("it waits for him there", until, 30, waiting_for_bob)
 bob.snap("waiting for you")
-bob.page.locator("section.waiting a.answer").first.click()
+# The chat is another domain: a click opens its link in a new window. He
+# follows it in this one, which keeps what Person set up on its page.
+bob.page.goto(bob.page.locator("section.waiting a.answer").first.get_attribute("href") or "")
 check("its link opens the question's thread", lambda: bob.page.wait_for_url(f"{CHAT}/channels/**?thread={question['id'] if question else ''}") or True)
 check("he answers in its thread", bob.reply, question["id"] if question else "", "Yes, clear them on Sundays.")
 

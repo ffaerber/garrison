@@ -394,8 +394,9 @@ func (s *Server) feed(w http.ResponseWriter, r *http.Request, v events.Visibilit
 // them, still open, what is broken in their units, and up to limit pull
 // requests waiting for them, or theirs.
 func (s *Server) waitingFor(ctx context.Context, v events.Visibility, p *feedPage, limit int) {
-	p.Waiting, _ = s.Events.List(ctx, events.Query{Visibility: v, Kinds: []string{events.KindQuestion},
-		Actor: v.Person, Status: events.StatusWaiting, Limit: 20})
+	qs, _ := s.Events.List(ctx, events.Query{Visibility: v, Kinds: []string{events.KindQuestion},
+		Actor: v.Person, Limit: 200})
+	p.Waiting = stillWaiting(qs, 20)
 	p.Broken = s.broken(ctx, v)
 	if s.Changes != nil {
 		// The page waits for the changes a few seconds at most: what
