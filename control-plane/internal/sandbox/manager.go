@@ -146,6 +146,13 @@ type Run struct {
 	Thread string
 	// Asks counts the agents this turn asked, set fresh for each turn.
 	Asks *Asks `json:"-"`
+	// Follows is the chain of command the run follows, by name ("" for
+	// none). Trace is this turn's trace (set once it is recorded), Parent
+	// the turn's it came from: the asking agent's, or the one it goes on
+	// from. They tie the run's turns together (events.Runs).
+	Follows string
+	Trace   int64
+	Parent  int64
 }
 
 // Asks counts how often a turn asked each agent, so that a lead asks one
@@ -529,6 +536,16 @@ func (m *Manager) Caller(token string) (Caller, bool) {
 		return Caller{}, false
 	}
 	return Caller{Agent: s.want.Agent, Model: s.want.Model, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run}, true
+}
+
+// SetTrace says which trace records the session's turn now, for the
+// agents it asks (Run.Trace).
+func (s *Session) SetTrace(id int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.run != nil {
+		s.run.Trace = id
+	}
 }
 
 // Running is a turn an agent is working on now, in its sandbox.

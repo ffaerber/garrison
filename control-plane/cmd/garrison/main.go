@@ -530,6 +530,7 @@ func gatewayCmd(args []string) error {
 	if store != nil {
 		tools.Shots = store // screenshots shown in a chat
 		tools.Feed = store  // read_feed
+		tools.Runs = store  // chain_runs
 	}
 	tools.LoginsDir = *loginsDir
 	if *browser != "" {

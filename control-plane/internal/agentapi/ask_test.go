@@ -1207,3 +1207,17 @@ func TestOnEventRunsOnceANewEvent(t *testing.T) {
 		t.Fatalf("ran twice on one event: %+v", got)
 	}
 }
+
+// The commander names the chain in the lead's task; the run follows it.
+func TestARunFollowsTheChainItNames(t *testing.T) {
+	for task, want := range map[string]string{
+		"Run the chain news-page: what's new about k3s, in research/k3s.": "news-page",
+		"run the chain Research. The topic is ZFS":                        "research",
+		"Update the news page of research/k3s.":                           "",
+		"Run the chain -bad: x":                                           "",
+	} {
+		if got := chainNamed(task); got != want {
+			t.Errorf("%q: %q, want %q", task, got, want)
+		}
+	}
+}

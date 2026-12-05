@@ -146,4 +146,6 @@ What a mixture of experts has and Garrison lacks: **the router learns from resul
 - **Load balancing:** routing sees who is busy (the dashboard's "agents working") and which models are free, and queues or picks an equally able agent.
 - **New experts where a gap shows:** repeated hand-backs for the same missing tool or skill lead the operator to propose a new agent, skill or grant.
 
+**Built:** step 2, `chain_runs`, and the commander's review when asked (docs/agents.md, Chains of command). Not yet: tokens per step (the traces do not hold them), whether a step's output was used, the review as a ritual, its pull request, `when:` on steps, and routing advice.
+
 **Order:** `chain_runs` from the traces and the feed (the data is there); the commander's chain review as a ritual with its pull request; `when:` on chain steps; then routing advice for new requests. Tested with the chain `news-page`, whose scout step can be made to find nothing new.

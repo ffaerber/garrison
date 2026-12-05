@@ -342,7 +342,7 @@ func (r *Routines) run(ctx context.Context, a agents.Agent, rt agents.Routine, k
 	if rt.Chain != "" {
 		// The chain says what happens to its pull requests; the gateway
 		// holds the run to it.
-		run.Merge = agents.MergeReview
+		run.Merge, run.Follows = agents.MergeReview, rt.Chain
 		for _, c := range a.Chains {
 			if c.Name == rt.Chain {
 				run.Merge = c.MergeMode()

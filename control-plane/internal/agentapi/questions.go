@@ -75,6 +75,8 @@ type runRecord struct {
 	Unattended bool     `json:"unattended"`
 	Owner      string   `json:"owner"`
 	Merge      string   `json:"merge,omitempty"`
+	Follows    string   `json:"follows,omitempty"` // the chain of command
+	Trace      int64    `json:"trace,omitempty"`   // the turn that asked, which the answer's turn goes on from
 }
 
 // mayAskPerson tells whether the run may ask its person: a routine's own
@@ -123,7 +125,7 @@ func (s *Server) askPerson(ctx context.Context, c sandbox.Caller, raw json.RawMe
 	if root == "" {
 		root = posted.ID
 	}
-	run, _ := json.Marshal(runRecord{StartedBy: c.Run.StartedBy, Chain: c.Run.Chain, Unattended: c.Run.Unattended, Owner: c.Run.Owner, Merge: c.Run.Merge})
+	run, _ := json.Marshal(runRecord{StartedBy: c.Run.StartedBy, Chain: c.Run.Chain, Unattended: c.Run.Unattended, Owner: c.Run.Owner, Merge: c.Run.Merge, Follows: c.Run.Follows, Trace: c.Run.Trace})
 	q := &events.Question{
 		At: s.Questions.now(), Unit: ns, Agent: c.Agent, Person: person, Text: question,
 		Channel: posted.Channel, Message: posted.ID, Root: root, User: posted.User,
@@ -332,7 +334,7 @@ func (q *Questions) resume(ctx context.Context, x events.Question) {
 	}
 	record(events.StatusRunning, "")
 	run := sandbox.Run{StartedBy: rec.StartedBy, Chain: rec.Chain, Unattended: rec.Unattended, Owner: rec.Owner, Merge: rec.Merge, Answered: true,
-		Asked: &atomic.Bool{}, Thread: x.Channel + "/" + x.Root}
+		Follows: rec.Follows, Parent: rec.Trace, Asked: &atomic.Bool{}, Thread: x.Channel + "/" + x.Root}
 	text := fmt.Sprintf(`%s answered your question.
 
 Your question: %s

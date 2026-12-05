@@ -56,6 +56,17 @@ func outcomeOf(answer string) Outcome {
 	return Outcome{Status: strings.ToLower(m[1]), Why: strings.TrimSpace(strings.Trim(m[2], "*_ "))}
 }
 
+// runsChain finds the chain named in a task: "Run the chain news-page: ...".
+var runsChain = regexp.MustCompile(`(?i)\brun the chain ([a-z0-9][a-z0-9-]*[a-z0-9])\b`)
+
+// chainNamed is the chain a task says to run, "" if it names none.
+func chainNamed(task string) string {
+	if m := runsChain.FindStringSubmatch(task); m != nil {
+		return strings.ToLower(m[1])
+	}
+	return ""
+}
+
 // statusAsk is what the asked agent is told about its last line.
 const statusAsk = "End your answer with one line on how far you got: \"Status: done\", \"Status: partial: <what is missing>\" or \"Status: stuck: <what blocked you, e.g. no results, a page that would not load, an unclear task, a tool or right you lack>\". Be honest: whoever asked you decides by it whether to ask again."
 
@@ -331,6 +342,12 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	run := sandbox.Run{
 		Token: c.Token, StartedBy: "agent " + c.Agent, Chain: append(slices.Clone(c.Run.Chain), target.ID()),
 		Unattended: c.Run.Unattended, Owner: c.Run.Owner, Admin: c.Run.Admin, Merge: c.Run.Merge, Answered: c.Run.Answered,
+		Follows: c.Run.Follows, Parent: c.Run.Trace,
+	}
+	if run.Follows == "" {
+		// The commander hands a request to a chain's lead naming the chain
+		// ("Run the chain <name>: ..."): the run follows it from here.
+		run.Follows = chainNamed(in.Task)
 	}
 	key := c.Chat + "\x00" + target.ID()
 	log.Printf("agents: %s: %s asks %s (%s)", who, c.Agent, target.ID(), strings.Join(run.Chain, " → "))

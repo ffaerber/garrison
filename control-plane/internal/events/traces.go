@@ -52,6 +52,12 @@ type Trace struct {
 	Task      string    `json:"task"`   // what it was asked, shortened
 	Steps     []Step    `json:"steps,omitempty"`
 	Calls     int       `json:"calls"` // tool calls
+	// Parent is the turn that asked this one (ask_agent), or that this one
+	// goes on from (after a person's answer); 0 for a run's first turn.
+	// Chain is the chain of command the run follows, by name; "" for none.
+	// Together they tie a run's turns into its story (Runs).
+	Parent int64  `json:"parent,omitempty"`
+	Chain  string `json:"chain,omitempty"`
 }
 
 // Limits: a step's text and a trace's steps are cut, so one turn cannot
@@ -122,6 +128,10 @@ CREATE TABLE IF NOT EXISTS agent_traces (
 );
 CREATE INDEX IF NOT EXISTS agent_traces_by_agent ON agent_traces (agent, id);
 CREATE INDEX IF NOT EXISTS agent_traces_by_at ON agent_traces (at);
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS parent bigint NOT NULL DEFAULT 0;
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS chain text NOT NULL DEFAULT '';
+CREATE INDEX IF NOT EXISTS agent_traces_by_chain ON agent_traces (chain, id) WHERE chain <> '';
+CREATE INDEX IF NOT EXISTS agent_traces_by_parent ON agent_traces (parent) WHERE parent <> 0;
 `
 
 // clip cuts s to at most n bytes, on a rune, saying so.
@@ -143,9 +153,9 @@ func (p *Postgres) Begin(ctx context.Context, t Trace) int64 {
 	now := time.Now().UTC()
 	var id int64
 	err := p.Pool.QueryRow(ctx, `
-INSERT INTO agent_traces (at, updated, unit, agent, person, chat, started_by, shared, status, task)
-VALUES ($1, $1, $2, $3, $4, $5, $6, $7, 'running', $8) RETURNING id`,
-		now, t.Unit, t.Agent, t.Person, t.Chat, t.StartedBy, t.Shared, clip(t.Task, MaxStepText)).Scan(&id)
+INSERT INTO agent_traces (at, updated, unit, agent, person, chat, started_by, shared, status, task, parent, chain)
+VALUES ($1, $1, $2, $3, $4, $5, $6, $7, 'running', $8, $9, $10) RETURNING id`,
+		now, t.Unit, t.Agent, t.Person, t.Chat, t.StartedBy, t.Shared, clip(t.Task, MaxStepText), t.Parent, t.Chain).Scan(&id)
 	if err != nil {
 		return 0
 	}
@@ -242,6 +252,96 @@ FROM agent_traces WHERE id = $1 AND `+where, append([]any{id}, args...)...).
 		return t, false, err
 	}
 	return t, true, nil
+}
+
+// Run is one run of a chain: its first turn (a routine's, or the lead's the
+// commander asked) and every turn that followed
+// from it (the agents it asked, and they asked; its going on after a
+// person's answer), in the order they began, with their steps.
+type Run struct {
+	Turns []Trace `json:"turns"` // Turns[0] is the first
+}
+
+// RunQuery lists the runs of a chain.
+type RunQuery struct {
+	Visibility Visibility
+	Chain      string // the chain's name
+	Unit       string // only its runs in this unit; "" for all v sees
+	Since      time.Time
+	Limit      int // runs, 10 by default, at most 30
+}
+
+// MaxRunTurns is how many turns of one run Runs gives at most.
+const MaxRunTurns = 40
+
+// Runs lists the runs of a chain that v sees, newest first: a run whose
+// first turn v sees, with those of its turns v sees too.
+func (p *Postgres) Runs(ctx context.Context, q RunQuery) ([]Run, error) {
+	where, args := traceVisible(q.Visibility, 1)
+	args = append(args, q.Chain)
+	// A run's first turn follows the chain, and the turn that asked it (the
+	// commander's, which picked the chain) does not.
+	where += fmt.Sprintf(" AND chain = $%d AND NOT EXISTS (SELECT 1 FROM agent_traces up WHERE up.id = agent_traces.parent AND up.chain = agent_traces.chain)", len(args))
+	if q.Unit != "" {
+		args = append(args, q.Unit)
+		where += fmt.Sprintf(" AND unit = $%d", len(args))
+	}
+	if !q.Since.IsZero() {
+		args = append(args, q.Since)
+		where += fmt.Sprintf(" AND at >= $%d", len(args))
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 10
+	}
+	if limit > 30 {
+		limit = 30
+	}
+	// Every turn of the runs, by the turn it came from; then those v sees.
+	tree, targs := traceVisible(q.Visibility, len(args)+1)
+	rows, err := p.Pool.Query(ctx, `
+WITH RECURSIVE firsts AS (
+  SELECT id FROM agent_traces WHERE `+where+fmt.Sprintf(` ORDER BY id DESC LIMIT %d
+), turns AS (
+  SELECT id, id AS run, 0 AS depth FROM firsts
+  UNION ALL
+  SELECT t.id, turns.run, turns.depth + 1 FROM agent_traces t JOIN turns ON t.parent = turns.id WHERE turns.depth < 10
+)
+SELECT turns.run, a.id, a.at, a.updated, a.unit, a.agent, a.person, a.chat, a.started_by, a.shared, a.status, a.task, a.calls, a.parent, a.chain, a.steps
+FROM turns JOIN agent_traces a ON a.id = turns.id
+WHERE (turns.id = turns.run OR `, limit)+tree+`)
+ORDER BY turns.run DESC, a.id`, append(args, targs...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Run
+	for rows.Next() {
+		var run int64
+		var t Trace
+		var raw []byte
+		if err := rows.Scan(&run, &t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &t.Parent, &t.Chain, &raw); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(raw, &t.Steps); err != nil {
+			return nil, err
+		}
+		if len(out) == 0 || out[len(out)-1].Turns[0].ID != run {
+			out = append(out, Run{})
+		}
+		if r := &out[len(out)-1]; len(r.Turns) < MaxRunTurns {
+			r.Turns = append(r.Turns, t)
+		}
+	}
+	return out, rows.Err()
+}
+
+func (l *Lazy) Runs(ctx context.Context, q RunQuery) ([]Run, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.Runs(ctx, q)
 }
 
 // PruneTraces deletes traces older than KeepTraces.

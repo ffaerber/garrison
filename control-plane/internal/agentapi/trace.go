@@ -39,7 +39,7 @@ func (s *Server) startTrace(ctx context.Context, a interface{ ID() string }, uni
 	}
 	id := s.Traces.Begin(ctx, events.Trace{
 		Unit: unit, Agent: a.ID(), Person: person, Chat: chat, StartedBy: run.StartedBy,
-		Shared: events.Shared(chat), Task: task,
+		Shared: events.Shared(chat), Task: task, Parent: run.Parent, Chain: run.Follows,
 	})
 	if id == 0 {
 		return nil

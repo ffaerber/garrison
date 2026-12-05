@@ -8,8 +8,9 @@
 # keeps plan.md current, and merges both. Each merge deploys the page. Its
 # topic is a product that does not exist, Zorblat, so only the fake site
 # knows of it. Last, news-page is changed to merge: ask, and the coder
-# merges only after alice says yes. From the fixture deploy: alice makes
-# the unit research and is its only person.
+# merges only after alice says yes. Then the chain's runs are tied
+# together turn by turn, and the commander reviews them (chain_runs). From
+# the fixture deploy: alice makes the unit research and is its only person.
 section_research() {
 talk_setup || return 0
 local ns=research-web today
@@ -236,4 +237,20 @@ third() { listed zorblat-2-3 && listed zorblat-2-0; }
 check "then the coder merges it"           until_true 900 third
 check "its own account merged it"          merged_by_coder
 check "the question is answered in the feed" in_feed alice ns=research "e['kind'] == 'question' and e['agent'] == 'research/coder' and e['status'] == 'ok'"
+
+echo "# the chain's runs, step by step, and the commander's review of them"
+# turns SQL: how many turns of research's agents match the condition SQL,
+# t being the turn and up the one it came from.
+turns() {
+  kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc \
+    "SELECT count(*) FROM agent_traces t LEFT JOIN agent_traces up ON up.id = t.parent WHERE t.unit = 'research' AND t.chain = 'news-page' AND $1" 2>/dev/null
+}
+check "each run starts with a routine's turn" test "$(turns "t.parent = 0 AND t.started_by LIKE 'routine %'")" -ge 2
+check "the scout's turns are tied to the coder's that asked" test "$(turns "t.agent = 'research/scout' AND up.agent = 'research/coder'")" -ge 2
+check "the turn after alice's yes goes on from the one that asked" test "$(turns "t.agent = 'research/coder' AND up.agent = 'research/coder'")" -ge 1
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+answer=$(ASK_WAIT=600 ask_agent research alice "Review the chain news-page in research by its runs: how did each step go? Do not ask back." commander)
+echo "$answer" | head -c 1500 | sed 's/^/      /'
+check "the commander reads the chain's runs, as alice" grep -q "mcp: alice: chain_runs" <<<"$(mcp_calls "$since" alice)"
+check "and speaks of the scout's step"     grep -qi scout <<<"$answer"
 }

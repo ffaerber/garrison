@@ -63,7 +63,10 @@ type Tools struct {
 	// nil: screenshots only go into repos.
 	Shots events.Shots
 	// Feed is the dashboard's feed, for read_feed; nil: none.
-	Feed       Feed
+	Feed Feed
+	// Runs are the chains' runs from the agents' traces, for chain_runs;
+	// nil: none.
+	Runs       Runs
 	Gitea      *Gitea
 	Run        apply.Runner // docker CLI
 	WorkDir    string       // the deployer's state, read-only
@@ -175,6 +178,11 @@ func baseSpecs() []Spec {
 			"unit":  nsArg,
 			"hours": map[string]any{"type": "integer", "description": "how far back, in hours: 24 by default, at most 336 (two weeks)"},
 		}, "unit"),
+		spec("chain_runs", "Reads the recent runs of a chain of command, step by step, as the person you work for may see them: per run, each agent's turn (who asked it, when, how long, its tools, failed calls, how far it said it got, its answer shortened) and what became of the changes it opened (merged by whom, closed or still open, their build and deploy); first a summary per agent. To review whether a chain routes work well: steps that add nothing, fail or repeat, a better order.", map[string]any{
+			"chain": str("the chain's name, e.g. news-page"),
+			"unit":  str("only its runs in this unit; empty for every unit the person sees"),
+			"days":  map[string]any{"type": "integer", "description": "how far back, in days: 7 by default, at most 14"},
+		}, "chain"),
 		spec("propose_change", "Proposes a new version of one file as a pull request, as the person asking. Nothing changes until a person allowed to merges it in Gitea; give them the link.", map[string]any{
 			"unit":        nsArg,
 			"repo":        str("repo name"),
@@ -273,7 +281,7 @@ var swarmName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,100}$`)
 type args struct {
 	Unit, Stack, Service, Repo, Path, Content, Title, Description, Query, Name, Skill string
 	Patch, Base, Branch                                                               string
-	Lines, Width, Height, Number, Click, Hours                                        int
+	Lines, Width, Height, Number, Click, Hours, Days                                  int
 	TypeInto                                                                          int `json:"type_into"`
 	Login, Part                                                                       string
 	Private                                                                           bool
@@ -499,6 +507,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return t.Gitea.Read(ctx, p.Name, a.Unit, a.Repo, a.Path)
 	case "read_feed":
 		return t.readFeed(ctx, p, a.Unit, a.Hours)
+	case "chain_runs":
+		return t.chainRuns(ctx, p, a.Chain, a.Unit, a.Days)
 	case "list_changes":
 		changes, err := t.Gitea.Changes(ctx, p.Name, a.Unit)
 		if err != nil {

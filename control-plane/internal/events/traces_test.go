@@ -1,6 +1,7 @@
 package events
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -104,5 +105,64 @@ func TestPostgresTraces(t *testing.T) {
 	pg.PruneTraces(ctx)
 	if got := ids(Visibility{Person: "bob"}); !eq(got, channel) {
 		t.Errorf("after the prune: %v", got)
+	}
+}
+
+// TestPostgresRuns ties a chain's turns into runs: from the commander's
+// hand-over or a routine's start, the agents asked, and the turn that went
+// on after a person's answer; another chain's and unseen turns stay out.
+func TestPostgresRuns(t *testing.T) {
+	url := os.Getenv("GARRISON_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("GARRISON_TEST_POSTGRES is not set")
+	}
+	pg, err := Open(ctx, url, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pg.Pool.Exec(ctx, "TRUNCATE agent_traces RESTART IDENTITY"); err != nil {
+		t.Fatal(err)
+	}
+	shared := func(agent, chain string, parent int64) int64 {
+		return pg.Begin(ctx, Trace{Unit: "research", Agent: "research/" + agent, Person: "alice", Chat: "channel:x", Shared: true, Chain: chain, Parent: parent})
+	}
+	commander := shared("commander", "", 0)         // picks the chain: not part of its run
+	lead := shared("coder", "news-page", commander) // run 1
+	scout := shared("scout", "news-page", lead)
+	pg.Add(ctx, scout, Step{Kind: StepSays, Text: "Status: done"})
+	goesOn := shared("coder", "news-page", lead)
+	other := shared("coder", "research", 0)    // another chain
+	routine := shared("coder", "news-page", 0) // run 2
+	private := pg.Begin(ctx, Trace{Unit: "research", Agent: "research/coder", Person: "bob", Chat: "c1", Chain: "news-page"})
+	_ = other
+
+	turns := func(v Visibility, unit string) [][]int64 {
+		runs, err := pg.Runs(ctx, RunQuery{Visibility: v, Chain: "news-page", Unit: unit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out [][]int64
+		for _, r := range runs {
+			var ids []int64
+			for _, tr := range r.Turns {
+				ids = append(ids, tr.ID)
+			}
+			out = append(out, ids)
+		}
+		return out
+	}
+	member := Visibility{Person: "dave", Members: map[string]bool{"research": true}}
+	if got := fmt.Sprint(turns(member, "")); got != fmt.Sprint([][]int64{{routine}, {lead, scout, goesOn}}) {
+		t.Errorf("dave: %s", got)
+	}
+	if got := fmt.Sprint(turns(Visibility{Person: "bob"}, "")); got != fmt.Sprint([][]int64{{private}}) {
+		t.Errorf("bob: %s", got)
+	}
+	if got := turns(member, "todo"); len(got) != 0 {
+		t.Errorf("in todo: %v", got)
+	}
+	runs, _ := pg.Runs(ctx, RunQuery{Visibility: member, Chain: "news-page"})
+	if s := runs[1].Turns[1]; s.Parent != lead || s.Chain != "news-page" || len(s.Steps) != 1 {
+		t.Errorf("the scout's turn: %+v", s)
 	}
 }
