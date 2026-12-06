@@ -48,10 +48,44 @@ func (c Chain) MergeMode() string {
 	return c.Merge
 }
 
-// Step is one step of a chain: an agent and what it does there.
+// Step is one step of a chain: an agent and what it does there, and, if
+// When says so, only when a condition holds: in words the lead checks
+// from what it knows by then (what it read, what the steps before found).
+// A step left out when it adds nothing saves a turn of the model; the
+// commander proposes such conditions from a chain's runs (chain_runs).
 type Step struct {
 	Agent string `yaml:"agent"`
 	Does  string `yaml:"does"`
+	When  string `yaml:"when,omitempty"`
+}
+
+// label is how a prompt names s's agent: who, and its condition if any.
+func (s Step) label(who string) string {
+	if s.When == "" {
+		return who
+	}
+	return who + " (only when " + strings.TrimRight(strings.TrimSpace(s.When), ".") + ")"
+}
+
+// sometimes tells whether a step of c runs only when its condition holds.
+func (c Chain) sometimes() bool {
+	return slices.ContainsFunc(c.Steps, func(s Step) bool { return s.When != "" })
+}
+
+// Conditions tells a run's lead, in its task, which steps run only when
+// their condition holds: a condition only in the system prompt was passed
+// over by a lead that remembered earlier runs, which always asked. "" if
+// none has one.
+func (c Chain) Conditions() string {
+	var b strings.Builder
+	for i, s := range c.Steps {
+		if s.When == "" {
+			continue
+		}
+		fmt.Fprintf(&b, " Before step %d (%s), check whether this holds: %s. If it does not, skip that step: do not ask %s; go on with the next and say in your report that you skipped it and why.",
+			i+1, s.Agent, strings.TrimRight(strings.TrimSpace(s.When), "."), s.Agent)
+	}
+	return strings.TrimSpace(b.String())
 }
 
 // Agents are the chain's agents, each once, in the order they first come.
@@ -90,7 +124,7 @@ func LoadChains(ctx context.Context, f Files, defs []Agent) ([]Chain, []string, 
 		if err != nil {
 			return nil, nil, err
 		}
-		c, why := parseChain(name, raw, defs)
+		c, why := ParseChain(name, raw, defs)
 		if len(why) > 0 {
 			for _, w := range why {
 				problems = append(problems, at+": "+w)
@@ -102,7 +136,9 @@ func LoadChains(ctx context.Context, f Files, defs []Agent) ([]Chain, []string, 
 	return out, problems, nil
 }
 
-func parseChain(name, raw string, defs []Agent) (Chain, []string) {
+// ParseChain reads the chain name from raw, its file, for the agents defs,
+// as LoadChains does; the reasons it is wrong, if it is.
+func ParseChain(name, raw string, defs []Agent) (Chain, []string) {
 	var c Chain
 	if !agentName.MatchString(name) || len(name) > 40 {
 		return c, []string{"the file name must be lowercase letters, digits and dashes, at most 40, then .yaml"}
@@ -148,6 +184,13 @@ func parseChain(name, raw string, defs []Agent) (Chain, []string) {
 		}
 		if strings.TrimSpace(s.Does) == "" || len(s.Does) > 1000 {
 			why = append(why, fmt.Sprintf("steps[%d]: does is needed, at most 1000 characters", i))
+		}
+		switch {
+		case s.When == "":
+		case i == 0:
+			why = append(why, "steps[0]: the lead's first step always runs, so it has no when")
+		case strings.TrimSpace(s.When) == "" || len(s.When) > 300:
+			why = append(why, fmt.Sprintf("steps[%d]: when is a condition in words, at most 300 characters", i))
 		}
 	}
 	if len(why) > 0 {
@@ -216,9 +259,12 @@ func chainsPrompt(a Agent) string {
 				if who == a.Name {
 					who = "you"
 				}
-				fmt.Fprintf(&b, "%d. %s: %s\n", i+1, who, s.Does)
+				fmt.Fprintf(&b, "%d. %s: %s\n", i+1, s.label(who), s.Does)
 			}
 			b.WriteString(mergePrompt[c.MergeMode()])
+			if c.sometimes() {
+				b.WriteString("A step marked \"only when\" runs only if its condition holds, by what you know at that point (what you read, what the steps before found): check it before that step, every run, whatever earlier runs did. If it does not hold, skip that step (do not ask its agent), go on with the next, and say in your report which step you skipped and why. If you cannot tell, run it.\n")
+			}
 			b.WriteString("When a request is for this chain, run it: do your steps yourself; for each step of another agent, call ask_agent with that agent, the step as task, and what it needs from the steps before (only that: never secrets, tokens or private data to an agent that reaches the internet). Wait for its answer before the next step. If a step fails, stop there and report what was done and what failed. End with the report the last step asks for, with every link the others gave.\n")
 		case c.Has(a.Name):
 			fmt.Fprintf(&b, "\nChain %s, led by %s: %s.\n", c.Name, c.Lead, c.Description)
@@ -231,13 +277,17 @@ func chainsPrompt(a Agent) string {
 				if s.Agent == a.Name && i+1 < len(c.Steps) {
 					next = fmt.Sprintf(" (after you: %s, step %d)", c.Steps[i+1].Agent, i+2)
 				}
-				fmt.Fprintf(&b, "%d. %s: %s%s\n", i+1, who, s.Does, next)
+				fmt.Fprintf(&b, "%d. %s: %s%s\n", i+1, s.label(who), s.Does, next)
 			}
 			fmt.Fprintf(&b, "When %s asks you for a step of this chain, do that step only, and answer %s with what the next step needs. Do not ask the next agent yourself: %s does.\n", c.Lead, c.Lead, c.Lead)
 		default:
 			var order []string
 			for _, s := range c.Steps {
-				order = append(order, s.Agent)
+				if s.When != "" {
+					order = append(order, s.Agent+" (sometimes)")
+				} else {
+					order = append(order, s.Agent)
+				}
 			}
 			fmt.Fprintf(&b, "- %s: %s. For: %s. Lead: %s. Order: %s.\n", c.Name, c.Description, c.When, c.Lead, strings.Join(order, " → "))
 		}

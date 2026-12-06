@@ -38,15 +38,18 @@ func (f *skillGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"agents/sentry/agent.yaml": "description: Watch\ntools: [read_file]\n",
 		"agents/sentry/prompt.md":  "You watch.\n",
 		"skills/find/SKILL.md":     "---\nname: find\ndescription: Finding things.\n---\nLook.\n",
+		"chains/news.yaml":         newsChain,
 	}
 	switch {
 	case p == "/repos/garrison/config/contents/agents":
 		io.WriteString(w, `[{"name":"scout","type":"dir"},{"name":"coder","type":"dir"},{"name":"sentry","type":"dir"}]`)
+	case p == "/repos/garrison/config/contents/chains":
+		io.WriteString(w, `[{"name":"news.yaml","type":"file"}]`)
 	case p == "/repos/garrison/config/contents/skills":
 		io.WriteString(w, `[{"name":"find","type":"dir"}]`)
 	case strings.HasPrefix(p, "/repos/garrison/config/raw/") && files[strings.TrimPrefix(p, "/repos/garrison/config/raw/")] != "":
 		io.WriteString(w, files[strings.TrimPrefix(p, "/repos/garrison/config/raw/")])
-	case strings.HasPrefix(p, "/repos/garrison/config/contents/agents/") && r.Method == http.MethodPost:
+	case (strings.HasPrefix(p, "/repos/garrison/config/contents/agents/") || strings.HasPrefix(p, "/repos/garrison/config/contents/chains/")) && r.Method == http.MethodPost:
 		var body map[string]any
 		json.NewDecoder(r.Body).Decode(&body)
 		body["path"] = strings.TrimPrefix(p, "/repos/garrison/config/contents/")

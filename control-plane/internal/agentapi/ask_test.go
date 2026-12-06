@@ -1221,3 +1221,31 @@ func TestARunFollowsTheChainItNames(t *testing.T) {
 		}
 	}
 }
+
+// A chain handed to its lead carries, in the task, the steps that run only
+// sometimes and their conditions; a task naming no chain does not.
+func TestAHandOverNamesAChainsConditions(t *testing.T) {
+	s, _, _ := setup(t)
+	withTeam(s)
+	withSandboxes(t, s)
+	s.Events = &events.Memory{}
+	news := agents.Chain{Name: "news", Lead: "tester", Steps: []agents.Step{
+		{Agent: "tester", Does: "Read."}, {Agent: "scout", Does: "Search.", When: "the page is empty"}, {Agent: "tester", Does: "Write."}}}
+	s.Agents = fakeAgents{
+		{Unit: "homepage", Name: "lead", Prompt: "Lead.", Asks: []string{"homepage/tester"}},
+		{Unit: "homepage", Name: "tester", Prompt: "Test.", Chains: []agents.Chain{news}},
+	}
+	c := sandbox.Caller{Agent: "homepage/lead", Chat: "chat-1", Person: "alice", Run: sandbox.Run{Chain: []string{"homepage/lead"}, Asks: &sandbox.Asks{}}}
+	ask := func(task string) string {
+		args, _ := json.Marshal(map[string]string{"agent": "homepage/tester", "task": task + "\nStatus: done", "done_when": "y", "mode": "answer"})
+		text, _ := s.askAgent(context.Background(), c, args)
+		return text
+	}
+	want := "Before step 2 (scout), check whether this holds: the page is empty. If it does not, skip that step"
+	if got := ask("Run the chain news: what is new?"); !strings.Contains(got, want) {
+		t.Errorf("the hand-over lacks the condition:\n%s", got)
+	}
+	if got := ask("What is new?"); strings.Contains(got, "Before step") {
+		t.Errorf("a task naming no chain has it:\n%s", got)
+	}
+}

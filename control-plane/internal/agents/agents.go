@@ -340,7 +340,7 @@ func Bindings(ctx context.Context, f Files, defs []Agent) (map[string][]Grant, m
 				problems = append(problems, fmt.Sprintf("%s: the chain %s is run by its lead, %s, not %s; leave agent out", at, c.Name, c.Lead, r.Agent))
 				continue
 			}
-			r.Task = strings.TrimSpace("Run the chain " + c.Name + ". " + r.Task)
+			r.Task = strings.Join(slices.DeleteFunc([]string{"Run the chain " + c.Name + ".", c.Conditions(), strings.TrimSpace(r.Task)}, func(s string) bool { return s == "" }), " ")
 		}
 		if why := known(r.Agent); why != "" {
 			problems = append(problems, at+": "+why)

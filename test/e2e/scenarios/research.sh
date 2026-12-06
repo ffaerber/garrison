@@ -9,8 +9,11 @@
 # topic is a product that does not exist, Zorblat, so only the fake site
 # knows of it. Last, news-page is changed to merge: ask, and the coder
 # merges only after alice says yes. Then the chain's runs are tied
-# together turn by turn, and the commander reviews them (chain_runs). From
-# the fixture deploy: alice makes the unit research and is its only person.
+# together turn by turn, and the commander reviews them (chain_runs). Last,
+# the commander proposes that the scout's step runs only when news.yaml is
+# still empty (propose_chain, a pull request in garrison/config); once it
+# is merged, the next run leaves the scout out. From the fixture deploy:
+# alice makes the unit research and is its only person.
 section_research() {
 talk_setup || return 0
 local ns=research-web today
@@ -253,4 +256,49 @@ answer=$(ASK_WAIT=600 ask_agent research alice "Review the chain news-page in re
 echo "$answer" | head -c 1500 | sed 's/^/      /'
 check "the commander reads the chain's runs, as alice" grep -q "mcp: alice: chain_runs" <<<"$(mcp_calls "$since" alice)"
 check "and speaks of the scout's step"     grep -qi scout <<<"$answer"
+
+echo "# the commander proposes a better chain, and the next run follows it"
+# chain_pr: the open pull request of garrison/config from a branch chain/news-page-...; prints its number.
+chain_pr() {
+  gitea_api "" "$gc/pulls?state=open&limit=20" | python3 -c '
+import json,sys
+for p in json.load(sys.stdin):
+    if p["head"]["ref"].startswith("chain/news-page-"): print(p["number"]); sys.exit(0)
+sys.exit(1)'
+}
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+ask="Propose a change to the chain news-page with propose_chain: its scout step runs only when news.yaml of the repo has no items yet. I know there are few runs; propose it now, citing them. Do not ask back."
+answer=$(ASK_WAIT=600 ask_agent research alice "$ask" commander)
+echo "$answer" | head -c 800 | sed 's/^/      /'
+if ! chain_pr >/dev/null; then
+  echo "retry the commander proposed nothing; once more"
+  answer=$(ASK_WAIT=600 ask_agent research alice "Call propose_chain for the chain news-page now: the same file as chain_runs shows, with when: on the scout's step saying it runs only when news.yaml has no items yet. Do not ask back." commander)
+fi
+check "the commander proposes it, as alice asked" grep -q "mcp: alice: propose_chain" <<<"$(mcp_calls "$since" alice)"
+check "as a pull request on a chain branch" chain_pr
+cnr=$(chain_pr)
+only_chain() { [ "$(gitea_api "" "$gc/pulls/$cnr/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))')" = chains/news-page.yaml ]; }
+check "that changes only chains/news-page.yaml" only_chain
+proposed=$(gitea_api "" -f "$gc/raw/chains/news-page.yaml?ref=$(gitea_api "" "$gc/pulls/$cnr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])')")
+scout_when() { python3 -c '
+import sys,yaml
+c=yaml.safe_load(sys.stdin)
+s=[x for x in c["steps"] if x["agent"]=="scout"]
+sys.exit(0 if s and s[0].get("when") and c["merge"]=="ask" and len(c["steps"])==3 else 1)' <<<"$proposed"; }
+check "giving the scout's step a when, the rest kept" scout_when
+# The platform's account opened it, so the local admin wrote it: alice, a
+# root admin who did not, approves and merges it, as for a skill.
+alice_lands() {
+  [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$gc/pulls/$1/reviews")" = 200 ] &&
+    until_true 90 gc_approval_is "$1" success &&
+    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$gc/pulls/$1/merge")" = 200 ]
+}
+check "alice, a root admin who did not write it, approves and merges it" alice_lands "$cnr"
+roots() { turns "t.parent = 0 AND t.started_by LIKE 'routine %' AND t.status <> 'running'"; }
+scouts=$(turns "t.agent = 'research/scout'")
+before=$(roots)
+check "alice changes the topics again"     update "Anything new?"
+ran() { [ "$(roots)" -gt "$before" ]; }
+check "the chain runs once more"           until_true 1200 ran
+check "without the scout: news.yaml has items" test "$(turns "t.agent = 'research/scout'")" = "$scouts"
 }

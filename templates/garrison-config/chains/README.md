@@ -12,9 +12,12 @@ steps:                    # in order, 2 to 12
     does: what this agent does in this step
   - agent: scout
     does: ...
+    when: news.yaml has no items yet   # optional: the step runs only when this holds
 ```
 
 - **The lead runs the chain.** It does its own steps, and asks each other agent for its step with `ask_agent`, one after another, passing on what that step needs from the steps before. Each agent answers back to the lead; none asks the next one itself. The lead may ask the agents of its chains without naming them in `agents:` of its `agent.yaml`.
+- **A step can run only sometimes:** `when:` on a step (never the lead's first) is a condition in words. The lead checks it from what it knows by then; if it does not hold, it skips the step and says so in its report; if it cannot tell, it runs it.
+- **The commander proposes better chains** from their runs (`chain_runs`): asked, or as the monthly routine chain-review, it opens a pull request here on a branch `chain/<name>-...` that changes only that chain's file. A root admin reviews and merges it.
 - **Every agent knows the order:** its system prompt lists each chain it is part of, with its own steps and who comes after it. The commander knows every chain, and hands a request that matches one's `when` to its lead as a whole.
 - **A routine** can run a chain: `chain: <name>` in a unit's `routines.yaml`, without `agent` (the lead runs it) and with `task` only for what this routine adds. `add_routine` with `chain` and `repos` also gives the chain's agents that propose (with `propose_patch` or `screenshot`) the grants on those repos that runs with nobody watching need.
 - **What happens to its pull requests** is the chain's `merge`:

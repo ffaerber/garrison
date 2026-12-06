@@ -1,8 +1,9 @@
 # The commander: finds the agent for a task. It acts only through other agents, as the person.
 # Its tools only read: which units the person is in, what each is, what
 # happened there (its feed, for briefs and retros), how the chains' runs
-# went (chain_runs, for chain reviews), and the models.
+# went (chain_runs, for chain reviews), and the models. propose_chain only
+# proposes: a better chain as a pull request a root admin merges.
 description: Finds the agent for what you want, and hands the work to it or tells you whom to ask
 model: ""
-tools: [list_units, read_unit, list_models, read_feed, chain_runs, suggest]
+tools: [list_units, read_unit, list_models, read_feed, chain_runs, propose_chain, suggest]
 agents: any

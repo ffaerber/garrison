@@ -978,6 +978,15 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				problems = append(problems, why)
 			}
 		}
+		if ns == PlatformUnit && strings.HasPrefix(pr.Head.Ref, ChainBranch) {
+			files, err := g.pullFiles(ctx, ns, ConfigRepo, pr.Number)
+			if err != nil {
+				return err
+			}
+			if why := chainOnly(pr.Head.Ref, files); why != "" {
+				problems = append(problems, why)
+			}
+		}
 		var listed []string // what a failure comments in full
 		if rosterErr != nil {
 			state, desc = "failure", rosterErr.Error()

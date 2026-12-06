@@ -333,6 +333,15 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	if strings.TrimSpace(in.Limits) != "" {
 		fmt.Fprintf(&b, "Limits: %s\n", strings.TrimSpace(in.Limits))
 	}
+	// A chain handed to its lead: which of its steps run only sometimes,
+	// in the task, where the lead does not pass them over.
+	if name := chainNamed(in.Task); name != "" {
+		for _, ch := range target.Chains {
+			if ch.Name == name && ch.Lead == target.Name && ch.Conditions() != "" {
+				fmt.Fprintf(&b, "%s\n", ch.Conditions())
+			}
+		}
+	}
 	if strings.TrimSpace(in.DoneWhen) != "" {
 		fmt.Fprintf(&b, "A good answer: %s\n", strings.TrimSpace(in.DoneWhen))
 	}

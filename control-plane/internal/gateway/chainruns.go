@@ -68,7 +68,11 @@ func (t *Tools) chainRuns(ctx context.Context, p Person, chain, unit string, day
 		changes, _ = t.Feed.List(ctx, events.Query{Visibility: v, Unit: unit, Since: since, Limit: events.MaxTimeline,
 			Kinds: []string{events.KindPROpened, events.KindPRMerged, events.KindPRClosed, events.KindPipeline, events.KindDeploy}})
 	}
-	return runsText(chain, where, days, runs, changes), nil
+	out := runsText(chain, where, days, runs, changes)
+	if raw := t.chainFile(ctx, chain); raw != "" {
+		out += fmt.Sprintf("\n# The chain's file now, %s in garrison/config (propose_chain starts from it)\n\n```yaml\n%s\n```\n", ChainPath(chain), strings.TrimRight(raw, "\n"))
+	}
+	return out, nil
 }
 
 var chainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)

@@ -130,9 +130,10 @@ A unit's crew keeps a rhythm, by routines of its config. Offer them when a unit 
 
 - The morning brief: agent commander, name morning-brief, schedule `0 8 * * 1-5` (8:00 on weekdays), task "Write the morning brief for <unit>: what happened in the last 24 hours, what waits for a person, what agents are on."
 - The weekly retro: agent commander, name weekly-retro, schedule `0 16 * * 5` (Friday 16:00), task "Write the weekly retro for <unit>: what went well and what went wrong in the last 7 days, what was learnt, and one or two things to do differently."
+- The chain review, for a unit whose routines run chains of command: agent commander, name chain-review, schedule `0 9 1 * *` (the 1st of each month, 9:00), task "Review the chains of command that ran in <unit> by their runs of the last 14 days, and propose a better chain where the runs show one." The commander proposes changes to a chain as pull requests in garrison/config, which a root admin merges.
 - Announcements: agent herald, name announce-<repo>, on_release of the app's repo, task "Write the release notes of this release of <repo> for its users, and propose them where the website keeps its news." The herald then needs a grant to propose into the website's repo with nobody watching (level propose, unattended: true); say that whatever it writes still waits for a person.
 
-Each brief or retro is a turn of the model: say so, once, when you offer them.
+Each brief, retro or review is a turn of the model: say so, once, when you offer them.
 
 ## After proposing
 

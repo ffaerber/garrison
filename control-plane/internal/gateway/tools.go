@@ -127,8 +127,11 @@ func (t *Tools) Specs() []Spec { return SpecsFor(nil) }
 func SpecsFor(a *agents.Agent) []Spec {
 	if a == nil {
 		// Merging is only ever an agent's, under its grants; a skill is
-		// proposed by an agent, for itself or those it asks.
-		return slices.DeleteFunc(baseSpecs(), func(s Spec) bool { return s.Name == "merge_change" || s.Name == "propose_skill" })
+		// proposed by an agent, for itself or those it asks, and a chain by
+		// an agent that read its runs.
+		return slices.DeleteFunc(baseSpecs(), func(s Spec) bool {
+			return s.Name == "merge_change" || s.Name == "propose_skill" || s.Name == "propose_chain"
+		})
 	}
 	var out []Spec
 	for _, s := range baseSpecs() {
@@ -207,6 +210,12 @@ func baseSpecs() []Spec {
 			"title":       str("short title of the change"),
 			"description": str("why: what went wrong without it, what the sharper task changed, and how that went"),
 		}, "skill", "content", "description"),
+		spec("propose_chain", "Proposes a better chain of command from its runs, as a pull request on garrison/config that a root admin reviews: the whole new chains/<chain>.yaml, starting from the file chain_runs shows. Change only what the runs support: a step left out, or run only when a condition holds (when: on the step, in words its lead can check, e.g. 'topics.md changed since the last run'), another order, another agent for a step. It writes only that chain's file, never agents' tools, rights or prompts, and only a chain that exists.", map[string]any{
+			"chain":       str("the chain's name, e.g. news-page"),
+			"content":     str("the whole new chain file: description, when, lead, merge, steps (agent, does, and when if a step runs only sometimes)"),
+			"title":       str("short title of the change"),
+			"description": str("why: each change with the runs behind it, e.g. 'the scout found nothing new in 4 of the last 5 runs (runs 1, 2, 4, 5)'"),
+		}, "chain", "content", "description"),
 		spec("add_routine", "Proposes a routine, something an agent does by itself on a schedule (a cron job: every day at 9, every Monday, every 6 hours), in the unit's config, as a pull request by the person asking, who owns it. Keeps the routines already there. If the task changes repos (a screenshot or a patch proposed into them), give repos: the agent then also gets the grant to propose there that a run with nobody watching needs. For a chain of command (find_agents shows which agent leads one), give chain instead of agent: its lead runs it, and every agent of the chain that proposes gets the grants on repos; if the chain merges by itself (merge: auto or ask in its file), those that merge get the grant to merge into main of repos too. In garrison, only root admins add routines. What each run finds is posted in the unit's channel. Nothing runs until a person allowed to merge merges it.", map[string]any{
 			"unit":     nsArg,
 			"agent":    str("which of garrison's agents does it (find_agents lists them and their tools), e.g. sentry for checks and screenshots; leave it out with chain"),
@@ -596,6 +605,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return t.addRoutine(ctx, p, agent, a)
 	case "propose_skill":
 		return t.proposeSkill(ctx, p, agent, a)
+	case "propose_chain":
+		return t.proposeChain(ctx, p, agent, a)
 	case "propose_change":
 		if err := validOrg(a.Unit); err != nil {
 			return "", err

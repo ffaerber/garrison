@@ -97,17 +97,19 @@ func TestAChainBindsItsAgents(t *testing.T) {
 
 func TestAWrongChainIsLeftOut(t *testing.T) {
 	for name, c := range map[string]string{
-		"Bad_Name.yaml": updates,
-		"nolead.yaml":   strings.Replace(updates, "lead: sentry\n", "", 1),
-		"stranger.yaml": strings.Replace(updates, "lead: sentry", "lead: painter", 1),
-		"second.yaml":   strings.Replace(updates, "lead: sentry", "lead: coder", 1),
-		"unknown.yaml":  strings.Replace(updates, "{agent: scout,", "{agent: painter,", 1),
-		"nodoes.yaml":   strings.Replace(updates, "does: Sort them.", "does: \"\"", 1),
-		"nowhen.yaml":   strings.Replace(updates, "when: someone asks about software updates\n", "", 1),
-		"extra.yaml":    updates + "owner: alice\n",
-		"merge.yaml":    strings.Replace(updates, "lead: sentry\n", "lead: sentry\nmerge: always\n", 1),
-		"short.yaml":    "description: x\nwhen: x\nlead: sentry\nsteps:\n  - {agent: sentry, does: All.}\n",
-		"long.yaml":     updates + strings.Repeat("  - {agent: scout, does: More.}\n", MaxSteps),
+		"Bad_Name.yaml":  updates,
+		"nolead.yaml":    strings.Replace(updates, "lead: sentry\n", "", 1),
+		"stranger.yaml":  strings.Replace(updates, "lead: sentry", "lead: painter", 1),
+		"second.yaml":    strings.Replace(updates, "lead: sentry", "lead: coder", 1),
+		"unknown.yaml":   strings.Replace(updates, "{agent: scout,", "{agent: painter,", 1),
+		"nodoes.yaml":    strings.Replace(updates, "does: Sort them.", "does: \"\"", 1),
+		"nowhen.yaml":    strings.Replace(updates, "when: someone asks about software updates\n", "", 1),
+		"extra.yaml":     updates + "owner: alice\n",
+		"merge.yaml":     strings.Replace(updates, "lead: sentry\n", "lead: sentry\nmerge: always\n", 1),
+		"short.yaml":     "description: x\nwhen: x\nlead: sentry\nsteps:\n  - {agent: sentry, does: All.}\n",
+		"long.yaml":      updates + strings.Repeat("  - {agent: scout, does: More.}\n", MaxSteps),
+		"firstwhen.yaml": strings.Replace(updates, "{agent: sentry, does: List the software and its versions.}", "{agent: sentry, does: List., when: sometimes}", 1),
+		"longwhen.yaml":  strings.Replace(updates, "{agent: scout, does: Find the newest releases.}", "{agent: scout, does: Find., when: "+strings.Repeat("x", 301)+"}", 1),
 	} {
 		defs, problems, err := Definitions(context.Background(), chainFiles(map[string]string{name: c}), []string{"read_file", "propose_patch"})
 		if err != nil {
@@ -169,5 +171,47 @@ func TestARoutineRunsAChain(t *testing.T) {
 	}
 	if len(problems) != 2 || !strings.Contains(problems[0], "is run by its lead, sentry, not coder") || !strings.Contains(problems[1], `there is no chain "nope"`) {
 		t.Errorf("problems: %v", problems)
+	}
+}
+
+// A step that runs only when its condition holds: its lead hears the
+// condition and to skip the step otherwise, saying so; the step's agent
+// sees it, and the commander sees the step as sometimes.
+func TestAStepRunsOnlyWhenItsConditionHolds(t *testing.T) {
+	c := strings.Replace(updates, "{agent: scout, does: Find the newest releases.}", "{agent: scout, does: Find the newest releases., when: the list changed since the last run.}", 1)
+	defs, problems, err := Definitions(context.Background(), chainFiles(map[string]string{"updates.yaml": c}), []string{"read_file", "propose_patch"})
+	if err != nil || len(problems) > 0 {
+		t.Fatal(err, problems)
+	}
+	if got := agentNamed(t, defs, "sentry").Chains[0].Steps[1].When; got != "the list changed since the last run." {
+		t.Errorf("when: %q", got)
+	}
+	lead := chainsPrompt(agentNamed(t, defs, "sentry"))
+	for _, want := range []string{"2. scout (only when the list changed since the last run): Find the newest releases.", "check it before that step, every run, whatever earlier runs did", "skip that step (do not ask its agent), go on with the next, and say in your report which step you skipped and why", "If you cannot tell, run it."} {
+		if !strings.Contains(lead, want) {
+			t.Errorf("the lead lacks %q:\n%s", want, lead)
+		}
+	}
+	if got := agentNamed(t, defs, "sentry").Chains[0].Conditions(); got != "Before step 2 (scout), check whether this holds: the list changed since the last run. If it does not, skip that step: do not ask scout; go on with the next and say in your report that you skipped it and why." {
+		t.Errorf("conditions: %q", got)
+	}
+	// A routine running the chain names the condition in its task.
+	_, routines, problems, err := Bindings(context.Background(), mapFiles{"routines.yaml": "- {chain: updates, name: weekly, every: 1h, owner: alice, task: Only garrison.}\n"}, defs)
+	if err != nil || len(problems) > 0 || len(routines["sentry"]) != 1 {
+		t.Fatal(err, problems, routines)
+	}
+	if got := routines["sentry"][0].Task; got != "Run the chain updates. Before step 2 (scout), check whether this holds: the list changed since the last run. If it does not, skip that step: do not ask scout; go on with the next and say in your report that you skipped it and why. Only garrison." {
+		t.Errorf("the routine's task: %q", got)
+	}
+	if scout := chainsPrompt(agentNamed(t, defs, "scout")); !strings.Contains(scout, "2. you (only when the list changed since the last run): Find") {
+		t.Errorf("the scout:\n%s", scout)
+	}
+	if cmd := chainsPrompt(agentNamed(t, defs, "commander")); !strings.Contains(cmd, "sentry → scout (sometimes) → sentry") {
+		t.Errorf("the commander:\n%s", cmd)
+	}
+	// A chain without conditions says nothing of skipping.
+	defs, _, _ = Definitions(context.Background(), chainFiles(map[string]string{"updates.yaml": updates}), []string{"read_file", "propose_patch"})
+	if strings.Contains(chainsPrompt(agentNamed(t, defs, "sentry")), "only when") {
+		t.Error("a chain without when speaks of it")
 	}
 }
