@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -141,6 +142,27 @@ func where(t events.Trace) string {
 }
 
 // took is how long a turn ran, or has run so far.
+// tokens says what a turn's LLM calls took, e.g. "12.3k tokens (12k in,
+// 300 out)"; "" while none are known (running, or a provider that reports
+// none).
+func tokens(t events.Trace) string {
+	if t.Tokens == (events.Tokens{}) {
+		return ""
+	}
+	return fmt.Sprintf("%s tokens (%s in, %s out)", kilo(t.Tokens.In+t.Tokens.Out), kilo(t.Tokens.In), kilo(t.Tokens.Out))
+}
+
+// kilo writes n short: 950, 12.3k, 1.2M.
+func kilo(n int) string {
+	switch {
+	case n >= 1e6:
+		return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + "M"
+	case n >= 1e3:
+		return strconv.FormatFloat(float64(n)/1e3, 'f', 1, 64) + "k"
+	}
+	return strconv.Itoa(n)
+}
+
 func took(t events.Trace, now time.Time) string {
 	end := t.Updated
 	if t.Status == events.StatusRunning {

@@ -39,7 +39,7 @@ func traceServer() *Server {
 	at := time.Now().Add(-time.Minute)
 	s.Traces = traceStore{
 		{ID: 1, At: at, Updated: at.Add(30 * time.Second), Unit: "todo", Agent: "todo/coder", Person: "bob", Chat: "c-private", StartedBy: "person",
-			Status: events.StatusOK, Task: "my private question", Calls: 1, Steps: []events.Step{
+			Status: events.StatusOK, Task: "my private question", Calls: 1, Model: "qwen3:8b", Tokens: events.Tokens{In: 12000, Out: 345}, Steps: []events.Step{
 				{Kind: events.StepThinking, Text: "reading <secret> repo"},
 				{Kind: events.StepTool, Tool: "read_file", Text: `{"repo":"secret","path":"a.txt"}`},
 				{Kind: events.StepResult, Tool: "read_file", Text: "the secret"},
@@ -89,7 +89,7 @@ func TestTracesShowLikeTheAnswer(t *testing.T) {
 func TestATraceShowsItsSteps(t *testing.T) {
 	s := traceServer()
 	body := get(s, "bob", "/runs/1").Body.String()
-	for _, want := range []string{"my private question", "reading &lt;secret&gt; repo", "read_file", `&#34;repo&#34;: &#34;secret&#34;`, "the secret", "Done.", "for bob", "in a private chat"} {
+	for _, want := range []string{"my private question", "reading &lt;secret&gt; repo", "read_file", `&#34;repo&#34;: &#34;secret&#34;`, "the secret", "Done.", "for bob", "in a private chat", "12.3k tokens (12.0k in, 345 out)", "on qwen3:8b"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in the trace page", want)
 		}
@@ -115,7 +115,7 @@ func TestATraceShowsItsSteps(t *testing.T) {
 func TestOneAgentsPage(t *testing.T) {
 	s := traceServer()
 	body := get(s, "bob", "/agents/todo/coder").Body.String()
-	if !strings.Contains(body, "my private question") || strings.Contains(body, "make a short") || !strings.Contains(body, `href="/runs/1"`) {
+	if !strings.Contains(body, "my private question") || strings.Contains(body, "make a short") || !strings.Contains(body, `href="/runs/1"`) || !strings.Contains(body, "12.3k tokens") {
 		t.Errorf("coder's page:\n%s", body)
 	}
 	if !strings.Contains(get(s, "bob", "/").Body.String(), `href="/agents"`) {

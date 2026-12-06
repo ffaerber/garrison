@@ -570,7 +570,7 @@ document.addEventListener('click', function (ev) {
 <div class="panel"><ol class="feed">{{range .Runs}}<li data-trace="{{.ID}}">
   <span class="mark g-agent {{if eq .Status "running"}}s-running running{{else if eq .Status "failed"}}s-failed failed{{else}}ok{{end}}" title="{{.Status}}"></span>
   <div><a href="/runs/{{.ID}}">{{.Task}}</a>
-    <div class="meta"><span>for {{.Person}}</span><span>· {{where .}}</span><span>· {{.Calls}} tool call{{if ne .Calls 1}}s{{end}}</span><span>· {{took . $now}}</span></div></div>
+    <div class="meta"><span>for {{.Person}}</span><span>· {{where .}}</span><span>· {{.Calls}} tool call{{if ne .Calls 1}}s{{end}}</span>{{with tokens .}}<span>· {{.}}</span>{{end}}<span>· {{took . $now}}</span></div></div>
   <time class="when" datetime="{{iso .At}}" title="{{stamp .At}}">{{ago $now .At}}</time>
 </li>{{end}}{{if .More}}<li><span></span><div class="hint"><a href="/agents/{{.Agent}}">all of {{name .Agent}}'s turns</a></div><span></span></li>{{end}}</ol></div>
 {{else}}{{if not .Error}}<div class="panel empty">No turn of an agent that you may see yet.</div>{{end}}{{end}}
@@ -580,7 +580,7 @@ document.addEventListener('click', function (ev) {
 {{if eq $t.Status "running"}}<meta http-equiv="refresh" content="5">{{end}}
 <p class="hint"><a href="/agents">All agents</a> · <a href="/agents/{{$t.Agent}}">{{name $t.Agent}}</a></p>
 <h1>{{name $t.Agent}} <span class="chip">{{$t.Unit}}</span> <span class="hint">{{if eq $t.Status "running"}}working now{{else}}{{$t.Status}}{{end}}</span></h1>
-<div class="meta"><span>for {{$t.Person}}</span><span>· {{where $t}}</span><span>· started {{stamp $t.At}}</span><span>· {{took $t $now}}</span><span>· {{$t.Calls}} tool call{{if ne $t.Calls 1}}s{{end}}</span></div>
+<div class="meta"><span>for {{$t.Person}}</span><span>· {{where $t}}</span><span>· started {{stamp $t.At}}</span><span>· {{took $t $now}}</span><span>· {{$t.Calls}} tool call{{if ne $t.Calls 1}}s{{end}}</span>{{with tokens $t}}<span>· {{.}}</span>{{end}}{{with $t.Model}}<span>· on {{.}}</span>{{end}}</div>
 <h2>Asked</h2><pre>{{$t.Task}}</pre>
 <h2>Steps</h2>
 <ol class="trace">{{range .Steps}}<li class="step {{.Kind}}{{if .Error}} bad{{end}}">

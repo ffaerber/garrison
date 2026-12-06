@@ -58,7 +58,22 @@ type Trace struct {
 	// Together they tie a run's turns into its story (Runs).
 	Parent int64  `json:"parent,omitempty"`
 	Chain  string `json:"chain,omitempty"`
+	// Model is the LLM it ran on; Tokens what its calls of it took.
+	Model  string `json:"model,omitempty"`
+	Tokens Tokens `json:"tokens"`
 }
+
+// Tokens are what a turn's LLM calls took: In, the prompts sent (each call
+// sends the whole conversation again, cached or not), and Out, what the
+// model wrote, thinking included. As the provider reports them; 0 if it
+// reports none.
+type Tokens struct {
+	In  int `json:"in"`
+	Out int `json:"out"`
+}
+
+// Add adds o to t.
+func (t *Tokens) Add(o Tokens) { t.In += o.In; t.Out += o.Out }
 
 // Limits: a step's text and a trace's steps are cut, so one turn cannot
 // fill the database.
@@ -98,8 +113,8 @@ type Tracer interface {
 	Begin(ctx context.Context, t Trace) int64
 	// Add appends steps to trace id.
 	Add(ctx context.Context, id int64, steps ...Step)
-	// End says how the turn ended.
-	End(ctx context.Context, id int64, status string, calls int)
+	// End says how the turn ended: its status, tool calls and tokens.
+	End(ctx context.Context, id int64, status string, calls int, tokens Tokens)
 }
 
 // TraceQuery lists traces.
@@ -132,6 +147,9 @@ ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS parent bigint NOT NULL DEFAULT
 ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS chain text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS agent_traces_by_chain ON agent_traces (chain, id) WHERE chain <> '';
 CREATE INDEX IF NOT EXISTS agent_traces_by_parent ON agent_traces (parent) WHERE parent <> 0;
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT '';
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS tokens_in bigint NOT NULL DEFAULT 0;
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS tokens_out bigint NOT NULL DEFAULT 0;
 `
 
 // clip cuts s to at most n bytes, on a rune, saying so.
@@ -153,9 +171,9 @@ func (p *Postgres) Begin(ctx context.Context, t Trace) int64 {
 	now := time.Now().UTC()
 	var id int64
 	err := p.Pool.QueryRow(ctx, `
-INSERT INTO agent_traces (at, updated, unit, agent, person, chat, started_by, shared, status, task, parent, chain)
-VALUES ($1, $1, $2, $3, $4, $5, $6, $7, 'running', $8, $9, $10) RETURNING id`,
-		now, t.Unit, t.Agent, t.Person, t.Chat, t.StartedBy, t.Shared, clip(t.Task, MaxStepText), t.Parent, t.Chain).Scan(&id)
+INSERT INTO agent_traces (at, updated, unit, agent, person, chat, started_by, shared, status, task, parent, chain, model)
+VALUES ($1, $1, $2, $3, $4, $5, $6, $7, 'running', $8, $9, $10, $11) RETURNING id`,
+		now, t.Unit, t.Agent, t.Person, t.Chat, t.StartedBy, t.Shared, clip(t.Task, MaxStepText), t.Parent, t.Chain, t.Model).Scan(&id)
 	if err != nil {
 		return 0
 	}
@@ -185,13 +203,13 @@ UPDATE agent_traces SET updated = now(),
 WHERE id = $1`, id, MaxTraceSteps, string(raw))
 }
 
-func (p *Postgres) End(ctx context.Context, id int64, status string, calls int) {
+func (p *Postgres) End(ctx context.Context, id int64, status string, calls int, tokens Tokens) {
 	if id == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	p.Pool.Exec(ctx, `UPDATE agent_traces SET updated = now(), status = $2, calls = $3 WHERE id = $1`, id, status, calls)
+	p.Pool.Exec(ctx, `UPDATE agent_traces SET updated = now(), status = $2, calls = $3, tokens_in = $4, tokens_out = $5 WHERE id = $1`, id, status, calls, tokens.In, tokens.Out)
 }
 
 // traceVisible is the SQL condition for v on agent_traces, from $n on.
@@ -216,7 +234,7 @@ func (p *Postgres) Traces(ctx context.Context, q TraceQuery) ([]Trace, error) {
 		limit = 50
 	}
 	rows, err := p.Pool.Query(ctx, `
-SELECT id, at, updated, unit, agent, person, chat, started_by, shared, status, task, calls
+SELECT id, at, updated, unit, agent, person, chat, started_by, shared, status, task, calls, model, tokens_in, tokens_out
 FROM agent_traces WHERE `+where+fmt.Sprintf(" ORDER BY id DESC LIMIT %d", limit), args...)
 	if err != nil {
 		return nil, err
@@ -225,7 +243,7 @@ FROM agent_traces WHERE `+where+fmt.Sprintf(" ORDER BY id DESC LIMIT %d", limit)
 	out := []Trace{}
 	for rows.Next() {
 		var t Trace
-		if err := rows.Scan(&t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls); err != nil {
+		if err := rows.Scan(&t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &t.Model, &t.Tokens.In, &t.Tokens.Out); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -239,9 +257,9 @@ func (p *Postgres) Trace(ctx context.Context, id int64, v Visibility) (Trace, bo
 	var t Trace
 	var raw []byte
 	err := p.Pool.QueryRow(ctx, `
-SELECT id, at, updated, unit, agent, person, chat, started_by, shared, status, task, calls, steps
+SELECT id, at, updated, unit, agent, person, chat, started_by, shared, status, task, calls, model, tokens_in, tokens_out, steps
 FROM agent_traces WHERE id = $1 AND `+where, append([]any{id}, args...)...).
-		Scan(&t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &raw)
+		Scan(&t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &t.Model, &t.Tokens.In, &t.Tokens.Out, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, false, nil
 	}
@@ -307,7 +325,7 @@ WITH RECURSIVE firsts AS (
   UNION ALL
   SELECT t.id, turns.run, turns.depth + 1 FROM agent_traces t JOIN turns ON t.parent = turns.id WHERE turns.depth < 10
 )
-SELECT turns.run, a.id, a.at, a.updated, a.unit, a.agent, a.person, a.chat, a.started_by, a.shared, a.status, a.task, a.calls, a.parent, a.chain, a.steps
+SELECT turns.run, a.id, a.at, a.updated, a.unit, a.agent, a.person, a.chat, a.started_by, a.shared, a.status, a.task, a.calls, a.parent, a.chain, a.model, a.tokens_in, a.tokens_out, a.steps
 FROM turns JOIN agent_traces a ON a.id = turns.id
 WHERE (turns.id = turns.run OR `, limit)+tree+`)
 ORDER BY turns.run DESC, a.id`, append(args, targs...)...)
@@ -320,7 +338,7 @@ ORDER BY turns.run DESC, a.id`, append(args, targs...)...)
 		var run int64
 		var t Trace
 		var raw []byte
-		if err := rows.Scan(&run, &t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &t.Parent, &t.Chain, &raw); err != nil {
+		if err := rows.Scan(&run, &t.ID, &t.At, &t.Updated, &t.Unit, &t.Agent, &t.Person, &t.Chat, &t.StartedBy, &t.Shared, &t.Status, &t.Task, &t.Calls, &t.Parent, &t.Chain, &t.Model, &t.Tokens.In, &t.Tokens.Out, &raw); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(raw, &t.Steps); err != nil {
@@ -369,12 +387,12 @@ func (l *Lazy) Add(ctx context.Context, id int64, steps ...Step) {
 	}
 }
 
-func (l *Lazy) End(ctx context.Context, id int64, status string, calls int) {
+func (l *Lazy) End(ctx context.Context, id int64, status string, calls int, tokens Tokens) {
 	if id == 0 {
 		return
 	}
 	if pg, err := l.get(context.WithoutCancel(ctx)); err == nil {
-		pg.End(ctx, id, status, calls)
+		pg.End(ctx, id, status, calls, tokens)
 	}
 }
 

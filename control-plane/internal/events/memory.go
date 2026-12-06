@@ -15,6 +15,9 @@ type Memory struct {
 	mu     sync.Mutex
 	events []Event
 	Now    func() time.Time
+
+	listeners    map[int]func() // Listen's
+	nextListener int
 }
 
 func (m *Memory) now() time.Time {
@@ -25,6 +28,13 @@ func (m *Memory) now() time.Time {
 }
 
 func (m *Memory) Record(_ context.Context, e Event) {
+	if m.record(e) {
+		m.notify()
+	}
+}
+
+// record keeps e, as Record says; whether it is new.
+func (m *Memory) record(e Event) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	e = e.clean(m.now())
@@ -39,7 +49,7 @@ func (m *Memory) Record(_ context.Context, e Event) {
 		}
 		if latest >= 0 {
 			if m.events[latest].Status == e.Status {
-				return
+				return false
 			}
 			e = fill(m.events[latest], e)
 			e.Key = fmt.Sprintf("%s~%d", e.Key, n)
@@ -47,6 +57,7 @@ func (m *Memory) Record(_ context.Context, e Event) {
 	}
 	e.ID = int64(len(m.events) + 1)
 	m.events = append(m.events, e)
+	return true
 }
 
 // fill is a new event of the same key as was: e, at the time it was

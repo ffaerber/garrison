@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -133,17 +134,21 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 		calls          int
 		done, partial  int
 		stuck, unknown int
+		tokens         events.Tokens
+		models         []string
 	}
 	sums := map[string]*agentSum{}
 	var order []string
 	okRuns, failedRuns := 0, 0
 	var total time.Duration
+	var allTokens events.Tokens
 	var stories strings.Builder
 	for i, r := range runs {
 		turns := make([]turnOf, len(r.Turns))
 		depth := map[int64]int{}
 		failed := false
 		var end time.Time
+		var runTokens events.Tokens
 		for j, t := range r.Turns {
 			turns[j] = readTurn(t)
 			if d, ok := depth[t.Parent]; ok && j > 0 {
@@ -166,6 +171,11 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 			s.turns++
 			s.took += turns[j].took
 			s.calls += t.Calls
+			s.tokens.Add(t.Tokens)
+			runTokens.Add(t.Tokens)
+			if t.Model != "" && !slices.Contains(s.models, t.Model) {
+				s.models = append(s.models, t.Model)
+			}
 			if t.Status == events.StatusFailed {
 				s.failed++
 			}
@@ -185,6 +195,7 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 		first := r.Turns[0]
 		took := end.Sub(first.At).Round(time.Second)
 		total += took
+		allTokens.Add(runTokens)
 		status := "ok"
 		switch {
 		case failed:
@@ -194,7 +205,11 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 		default:
 			okRuns++
 		}
-		fmt.Fprintf(&stories, "\n## Run %d: %s UTC in %s, for %s, %s, %s\n", i+1, first.At.UTC().Format("2006-01-02 15:04"), first.Unit, first.Person, took, status)
+		fmt.Fprintf(&stories, "\n## Run %d: %s UTC in %s, for %s, %s, %s", i+1, first.At.UTC().Format("2006-01-02 15:04"), first.Unit, first.Person, took, status)
+		if runTokens != (events.Tokens{}) {
+			fmt.Fprintf(&stories, ", %s", tokensText(runTokens))
+		}
+		stories.WriteString("\n")
 		fmt.Fprintf(&stories, "Started by %s. Task: %s\n", first.StartedBy, clipText(oneLine(first.Task), 300))
 		prs := map[pr]bool{}
 		var prOrder []pr
@@ -212,6 +227,12 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 				o.At.Sub(first.At).Round(time.Second), o.took, o.Status, o.Calls)
 			if len(o.tools) > 0 {
 				fmt.Fprintf(&stories, " (%s)", toolCounts(o.tools))
+			}
+			if o.Tokens != (events.Tokens{}) {
+				fmt.Fprintf(&stories, ", %s", tokensText(o.Tokens))
+			}
+			if o.Model != "" {
+				fmt.Fprintf(&stories, " on %s", o.Model)
 			}
 			if o.failed > 0 {
 				fmt.Fprintf(&stories, ", %d failed", o.failed)
@@ -250,13 +271,23 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 	fmt.Fprintf(&b, "# The chain %s in %s, the last %d days: %d run(s), %d ok, %d failed", chain, where, days, n, okRuns, failedRuns)
 	if n > 0 {
 		fmt.Fprintf(&b, ", %s on average", (total / time.Duration(n)).Round(time.Second))
+		if allTokens != (events.Tokens{}) {
+			fmt.Fprintf(&b, ", %s a run", tokensText(events.Tokens{In: allTokens.In / n, Out: allTokens.Out / n}))
+		}
 	}
-	b.WriteString("\n\nPer agent (turns, time on average, tool calls on average, failed; when asked: how far it said it got):\n")
+	b.WriteString("\n\nPer agent (turns, time on average, tool calls on average, failed; tokens a turn and its share of the chain's, its models; when asked: how far it said it got):\n")
 	sort.SliceStable(order, func(i, j int) bool { return sums[order[i]].turns > sums[order[j]].turns })
 	for _, name := range order {
 		s := sums[name]
 		fmt.Fprintf(&b, "- %s: %d turn(s), %s, %d calls, %d failed", name, s.turns,
 			(s.took / time.Duration(s.turns)).Round(time.Second), s.calls/s.turns, s.failed)
+		if s.tokens != (events.Tokens{}) {
+			fmt.Fprintf(&b, "; %s a turn, %d%% of the chain's", tokensText(events.Tokens{In: s.tokens.In / s.turns, Out: s.tokens.Out / s.turns}),
+				100*(s.tokens.In+s.tokens.Out)/max(1, allTokens.In+allTokens.Out))
+		}
+		if len(s.models) > 0 {
+			fmt.Fprintf(&b, "; on %s", strings.Join(s.models, ", "))
+		}
 		if asked := s.done + s.partial + s.stuck + s.unknown; asked > 0 {
 			fmt.Fprintf(&b, "; asked %d time(s): %d done, %d partial, %d stuck", asked, s.done, s.partial, s.stuck)
 			if s.unknown > 0 {
@@ -267,6 +298,22 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 	}
 	b.WriteString(stories.String())
 	return b.String()
+}
+
+// tokensText says how many tokens t is: "12.3k tokens (12k in, 300 out)".
+func tokensText(t events.Tokens) string {
+	return fmt.Sprintf("%s tokens (%s in, %s out)", kilo(t.In+t.Out), kilo(t.In), kilo(t.Out))
+}
+
+// kilo writes n short: 950, 12.3k, 1.2M.
+func kilo(n int) string {
+	switch {
+	case n >= 1e6:
+		return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + "M"
+	case n >= 1e3:
+		return strconv.FormatFloat(float64(n)/1e3, 'f', 1, 64) + "k"
+	}
+	return strconv.Itoa(n)
 }
 
 // whatBecameOf says what became of a pull request, by the feed: merged (by

@@ -22,6 +22,7 @@ type tracing struct {
 	stopping func() bool
 
 	mu       sync.Mutex
+	tokens   events.Tokens // the turn's LLM calls, as Pi reports them
 	thinking strings.Builder
 	says     strings.Builder
 	ch       chan events.Step
@@ -30,7 +31,7 @@ type tracing struct {
 
 // startTrace begins the trace of a turn of a for person in chat; nil
 // without a tracer, or if it cannot be recorded.
-func (s *Server) startTrace(ctx context.Context, a interface{ ID() string }, unit, person, chat string, run sandbox.Run, task string) *tracing {
+func (s *Server) startTrace(ctx context.Context, a interface{ ID() string }, unit, person, chat, model string, run sandbox.Run, task string) *tracing {
 	if s.Traces == nil {
 		return nil
 	}
@@ -39,7 +40,7 @@ func (s *Server) startTrace(ctx context.Context, a interface{ ID() string }, uni
 	}
 	id := s.Traces.Begin(ctx, events.Trace{
 		Unit: unit, Agent: a.ID(), Person: person, Chat: chat, StartedBy: run.StartedBy,
-		Shared: events.Shared(chat), Task: task, Parent: run.Parent, Chain: run.Follows,
+		Shared: events.Shared(chat), Task: task, Parent: run.Parent, Chain: run.Follows, Model: model,
 	})
 	if id == 0 {
 		return nil
@@ -76,6 +77,10 @@ func (tr *tracing) event(ev sandbox.Event) {
 		tr.mu.Unlock()
 	case "message_end":
 		tr.mu.Lock()
+		if m := ev.Message; m != nil && m.Role == "assistant" && m.Usage != nil {
+			// Pi counts a prompt's cached part apart: all of it was sent.
+			tr.tokens.Add(events.Tokens{In: m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheWrite, Out: m.Usage.Output})
+		}
 		tr.flushThinking()
 		if tr.says.Len() == 0 && ev.Message != nil && ev.Message.Role == "assistant" {
 			tr.says.WriteString(ev.Message.Text()) // a provider that does not stream
@@ -142,5 +147,8 @@ func (tr *tracing) end(err error, calls int) {
 	if err != nil && tr.stopping != nil && tr.stopping() {
 		return // cut off by the service stopping: the next start reports it
 	}
-	tr.t.End(context.Background(), tr.id, status, calls)
+	tr.mu.Lock()
+	tokens := tr.tokens
+	tr.mu.Unlock()
+	tr.t.End(context.Background(), tr.id, status, calls, tokens)
 }

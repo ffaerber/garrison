@@ -62,6 +62,17 @@ type Message struct {
 	Content      json.RawMessage `json:"content"` // a string or parts
 	StopReason   string          `json:"stopReason"`
 	ErrorMessage string          `json:"errorMessage"`
+	Usage        *Usage          `json:"usage"` // an assistant's: its LLM call
+}
+
+// Usage is what one LLM call took, in tokens, as the provider reports it;
+// Input leaves out the prompt's cached part, which CacheRead and
+// CacheWrite count.
+type Usage struct {
+	Input      int `json:"input"`
+	Output     int `json:"output"`
+	CacheRead  int `json:"cacheRead"`
+	CacheWrite int `json:"cacheWrite"`
 }
 
 // Content is a part of a message.

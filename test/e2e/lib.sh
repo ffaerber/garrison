@@ -108,6 +108,52 @@ for e in json.load(sys.stdin):
         print(e["id"]); sys.exit(0)
 sys.exit(1)' "$3"
 }
+# feed_mark WHO [QUERY]: the newest event WHO sees (with QUERY, e.g.
+# ns=todo), 0 if none: where await_event starts, taken before the action.
+feed_mark() {
+  feed "$1" "/api/events?limit=1&${2:-}" | python3 -c 'import json,sys; e=json.load(sys.stdin); print(e[0]["id"] if e else 0)'
+}
+# await_event WHO QUERY SECONDS CONDITION [AFTER]: follow WHO's live feed
+# (the dashboard's /api/stream, with QUERY) from the event AFTER (default:
+# the newest now) until an event for which the Python CONDITION on e holds
+# arrives, for up to SECONDS; print its ID. It returns the moment the event
+# is recorded, and misses nothing recorded after AFTER. Without such an
+# event it says which did arrive.
+await_event() {
+  local who=$1 q=$2 secs=$3 cond=$4 after=${5:-}
+  [ -s "$tmp/home-$who.jar" ] || until_true 60 home_login "$who" || true
+  [ -n "$after" ] || after=$(feed_mark "$who" "$q") || return 1
+  python3 -c '
+import json, subprocess, sys, time
+cond, after, secs, url, cacert, jar = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6]
+deadline, seen = time.time() + secs, []
+while time.time() < deadline:
+    # A stream ends now and then (the server lets it last 15 minutes): go
+    # on from the last event it sent.
+    curl = subprocess.Popen(["curl", "-sSN", "--cacert", cacert, "--connect-to", "::127.0.0.1:", "-b", jar,
+                             "--max-time", str(max(1, int(deadline - time.time()))), url + "&after=" + after],
+                            stdout=subprocess.PIPE, text=True)
+    data = ""
+    for line in curl.stdout:
+        line = line.rstrip("\n")
+        if line.startswith("data: "):
+            data = line[6:]
+        elif line == "" and data:
+            e = json.loads(data); data = ""
+            if not isinstance(e, dict) or "id" not in e:
+                continue
+            after = str(e["id"])
+            for k in ("commit", "detail", "agent", "actor", "started_by", "link", "repo", "unit", "status", "key"):
+                e.setdefault(k, "")
+            e.setdefault("pr", 0)
+            seen.append("%s %s %s" % (e["kind"], e["status"], e["title"][:80]))
+            if eval(cond, {}, {"e": e}):
+                curl.kill(); print(e["id"]); sys.exit(0)
+    curl.wait()
+    time.sleep(1)
+print("no such event within %ds; the last of %d that came: %s" % (secs, len(seen), " | ".join(seen[-5:]) or "none"))
+sys.exit(1)' "$cond" "$after" "$secs" "https://$DOMAIN/api/stream?$q" "$ETC/tls.crt" "$tmp/home-$who.jar"
+}
 # not_in_feed WHO QUERY CONDITION: WHO's feed answers, and holds no such event.
 not_in_feed() {
   feed "$1" "/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)' || return 1

@@ -111,7 +111,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		}
 		text, images := msg(st.MessageCount == 0)
 		text = s.unitContext(ctx, chat, a, person, st.MessageCount == 0) + text
-		tr := s.startTrace(ctx, a, a.Unit, person, chat, run, text)
+		tr := s.startTrace(ctx, a, a.Unit, person, chat, model, run, text)
 		if tr != nil {
 			sb.SetTrace(tr.id)
 		}

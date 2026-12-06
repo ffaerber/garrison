@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"os"
 	"testing"
 	"time"
@@ -119,4 +120,36 @@ func TestPostgres(t *testing.T) {
 	if len(mine) != 1 || mine[0].Title != "asks bob" {
 		t.Errorf("bob's: %+v", mine)
 	}
+}
+
+// An event recorded by any service wakes those listening, on their own
+// connection.
+func TestPostgresListen(t *testing.T) {
+	url := os.Getenv("GARRISON_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("GARRISON_TEST_POSTGRES is not set")
+	}
+	listening, err := Open(ctx, url, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recording, err := Open(ctx, url, 30*time.Second) // another service, opening the schema again
+	if err != nil {
+		t.Fatal(err)
+	}
+	woke := make(chan struct{}, 10)
+	lctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go listening.Listen(lctx, func() { woke <- struct{}{} })
+	wait := func(what string) {
+		t.Helper()
+		select {
+		case <-woke:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("not woken: %s", what)
+		}
+	}
+	wait("at the start, for what came before")
+	recording.Record(ctx, Event{Source: SourceGitea, Kind: KindPush, Unit: "todo", Repo: "app", Title: "pushed"})
+	wait("by a recorded event")
 }

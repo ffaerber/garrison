@@ -66,6 +66,7 @@ const usage = `usage:
   garrison gateway [-listen ADDR] [-gitea URL] [-openwebui URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-gitea URL] [-gateway URL] ...
   garrison home [-listen ADDR] [-gitea URL] [-events-db URL] ...
+  garrison api [-listen ADDR] ...   (the dashboard's API at api.<domain>; home's flags)
   garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
                   [-image REPOSITORY -label LABEL -max-memory BYTES]
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
@@ -100,6 +101,8 @@ func main() {
 		err = guardCmd(args)
 	case "gate":
 		err = gateCmd(args)
+	case "api":
+		err = apiCmd(args)
 	case "home":
 		err = homeCmd(args)
 	default:
@@ -993,8 +996,50 @@ func recorder(s *events.Lazy) events.Recorder {
 // handled, to each person what they may read. Traefik puts it behind the
 // sign-in, which names the person.
 func homeCmd(args []string) error {
-	fs := flag.NewFlagSet("home", flag.ExitOnError)
-	listen := fs.String("listen", ":8060", "address to serve the dashboard on")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s, listen, store, err := newHome(ctx, "home", ":8060", args)
+	if err != nil {
+		return err
+	}
+	go store.Prune(ctx)
+	return serve(ctx, "home: the dashboard", listen, s.Handler())
+}
+
+// apiCmd serves the API, at api.<domain>: what the dashboard shows, as
+// JSON, and its live feed, for the front end at app.<domain>, scripts and
+// tests. Traefik puts it behind the same sign-in as the dashboard.
+func apiCmd(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s, listen, _, err := newHome(ctx, "api", ":8062", args)
+	if err != nil {
+		return err
+	}
+	return serve(ctx, "api: the API", listen, s.APIHandler("https://app."+s.Domain))
+}
+
+// serve serves h on listen until ctx ends, then lets requests finish.
+func serve(ctx context.Context, what, listen string, h http.Handler) error {
+	server := &http.Server{Addr: listen, Handler: h, ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+	log.Printf("%s on %s", what, listen)
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		return err
+	}
+	return nil
+}
+
+// newHome reads the dashboard's flags (for the role name, serving on
+// listen by default) and makes its server, with the events store.
+func newHome(ctx context.Context, name, listenDefault string, args []string) (*home.Server, string, *events.Lazy, error) {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	listen := fs.String("listen", listenDefault, "address to serve on")
 	config := fs.String("config", etcDir+"/install.env", "installation settings")
 	gitea := fs.String("gitea", "http://gitea:3000", "Gitea's URL, to ask what each person may read")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "password of the Gitea admin account")
@@ -1008,25 +1053,22 @@ func homeCmd(args []string) error {
 
 	_, vars, err := readEnvFile(*config)
 	if err != nil {
-		return err
+		return nil, "", nil, err
 	}
 	if vars["DOMAIN"] == "" || vars["ADMIN_USER"] == "" {
-		return fmt.Errorf("%s must set DOMAIN and ADMIN_USER", *config)
+		return nil, "", nil, fmt.Errorf("%s must set DOMAIN and ADMIN_USER", *config)
 	}
 	password, err := os.ReadFile(*passwordFile)
 	if err != nil {
-		return err
+		return nil, "", nil, err
 	}
 	store, err := feed.store()
 	if err != nil {
-		return err
+		return nil, "", nil, err
 	}
 	if store == nil {
-		return fmt.Errorf("-events-db is needed")
+		return nil, "", nil, fmt.Errorf("-events-db is needed")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	go store.Prune(ctx)
 	g := &gateway.Gitea{URL: *gitea, User: vars["ADMIN_USER"], Password: strings.TrimSpace(string(password))}
 	s := &home.Server{Events: store, Access: g, Changes: g, Domain: vars["DOMAIN"]}
 	if *deployer != "" {
@@ -1054,18 +1096,7 @@ func homeCmd(args []string) error {
 		}
 		s.People, s.Invites = homePeople{g: g, kc: kc}, store
 	}
-	server := &http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		server.Shutdown(shutdown)
-	}()
-	log.Printf("home: the dashboard on %s", *listen)
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		return err
-	}
-	return nil
+	return s, *listen, store, nil
 }
 
 // zone is Garrison's time zone, TIMEZONE in install.env (e.g.

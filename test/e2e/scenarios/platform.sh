@@ -418,4 +418,17 @@ key_written() { kubectl --namespace garrison exec deployment/agents -- test -s /
 check "the deployer hands it to the agent service" until_true 120 key_written
 check "and not to the gateway"             bash -c '! kubectl --namespace garrison exec deployment/gateway -- test -e /etc/garrison/apikeys/garrison/example.json'
 kubectl delete namespace e2e-shop --wait=false >/dev/null 2>&1
+
+echo "# the API at api.<domain>, with Swagger UI"
+# api_as WHO PATH [CURL...]: the API as WHO, with the dashboard's sign-in,
+# whose cookie holds for every name under the domain.
+api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.$DOMAIN$path"; }
+check "the API and Swagger UI run, each in its own container" bash -c "test \"\$(kubectl --namespace garrison get deployment api swagger -o jsonpath='{.items[*].status.readyReplicas}')\" = '1 1'"
+check "it names who is signed in"          grep -q '"person":"alice","root":true' <<<"$(api_as alice /v1/me)"
+check "and gives the feed as JSON"         python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(0 if e and "kind" in e[0] else 1)' <<<"$(api_as alice "/v1/events?limit=5")"
+check "its description lists the live feed" python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["openapi"].startswith("3.") and "/v1/stream" in d["paths"] else 1)' <<<"$(api_as alice /v1/openapi.json)"
+check "Swagger UI shows it at the root"    grep -qi "swagger-ui" <<<"$(api_as alice /)"
+check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://api.$DOMAIN/v1/me")"
+check "the front end may call it from the browser" grep -qi "access-control-allow-origin: https://app.$DOMAIN" <<<"$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://app.$DOMAIN")"
+check "another site may not"               bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://evil.example")"
 }

@@ -151,12 +151,21 @@ update() {
   printf '\n<!-- %s -->\n' "$1" >> "$tmp/zorblat/topics.md"
   case $(set_file zorblat main topics.md "$tmp/zorblat/topics.md" "$1") in 200|201) ;; *) return 1 ;; esac
 }
+# The chain's merge is awaited on alice's live feed (the dashboard's
+# stream), from before the change that starts it.
+mark=$(feed_mark alice ns=research)
+# The chain research merges into the same repo ("Research of ..."): only
+# the news page's update counts here.
+merged="e['kind'] == 'pr-merged' and e['repo'] == 'zorblat' and 'News of' in e['title']"
 check "alice changes the topics"           update "Look again"
 first() { listed zorblat-2-0 && listed zorblat-2-1; }
-if ! until_true 1200 first; then
+if ! { await_event alice ns=research 1200 "$merged" "$mark" >/dev/null && until_true 120 first; }; then
   echo "retry the chain listed nothing; once more"
   update "Look at The Daily Byte for Zorblat releases" && until_true 1200 first
 fi
+check "alice's live feed told of the merge, and tells it again from where she was" await_event alice ns=research 30 "$merged" "$mark"
+not_told_bob() { ! await_event bob ns=research 15 "$merged" "$mark"; }
+check "but not bob's: he is not in research" not_told_bob
 check "the scout was asked, by the coder"  in_feed alice ns=research "e['kind'] == 'ask' and e['agent'].endswith('/scout') and e['started_by'].endswith('/coder')"
 check "the coder's account proposed and merged it, with nobody watching" merged_by_coder
 check "both Zorblat releases are listed"   first
@@ -251,6 +260,7 @@ turns() {
 check "each run starts with a routine's turn" test "$(turns "t.parent = 0 AND t.started_by LIKE 'routine %'")" -ge 2
 check "the scout's turns are tied to the coder's that asked" test "$(turns "t.agent = 'research/scout' AND up.agent = 'research/coder'")" -ge 2
 check "the turn after alice's yes goes on from the one that asked" test "$(turns "t.agent = 'research/coder' AND up.agent = 'research/coder'")" -ge 1
+check "each finished turn says its model and the tokens it took" test "$(turns "t.status = 'ok' AND (t.model = '' OR t.tokens_in = 0 OR t.tokens_out = 0)")" = 0
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ASK_WAIT=600 ask_agent research alice "Review the chain news-page in research by its runs: how did each step go? Do not ask back." commander)
 echo "$answer" | head -c 1500 | sed 's/^/      /'

@@ -431,6 +431,110 @@ spec:
           # password. Only its token lets one in, once.
           - { path: /join, pathType: Exact, backend: { service: { name: home, port: { name: http } } } }
 ---
+# ---------- the API ----------
+# At api.<domain>, behind the same sign-in as the dashboard: what it shows,
+# as JSON under /v1, and its live feed (/v1/stream, Server-Sent Events), for
+# the front end at app.<domain>, scripts and tests. Swagger UI, at the
+# name's root, reads its description (/v1/openapi.json) and calls it signed
+# in. Each its own container.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app: api }
+  ports: [{ name: http, port: 8062 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: swagger
+spec:
+  selector: { app: swagger }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: api
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: sso@file
+spec:
+  rules:
+    - host: api.${DOMAIN}
+      http:
+        paths:
+          - { path: /v1, pathType: Prefix, backend: { service: { name: api, port: { name: http } } } }
+          - { path: /, pathType: Prefix, backend: { service: { name: swagger, port: { name: http } } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: api } }
+  template:
+    metadata:
+      labels: { app: api, garrison.io/net: system }
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: registry-pull }]
+      containers:
+        - name: api
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args:
+            - api
+            - -password-file=/run/secrets/admin-password
+            - -events-db=postgres://garrison@postgres:5432/garrison
+            # The apps, which agents work now, and the units, as for the dashboard.
+            - -deployer=http://deployer:8090
+            - -agents=http://agents:8070
+            - -gateway=http://gateway:8080
+          ports: [{ containerPort: 8062 }]
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8062 }
+            periodSeconds: 5
+          resources:
+            limits: { memory: 128Mi }
+      volumes:
+        - name: secrets
+          projected:
+            sources:
+              - { secret: { name: admin-password } }
+              - { secret: { name: garrison-db-password } }
+        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: swagger
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: swagger } }
+  template:
+    metadata:
+      labels: { app: swagger }
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: swagger
+          image: swaggerapi/swagger-ui:v5.17.14
+          env:
+            # The API's own description, on the same name; its calls carry
+            # the sign-in's cookie.
+            - { name: URL, value: /v1/openapi.json }
+            - { name: WITH_CREDENTIALS, value: "true" }
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 10
+          resources:
+            limits: { memory: 64Mi }
+---
 # ---------- the agents' browser ----------
 # Headless Chrome for the agents' screenshot tool, driven by the gateway.
 # Every name it looks up goes to Traefik, so it can load the installation's

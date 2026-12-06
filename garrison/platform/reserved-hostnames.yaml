@@ -6,3 +6,5 @@ reserved:
   - git       # Gitea
   - grafana
   - ntfy
+  - api       # the API and Swagger UI
+  - app       # the dashboard's front end

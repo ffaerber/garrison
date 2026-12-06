@@ -35,7 +35,11 @@ type Access interface {
 // Server serves the dashboard.
 type Server struct {
 	Events events.Store
-	Access Access
+	// hub tells the live streams of new events (stream.go), listening to
+	// Events if it can, from the first stream on.
+	hub     events.Hub
+	hubOnce sync.Once
+	Access  Access
 	// Secrets, if set, backs the secrets page (secrets.Store).
 	Secrets Secrets
 	// Providers, if set with Secrets, backs the Models page, where root
@@ -120,6 +124,7 @@ var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
 	"chain":  func(s []string) string { return strings.Join(s, " → ") },
 	"where":  where,
 	"took":   took,
+	"tokens": tokens,
 	"name":   func(id string) string { _, n, _ := strings.Cut(id, "/"); return n },
 	"unitOf": func(id string) string { u, _, _ := strings.Cut(id, "/"); return u },
 	"state": func(s string) string {
@@ -172,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /timeline", s.signedIn(s.timeline))
 	mux.Handle("GET /api/events", s.signedIn(s.apiList))
 	mux.Handle("GET /api/events/{id}", s.signedIn(s.apiEvent))
+	mux.Handle("GET /api/stream", s.signedIn(s.stream))
 	if s.Running != nil {
 		mux.Handle("GET /running", s.signedIn(s.runningBox))
 		mux.Handle("GET /api/running", s.signedIn(s.apiRunning))

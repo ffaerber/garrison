@@ -15,6 +15,7 @@ func TestTheStoryOfARun(t *testing.T) {
 	at := time.Date(2026, 12, 5, 7, 0, 0, 0, time.UTC)
 	lead := events.Trace{ID: 10, At: at, Updated: at.Add(4 * time.Minute), Unit: "research", Agent: "research/coder", Person: "alice",
 		StartedBy: "routine research/coder/upkeep-news-news", Status: events.StatusOK, Task: "Run the chain news-page. Upkeep of research/news", Calls: 4, Chain: "news-page",
+		Model: "qwen3:8b", Tokens: events.Tokens{In: 20000, Out: 1000},
 		Steps: []events.Step{
 			{Kind: events.StepTool, Tool: "read_file"}, {Kind: events.StepTool, Tool: "read_file"},
 			{Kind: events.StepTool, Tool: "ask_agent"},
@@ -24,6 +25,7 @@ func TestTheStoryOfARun(t *testing.T) {
 		}}
 	scout := events.Trace{ID: 11, At: at.Add(time.Minute), Updated: at.Add(3 * time.Minute), Unit: "research", Agent: "research/scout", Person: "alice",
 		StartedBy: "agent research/coder", Status: events.StatusOK, Calls: 3, Parent: 10, Chain: "news-page",
+		Model: "qwen3:8b", Tokens: events.Tokens{In: 9000, Out: 1000},
 		Steps: []events.Step{
 			{Kind: events.StepTool, Tool: "web_search"}, {Kind: events.StepTool, Tool: "fetch"},
 			{Kind: events.StepResult, Error: true, Text: "blocked"},
@@ -39,12 +41,13 @@ func TestTheStoryOfARun(t *testing.T) {
 	}
 	got := runsText("news-page", "research", 7, []events.Run{{Turns: []events.Trace{second}}, {Turns: []events.Trace{lead, scout}}}, changes)
 	for _, want := range []string{
-		"2 run(s), 1 ok, 1 failed",
+		"2 run(s), 1 ok, 1 failed, 2m30s on average, 15.5k tokens (14.5k in, 1.0k out) a run",
+		"- coder: 2 turn(s), 2m30s, 2 calls, 1 failed; 10.5k tokens (10.0k in, 500 out) a turn, 67% of the chain's; on qwen3:8b",
 		"- coder: 2 turn(s)",
-		"- scout: 1 turn(s), 2m0s, 3 calls, 0 failed; asked 1 time(s): 0 done, 1 partial, 0 stuck",
-		"## Run 2: 2026-12-05 07:00 UTC in research, for alice, 4m0s, ok",
-		"- coder (first), after 0s: 4m0s, ok, 4 tool calls (read_file ×2, ask_agent, propose_patch)",
-		"  - scout (asked by coder), after 1m0s: 2m0s, ok, 3 tool calls (fetch, web_search), 1 failed; it says: partial: one site blocked me",
+		"- scout: 1 turn(s), 2m0s, 3 calls, 0 failed; 10.0k tokens (9.0k in, 1.0k out) a turn, 32% of the chain's; on qwen3:8b; asked 1 time(s): 0 done, 1 partial, 0 stuck",
+		"## Run 2: 2026-12-05 07:00 UTC in research, for alice, 4m0s, ok, 31.0k tokens (29.0k in, 2.0k out)",
+		"- coder (first), after 0s: 4m0s, ok, 4 tool calls (read_file ×2, ask_agent, propose_patch), 21.0k tokens (20.0k in, 1.0k out) on qwen3:8b",
+		"  - scout (asked by coder), after 1m0s: 2m0s, ok, 3 tool calls (fetch, web_search), 10.0k tokens (9.0k in, 1.0k out) on qwen3:8b, 1 failed; it says: partial: one site blocked me",
 		"answer: Nothing new on k3s. Status: partial",
 		"Change research/news#12: merged by coder; its pipeline ok; its deploy ok",
 		"## Run 1: 2026-12-05 08:00 UTC in research, for alice, 1m0s, failed",
