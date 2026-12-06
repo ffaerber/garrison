@@ -26,7 +26,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `transfer` | An app moving to another unit (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
-| `autonomy` | The human in the loop off, on and off again, and changes merged in the dashboard's window (stories S9, S4), in the browser |
+| `autonomy` | The human in the loop off, on and off again, and changes merged in the dashboard's window and in the app at `app.<domain>` (stories S9, S4), in the browser |
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
 
 ## Coverage: which scenario tests which feature
@@ -39,7 +39,8 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Sign-in, roles in Gitea, Grafana, Open WebUI | `login` | quick |
 | System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
-| The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only | `platform` | quick |
+| The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
+| The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live | `platform`, `autonomy` | quick, full |
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts | `deploy` | quick |
 | The agents in the chat, with each person's rights, an LLM provider through the chat, the scout's browser | `agents` | full |

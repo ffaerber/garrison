@@ -64,7 +64,7 @@ snap=$(grep -oE 'manual-[0-9]{8}-[0-9]{6}' <<<"$(python3 -c 'import sys,urllib.p
 check "bob takes a snapshot of todo"       test -n "$snap"
 snap_there() { zfs list -t snapshot -H -o name 2>/dev/null | grep -q "/stacks/todo@$snap$"; }
 check "it is there, on the machine"        until_true 60 snap_there
-check "the feed says bob took it"          until_true 30 in_feed alice ns=todo "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
+check "the feed says bob took it"          in_feed_soon alice ns=todo 30 "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
 
 echo "# the marketing agent follows its skill"
 since=$(last_pr app)

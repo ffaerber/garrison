@@ -71,7 +71,7 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 		!strings.Contains(err.Error(), "its channel is https://chat.home.test/channels/c-homepage") {
 		t.Errorf("an existing one: %v", err)
 	}
-	for _, bad := range []string{"Photos", "a.b", "../x"} {
+	for _, bad := range []string{"Photos", "a.b", "../x", "api", "app", "git"} {
 		if _, err := call("alice", "create_unit", map[string]any{"name": bad}); err == nil {
 			t.Errorf("unit %q made", bad)
 		}

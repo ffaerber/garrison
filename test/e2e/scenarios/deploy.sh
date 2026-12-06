@@ -198,8 +198,8 @@ echo "# the dashboard's feed"
 apex() { [ "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/")" = 302 ]; }
 check "the dashboard is behind the sign-in" until_true 120 apex
 check "alice opens it"                     until_true 120 home_login alice
-check "it shows the push of the fix"       until_true 60 in_feed alice ns=todo "e['kind'] == 'push' and e['commit'] == '$fixed' and e['actor'] == 'alice'"
-check "its pipeline"                       until_true 60 in_feed alice ns=todo "e['kind'] == 'pipeline' and e['commit'] == '$fixed' and e['status'] == 'ok'"
+check "it shows the push of the fix"       in_feed_soon alice ns=todo 60 "e['kind'] == 'push' and e['commit'] == '$fixed' and e['actor'] == 'alice'"
+check "its pipeline"                       in_feed_soon alice ns=todo 60 "e['kind'] == 'pipeline' and e['commit'] == '$fixed' and e['status'] == 'ok'"
 check "and its deploy"                     in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed' and e['status'] == 'ok'"
 deploy_id=$(in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed'")
 deploy_thread() { thread_has alice "$deploy_id" "e['kind'] == 'push'" && thread_has alice "$deploy_id" "e['kind'] == 'pipeline'"; }
@@ -235,7 +235,7 @@ author() { gitea_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token
 check "committed with alice as its author" test "$(author)" = alice
 listed() { local p; p=$(feed alice "/secrets?ns=todo") && grep -q smoke-token <<<"$p" && ! grep -q "$token" <<<"$p"; }
 check "the page lists it, never its value" listed
-check "the feed says alice set it"         until_true 30 in_feed alice ns=todo "e['kind'] == 'secret' and e['actor'] == 'alice' and 'smoke-token' in e['title']"
+check "the feed says alice set it"         in_feed_soon alice ns=todo 30 "e['kind'] == 'secret' and e['actor'] == 'alice' and 'smoke-token' in e['title']"
 check "only the deployer holds todo's key" bash -c 'test -s /etc/garrison/sops/todo.txt && [ "$(stat -c %a /etc/garrison/sops)" = 700 ] && ! test -e /etc/garrison/sops/recovery-key.txt'
 # Postgres takes its password from the stored secret.
 printf 'entrypoint: db\nservices:\n  db:\n    image: postgres:17-alpine\n    port: 5432\n    secrets: [smoke-token]\n    env: { POSTGRES_PASSWORD_FILE: /run/secrets/smoke-token }\nenvironments:\n  main: {}\n' > "$tmp/keyed.yaml"
@@ -259,8 +259,8 @@ crash_alert() { kubectl --namespace garrison exec -i deployment/alertmanager -- 
 import json,sys
 sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("service") == "crash.todo_db" for a in json.load(sys.stdin)) else 1)'; }
 check "it raises an alert"                 until_true 400 crash_alert
-check "in the feed, for todo's people"     until_true 120 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
+check "in the feed, for todo's people"     in_feed_soon alice ns=todo 120 "e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
 check "not for bob, who is not in todo"    not_in_feed bob ns=todo "e['kind'] == 'alert' and 'crash.todo_db' in e['title']"
 check "alice removes it"                   set_stack todo crash -
-check "the alert resolves"                 until_true 300 in_feed alice ns=todo "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash.todo_db' in e['title']"
+check "the alert resolves"                 in_feed_soon alice ns=todo 300 "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash.todo_db' in e['title']"
 }

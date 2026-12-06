@@ -38,7 +38,7 @@ before=$(recipients todo)
 printf 'repo: app\nstack: todo\nto: lab\nroutines: [jars]\nsecrets: [jar-token]\n' > "$tmp/transfer.yaml"
 # The local admin is a root admin: its approval counts for both units.
 check "alice proposes the transfer, approved for todo and lab" set_config todo transfers/todo.yaml "$tmp/transfer.yaml"
-check "the feed says it moved"             until_true 300 in_feed alice ns=todo "e['kind'] == 'transfer' and e['status'] == 'ok'"
+check "the feed says it moved"             in_feed_soon alice ns=todo 300 "e['kind'] == 'transfer' and e['status'] == 'ok'"
 moved_repo() { gitea_api "" "$api/repos/lab/app" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["full_name"] == "lab/app" else 1)'; }
 check "the repo is lab/app, with its history" moved_repo
 lab_stack() { gitea_api "" -f "$api/repos/lab/config/raw/stacks/todo.yaml" | grep -q '{{registry}}/lab/app:'; }

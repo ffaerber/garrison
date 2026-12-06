@@ -43,7 +43,7 @@ check "on a branch of the desk's"          grep -q '"ref":"agent/desk/bob-' <<<"
 
 echo "# a private repo has a private agent"
 check "alice makes a private repo secret"  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"secret","private":true,"auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos")" = 201
-check "carol's feed shows it"              until_true 60 in_feed carol ns=todo "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
+check "carol's feed shows it"              in_feed_soon carol ns=todo 60 "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
 # The dashboard asks Gitea again after at most 20 seconds.
 sleep 21
 check "bob's, out of todo, does not"       not_in_feed bob ns=todo "e['kind'] == 'repo-created' and e['repo'] == 'secret'"

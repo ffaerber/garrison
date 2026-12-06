@@ -11,12 +11,13 @@ the loop on, on the unit's page; bob, a member, has no switch. S4: bob asks
 the coder to make the page SEO friendly; the change waits for alice, who
 approves and merges it in the window, and the live page has its
 description. S9 again: alice turns it off, which is a change carol
-approves and merges in the window.
+approves and merges in the app at app.<domain>, the front end on the API,
+while alice's app shows it live.
 """
 
 import re
 
-from lib import HOME, Person, browser, check, done, gitea, pulls, raw, section, until, url
+from lib import DOMAIN, HOME, Person, browser, check, done, gitea, pulls, raw, section, until, url
 
 NS = "deals"
 b = browser()
@@ -227,7 +228,55 @@ opr = check("a change to turn it off is proposed", until, 30, off_pr)
 check("alice is shown its card", lambda: alice.page.url.endswith(f"/c/{NS}/config/{opr or 0}"))
 check("it is still on meanwhile", lambda: decide() == "people")
 check("it waits on carol's dashboard", until, 60, waits_for, carol, "config", opr or 0)
-check("carol approves and merges it in the window", act, carol, "config", opr or 0, "approve_merge")
+
+# carol acts in the app at app.<domain>, the front end on the API, while
+# alice watches its feed: it shows what happens without reloading.
+APP = f"https://app.{DOMAIN}"
+watch = alice.ctx.new_page()
+
+
+def app_live(page):
+    """The app names its person and follows the live feed."""
+    page.goto(f"{APP}/")
+    page.locator("[data-testid=who]").wait_for(timeout=30000)
+    page.locator(".live:not(.off)").wait_for(timeout=30000)
+    return True
+
+
+def app_inbox_has(person, repo, n):
+    """The change is in person's inbox in the app, and its header counts it."""
+    p = person.page
+    p.goto(f"{APP}/inbox")
+    p.locator(f"[data-change='{NS}/{repo}#{n}']").wait_for(timeout=20000)
+    return p.locator("[data-testid=inbox-count]").is_visible()
+
+
+def app_merges(person, repo, n):
+    """person opens the change from the inbox and clicks its first button,
+    Approve and merge; the app says they merged it. Right after an approval
+    Gitea may ask to try again: then the button is Merge."""
+    p = person.page
+    p.locator(f"[data-change='{NS}/{repo}#{n}'] a.title").click()
+    p.locator(".actions button").first.wait_for(timeout=20000)
+    person.snap("the change in the app")
+    for _ in range(3):
+        p.locator(".actions button").first.click()
+        try:
+            p.locator("[data-testid=notice]").filter(has_text="You merged it").wait_for(timeout=60000)
+            return True
+        except Exception:
+            print(f"info  the app says: {p.locator('[data-testid=error]').all_inner_texts()!r}", flush=True)
+    return False
+
+
+check("alice's app follows the feed live", app_live, watch)
+check("the change is in carol's inbox in the app, counted in its header", until, 60, app_inbox_has, carol, "config", opr or 0)
+check("carol approves and merges it in the app", app_merges, carol, "config", opr or 0)
+check("merged by carol", lambda: gitea(f"/repos/{NS}/config/pulls/{opr or 0}")["merged_by"]["login"] == "carol")
+check("alice's app shows it at once, without reloading", until, 30,
+      lambda: watch.locator("[data-testid=feed] li", has_text=f"carol merged {NS}/config#{opr or 0} in the app").count() > 0)
+alice.page = watch
+alice.snap("the app's feed, live")
 check("the human in the loop is off again", until, 60, lambda: decide() == "agents" and loop_says(alice, "Off"))
 
 done()

@@ -22,7 +22,7 @@ quotes_alert() { am_alerts | python3 -c '
 import json,sys
 sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("app") == "quotes" and a["labels"].get("unit") == "todo" for a in json.load(sys.stdin)) else 1)'; }
 check "an alert fires: it keeps failing"   until_true 400 quotes_alert
-check "todo's people see it in the feed"   until_true 120 in_feed carol ns=todo "e['kind'] == 'alert' and e['status'] == 'failed' and 'quotes.todo_web' in e['title']"
+check "todo's people see it in the feed"   in_feed_soon carol ns=todo 120 "e['kind'] == 'alert' and e['status'] == 'failed' and 'quotes.todo_web' in e['title']"
 # Who outside todo sees it is home's TestEachSeesWhatTheyMayRead: here bob
 # and carol are both todo's (the fixture team).
 # alert_post: the operator's post of the run: its report, or a question to
@@ -46,7 +46,7 @@ check "it names the missing setting"       grep -q QUOTES_FILE <<<"$answer"
 check "alice removes its stack, carol approves" set_stack todo quotes - carol
 quotes_gone() { app_gone quotes.todo; }
 check "that takes the app down"            until_true 120 quotes_gone
-check "and the alert resolves"             until_true 300 in_feed carol ns=todo "e['kind'] == 'alert' and e['status'] == 'ok' and 'quotes.todo_web' in e['title']"
+check "and the alert resolves"             in_feed_soon carol ns=todo 300 "e['kind'] == 'alert' and e['status'] == 'ok' and 'quotes.todo_web' in e['title']"
 gitea_api "" -o /dev/null -X DELETE "$hp/quotes"
 
 echo "# alice has the operator set up a new app, from nothing"

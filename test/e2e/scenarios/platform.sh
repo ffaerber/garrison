@@ -282,14 +282,19 @@ sys.exit(0 if ok else 1)' "$skill_pull" "$ADMIN_USER"
 check "it changes only the scout's SKILL.md" test "$(gitea_api "" "$sys/pulls/${skill_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))')" = "agents/scout/skills/e2e-sources/SKILL.md"
 check "the coder may not propose one for an agent it does not ask" grep -q "only for yourself and the agents you ask" <<<"$(as_coder propose_skill '{"agent":"operator","skill":"x","content":"---\nname: x\ndescription: y\n---\n","description":"d"}')"
 check "it waits for a root admin's approval" until_true 90 approval_has "${skill_pr:-0}" "^pending"
-sys_review alice "${skill_pr:-0}"
-check "alice approves it: she did not write it" until_true 60 approval_has "${skill_pr:-0}" "^success"
-check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sys/pulls/${skill_pr:-0}/merge")" = 200
+# alice acts through the API, as the front end at app.<domain> does.
+in_inbox() { python3 -c 'import json,sys; sys.exit(0 if any(c["unit"] == "garrison" and c["repo"] == "config" and c["number"] == int(sys.argv[1]) for c in json.load(sys.stdin)["changes"]) else 1)' "$1"; }
+check "it is in alice's inbox, from the API" in_inbox "${skill_pr:-0}" <<<"$(api_as alice /v1/inbox)"
+check "no other site's page may approve it for her" grep -q '^403$' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -o /dev/null -w '%{http_code}' -H "Origin: https://todo.todo.$DOMAIN")"
+check "alice approves it from the app: she did not write it" grep -q '"approved":true' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -H "Origin: https://app.$DOMAIN")"
+check "the approval counts"                until_true 60 approval_has "${skill_pr:-0}" "^success"
+check "alice merges it from the app"       until_true 60 api_merged alice garrison config "${skill_pr:-0}"
+check "the feed says she did, in the app"  in_feed_soon alice ns=garrison 30 "e['title'] == 'alice merged garrison/config#${skill_pr:-0} in the app'"
 check "the scout has the skill on main"    grep -q "name: e2e-sources" <<<"$(gitea_api "" "$sys/raw/agents/scout/skills/e2e-sources/SKILL.md")"
 # The feed's Lessons: the proposal, done once merged, and that the scout
 # learnt it.
-check "the feed's lessons say it proposed"  until_true 60 in_feed alice view=lessons "e['kind'] == 'lesson' and e['agent'] == 'garrison/scout' and e['pr'] == ${skill_pr:-0} and 'may learn the skill e2e-sources' in e['title'] and e['status'] == 'ok'"
-check "and that the scout learnt it"       until_true 60 in_feed alice view=lessons "e['kind'] == 'lesson' and e['title'] == 'scout learnt the skill e2e-sources: alice merged #${skill_pr:-0}'"
+check "the feed's lessons say it proposed"  in_feed_soon alice view=lessons 60 "e['kind'] == 'lesson' and e['agent'] == 'garrison/scout' and e['pr'] == ${skill_pr:-0} and 'may learn the skill e2e-sources' in e['title'] and e['status'] == 'ok'"
+check "and that the scout learnt it"       in_feed_soon alice view=lessons 60 "e['kind'] == 'lesson' and e['title'] == 'scout learnt the skill e2e-sources: alice merged #${skill_pr:-0}'"
 # Anything else on a skill branch is refused, whoever pushed it.
 out=$(as_coder propose_skill "$(sed 's/e2e-sources/e2e-more/g' <<<"$skill_args")")
 more_pr=$(grep -oE 'garrison/config#[0-9]+' <<<"$out" | grep -oE '[0-9]+$')
@@ -420,10 +425,7 @@ check "and not to the gateway"             bash -c '! kubectl --namespace garris
 kubectl delete namespace e2e-shop --wait=false >/dev/null 2>&1
 
 echo "# the API at api.<domain>, with Swagger UI"
-# api_as WHO PATH [CURL...]: the API as WHO, with the dashboard's sign-in,
-# whose cookie holds for every name under the domain.
-api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.$DOMAIN$path"; }
-check "the API and Swagger UI run, each in its own container" bash -c "test \"\$(kubectl --namespace garrison get deployment api swagger -o jsonpath='{.items[*].status.readyReplicas}')\" = '1 1'"
+check "the API, Swagger UI and the front end run, each in its own container" bash -c "test \"\$(kubectl --namespace garrison get deployment api swagger app -o jsonpath='{.items[*].status.readyReplicas}')\" = '1 1 1'"
 check "it names who is signed in"          grep -q '"person":"alice","root":true' <<<"$(api_as alice /v1/me)"
 check "and gives the feed as JSON"         python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(0 if e and "kind" in e[0] else 1)' <<<"$(api_as alice "/v1/events?limit=5")"
 check "its description lists the live feed" python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["openapi"].startswith("3.") and "/v1/stream" in d["paths"] else 1)' <<<"$(api_as alice /v1/openapi.json)"
@@ -431,4 +433,11 @@ check "Swagger UI shows it at the root"    grep -qi "swagger-ui" <<<"$(api_as al
 check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://api.$DOMAIN/v1/me")"
 check "the front end may call it from the browser" grep -qi "access-control-allow-origin: https://app.$DOMAIN" <<<"$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://app.$DOMAIN")"
 check "another site may not"               bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://evil.example")"
+echo "# the front end at app.<domain>"
+check "it serves the app, after signing in" grep -q '<div id="app">' <<<"$(app_as alice /)"
+check "any address of it is the app"       grep -q '<div id="app">' <<<"$(app_as alice /c/garrison/config/1)"
+# app_code: the app's script, as its page names it, follows the live feed.
+app_code() { local js; js=$(app_as alice / | grep -oE '/assets/[^"]+\.js' | head -n1); [ -n "$js" ] && app_as alice "$js" | grep -q "v1/stream"; }
+check "its code is there"                  app_code
+check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://app.$DOMAIN/")"
 }

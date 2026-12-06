@@ -1,0 +1,17 @@
+{
+  "name": "garrison-app",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Garrison's front end at app.<domain>: the feed and the inbox, on the API at api.<domain>, live from its stream.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "5.0.3",
+    "svelte": "5.28.2",
+    "vite": "6.3.5"
+  }
+}

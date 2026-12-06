@@ -19,6 +19,8 @@ import (
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/stack"
 	"garrison/templates"
+
+	"gopkg.in/yaml.v3"
 )
 
 // Gitea calls Gitea's API as its admin account, acting as a given person
@@ -530,6 +532,9 @@ func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (s
 	if len(name) > 40 || strings.ToLower(name) != name || strings.ContainsAny(name, "._") {
 		return "", fmt.Errorf("%w: a unit's name is lowercase letters, digits and dashes, at most 40: %q", ErrInvalid, name)
 	}
+	if slices.Contains(g.reservedHostnames(ctx), name) {
+		return "", fmt.Errorf("%w: %q is the name of one of Garrison's own sites (%s.<domain>), which a unit's apps would clash with: choose another name", ErrInvalid, name, name)
+	}
 	status, err := g.do(ctx, as, http.MethodPost, "/orgs", map[string]any{
 		"username": name, "description": description, "visibility": "limited",
 	}, nil)
@@ -693,4 +698,25 @@ func (g *Gitea) CreateBranch(ctx context.Context, as, org, repo, name, from stri
 		return "", nil
 	}
 	return r.HTMLURL + "/src/branch/" + escapePath(name), nil
+}
+
+// builtinReserved are the platform's own hostnames, for when
+// garrison/platform's reserved-hostnames.yaml cannot be read.
+var builtinReserved = []string{"keycloak", "sso", "chat", "git", "grafana", "ntfy", "api", "app"}
+
+// reservedHostnames are the names under the domain that the platform keeps
+// for itself (garrison/platform's reserved-hostnames.yaml): a unit's apps
+// live at <unit>.<domain>, so no unit may be named so.
+func (g *Gitea) reservedHostnames(ctx context.Context) []string {
+	raw, err := g.File(ctx, PlatformUnit, "platform", "reserved-hostnames.yaml")
+	if err != nil {
+		return builtinReserved
+	}
+	var f struct {
+		Reserved []string `yaml:"reserved"`
+	}
+	if yaml.Unmarshal([]byte(raw), &f) != nil || len(f.Reserved) == 0 {
+		return builtinReserved
+	}
+	return append(f.Reserved, builtinReserved...)
 }

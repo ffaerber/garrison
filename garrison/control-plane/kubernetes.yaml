@@ -535,6 +535,54 @@ spec:
           resources:
             limits: { memory: 64Mi }
 ---
+# ---------- the front end ----------
+# At app.<domain>, behind the same sign-in: the Svelte app (ui/ in
+# Garrison's source), static files served by nginx, which does everything
+# through the API at api.<domain>. Built with the control plane.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  selector: { app: app }
+  ports: [{ name: http, port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: app
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: sso@file
+spec:
+  rules:
+    - host: app.${DOMAIN}
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: app, port: { name: http } } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: app } }
+  template:
+    metadata:
+      labels: { app: app }
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: registry-pull }]
+      containers:
+        - name: app
+          image: git.${DOMAIN}/garrison/app:bootstrap
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            periodSeconds: 10
+          resources:
+            limits: { memory: 32Mi }
+---
 # ---------- the agents' browser ----------
 # Headless Chrome for the agents' screenshot tool, driven by the gateway.
 # Every name it looks up goes to Traefik, so it can load the installation's

@@ -1,16 +1,23 @@
 package home
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"garrison/control-plane/internal/events"
 )
 
 func apiGet(h http.Handler, who, path string, header ...string) *httptest.ResponseRecorder {
-	r := httptest.NewRequest("GET", path, nil)
+	return apiDo(h, "GET", who, path, header...)
+}
+
+func apiDo(h http.Handler, method, who, path string, header ...string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, nil)
 	if who != "" {
 		r.Header.Set(UserHeader, who)
 	}
@@ -29,6 +36,7 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	streamFor = 20 * time.Millisecond
 	defer func() { streamFor = was }()
 	s := traceServer()
+	s.Changes = newFakeChanges()
 	h := s.APIHandler("https://app.home.test")
 	w := apiGet(h, "", "/v1/openapi.json")
 	var spec struct {
@@ -51,12 +59,12 @@ func TestTheAPIIsDescribed(t *testing.T) {
 		if _, ok := spec.Paths[rt.Path][strings.ToLower(rt.Method)]; !ok {
 			t.Errorf("%s %s is not described", rt.Method, rt.Path)
 		}
-		path := strings.ReplaceAll(rt.Path, "{id}", "1")
-		if w := apiGet(h, "bob", path); w.Code == http.StatusNotFound && !strings.Contains(path, "/1") {
+		path := strings.NewReplacer("{id}", "1", "{ns}", "todo", "{repo}", "config", "{n}", "4").Replace(rt.Path)
+		if w := apiDo(h, rt.Method, "bob", path); rt.Method == "GET" && w.Code == http.StatusNotFound && !strings.Contains(path, "/1") {
 			t.Errorf("%s: 404", path)
 		}
-		if w := apiGet(h, "", path); w.Code != http.StatusUnauthorized {
-			t.Errorf("%s without a person: %d", path, w.Code)
+		if w := apiDo(h, rt.Method, "", path); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without a person: %d", rt.Method, path, w.Code)
 		}
 	}
 	if len(spec.Paths) != served {
@@ -98,5 +106,39 @@ func TestOnlyTheFrontEndCallsFromABrowser(t *testing.T) {
 	h.ServeHTTP(pre, r)
 	if pre.Code != http.StatusNoContent || !strings.Contains(pre.Header().Get("Access-Control-Allow-Headers"), "Last-Event-ID") {
 		t.Errorf("preflight: %d %v", pre.Code, pre.Header())
+	}
+}
+
+// The inbox lists what waits for the person; they approve and merge from
+// the front end, as themselves, and no other site's page may make them.
+func TestActingOnAChange(t *testing.T) {
+	s, m := server()
+	f := newFakeChanges()
+	s.Changes, s.MergeWait = f, 50*time.Millisecond
+	h := s.APIHandler("https://app.home.test")
+	var in inboxJSON
+	w := apiGet(h, "bob", "/v1/inbox")
+	if err := json.Unmarshal(w.Body.Bytes(), &in); err != nil || len(in.Changes) != 1 || in.Changes[0].Number != 4 || in.Questions == nil || in.Broken == nil ||
+		in.Changes[0].Files[0].What == "" {
+		t.Fatalf("bob's inbox: %v %s", err, w.Body.String())
+	}
+	if w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve", "Origin", "https://todo.todo.home.test"); w.Code != http.StatusForbidden || len(f.approved) != 0 {
+		t.Errorf("from an app's page: %d %v", w.Code, f.approved)
+	}
+	w = apiDo(h, "POST", "alice", "/v1/changes/todo/config/4/approve", "Origin", "https://app.home.test")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) || strings.Contains(w.Body.String(), "gitea POST") {
+		t.Errorf("alice's own: %d %s", w.Code, w.Body.String())
+	}
+	var c changeJSON
+	w = apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.home.test")
+	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil || w.Code != 200 || !c.Merged || !c.Approved || c.Approvals[0] != "bob" {
+		t.Errorf("bob approves and merges: %d %s", w.Code, w.Body.String())
+	}
+	es, _ := m.List(context.Background(), events.Query{Visibility: events.Visibility{All: true}, Text: "in the app"})
+	if len(es) != 2 || es[0].Title != "bob merged todo/config#4 in the app" {
+		t.Errorf("the feed: %+v", es)
+	}
+	if w := apiGet(h, "dave", "/v1/changes/todo/config/4"); w.Code != http.StatusNotFound {
+		t.Errorf("dave: %d", w.Code)
 	}
 }

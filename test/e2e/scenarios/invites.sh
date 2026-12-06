@@ -38,5 +38,5 @@ section_invites() {
   check "nor someone else's username"         test "$(join_post "token=$token" username=carol "password=long-enough-pass" "again=long-enough-pass")" = 400
   check "nor the platform's account"          test "$(join_post "token=$token" "username=$ADMIN_USER" "password=long-enough-pass" "again=long-enough-pass")" = 400
   ui_run invites
-  check "the feed says frank joined, invited by carol" until_true 30 in_feed alice "" "e['kind'] == 'people' and e['title'].startswith('frank joined Garrison, invited by carol')"
+  check "the feed says frank joined, invited by carol" in_feed_soon alice "" 30 "e['kind'] == 'people' and e['title'].startswith('frank joined Garrison, invited by carol')"
 }

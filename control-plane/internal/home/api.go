@@ -42,8 +42,16 @@ var feedParams = []apiParam{
 	{"after", "query", "integer", "only events after this ID"},
 }
 
+// changeParams name a change: its unit, repo and number.
+var changeParams = []apiParam{
+	{"ns", "path", "string", "the change's unit"},
+	{"repo", "path", "string", "its repo"},
+	{"n", "path", "integer", "its number"},
+}
+
 func (s *Server) apiRoutes() []apiRoute {
 	always := func(*Server) bool { return true }
+	hasChanges := func(s *Server) bool { return s.Changes != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
 		{Method: "GET", Path: "/v1/events", Tag: "feed", Summary: "The feed's events the person may see, newest first", Returns: "[]Event",
@@ -57,6 +65,16 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiRunning, on: func(s *Server) bool { return s.Running != nil }},
 		{Method: "GET", Path: "/v1/runs/{id}", Tag: "agents", Summary: "One agent's turn step by step: thinking, what it said, each tool call with its result, its tokens and model", Returns: "",
 			Params: []apiParam{{"id", "path", "integer", "the turn's ID"}}, handler: s.apiTrace, on: func(s *Server) bool { return s.Traces != nil }},
+		{Method: "GET", Path: "/v1/inbox", Tag: "inbox", Summary: "Everything waiting for the person: questions agents asked them, changes theirs to approve or merge (or their own, waiting), and what is broken in their units", Returns: "Inbox",
+			handler: s.apiInbox, on: always},
+		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}", Tag: "changes", Summary: "One change (a pull request) as the person sees it: its files, approvals, checks, and whether it is theirs or approved by them", Returns: "Change",
+			Params: changeParams, handler: s.apiChange, on: hasChanges},
+		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve", Tag: "changes", Summary: "Approve the change as the person; Gitea decides whether they may. Answers the change as it is then", Returns: "Change",
+			Params: changeParams, handler: s.apiAct("approve"), on: hasChanges},
+		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/merge", Tag: "changes", Summary: "Merge the change as the person, once it has its approvals and checks", Returns: "Change",
+			Params: changeParams, handler: s.apiAct("merge"), on: hasChanges},
+		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve-and-merge", Tag: "changes", Summary: "Approve the change and merge it once the checks the approval starts have passed (up to 40 seconds)", Returns: "Change",
+			Params: changeParams, handler: s.apiAct("approve-and-merge"), on: hasChanges},
 		{Method: "GET", Path: "/v1/apps", Tag: "apps", Summary: "The apps the person may see, their environments and whether they run", Returns: "",
 			handler: s.apiApps, on: func(s *Server) bool { return s.Apps != nil }},
 	}
@@ -105,6 +123,13 @@ func (s *Server) APIHandler(origins ...string) http.Handler {
 // cookies; a preflight is answered here, before the sign-in.
 func cors(origins []string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A browser names the page that sends; a page of any other site
+		// (an app under the same domain too) may not act for the person.
+		// Scripts send no Origin.
+		if o := r.Header.Get("Origin"); o != "" && r.Method != http.MethodGet && r.Method != http.MethodOptions && !slices.Contains(origins, o) {
+			apiError(w, http.StatusForbidden, "only Garrison's own front end may act from a browser")
+			return
+		}
 		if o := r.Header.Get("Origin"); o != "" && slices.Contains(origins, o) {
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", o)
@@ -124,6 +149,7 @@ func cors(origins []string, next http.Handler) http.Handler {
 
 // openAPI describes the routes served, as OpenAPI 3.0.
 func (s *Server) openAPI() map[string]any {
+	ref := func(name string) map[string]any { return map[string]any{"$ref": "#/components/schemas/" + name} }
 	paths := map[string]any{}
 	for _, rt := range s.apiRoutes() {
 		if !rt.on(s) {
@@ -149,6 +175,10 @@ func (s *Server) openAPI() map[string]any {
 				"200": map[string]any{"description": "OK", "content": content},
 				"401": map[string]any{"description": "not signed in"},
 			}}
+		if rt.Method == "POST" {
+			op["responses"].(map[string]any)["409"] = map[string]any{"description": "refused, e.g. not theirs to approve or checks missing: error says why in plain words",
+				"content": map[string]any{"application/json": map[string]any{"schema": ref("Error")}}}
+		}
 		if len(params) > 0 {
 			op["parameters"] = params
 		}
@@ -162,6 +192,7 @@ func (s *Server) openAPI() map[string]any {
 	str := map[string]any{"type": "string"}
 	integer := map[string]any{"type": "integer"}
 	when := map[string]any{"type": "string", "format": "date-time"}
+	boolean := map[string]any{"type": "boolean"}
 	return map[string]any{
 		"openapi": "3.0.3",
 		"info": map[string]any{"title": "Garrison", "version": "1",
@@ -175,6 +206,17 @@ func (s *Server) openAPI() map[string]any {
 			"Me": map[string]any{"type": "object", "properties": map[string]any{
 				"person": str, "root": map[string]any{"type": "boolean"},
 				"units": map[string]any{"type": "array", "items": str}, "repos": map[string]any{"type": "array", "items": str}}},
+			"Inbox": map[string]any{"type": "object", "properties": map[string]any{
+				"questions": map[string]any{"type": "array", "items": ref("Event")},
+				"changes":   map[string]any{"type": "array", "items": ref("Change")},
+				"broken":    map[string]any{"type": "array", "items": ref("Event")}}},
+			"Change": map[string]any{"type": "object", "description": "A change: a pull request, as the person sees it", "properties": map[string]any{
+				"unit": str, "repo": str, "number": integer, "title": str, "body": str, "author": str, "base": str, "url": str, "created": when,
+				"files":     map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"path": str, "status": str, "what": str}}},
+				"approvals": map[string]any{"type": "array", "items": str},
+				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": str, "state": str, "detail": str}}},
+				"merged":    boolean, "closed": boolean, "no_approval": boolean, "mine": boolean, "approved": boolean}},
+			"Error": map[string]any{"type": "object", "properties": map[string]any{"error": str}},
 		}},
 	}
 }

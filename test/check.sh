@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # test/check.sh: what can be checked without a VM, in a minute: the Go code
-# (gofmt, go vet, go test), and that every shell script and Python test
+# (gofmt, go vet, go test), the front end's tests, and that every shell script and Python test
 # parses. `make check` runs it; test/vm/steps.sh is the test on machines.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -26,6 +26,10 @@ for s in $(sed -n 's/^STEPS=(\(.*\))$/\1/p' test/vm/steps.sh); do
   [ -f "$f" ] || { case $s in ui|people|guided|threads|invites) [ -f "test/ui/$s.py" ] || fail "no test/ui/$s.py"; continue ;; esac; fail "no $f"; continue; }
   grep -q "^section_$s()" "$f" || fail "$f defines no section_$s"
 done
+
+echo "# the front end's tests (ui/)"
+if command -v node >/dev/null; then node --test ui/test/*.test.js >/dev/null 2>&1 || fail "ui: node --test ui/test (npm run check in ui/)"
+else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:22-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi
 
 echo "# Go: gofmt, vet, tests"
 if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane); else

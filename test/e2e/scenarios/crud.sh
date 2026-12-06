@@ -95,7 +95,7 @@ check "a channel alice sees"               until_true 20 sees_channel alice $ns
 check "but bob, not in it, does not"       not sees_channel bob crud
 check "and garrison's operator, which bob may use too" until_true 20 sees_model bob garrison/operator
 check "alice opens her dashboard"          until_true 60 home_login alice
-check "whose feed says crud is set up"     until_true 20 in_feed alice ns=$ns "e['kind'] == 'unit' and e['actor'] == 'alice'"
+check "whose feed says crud is set up"     in_feed_soon alice ns=$ns 20 "e['kind'] == 'unit' and e['actor'] == 'alice'"
 check "bob sees the unit"             grep -q '"username":"crud"' <<<"$(gitea_api bob "$api/orgs?limit=50")"
 check "and reads its config"               test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$api/repos/$ns/config/raw/members.yaml")" = 200
 check "alice changes its description"      test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"description":"Changed by the crud test"}' "$o")" = 200
@@ -277,7 +277,7 @@ same_author() { gitea_api "" "$cfg/pulls/${newer:-0}" | python3 -c 'import json,
 check "by alice, with the same title, and it merges" until_true 30 same_author
 both() { gitea_api "" "$cfg/pulls/${newer:-0}.diff" | grep -q '^+- releases: two' && gitea_api "" "$cfg/raw/publishes.yaml?ref=$(gitea_api "" "$cfg/pulls/${newer:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')" | grep -q 'releases: one'; }
 check "holding both entries"               both
-check "the feed says what became of them"  until_true 30 in_feed alice ns=$ns "e['kind'] == 'conflict' and e['status'] == 'ok' and 'replaced' in e['title']"
+check "the feed says what became of them"  in_feed_soon alice ns=$ns 30 "e['kind'] == 'conflict' and e['status'] == 'ok' and 'replaced' in e['title']"
 gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$cfg/pulls/${newer:-0}"
 
 echo "# taking the unit away"

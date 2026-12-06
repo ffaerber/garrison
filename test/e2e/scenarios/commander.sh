@@ -45,7 +45,7 @@ if ! handed; then
   answer=$(ask_agent todo bob "Please use ask_agent now: ask the operator which stacks the unit todo has." commander)
 fi
 check "it hands a task over, as the feed shows" handed
-check "which the agent finishes"           until_true 300 in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['status'] == 'ok'"
+check "which the agent finishes"           in_feed_soon bob ns=todo 300 "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['status'] == 'ok'"
 
 echo "# the operator guides: it asks for what it cannot know, then does it"
 # orgs: the names of every unit.

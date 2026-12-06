@@ -154,6 +154,26 @@ while time.time() < deadline:
 print("no such event within %ds; the last of %d that came: %s" % (secs, len(seen), " | ".join(seen[-5:]) or "none"))
 sys.exit(1)' "$cond" "$after" "$secs" "https://$DOMAIN/api/stream?$q" "$ETC/tls.crt" "$tmp/home-$who.jar"
 }
+# in_feed_soon WHO QUERY SECONDS CONDITION: WHO's feed (with QUERY) holds
+# an event for which CONDITION holds, or gets one within SECONDS: asked once,
+# then waited for on the live feed from before asking, so nothing falls
+# between. Prints its ID.
+in_feed_soon() {
+  local mark
+  mark=$(feed_mark "$1" "$2") || return 1
+  in_feed "$1" "$2" "$4" && return 0
+  await_event "$1" "$2" "$3" "$4" "$mark"
+}
+# api_as WHO PATH [CURL...]: the API at api.<domain> as WHO, with the
+# dashboard's sign-in, whose cookie holds for every name under the domain.
+api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.$DOMAIN$path"; }
+# app_as WHO PATH [CURL...]: the front end at app.<domain>, as WHO.
+app_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://app.$DOMAIN$path"; }
+# api_merged WHO UNIT REPO N: WHO merges change N through the API, as the
+# front end does; it is merged.
+api_merged() {
+  api_as "$1" "/v1/changes/$2/$3/$4/merge" -X POST -H "Origin: https://app.$DOMAIN" | grep -q '"merged":true'
+}
 # not_in_feed WHO QUERY CONDITION: WHO's feed answers, and holds no such event.
 not_in_feed() {
   feed "$1" "/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)' || return 1
