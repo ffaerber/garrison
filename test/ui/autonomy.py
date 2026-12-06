@@ -270,11 +270,26 @@ def app_merges(person, repo, n):
 
 
 check("alice's app follows the feed live", app_live, watch)
+# alice also has the change open in the app: the live feed's merge is its
+# own, so it reads itself again.
+alice_change = alice.ctx.new_page()
+
+
+def app_change_open(page, repo, n):
+    page.goto(f"{APP}/c/{NS}/{repo}/{n}")
+    page.locator(".panel.head").wait_for(timeout=30000)
+    page.locator(".live:not(.off)").wait_for(timeout=30000)
+    return page.locator(".status.ok", has_text="merged").count() == 0
+
+
+check("alice opens the change in the app, not merged yet", app_change_open, alice_change, "config", opr or 0)
 check("the change is in carol's inbox in the app, counted in its header", until, 60, app_inbox_has, carol, "config", opr or 0)
 check("carol approves and merges it in the app", app_merges, carol, "config", opr or 0)
 check("merged by carol", lambda: gitea(f"/repos/{NS}/config/pulls/{opr or 0}")["merged_by"]["login"] == "carol")
 check("alice's app shows it at once, without reloading", until, 30,
       lambda: watch.locator("[data-testid=feed] li", has_text=f"carol merged {NS}/config#{opr or 0} in the app").count() > 0)
+check("and her open change says merged, without reloading", until, 30,
+      lambda: alice_change.locator(".status.ok", has_text="merged").count() > 0)
 alice.page = watch
 alice.snap("the app's feed, live")
 check("the human in the loop is off again", until, 60, lambda: decide() == "agents" and loop_says(alice, "Off"))

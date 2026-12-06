@@ -5,7 +5,10 @@ package home
 // the feed's filters (ns, view, q) and starts after the event ?after=, or
 // Last-Event-ID when the browser connects again, or else now. Sending stays
 // REST: the stream only tells. The dashboard's pages and the end-to-end
-// tests follow it instead of asking again and again.
+// tests follow it instead of asking again and again. After each read it
+// sends the comment ": upto N": every event up to N that the person may see
+// has been sent, so a test can tell that someone was not told of an event
+// without waiting a while.
 
 import (
 	"encoding/json"
@@ -18,8 +21,8 @@ import (
 )
 
 // How a stream behaves: it ends after streamFor, and the browser connects
-// again (EventSource does by itself, with Last-Event-ID), so a person's
-// rights are read anew; it reads the feed every streamPoll even without a
+// again (EventSource does by itself, with Last-Event-ID); the person's
+// rights are read again before each read of the feed; it reads the feed every streamPoll even without a
 // notification, in case one was missed; and it sends a comment every
 // streamPing, so proxies keep it open.
 var (
@@ -75,6 +78,22 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, v events.Visibil
 	fl.Flush()
 
 	send := func() error {
+		// The person's rights are read again each time (at most every 20
+		// seconds, from the cache): someone who left a unit is not told
+		// of its events for as long as the stream lasts.
+		if v.Person != "" {
+			now, err := s.visibility(ctx, v.Person)
+			if err != nil {
+				return err
+			}
+			q.Visibility = now
+		}
+		// The newest event of all, read first: whatever this read leaves
+		// out up to it, the person does not see.
+		upto := after
+		if newest, err := s.Events.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Limit: 1}); err == nil && len(newest) > 0 && newest[0].ID > upto {
+			upto = newest[0].ID
+		}
 		q.After, q.Limit = after, streamBatch
 		es, err := s.Events.List(ctx, q)
 		if err != nil {
@@ -93,6 +112,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, v events.Visibil
 		if len(es) > 0 {
 			after = es[0].ID
 		}
+		if len(es) < streamBatch && upto > after {
+			after = upto
+		}
+		// Comments are not events: EventSource skips them; a test reads
+		// them to know a person was not told of an event up to here.
+		fmt.Fprintf(w, ": upto %d\n\n", after)
 		fl.Flush()
 		return nil
 	}

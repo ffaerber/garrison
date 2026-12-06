@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -45,4 +45,26 @@ test('a change offers what the person may do', () => {
   assert.deepEqual(changeActions({ merged: true }), []);
   assert.deepEqual(changeActions({ mine: true }).map((a) => a[0]), ['merge']);
   assert.deepEqual(changeActions({}).map((a) => a[0]), ['approve-and-merge', 'approve']);
+});
+
+test('an event refreshes only what it touches', () => {
+  const me = { person: 'alice' };
+  const push = touches({ id: 1, kind: 'push', status: 'info', unit: 'todo', repo: 'app' }, me);
+  assert.equal(push.inbox, false);
+  assert.equal(push.notice, null);
+  const merged = touches({ id: 2, kind: 'pr-merged', status: 'ok', unit: 'todo', repo: 'config', pr: 4 }, me);
+  assert.equal(merged.inbox, true);
+  assert.ok(concerns(merged.change, 'todo', 'config', 4));
+  assert.ok(!concerns(merged.change, 'todo', 'config', 5));
+  assert.ok(!concerns(merged.change, 'deals', 'config', 4));
+  // A pipeline names a commit, not a pull request: any change of its repo.
+  const built = touches({ id: 3, kind: 'pipeline', status: 'failed', unit: 'todo', repo: 'app', title: 'the pipeline failed' }, me);
+  assert.ok(built.inbox && concerns(built.change, 'todo', 'app', 9));
+  assert.deepEqual(built.notice, { text: 'the pipeline failed', tone: 'failed', link: '/e/3' });
+  assert.equal(touches({ id: 4, kind: 'pipeline', status: 'running', repo: 'app' }, me).inbox, false);
+  // A question is told to whom it asks, not to everyone who sees it.
+  const q = { id: 5, kind: 'question', status: 'waiting', unit: 'todo', actor: 'alice', title: 'The operator asks alice' };
+  assert.equal(touches(q, me).notice.tone, 'ask');
+  assert.equal(touches(q, { person: 'carol' }).notice, null);
+  assert.equal(touches({ id: 6, kind: 'unit', status: 'ok' }, me).change, null);
 });

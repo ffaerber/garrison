@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -52,6 +53,8 @@ func follow(t *testing.T, srv *httptest.Server, who, path, last string) <-chan s
 				cur.kind = strings.TrimPrefix(line, "event: ")
 			case strings.HasPrefix(line, "data: "):
 				json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &cur.event)
+			case strings.HasPrefix(line, ": upto "):
+				out <- sse{id: strings.TrimPrefix(line, ": upto "), kind: "upto"}
 			case line == "" && cur.kind != "":
 				out <- cur
 				cur = sse{}
@@ -61,19 +64,46 @@ func follow(t *testing.T, srv *httptest.Server, who, path, last string) <-chan s
 	return out
 }
 
-// next is the next event of ch, or fails after a few seconds.
+// next is the next event of ch, past the comments saying how far it is,
+// or fails after a few seconds.
 func next(t *testing.T, ch <-chan sse) sse {
 	t.Helper()
-	select {
-	case e, ok := <-ch:
-		if !ok {
-			t.Fatal("the stream ended")
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if e.kind == "upto" {
+				continue
+			}
+			return e
+		case <-time.After(5 * time.Second):
+			t.Fatal("no event within 5 s")
 		}
-		return e
-	case <-time.After(5 * time.Second):
-		t.Fatal("no event within 5 s")
 	}
-	return sse{}
+}
+
+// passes reads ch until it says it is up to the event id, failing if it
+// sends an event before.
+func passes(t *testing.T, ch <-chan sse, id string) {
+	t.Helper()
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if e.kind != "upto" {
+				t.Fatalf("sent %+v before it was up to %s", e, id)
+			}
+			if e.id == id {
+				return
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("not up to %s within 5 s", id)
+		}
+	}
 }
 
 // The stream sends each new event the person may see, as it is recorded,
@@ -107,6 +137,12 @@ func TestTheLiveStream(t *testing.T) {
 	if a, b := next(t, again), next(t, again); a.event.Title != "carol merged #4" || b.event.Title != "deployed todo/app@m3" {
 		t.Errorf("after a reconnect: %+v, %+v", a, b)
 	}
+	// What dave may not see he is never sent, and the stream says it is
+	// past it: a test need not wait to know he was not told.
+	quiet := follow(t, srv, "dave", "/api/stream", "")
+	passes(t, quiet, "8")
+	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "secret", Title: "alice pushed to secret, once more"})
+	passes(t, quiet, "9")
 	// ?after= starts from an event: everything of dave's after the first.
 	all := follow(t, srv, "dave", "/api/stream?after=1", "")
 	if a := next(t, all); a.event.ID != 3 {
@@ -128,4 +164,49 @@ func TestAStreamEnds(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "retry: 3000") {
 		t.Errorf("%d %s", w.Code, w.Body.String())
 	}
+}
+
+// rights is an Access whose answer changes while a stream is open.
+type rights struct {
+	mu sync.Mutex
+	v  events.Visibility
+}
+
+func (r *rights) Visibility(_ context.Context, who string) (events.Visibility, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	v := r.v
+	v.Person = who
+	return v, nil
+}
+
+// Someone who leaves a unit is no longer told of its events, though their
+// stream stays open: it reads their rights again, once the cache is old.
+func TestAStreamFollowsRights(t *testing.T) {
+	was := streamPoll
+	streamPoll = time.Hour
+	s, m := server()
+	r := &rights{v: events.Visibility{Repos: map[string]bool{"todo/app": true}}}
+	s.Access = r
+	var mu sync.Mutex
+	at := time.Now()
+	s.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { streamPoll = was; srv.CloseClientConnections(); srv.Close() })
+	ctx := context.Background()
+
+	dave := follow(t, srv, "dave", "/api/stream", "")
+	passes(t, dave, "4")
+	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app"})
+	if got := next(t, dave); got.event.ID != 5 {
+		t.Errorf("while in todo: %+v", got)
+	}
+	r.mu.Lock()
+	r.v = events.Visibility{}
+	r.mu.Unlock()
+	mu.Lock()
+	at = at.Add(time.Minute) // past the cache
+	mu.Unlock()
+	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app again"})
+	passes(t, dave, "6")
 }

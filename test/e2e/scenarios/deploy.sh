@@ -3,6 +3,8 @@
 # pipeline on the user runner. Leaves todo/app running.
 section_deploy() {
 echo "# deploying an app through its pipeline"
+# alice and bob follow their live feeds throughout, as with the app open.
+listen alice; listen bob
 repo=$api/repos/todo/app
 for u in alice bob; do sso_login "$tmp/git-$u.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/git-$u.html" $u >/dev/null 2>&1; done
 check "bob cannot create a unit" \
@@ -259,8 +261,12 @@ crash_alert() { kubectl --namespace garrison exec -i deployment/alertmanager -- 
 import json,sys
 sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("service") == "crash.todo_db" for a in json.load(sys.stdin)) else 1)'; }
 check "it raises an alert"                 until_true 400 crash_alert
-check "in the feed, for todo's people"     in_feed_soon alice ns=todo 120 "e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
+alerted="e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
+check "in the feed, for todo's people"     in_feed_soon alice ns=todo 120 "$alerted"
+check "alice was told at once"             heard alice 30 "$alerted"
 check "not for bob, who is not in todo"    not_in_feed bob ns=todo "e['kind'] == 'alert' and 'crash.todo_db' in e['title']"
+check "nor was he told"                    not_heard bob "e['kind'] == 'alert' and 'crash.todo_db' in e['title']" "$(in_feed alice ns=todo "$alerted")"
 check "alice removes it"                   set_stack todo crash -
 check "the alert resolves"                 in_feed_soon alice ns=todo 300 "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash.todo_db' in e['title']"
+check "everything alice was told of is well-formed" heard_valid alice
 }

@@ -5,7 +5,7 @@
   // app stays open.
   import { onMount } from 'svelte';
   import { get, follow } from './lib/api.js';
-  import { route, dashboard } from './lib/garrison.js';
+  import { route, dashboard, touches } from './lib/garrison.js';
   import Feed from './pages/Feed.svelte';
   import Inbox from './pages/Inbox.svelte';
   import EventPage from './pages/EventPage.svelte';
@@ -16,15 +16,25 @@
   let error = $state('');
   let inbox = $state(null);
   let live = $state(false);
-  // changed counts what the live feed brought: pages that show what waits
-  // read it again when it changes.
-  let changed = $state(0);
+  // touched is what the newest event from the live feed concerns
+  // (touches): an open change reads itself again only if it is one of its
+  // own; seq tells two alike apart. A reset touches everything.
+  let touched = $state({ seq: 0, change: null, all: false });
+  // notices are what the live feed says at once: a question to the
+  // person, something that failed. Each goes after a while.
+  let notices = $state([]);
   const home = dashboard(location);
 
   let count = $derived(inbox ? inbox.questions.length + inbox.changes.length + inbox.broken.length : 0);
 
   async function loadInbox() {
     try { inbox = await get('/v1/inbox'); } catch { /* the page says it */ }
+  }
+
+  function tell(n) {
+    const id = Math.random();
+    notices = [...notices.slice(-2), { ...n, id }];
+    setTimeout(() => (notices = notices.filter((x) => x.id !== id)), 10000);
   }
 
   function go(path) {
@@ -36,15 +46,21 @@
   onMount(() => {
     get('/v1/me').then((m) => (me = m)).catch((e) => (error = e.message));
     loadInbox();
-    // Anything new may change what waits: read it again, at most every
-    // two seconds.
+    // Each event refreshes what it touches: the inbox, at most every
+    // second, if what waits may have changed; an open change, if it is
+    // its own.
     let timer;
     const stop = follow('', 0, {
-      onEvent: () => {
-        clearTimeout(timer);
-        timer = setTimeout(() => { changed++; loadInbox(); }, 2000);
+      onEvent: (e) => {
+        const t = touches(e, me);
+        if (t.change) touched = { seq: touched.seq + 1, change: t.change, all: false };
+        if (t.notice) tell(t.notice);
+        if (t.inbox) {
+          clearTimeout(timer);
+          timer = setTimeout(loadInbox, 1000);
+        }
       },
-      onReset: () => { changed++; loadInbox(); },
+      onReset: () => { touched = { seq: touched.seq + 1, change: null, all: true }; loadInbox(); },
       onState: (on) => (live = on),
     });
     const onPop = () => (where = route(location.pathname));
@@ -86,8 +102,16 @@
   {:else if where.page === 'event'}
     {#key where.id}<EventPage id={where.id} />{/key}
   {:else if where.page === 'change'}
-    {#key where.ns + where.repo + where.n}<Change ns={where.ns} repo={where.repo} n={where.n} {changed} done={loadInbox} />{/key}
+    {#key where.ns + where.repo + where.n}<Change ns={where.ns} repo={where.repo} n={where.n} {touched} done={loadInbox} />{/key}
   {:else}
     <Feed {me} {inbox} />
   {/if}
 </main>
+
+{#if notices.length}
+  <aside class="toasts" data-testid="toasts" aria-live="polite">
+    {#each notices as n (n.id)}
+      <a class="toast {n.tone}" href={n.link}>{n.text}</a>
+    {/each}
+  </aside>
+{/if}

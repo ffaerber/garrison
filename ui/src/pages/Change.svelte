@@ -3,8 +3,8 @@
   // buttons to approve and merge it as the person. Gitea decides whether
   // they may; the API says why not, in plain words.
   import { get, post } from '../lib/api.js';
-  import { changeActions } from '../lib/garrison.js';
-  let { ns, repo, n, changed, done } = $props();
+  import { changeActions, concerns } from '../lib/garrison.js';
+  let { ns, repo, n, touched, done } = $props();
   let c = $state(null);
   let error = $state('');
   let notice = $state('');
@@ -32,9 +32,16 @@
     done();
   }
 
-  // Read it again when the live feed brought something: a check or an
-  // approval may have changed it.
-  $effect(() => { changed; if (!busy) load(); });
+  // Read it again when the live feed brought something of its own: a
+  // check, an approval, a merge, its repo's pipeline.
+  let seen = 0;
+  $effect(() => {
+    const t = touched;
+    if (t.seq === seen) return;
+    seen = t.seq;
+    if (!busy && (t.all || concerns(t.change, ns, repo, n))) load();
+  });
+  $effect(() => { load(); });
 </script>
 
 <a class="back" href="/inbox">← Inbox</a>

@@ -88,3 +88,31 @@ export function changeActions(c) {
   if (c.mine || c.approved || c.no_approval) return [['merge', 'Merge']];
   return [['approve-and-merge', 'Approve and merge'], ['approve', 'Approve only']];
 }
+
+// touches says what a new event from the live feed changes for the person
+// me, so the app reads again only that, as small handlers per kind:
+// inbox, whether what waits for them may have changed (a question, a
+// change's review, a pipeline, deploy or alert ending); change, the unit,
+// repo and pull request it concerns, if any (pr 0: any of the repo's, e.g.
+// a pipeline of its commit); notice, a line to show at once, or null: a
+// question to them, or something of theirs that failed.
+export function touches(e, me) {
+  const inbox =
+    e.kind === 'question' ||
+    /^(pr-|review-)/.test(e.kind) || e.kind === 'approval-check' ||
+    (['pipeline', 'deploy', 'alert'].includes(e.kind) && e.status !== 'running');
+  const change = e.repo ? { unit: e.unit || '', repo: e.repo, pr: e.pr || 0 } : null;
+  let notice = null;
+  if (e.kind === 'question' && e.status === 'waiting' && me && e.actor === me.person) {
+    notice = { text: e.title, tone: 'ask', link: '/inbox' };
+  } else if (e.status === 'failed' && ['pipeline', 'deploy', 'alert'].includes(e.kind)) {
+    notice = { text: e.title, tone: 'failed', link: `/e/${e.id}` };
+  }
+  return { inbox, change, notice };
+}
+
+// concerns tells whether what an event touched (touches(...).change) is
+// the change unit/repo#n.
+export function concerns(change, unit, repo, n) {
+  return !!change && change.unit === unit && change.repo === repo && (change.pr === 0 || change.pr === n);
+}

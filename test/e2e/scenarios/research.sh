@@ -154,6 +154,7 @@ update() {
 # The chain's merge is awaited on alice's live feed (the dashboard's
 # stream), from before the change that starts it.
 mark=$(feed_mark alice ns=research)
+listen alice; listen bob
 # The chain research merges into the same repo ("Research of ..."): only
 # the news page's update counts here.
 merged="e['kind'] == 'pr-merged' and e['repo'] == 'zorblat' and 'News of' in e['title']"
@@ -164,8 +165,8 @@ if ! { await_event alice ns=research 1200 "$merged" "$mark" >/dev/null && until_
   update "Look at The Daily Byte for Zorblat releases" && until_true 1200 first
 fi
 check "alice's live feed told of the merge, and tells it again from where she was" await_event alice ns=research 30 "$merged" "$mark"
-not_told_bob() { ! await_event bob ns=research 15 "$merged" "$mark"; }
-check "but not bob's: he is not in research" not_told_bob
+check "she was told, following all along"  heard alice 30 "$merged"
+check "but not bob: he is not in research" not_heard bob "$merged" "$(in_feed alice ns=research "$merged")"
 check "the scout was asked, by the coder"  in_feed alice ns=research "e['kind'] == 'ask' and e['agent'].endswith('/scout') and e['started_by'].endswith('/coder')"
 check "the coder's account proposed and merged it, with nobody watching" merged_by_coder
 check "both Zorblat releases are listed"   first
@@ -197,7 +198,8 @@ moved_on() { [ "$(routine_head upkeep-zorblat-topics)" = "$(main_head)" ] && [ "
 check "their own merges start no other run" until_true 180 moved_on
 runs() { feed alice "/api/events?limit=500&ns=research" | python3 -c 'import json,sys; print(sum(1 for e in json.load(sys.stdin) if e.get("kind") == "routine" and "zorblat-" in e.get("title","")))'; }
 before=$(runs)
-sleep 60
+# Quiet: no agent works and nothing is recorded for a minute.
+check "the platform settles"               settled 600 60
 check "and none after them"                test "$(runs)" = "$before"
 built() { [ "$(gitea_api "" "$hp/zorblat/actions/tasks?limit=20" | python3 -c 'import json,sys; h=sys.argv[1]; r=[x for x in json.load(sys.stdin).get("workflow_runs",[]) if x["head_sha"]==h]; print(r[0]["status"] if r else "")' "$(main_head)")" = success ]; }
 check "the merge is built"                 until_true 900 built
@@ -311,4 +313,5 @@ check "alice changes the topics again"     update "Anything new?"
 ran() { [ "$(roots)" -gt "$before" ]; }
 check "the chain runs once more"           until_true 1200 ran
 check "without the scout: news.yaml has items" test "$(turns "t.agent = 'research/scout'")" = "$scouts"
+check "everything alice was told of is well-formed" heard_valid alice
 }

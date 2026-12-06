@@ -46,7 +46,7 @@ sso_login() {
     --data-urlencode "username=$user" --data-urlencode "password=$password" "$action"
 }
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'stop_listening; rm -rf "$tmp"' EXIT
 PASSWORD=$(cat $ETC/admin-password)
 
 # After a reboot, give every pod of the platform time to come back before checking.
@@ -178,6 +178,134 @@ api_merged() {
 not_in_feed() {
   feed "$1" "/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)' || return 1
   ! in_feed "$@" >/dev/null
+}
+# Listening: like a person with the app open, a scenario can follow
+# someone's live feed for its whole length (listen WHO), every event they
+# are told of collected in $tmp/heard-WHO, and ask afterwards what they were
+# and were not told (heard, not_heard), once everything has settled
+# (settled), and whether each event was well-formed (heard_valid). The
+# stream says how far it has looked (": upto N"), so "not told" needs no
+# fixed wait.
+# listen WHO: collect WHO's live feed from now on, in the background, until
+# the scenarios end; once is enough.
+listen() {
+  local who=$1 f=$tmp/heard-$1 mark
+  [ -s "$f.pid" ] && kill -0 "$(cat "$f.pid")" 2>/dev/null && return 0
+  [ -s "$tmp/home-$who.jar" ] || until_true 60 home_login "$who" || true
+  mark=$(feed_mark "$who") || return 1
+  : > "$f"
+  python3 -c '
+import json, subprocess, sys, time
+after, url, cacert, jar, out = sys.argv[1:6]
+while True:
+    # A stream ends now and then: go on from where it was.
+    curl = subprocess.Popen(["curl", "-sSN", "--cacert", cacert, "--connect-to", "::127.0.0.1:", "-b", jar, "--max-time", "900",
+                             url + "?after=" + after], stdout=subprocess.PIPE, text=True)
+    data = ""
+    for line in curl.stdout:
+        line = line.rstrip("\n")
+        if line.startswith(": upto "):
+            after = line[7:]
+            with open(out, "a") as f: f.write(json.dumps({"upto": int(after)}) + "\n")
+        elif line.startswith("data: "):
+            data = line[6:]
+        elif line == "" and data:
+            e = json.loads(data); data = ""
+            if isinstance(e, dict) and "id" in e:
+                with open(out, "a") as f: f.write(json.dumps(e) + "\n")
+    curl.wait()
+    time.sleep(1)' "$mark" "https://$DOMAIN/api/stream" "$ETC/tls.crt" "$tmp/home-$who.jar" "$f" >/dev/null 2>&1 &
+  echo $! > "$f.pid"
+  # It follows once the stream said how far it is.
+  until_true 30 grep -q '"upto"' "$f"
+}
+# stop_listening: end every listen.
+stop_listening() {
+  local p
+  for p in "$tmp"/heard-*.pid; do [ -s "$p" ] && kill "$(cat "$p")" 2>/dev/null; done
+  pkill -f "$tmp/heard-" 2>/dev/null || true
+}
+# heard_py MODE WHO ARG...: the Python behind heard, not_heard and
+# heard_valid, reading what listen collected.
+heard_py() {
+  python3 -c '
+import json, re, sys, time
+mode, path = sys.argv[1], sys.argv[2]
+def heard():
+    upto, es = 0, []
+    for line in open(path):
+        try: e = json.loads(line)
+        except ValueError: continue
+        if "upto" in e: upto = max(upto, e["upto"]); continue
+        for k in ("commit", "detail", "agent", "actor", "started_by", "link", "repo", "unit", "status", "key", "audience"):
+            e.setdefault(k, "")
+        e.setdefault("pr", 0)
+        es.append(e); upto = max(upto, e["id"])
+    return upto, es
+def told(es):
+    return " | ".join("%s %s %s" % (e["kind"], e["status"], e["title"][:60]) for e in es[-5:]) or "nothing"
+if mode == "heard":
+    secs, cond = int(sys.argv[3]), sys.argv[4]
+    deadline = time.time() + secs
+    while True:
+        upto, es = heard()
+        for e in es:
+            if eval(cond, {}, {"e": e}): print(e["id"]); sys.exit(0)
+        if time.time() > deadline: break
+        time.sleep(1)
+    print("not told within %ds; the last of %d: %s" % (secs, len(es), told(es))); sys.exit(1)
+if mode == "not_heard":
+    cond, past = sys.argv[3], int(sys.argv[4])
+    deadline = time.time() + 60
+    while True:
+        upto, es = heard()
+        if upto >= past: break
+        if time.time() > deadline: print("the stream got only up to %d, not %d" % (upto, past)); sys.exit(1)
+        time.sleep(1)
+    for e in es:
+        if eval(cond, {}, {"e": e}): print("told: %s %s %s (%d)" % (e["kind"], e["status"], e["title"], e["id"])); sys.exit(1)
+    sys.exit(0)
+if mode == "valid":
+    upto, es = heard()
+    wrong, last = [], 0
+    for e in es:
+        why = []
+        if not isinstance(e["id"], int) or e["id"] <= last: why.append("id %s after %d" % (e["id"], last))
+        if e.get("source") not in ("gitea", "deployer", "gateway", "agents", "alerts", "home"): why.append("source %r" % e.get("source"))
+        if not re.fullmatch(r"[a-z][a-z_-]*", e.get("kind") or ""): why.append("kind %r" % e.get("kind"))
+        if e["status"] not in ("info", "ok", "running", "waiting", "failed", "refused"): why.append("status %r" % e["status"])
+        if not (e.get("title") or "").strip(): why.append("no title")
+        if not re.match(r"\d{4}-\d\d-\d\dT", e.get("at") or ""): why.append("at %r" % e.get("at"))
+        if why: wrong.append("%s: %s" % (e.get("id"), ", ".join(why)))
+        if isinstance(e["id"], int): last = max(last, e["id"])
+    if wrong: print("; ".join(wrong[:5])); sys.exit(1)
+    if not es: print("told nothing"); sys.exit(1)
+    print(len(es))' "$1" "$tmp/heard-$2" "${@:3}"
+}
+# heard WHO SECONDS CONDITION: WHO was told, since listen, of an event for
+# which the Python CONDITION on e holds, or is within SECONDS; prints its ID.
+heard() { heard_py heard "$1" "$2" "$3"; }
+# not_heard WHO CONDITION ID: WHO's stream has looked past event ID (as
+# someone else saw it) and told WHO of no event for which CONDITION holds.
+not_heard() { heard_py not_heard "$1" "$2" "$3"; }
+# heard_valid WHO: every event WHO was told of is well-formed: IDs rising,
+# a known source and status, a kind, a title and a time.
+heard_valid() { heard_py valid "$1"; }
+# settled [SECONDS] [QUIET]: the platform is quiet: no agent works anywhere
+# (the API's /v1/running counts them all) and nothing was recorded for
+# QUIET seconds (10), within SECONDS (600). Like waiting for queues to
+# empty, it makes "and then nothing else happened" checkable.
+settled() {
+  local secs=${1:-600} quiet=${2:-10} deadline newest last since total
+  deadline=$((SECONDS + secs)) last=-1 since=$SECONDS
+  while [ $SECONDS -lt $deadline ]; do
+    newest=$(feed_mark alice) || newest=-2
+    total=$(api_as alice /v1/running | python3 -c 'import json,sys; print(json.load(sys.stdin).get("total", 0))' 2>/dev/null || echo 0)
+    if [ "$newest" != "$last" ] || [ "${total:-0}" -gt 0 ]; then last=$newest since=$SECONDS; fi
+    [ $((SECONDS - since)) -ge "$quiet" ] && return 0
+    sleep 2
+  done
+  echo "not quiet within ${secs}s: event $last, $total agent(s) working"; return 1
 }
 # thread_has WHO ID CONDITION: the thread of event ID, as WHO sees it, holds
 # an event for which CONDITION holds.
