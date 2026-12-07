@@ -37,7 +37,7 @@
       <b>Commander</b>
       <select aria-label="Earlier chats" onchange={pick} value={shown}>
         <option value={0}>New chat</option>
-        {#each chats as c (c.id)}<option value={c.id}>{c.title || 'A chat'}</option>{/each}
+        {#each chats as c (c.id)}<option value={c.id}>{c.unread && c.id !== shown ? '• ' : ''}{c.title || 'A chat'}</option>{/each}
       </select>
       <button class="ghost" onclick={() => (shown = 0)} title="Start a new chat">New</button>
       <button class="ghost" onclick={() => (open = false)} aria-label="Close">×</button>

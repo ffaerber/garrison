@@ -131,3 +131,29 @@ func TestChatsArePrivate(t *testing.T) {
 		t.Errorf("bob's chat: %d %s", w.Code, w.Body)
 	}
 }
+
+// What an agent writes in a chat is unread until the person opens it.
+func TestAChatIsUnreadUntilOpened(t *testing.T) {
+	s, _ := server()
+	s.Access = access{"bob": {Members: map[string]bool{"todo": true}}}
+	chats := &events.MemoryChats{}
+	s.Chats, s.ChatAgents = chats, &fakeChatAgents{}
+	h := s.APIHandler("https://app.home.test")
+	ctx := context.Background()
+	id, _ := chats.MakeChat(ctx, events.Chat{Person: "bob", Agent: "todo/asker"})
+	chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatAgent, Text: "Blue or green?"})
+	if w := chatSend(h, "GET", "bob", "/v1/chats", ""); !strings.Contains(w.Body.String(), `"unread":true`) {
+		t.Fatalf("bob's chats: %s", w.Body)
+	}
+	if w := chatSend(h, "GET", "bob", "/v1/chats/1", ""); w.Code != 200 || !strings.Contains(w.Body.String(), "Blue or green?") {
+		t.Fatalf("opened: %d %s", w.Code, w.Body)
+	}
+	if w := chatSend(h, "GET", "bob", "/v1/chats", ""); !strings.Contains(w.Body.String(), `"unread":false`) {
+		t.Errorf("still unread once opened: %s", w.Body)
+	}
+	// The person's own message leaves it read.
+	chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: "Green."})
+	if c, _, _ := chats.ChatByID(ctx, id); c.Unread {
+		t.Error("unread after the person's own message")
+	}
+}

@@ -23,6 +23,8 @@ type Chat struct {
 	Updated time.Time `json:"updated"`
 	// Working: the agent is answering now.
 	Working bool `json:"working"`
+	// Unread: the agent wrote since the person last opened the chat.
+	Unread bool `json:"unread"`
 }
 
 // Chat message roles.
@@ -83,6 +85,8 @@ type Chats interface {
 	AddChatMessage(ctx context.Context, m ChatMessage) (int64, error)
 	// SetChatWorking says whether the agent is answering in chat id.
 	SetChatWorking(ctx context.Context, id int64, working bool) error
+	// ReadChat says the person opened chat id: what the agent wrote is read.
+	ReadChat(ctx context.Context, id int64) error
 	// StopChats marks every chat as not answering: at the agent service's
 	// start, the turns that ran are gone.
 	StopChats(ctx context.Context) error
@@ -99,6 +103,7 @@ CREATE TABLE IF NOT EXISTS chats (
   working boolean NOT NULL DEFAULT false
 );
 CREATE INDEX IF NOT EXISTS chats_person ON chats (person, updated DESC);
+ALTER TABLE chats ADD COLUMN IF NOT EXISTS unread boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS chat_messages (
   id    bigserial PRIMARY KEY,
   chat  bigint NOT NULL REFERENCES chats (id) ON DELETE CASCADE,
@@ -110,7 +115,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat, id);
 `
 
-const chatColumns = `id, person, agent, title, at, updated, working`
+const chatColumns = `id, person, agent, title, at, updated, working, unread`
 
 // chatTextLimit is the most of one message kept, and chatStepsLimit of
 // its steps.
@@ -121,7 +126,7 @@ const (
 
 func scanChat(row pgx.Row) (Chat, error) {
 	var c Chat
-	err := row.Scan(&c.ID, &c.Person, &c.Agent, &c.Title, &c.At, &c.Updated, &c.Working)
+	err := row.Scan(&c.ID, &c.Person, &c.Agent, &c.Title, &c.At, &c.Updated, &c.Working, &c.Unread)
 	return c, err
 }
 
@@ -200,8 +205,8 @@ func (p *Postgres) AddChatMessage(ctx context.Context, m ChatMessage) (int64, er
 	if m.Role == ChatPerson {
 		title = chatTitle(m.Text)
 	}
-	if _, err := tx.Exec(ctx, `UPDATE chats SET updated = $2, title = CASE WHEN title = '' THEN $3 ELSE title END WHERE id = $1`,
-		m.Chat, now, title); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE chats SET updated = $2, title = CASE WHEN title = '' THEN $3 ELSE title END, unread = unread OR $4 WHERE id = $1`,
+		m.Chat, now, title, m.Role == ChatAgent); err != nil {
 		return 0, err
 	}
 	return id, tx.Commit(ctx)
@@ -209,6 +214,11 @@ func (p *Postgres) AddChatMessage(ctx context.Context, m ChatMessage) (int64, er
 
 func (p *Postgres) SetChatWorking(ctx context.Context, id int64, working bool) error {
 	_, err := p.Pool.Exec(ctx, `UPDATE chats SET working = $2 WHERE id = $1`, id, working)
+	return err
+}
+
+func (p *Postgres) ReadChat(ctx context.Context, id int64) error {
+	_, err := p.Pool.Exec(ctx, `UPDATE chats SET unread = false WHERE id = $1 AND unread`, id)
 	return err
 }
 
@@ -263,6 +273,14 @@ func (l *Lazy) AddChatMessage(ctx context.Context, m ChatMessage) (int64, error)
 		return 0, err
 	}
 	return pg.AddChatMessage(ctx, m)
+}
+
+func (l *Lazy) ReadChat(ctx context.Context, id int64) error {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+	return pg.ReadChat(ctx, id)
 }
 
 func (l *Lazy) SetChatWorking(ctx context.Context, id int64, working bool) error {
@@ -354,12 +372,24 @@ func (m *MemoryChats) AddChatMessage(_ context.Context, msg ChatMessage) (int64,
 	for i := range m.chats {
 		if m.chats[i].ID == msg.Chat {
 			m.chats[i].Updated = msg.At
+			m.chats[i].Unread = m.chats[i].Unread || msg.Role == ChatAgent
 			if m.chats[i].Title == "" && msg.Role == ChatPerson {
 				m.chats[i].Title = chatTitle(msg.Text)
 			}
 		}
 	}
 	return msg.ID, nil
+}
+
+func (m *MemoryChats) ReadChat(_ context.Context, id int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.chats {
+		if m.chats[i].ID == id {
+			m.chats[i].Unread = false
+		}
+	}
+	return nil
 }
 
 func (m *MemoryChats) SetChatWorking(_ context.Context, id int64, working bool) error {
