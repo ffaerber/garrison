@@ -21,7 +21,7 @@ spec:
   policyTypes: [Ingress]
 ---
 # The system network: Postgres, Keycloak, Gitea, the control plane's
-# services, Grafana, Prometheus, Loki and Open WebUI reach each other.
+# services, Grafana, Prometheus and Loki reach each other.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

@@ -77,4 +77,3 @@ spec:
               - secret: { name: gitea-oidc-secret }
               - secret: { name: sso-oidc-secret }
               - secret: { name: grafana-oidc-secret }
-              - secret: { name: openwebui-oidc-secret }

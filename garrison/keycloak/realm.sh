@@ -6,11 +6,11 @@ id_of() { kc get "$1" -r "$realm" "${@:2}" --fields id --format csv --noquotes; 
 
 kc get "realms/$realm" >/dev/null 2>&1 ||
   kc create realms -s "realm=$realm" -s enabled=true -s "displayName=Garrison" >/dev/null
-# Sessions last as long as people stay signed in to the apps: Open WebUI
+# Sessions last as long as people stay signed in to the apps: the sign-in
 # keeps a person signed in for weeks and refreshes their token for the
 # agents with the session's refresh token. With Keycloak's default of 30
 # minutes idle, the agents refused anyone back from a break ("a Keycloak
-# access token is required") while the chat still showed them signed in.
+# access token is required") while the app still showed them signed in.
 kc update "realms/$realm" -s ssoSessionIdleTimeout=604800 -s ssoSessionMaxLifespan=2592000
 
 # Root admins: the people who may change the platform itself.
@@ -42,7 +42,8 @@ client() {
 client gitea gitea-oidc-secret "https://git.$DOMAIN/user/oauth2/keycloak/callback"
 client sso   sso-oidc-secret   "https://sso.$DOMAIN/oauth2/callback"
 client grafana grafana-oidc-secret "https://grafana.$DOMAIN/login/generic_oauth"
-client openwebui openwebui-oidc-secret "https://chat.$DOMAIN/oauth/oidc/callback"
+# Open WebUI's client, from before the app had the chats.
+if id=$(id_of clients -q clientId=openwebui) && [ -n "$id" ]; then kc delete "clients/$id" -r "$realm"; fi
 
 # audience CLIENT AUDIENCE: CLIENT's access tokens also name AUDIENCE.
 audience() {
@@ -53,11 +54,10 @@ audience() {
       -s protocolMapper=oidc-audience-mapper -s "config.\"included.client.audience\"=$2" \
       -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null
 }
-# Open WebUI's tokens count at the login proxy too: an agent's browser, acting
-# for the person who asked, shows the apps behind the sign-in as them. So do
-# the sign-in's own, which the app's chats pass on: Keycloak names a client
-# as their audience only when told to.
-audience openwebui sso
+# The sign-in's tokens, which the app's chats pass on to the agents, count at
+# the login proxy too: an agent's browser, acting for the person who asked,
+# shows the apps behind the sign-in as them. Keycloak names a client as their
+# audience only when told to.
 audience sso sso
 
 # The first admin. The password is set once; a later change by the person is kept.

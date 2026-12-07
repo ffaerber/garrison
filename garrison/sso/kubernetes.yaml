@@ -78,8 +78,8 @@ spec:
             - { name: OAUTH2_PROXY_PASS_ACCESS_TOKEN, value: "true" }
             - { name: OAUTH2_PROXY_COOKIE_REFRESH, value: "1m" }
             - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
-            # A Keycloak access token for this client (Open WebUI's carry it as an
-            # audience) also counts as signed in: an agent's browser, as the person.
+            # A Keycloak access token for this client (the app's chats pass the
+            # person's on) also counts as signed in: an agent's browser, as the person.
             - { name: OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS, value: "true" }
           ports: [{ containerPort: 4180 }]
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]

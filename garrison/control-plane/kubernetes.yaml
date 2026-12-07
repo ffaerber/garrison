@@ -215,12 +215,12 @@ spec:
         - { name: logins, hostPath: { path: /etc/garrison/logins, type: DirectoryOrCreate } }
 ---
 # ---------- the agent service ----------
-# The OpenAI-compatible API Open WebUI talks to. Its models are the
-# agents. Each chat with an agent runs in a sandbox of its own (the image
+# The agents, for the app's chats (through the API) and their routines.
+# Each chat with an agent runs in a sandbox of its own (the image
 # below, built with this one): Pi, the agent harness, with a workspace kept
 # in a volume per chat. The agent service passes on the LLM, whose key only
 # it has, and the agent's tools from the gateway, acting as the person
-# chatting (Open WebUI sends their Keycloak token). Sandboxes run under
+# chatting (the API passes on their Keycloak token). Sandboxes run under
 # gVisor, as root, and reach the internet only through this service's proxy
 # (port 8072), as far as their agent.yaml says. Each sandbox is a pod in the
 # namespace garrison-sandboxes, which this service's account may start

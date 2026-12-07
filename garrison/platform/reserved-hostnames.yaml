@@ -2,7 +2,6 @@
 reserved:
   - keycloak
   - sso       # login proxy
-  - chat      # Open WebUI
   - git       # Gitea
   - grafana
   - ntfy
