@@ -16,6 +16,8 @@
 # alice makes the unit research and is its only person.
 section_research() {
 talk_setup || return 0
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 local ns=research-web today
 today=$(date -u +%F)
 

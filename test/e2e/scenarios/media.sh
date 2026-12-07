@@ -4,6 +4,8 @@
 # real LLM. Sourced by smoke.sh, whose helpers it uses.
 
 section_media() {
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 echo "# media: a library, its file browser, and agents making media into it"
 # The library's dataset; OpenEBS mounts it only into pods, so the checks
 # read it through a mount of their own on the machine, as restores do.
@@ -181,7 +183,7 @@ if ! until_true 900 both_prs >/dev/null; then
 fi
 check "an update is proposed: only the tag of whoami, newer" until_true 900 update_pr greeter traefik/whoami v1.10.0
 check "and of Chrome, a newer major: not only reported" until_true 300 update_pr shell chromedp/headless-shell 150.0.7871.125
-# chain_order: the feed has commander → sentry, then sentry → scout before
+# chain_order: the feed has commander (garrison's, asked in the app) → sentry, then sentry → scout before
 # sentry → coder.
 chain_order() {
   feed alice "/api/events?limit=500&ns=media" | python3 -c '
@@ -191,7 +193,7 @@ es=[e for e in json.load(sys.stdin) if e.get("kind") == "ask" and e["id"] > sinc
 es.sort(key=lambda e: e["id"])
 order=[(e.get("started_by",""), e.get("agent","")) for e in es]
 def at(pair): return next((i for i,p in enumerate(order) if p == pair), -1)
-lead=at(("agent media/commander","media/sentry")); scout=at(("agent media/sentry","media/scout")); coder=at(("agent media/sentry","media/coder"))
+lead=max(at(("agent media/commander","media/sentry")), at(("agent garrison/commander","media/sentry"))); scout=at(("agent media/sentry","media/scout")); coder=at(("agent media/sentry","media/coder"))
 sys.exit(0 if 0 <= lead < scout < coder else 1)' "$asked_from"
 }
 check "in the chain's order: commander → sentry, then scout, then coder" until_true 60 chain_order

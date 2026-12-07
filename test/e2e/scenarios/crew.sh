@@ -7,6 +7,8 @@
 # fixture team.
 section_crew() {
 talk_setup || return 0
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 
 echo "# alice's new unit crew, with a website keeping its news as Markdown files"
 code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"crew","visibility":"limited","description":"crew: the Frostmore freeze dryer shop"}' "$api/orgs")

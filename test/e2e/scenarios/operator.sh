@@ -2,6 +2,8 @@
 # operator: why an app does not run, a new app from nothing, data back.
 section_operator() {
 talk_setup || return 0
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 hcid=$(channel_of todo)
 echo "# the operator finds out why an app does not run"
 # First the operator learns to look by itself when an app keeps failing.

@@ -2,6 +2,8 @@
 # marketing: the marketing agent shoots the app, follows its skill, keeps to its rights, works in a sandbox, and shoots by itself.
 section_marketing() {
 talk_setup || return 0
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 echo "# bob asks the marketing agent for a screenshot"
 # The marketing agent comes with a shared skill for homepage screenshots.
 cat > "$tmp/skill.md" <<'SKILL'
@@ -23,7 +25,7 @@ check "a root admin approves the marketing agent in garrison, alice merges it" l
 check "Open WebUI has the marketing agent"     until_true 120 has_model garrison/marketing
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-shooter_from=$at  # the channel's conversation with the marketing agent begins
+shooter_from=$at  # bob's conversation with the marketing agent begins
 answer=$(ask_agent todo bob "Take one screenshot of https://todo.todo.$DOMAIN/ and put it into the repo app as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
 spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
 if [ -z "$spr" ]; then
@@ -102,9 +104,9 @@ check "the feed shows bob the refusals"    until_true 60 home_login bob
 check "among the problems"                 in_feed bob view=problems "e['kind'] == 'screenshot' and e['status'] == 'refused' and e['agent'] == 'todo/marketing' and e['actor'] == 'bob'"
 
 echo "# the marketing agent works in a sandbox of its own"
-# sandbox AGENT: the running sandbox of AGENT in todo's channel.
-sb=$(sandbox_of todo/marketing)
-check "the channel's turns with it ran in its sandbox" test -n "$sb"
+# The sandbox of bob's chat with it.
+sb=$(sandbox_of todo/marketing "$(talk_chat bob todo marketing)")
+check "bob's turns with it ran in its sandbox" test -n "$sb"
 check "the sandbox holds no LLM key and no token" \
   bash -c 'k=$(cat "$1"); p() { kubectl --namespace garrison-sandboxes "$@"; }; { [ ${#k} -lt 16 ] || ! p get pod "$0" -o yaml | grep -qF -- "$k"; } && [ "$(p exec "$0" -- env | grep "^GARRISON_" | cut -d= -f1 | sort | tr "\n" " ")" = "GARRISON_API GARRISON_CONTEXT GARRISON_MAX_TOKENS GARRISON_MODEL GARRISON_PROMPT GARRISON_TOKEN " ] && ! p exec "$0" -- ls /etc/garrison 2>/dev/null && ! p exec "$0" -- ls /var/run/secrets/kubernetes.io 2>/dev/null' "$sb" "$ETC/llm-api-key"
 check "it runs under gVisor"               test "$(kubectl --namespace garrison-sandboxes get pod "$sb" -o jsonpath='{.spec.runtimeClassName}')" = gvisor
@@ -117,7 +119,7 @@ nothing_at() { ! in_sandbox "$sb" curl -fsS -m 5 -o /dev/null "$1" && ! in_sandb
 check "nor Gitea, nor the Kubernetes API"  bash -c "$(declare -f in_sandbox nothing_at); sb=$sb; nothing_at http://gitea.garrison.svc.cluster.local:3000 && nothing_at https://kubernetes.default.svc.cluster.local/version"
 check "between turns its token counts for nothing" \
   test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/tools"')" = 401
-has_notes() { in_sandbox "$(sandbox_of todo/marketing)" grep -q "pelican 42" /data/work/notes.txt; }
+has_notes() { in_sandbox "$(sandbox_of todo/marketing "$(talk_chat bob todo marketing)")" grep -q "pelican 42" /data/work/notes.txt; }
 answer=$(ask_agent todo bob "Please keep a note for our next screenshots in your workspace: use bash to write the line 'pelican 42' (the name of the next release) into notes.txt, then say done." marketing)
 if ! has_notes; then
   printf 'retry the agent wrote no notes.txt; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -130,7 +132,7 @@ pod_uid() { kubectl --namespace garrison-sandboxes get pod "$1" -o jsonpath='{.m
 old_uid=$(pod_uid "$sb")
 kubectl --namespace garrison-sandboxes delete pod "$sb" --wait >/dev/null
 answer=$(ask_agent todo bob "Which line did you write into notes.txt just before? Check your workspace." marketing)
-new_pod() { local p; p=$(sandbox_of todo/marketing) && [ -n "$p" ] && [ "$(pod_uid "$p")" != "$old_uid" ]; }
+new_pod() { local p; p=$(sandbox_of todo/marketing "$(talk_chat bob todo marketing)") && [ -n "$p" ] && [ "$(pod_uid "$p")" != "$old_uid" ]; }
 check "a new pod resumes the chat"         new_pod
 check "it still has the file"              grep -q "pelican 42" <<<"$answer"
 # Grafana's Agents dashboard: the sandbox's metrics carry its agent and

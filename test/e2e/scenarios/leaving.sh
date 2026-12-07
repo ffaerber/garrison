@@ -2,6 +2,8 @@
 # leaving: alice removes bob; the desk takes his request; a private repo; an agent that may only read.
 section_leaving() {
 talk_setup || return 0
+# People talk to the agents in the app, as they do (ask_app).
+local ASK_VIA=app
 echo "# alice removes bob"
 since=$(last_pr config)
 answer=$(ask_agent todo alice "Remove bob from the unit todo.")
@@ -59,16 +61,16 @@ check "carol approves its grant in todo"   test "$(review config carol "$kgr")" 
 check "the approval check passes"          until_true 90 approval_is "$kgr" success
 check "alice merges it"                    test "$(merge config alice "$kgr")" = 200
 check "carol sees the keeper"              until_true 120 has_model garrison/keeper carol
-answer=$(ask_agent todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
+answer=$(ask_channel todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
 check "it answers carol in todo's channel" grep -qi secret <<<"$answer"
 # In garrison's channel, which everyone reads, the commander may not hand
 # work to the keeper as it works in todo.
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 refused_here() { logs_since "$at" agents | grep -q "agents: carol: garrison/commander may not ask todo/keeper: .*answers only where only todo's people read"; }
-answer=$(ask_agent garrison carol "Use ask_agent to ask todo/keeper for the first line of README.md of the repo secret of the unit todo." commander)
+answer=$(ask_channel garrison carol "Use ask_agent to ask todo/keeper for the first line of README.md of the repo secret of the unit todo." commander)
 if ! refused_here; then
   printf 'retry the commander asked no keeper; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent garrison carol "Please call ask_agent now with agent todo/keeper, task: the first line of README.md of todo/secret, done_when: the line." commander)
+  answer=$(ask_channel garrison carol "Please call ask_agent now with agent todo/keeper, task: the first line of README.md of todo/secret, done_when: the line." commander)
 fi
 check "it does not answer in garrison's channel, which everyone reads" refused_here
 gitea_api "" -o /dev/null -X DELETE "$hp/secret"
