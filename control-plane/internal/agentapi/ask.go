@@ -1,14 +1,11 @@
 package agentapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -94,7 +91,7 @@ type Poster interface {
 	UnitChannel(ctx context.Context, unit string) (string, error)
 }
 
-// GatewayPoster posts through the gateway, which holds Open WebUI's account.
+// GatewayPoster reads unit.md through the gateway (unitmd.go).
 type GatewayPoster struct {
 	URL        string // the gateway, e.g. http://gateway:8080
 	ServiceKey string
@@ -106,84 +103,6 @@ func (g *GatewayPoster) client() *http.Client {
 		return g.HTTP
 	}
 	return &http.Client{Timeout: 30 * time.Second}
-}
-
-func (g *GatewayPoster) Channel(ctx context.Context, id string) (gateway.ChannelInfo, error) {
-	var info gateway.ChannelInfo
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.URL+"/internal/channels/"+url.PathEscape(id), nil)
-	if err != nil {
-		return info, err
-	}
-	req.Header.Set(gateway.ServiceHeader, g.ServiceKey)
-	resp, err := g.client().Do(req)
-	if err != nil {
-		return info, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return info, fmt.Errorf("channel %s: %s", id, resp.Status)
-	}
-	return info, json.NewDecoder(resp.Body).Decode(&info)
-}
-
-func (g *GatewayPoster) UnitChannel(ctx context.Context, unit string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.URL+"/internal/units/"+url.PathEscape(unit)+"/channel", nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set(gateway.ServiceHeader, g.ServiceKey)
-	resp, err := g.client().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("the channel of %s: %s", unit, resp.Status)
-	}
-	var out struct {
-		URL string `json:"url"`
-	}
-	return out.URL, json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out)
-}
-
-func (g *GatewayPoster) Post(ctx context.Context, p gateway.Post) (gateway.Posted, error) {
-	var out gateway.Posted
-	body, _ := json.Marshal(p)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.URL+"/internal/post", bytes.NewReader(body))
-	if err != nil {
-		return out, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(gateway.ServiceHeader, g.ServiceKey)
-	resp, err := g.client().Do(req)
-	if err != nil {
-		return out, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return out, fmt.Errorf("post: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
-	return out, json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out)
-}
-
-func (g *GatewayPoster) Thread(ctx context.Context, channel, message string) ([]gateway.ThreadMessage, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, g.URL+"/internal/threads/"+url.PathEscape(channel)+"/"+url.PathEscape(message), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set(gateway.ServiceHeader, g.ServiceKey)
-	resp, err := g.client().Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 2000))
-		return nil, fmt.Errorf("thread: %s: %s", resp.Status, strings.TrimSpace(string(msg)))
-	}
-	var out []gateway.ThreadMessage
-	return out, json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&out)
 }
 
 // collect gathers an asked agent's answer, showing its progress, line by

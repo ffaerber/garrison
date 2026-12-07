@@ -63,7 +63,7 @@ const usage = `usage:
                    [-gitea URL] [-password-file FILE]
   garrison applied [-work DIR]
   garrison system [-render] [-wait DURATION] DIR...   (a system stack, kubernetes.yaml; ${VAR} from the environment)
-  garrison gateway [-listen ADDR] [-gitea URL] [-openwebui URL] [-prometheus URL] ...
+  garrison gateway [-listen ADDR] [-gitea URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-gitea URL] [-gateway URL] ...
   garrison home [-listen ADDR] [-gitea URL] [-events-db URL] ...
   garrison api [-listen ADDR] ...   (the dashboard's API at api.<domain>; home's flags)
@@ -475,11 +475,10 @@ func gatewayCmd(args []string) error {
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "password of the Gitea and Open WebUI admin accounts")
 	caFile := fs.String("ca", "/run/secrets/tls.crt", "certificate the installation's TLS is verified with")
 	prometheus := fs.String("prometheus", "http://prometheus:9090", "Prometheus's URL")
-	openwebui := fs.String("openwebui", "http://openwebui:8080", "Open WebUI's URL")
 	browser := fs.String("browser", "http://browser:9222", "headless Chrome's DevTools, for screenshots; empty: none")
 	loginsDir := fs.String("logins", "", "the units' site logins the deployer writes, <unit>/<name>.json, for browse; empty: none")
 	webBrowser := fs.String("web-browser", "http://webbrowser:9222", "DevTools of the browser for the public web, which goes out through the agent service's internet proxy; empty: browse only the installation's pages")
-	clients := fs.String("clients", "openwebui,sso", "Keycloak clients whose access tokens are accepted, comma-separated: Open WebUI's, and the sign-in's, which the API passes on for the app's chats")
+	clients := fs.String("clients", "sso", "Keycloak clients whose access tokens are accepted, comma-separated: the sign-in's, which the API passes on for the app's chats")
 	keycloakURL := fs.String("keycloak", "http://keycloak:8080", "Keycloak's URL, for the agents' accounts there; empty: agents get none, and runs without a person cannot browse")
 	deployerURL := fs.String("deployer", "", "the deployer's URL, which takes snapshots on request (take_snapshot), e.g. http://deployer:8090; empty: none")
 	hookURL := fs.String("hook-url", "", "the URL Gitea reaches this server's webhook (/hook) at; empty: only check every interval")
@@ -549,51 +548,43 @@ func gatewayCmd(args []string) error {
 	if store != nil {
 		mcp.Events = store
 	}
-	sync := &gateway.OpenWebUI{
-		URL: *openwebui, Email: "installer@" + domain, Password: strings.TrimSpace(string(password)),
-		Domain: domain, Gitea: g, Keycloak: tools.Keycloak, Agents: catalog,
-	}
 	// Gitea's webhook wakes the syncs; the intervals stay for missed deliveries.
 	wake := &hooks.Wake{}
-	sync.Wake = wake.Subscribe()
-	go sync.Run(ctx, time.Minute)
 	ca := ""
 	if vars["TLS_MODE"] == "selfsigned" {
 		ca = string(pem)
 	}
 	go (&gateway.Builders{Gitea: g, Domain: domain, CA: ca, Wake: wake.Subscribe()}).Run(ctx, time.Minute)
 	go (&gateway.Members{Gitea: g, Wake: wake.Subscribe(), Events: recorder(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
+	// A unit's page in the app, where its people talk to its agents.
+	unitPage := func(ctx context.Context, ns string) (string, error) {
+		return fmt.Sprintf("https://app.%s/u/%s", domain, ns), nil
+	}
 	// A unit made through an agent: every sync at once, and the agent
-	// answers once its config repo and channel are there.
+	// answers once its config repo is there.
 	tools.Ready = func(ctx context.Context, ns string) (string, error) {
 		wake.Poke()
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 		defer cancel()
 		for {
 			if ok, err := g.Exists(ctx, ns, gateway.ConfigRepo); err == nil && ok {
-				if url, err := sync.UnitChannel(ctx, ns); err == nil && url != "" {
-					return url, nil
-				}
+				return unitPage(ctx, ns)
 			}
 			select {
 			case <-ctx.Done():
-				return "", fmt.Errorf("%s is made, but its config and channel are not there yet; they follow shortly", ns)
+				return "", fmt.Errorf("%s is made, but its config is not there yet; it follows shortly", ns)
 			case <-time.After(time.Second):
 			}
 		}
 	}
-	tools.UnitChannel = sync.UnitChannel
+	tools.UnitChannel = unitPage
 
 	mux := http.NewServeMux()
 	mux.Handle("/mcp", mcp)
 	mux.Handle("/mcp/", mcp)
-	mux.Handle("POST /internal/post", gateway.PostHandler(sync, serviceKey))
-	mux.Handle("GET /internal/channels/{id}", gateway.ChannelHandler(sync, serviceKey))
-	mux.Handle("GET /internal/units/{unit}/channel", gateway.UnitChannelHandler(sync, serviceKey))
 	// unit.md, for the agent service's turns and the dashboard's unit pages.
 	mux.Handle("GET /internal/units/{unit}/unit.md", gateway.UnitMDHandler(tools, serviceKey))
 	mux.Handle("GET /internal/people/{person}/units.md", gateway.UnitMDHandler(tools, serviceKey))
-	mux.Handle("GET /internal/threads/{channel}/{message}", gateway.ThreadHandler(sync, serviceKey))
 	if *hookURL != "" {
 		secret := hooks.Secret(g.Password, *hookURL)
 		mux.Handle("POST /hook", &hooks.Handler{Secret: secret, Wake: wake})
@@ -746,7 +737,7 @@ func agentsCmd(args []string) error {
 	modelsCheck := fs.Duration("models-check", time.Minute, "how often to look for a changed llm/providers.yaml in garrison's config")
 	modelsEvery := fs.Duration("models-every", 24*time.Hour, "how often to ask the providers for their models")
 	caFile := fs.String("ca", "/run/secrets/tls.crt", "certificate the installation's TLS is verified with")
-	clients := fs.String("clients", "openwebui,sso", "Keycloak clients whose access tokens are accepted, comma-separated: Open WebUI's, and the sign-in's, which the API passes on for the app's chats")
+	clients := fs.String("clients", "sso", "Keycloak clients whose access tokens are accepted, comma-separated: the sign-in's, which the API passes on for the app's chats")
 	image := fs.String("sandbox-image", "", "the sandbox image; if empty, turns run in this process")
 	namespace := fs.String("sandbox-namespace", "", "run the sandboxes as pods in this Kubernetes namespace; empty: as Docker containers through -sandbox-docker")
 	dockerAddr := fs.String("sandbox-docker", "sandbox-guard:2375", "the Docker API sandboxes are started through")
@@ -757,7 +748,6 @@ func agentsCmd(args []string) error {
 	cpus := fs.Float64("sandbox-cpus", 1, "CPU limit of a sandbox")
 	idle := fs.Duration("sandbox-idle", 15*time.Minute, "a sandbox without a message this long is stopped")
 	perPerson := fs.Int("sandbox-per-person", 3, "running sandboxes per person")
-	postTo := fs.String("post", "app", "where agents say what no message waits for (routines' reports and questions, follow-ups): app, into people's chats and the feed, or openwebui, into its channels")
 	runtime := fs.String("sandbox-runtime", "runsc", "the runtime sandboxes run under (gVisor), as root; empty: Docker's default, as the image's user")
 	internetListen := fs.String("internet-listen", ":8072", "address to serve the sandboxes' proxy to the internet on")
 	apiKeysDir := fs.String("apikeys", "", "the units' API keys the deployer writes, <unit>/<name>.json, which the proxy adds to the agents' requests to <name>.key.garrison; empty: none")
@@ -809,11 +799,12 @@ func agentsCmd(args []string) error {
 		DefaultModel: model,
 		Gitea:        g,
 		Media:        g,
-		Poster:       &agentapi.GatewayPoster{URL: strings.TrimSuffix(*gatewayURL, "/mcp"), ServiceKey: gateway.ServiceKey(g.Password)},
 		Units:        &agentapi.GatewayPoster{URL: strings.TrimSuffix(*gatewayURL, "/mcp"), ServiceKey: gateway.ServiceKey(g.Password)},
 		Events:       recorder(store),
 	}
-	if *postTo == "app" && store != nil {
+	// What agents say that no message waits for goes into the app:
+	// people's chats and the feed.
+	if store != nil {
 		srv.Poster = &agentapi.AppPoster{Chats: store, Events: recorder(store), Domain: domain}
 	}
 	// Each turn's trace, for the dashboard's agent pages (kept 14 days).

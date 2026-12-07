@@ -116,10 +116,7 @@ func (s *Server) askPerson(ctx context.Context, c sandbox.Caller, raw json.RawMe
 		post.Channel, post.Parent, root = ch, msg, msg
 	}
 	posted, err := s.Poster.Post(ctx, post)
-	switch {
-	case err != nil && strings.Contains(err.Error(), gateway.ErrNoChatUser.Error()):
-		return fmt.Sprintf("not possible: %s has not signed in to the chat yet, so cannot be asked there. Say in your answer what you need from them.", person), true
-	case err != nil:
+	if err != nil {
 		return "error: " + err.Error(), true
 	}
 	if root == "" {
