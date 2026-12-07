@@ -439,7 +439,9 @@ echo "# the front end at app.<domain>"
 check "it serves the app, after signing in" grep -q '<div id="app">' <<<"$(app_as alice /)"
 check "any address of it is the app"       grep -q '<div id="app">' <<<"$(app_as alice /c/garrison/config/1)"
 # app_code: the app's script, as its page names it, follows the live feed.
-app_code() { local js; js=$(app_as alice / | grep -oE '/assets/[^"]+\.js' | head -n1); [ -n "$js" ] && app_as alice "$js" | grep -q "v1/stream"; }
+# app_code: the app's script names the API's stream. Read whole, not piped
+# into grep -q, which stops reading at the match and fails curl's write.
+app_code() { local js; js=$(app_as alice / | grep -oE '/assets/[^"]+\.js' | head -n1); [ -n "$js" ] && [[ $(app_as alice "$js") == *v1/stream* ]]; }
 check "its code is there"                  app_code
 check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://app.$DOMAIN/")"
 # The dashboard's pages are the app's now: the bare domain sends people
