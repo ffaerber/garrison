@@ -1,5 +1,5 @@
 # journey: an app with code of its own goes from nothing to main, the way
-# people do it: alice asks the agents in Open WebUI to make the unit,
+# people do it: alice asks the agents in the app to make the unit,
 # the repo and the stack, merges in Gitea, has an agent change the page on
 # dev, looks at dev, and merges dev into main. Talks to the real LLM; the
 # checks look at what happened in Gitea, the registry and the cluster, and
@@ -7,6 +7,8 @@
 
 section_journey() {
 echo "# journey: lab/example, from nothing to main, through the agents"
+# alice talks to the agents in the app, as people do (ask_app).
+local ASK_VIA=app
 lab=$api/repos/lab
 # page NAME: the page at https://NAME.<domain>, as alice: the todo app is
 # behind the sign-in, so she signs in when it asks her to.
@@ -66,7 +68,7 @@ main1=$(head_of_lab example main)
 built() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/lab/container/example/${1:0:12}")" = 200 ]; }
 check "the pipeline builds main's image"   until_true 900 built "$main1"
 
-echo "# alice has the operator, in lab's channel, propose the stack; the admin approves; alice merges in Gitea"
+echo "# alice has the operator, about lab, propose the stack; the admin approves; alice merges in Gitea"
 answer=$(ask_agent lab alice "Deploy the app example of lab: propose stacks/example.yaml in lab/config as the README of lab/example says, with the environments main and dev. Do not ask back.")
 spr=$(lab_pr config alice main stacks/example.yaml)
 if [ -z "$spr" ]; then
@@ -123,7 +125,7 @@ check "alice makes dev from main"          make_branch alice "$lab/example" dev
 check "the deployer deploys dev"           until_true 900 deployed dev dev-example.lab
 check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 shows dev-example.lab "<h1>Todo</h1>"
 
-echo "# alice has the operator, in lab's channel, change the background on dev"
+echo "# alice has the operator, about lab, change the background on dev"
 answer=$(ask_agent lab alice "Change the background colour of the todo list of lab/example to #2e7d32, on its branch dev: read page.html there and propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.")
 cpr=$(lab_pr example alice dev page.html)
 if [ -z "$cpr" ]; then

@@ -186,12 +186,30 @@ chat_start() {
 }
 # chat_say WHO ID TEXT: WHO says TEXT in their chat ID and waits for the
 # agent's answer, streamed back; prints the answer, fails if there is none.
-# The whole stream is in $tmp/chat-WHO.sse.
+# A turn still running in the chat (409) is followed to its end first. The
+# whole stream is in $tmp/chat-WHO.sse.
 chat_say() {
   local who=$1 id=$2 code
   code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
     -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+  if [ "$code" = 409 ]; then
+    chat_follow "$who" "$id" >/dev/null
+    code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
+      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+  fi
   [ "$code" = 200 ] || { echo "status $code: $(head -c 300 "$tmp/chat-$who.sse")" >&2; return 1; }
+  chat_done "$tmp/chat-$who.sse"
+}
+# chat_follow WHO ID: follows the turn running in WHO's chat ID to its end,
+# as a page opened again does; prints its answer, nothing if none runs.
+chat_follow() {
+  local code
+  code=$(api_as "$1" "/v1/chats/$2/turn" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$1.sse" -w '%{http_code}' -H "Origin: https://app.$DOMAIN")
+  [ "$code" = 200 ] && chat_done "$tmp/chat-$1.sse"
+}
+# chat_done FILE: the text of the done event of the stream in FILE; fails
+# without one.
+chat_done() {
   python3 -c '
 import json,sys
 kind, done = "", None
@@ -200,7 +218,7 @@ for line in open(sys.argv[1]):
     if line.startswith("event: "): kind = line[7:]
     elif line.startswith("data: ") and kind == "done": done = json.loads(line[6:])
 if done is None: sys.exit(1)
-print(done.get("text", ""))' "$tmp/chat-$who.sse"
+print(done.get("text", ""))' "$1"
 }
 # api_answer WHO KEY: KEY of WHO's last answer (api_send).
 api_answer() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$tmp/api-$1.json" "$2"; }
@@ -520,11 +538,51 @@ mention() {
   echo "$cid $mid"
 }
 # ask_agent UNIT PERSON QUESTION [AGENT]: asks an agent, the operator by
+# default, about the unit UNIT and prints its answer: in the app
+# (ask_app) when ASK_VIA is app, else in the unit's Open WebUI channel
+# (ask_channel), until Open WebUI goes.
+ask_agent() { if [ "${ASK_VIA:-channel}" = app ]; then ask_app "$@"; else ask_channel "$@"; fi; }
+# ask_app UNIT PERSON QUESTION [AGENT]: as PERSON asks in the app. A unit's
+# own agents are asked as UNIT/AGENT, on its page; the Garrison-wide ones
+# (the commander, the operator) beside every page, so a question for them
+# names UNIT if it does not already. PERSON's chat with the agent goes on
+# from one question to the next, as a conversation does (its id in
+# $tmp/talk-PERSON-UNIT-AGENT). Fails if PERSON may not talk to it.
+ask_app() {
+  local ns=$1 who=$2 question=$3 name=${4:-operator} agent file id
+  agent=$(app_agent "$who" "$ns" "$name") || { echo "$who may not talk to $name in $ns" >&2; return 1; }
+  if [ "${agent%%/*}" != "$ns" ] && ! grep -qw "$ns" <<<"$question"; then
+    question="In the unit $ns: $question"
+  fi
+  file=$tmp/talk-$who-$ns-$name
+  id=$(cat "$file" 2>/dev/null)
+  if [ -z "$id" ]; then
+    id=$(chat_start "$who" "$agent") && [ -n "$id" ] || return 1
+    echo "$id" > "$file"
+  fi
+  ASK_WAIT=${ASK_WAIT:-360} chat_say "$who" "$id" "$question"
+}
+# app_agent WHO UNIT NAME: the id of the agent NAME that WHO may talk to
+# about UNIT in the app: UNIT/NAME among the unit's, else the Garrison-wide
+# one; fails if neither is offered to WHO.
+app_agent() {
+  local list
+  for list in "/v1/chats/agents?unit=$2" /v1/chats/agents; do
+    [ "$(api_send "$1" GET "$list")" = 200 ] || continue
+    python3 -c '
+import json,sys
+ids=[a["id"] for a in json.load(open(sys.argv[1])) if a["name"] == sys.argv[2]]
+if not ids: sys.exit(1)
+print(ids[0])' "$tmp/api-$1.json" "$3" && return 0
+  done
+  return 1
+}
+# ask_channel UNIT PERSON QUESTION [AGENT]: asks an agent, the operator by
 # default, in the unit's channel (or $CHANNEL), where it works in that
 # unit, and prints its answer from the thread. The agents are
 # garrison's: their model is garrison/<agent>. It waits ASK_WAIT seconds
 # (360) for the answer; a turn may take up to the agent service's 10 minutes.
-ask_agent() {
+ask_channel() {
   local ns=$1 who=$2 question=$3 id=garrison/${4:-operator} cid mid i
   read -r cid mid <<<"$(mention "${CHANNEL:-$ns}" "$who" "$id" "$question")"
   [ -n "$mid" ] || return 1
