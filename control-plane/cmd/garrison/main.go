@@ -757,6 +757,7 @@ func agentsCmd(args []string) error {
 	cpus := fs.Float64("sandbox-cpus", 1, "CPU limit of a sandbox")
 	idle := fs.Duration("sandbox-idle", 15*time.Minute, "a sandbox without a message this long is stopped")
 	perPerson := fs.Int("sandbox-per-person", 3, "running sandboxes per person")
+	postTo := fs.String("post", "app", "where agents say what no message waits for (routines' reports and questions, follow-ups): app, into people's chats and the feed, or openwebui, into its channels")
 	runtime := fs.String("sandbox-runtime", "runsc", "the runtime sandboxes run under (gVisor), as root; empty: Docker's default, as the image's user")
 	internetListen := fs.String("internet-listen", ":8072", "address to serve the sandboxes' proxy to the internet on")
 	apiKeysDir := fs.String("apikeys", "", "the units' API keys the deployer writes, <unit>/<name>.json, which the proxy adds to the agents' requests to <name>.key.garrison; empty: none")
@@ -811,6 +812,9 @@ func agentsCmd(args []string) error {
 		Poster:       &agentapi.GatewayPoster{URL: strings.TrimSuffix(*gatewayURL, "/mcp"), ServiceKey: gateway.ServiceKey(g.Password)},
 		Units:        &agentapi.GatewayPoster{URL: strings.TrimSuffix(*gatewayURL, "/mcp"), ServiceKey: gateway.ServiceKey(g.Password)},
 		Events:       recorder(store),
+	}
+	if *postTo == "app" && store != nil {
+		srv.Poster = &agentapi.AppPoster{Chats: store, Events: recorder(store), Domain: domain}
 	}
 	// Each turn's trace, for the dashboard's agent pages (kept 14 days).
 	if store != nil {

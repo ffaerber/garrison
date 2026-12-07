@@ -28,6 +28,10 @@ type Post struct {
 	// Mention, if set, is a person the post names first, so that Open WebUI
 	// tells them, even in a channel they muted.
 	Mention string `json:"mention,omitempty"`
+	// Fresh, in the app, starts a chat of its own with the person it
+	// mentions (a question waiting for their answer); else it goes on in
+	// their latest chat with the agent.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // Posted is a post as Open WebUI keeps it: its message, in its channel, and

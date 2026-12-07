@@ -44,6 +44,7 @@ const (
 	KindQuestion      = "question" // an agent asks a person and waits for the answer
 	KindUnit          = "unit"     // a unit is set up
 	KindMedia         = "media"    // an agent made pictures or videos into a media library
+	KindPost          = "post"     // an agent tells a unit's people something no one asked for now: a routine's report, a brief
 	KindLesson        = "lesson"   // an agent learnt something: a sharper ask helped, a skill proposed or merged
 )
 

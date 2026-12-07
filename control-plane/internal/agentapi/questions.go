@@ -109,8 +109,8 @@ func (s *Server) askPerson(ctx context.Context, c sandbox.Caller, raw json.RawMe
 	}
 	ns, _, _ := strings.Cut(c.Agent, "/")
 	person := c.Run.Owner
-	post := gateway.Post{Agent: c.Agent, Mention: person, Text: fmt.Sprintf(
-		"%s\n\n_Reply in this thread to answer; %s goes on with your answer. It waits %s._", question, c.Agent, wording(s.Questions.wait()))}
+	post := gateway.Post{Agent: c.Agent, Mention: person, Fresh: true, Text: fmt.Sprintf(
+		"%s\n\n_Answer here; %s goes on with your answer. It waits %s._", question, c.Agent, wording(s.Questions.wait()))}
 	root := ""
 	if ch, msg, ok := strings.Cut(c.Run.Thread, "/"); ok {
 		post.Channel, post.Parent, root = ch, msg, msg
@@ -140,7 +140,7 @@ func (s *Server) askPerson(ctx context.Context, c sandbox.Caller, raw json.RawMe
 	}
 	s.Questions.record(ctx, *q, events.StatusWaiting, "")
 	log.Printf("agents: %s asks %s (question %d)", c.Agent, person, q.ID)
-	return fmt.Sprintf("Asked %s in the channel of %s. End your turn now with one line on what you asked; you go on here when they answer.", person, ns), false
+	return fmt.Sprintf("Asked %s, in %s. End your turn now with one line on what you asked; you go on here when they answer.", person, ns), false
 }
 
 // wording is a wait in words: "24 hours".
@@ -170,8 +170,13 @@ func (q *Questions) record(ctx context.Context, x events.Question, status, detai
 		Detail: detail, Link: s.threadLink(x), Key: x.EventKey})
 }
 
-// threadLink opens the question's thread in Open WebUI, at the question.
+// threadLink opens the question's thread: its chat in the app, or its
+// thread in Open WebUI, at the question.
 func (s *Server) threadLink(x events.Question) string {
+	if id, ok := appChannelID(x.Channel); ok {
+		ns, name, _ := strings.Cut(x.Agent, "/")
+		return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, ns, name, id)
+	}
 	root := x.Root
 	if root == "" {
 		root = x.Message
@@ -283,7 +288,7 @@ func (q *Questions) expire(ctx context.Context, x events.Question) {
 	}
 	q.record(ctx, x, events.StatusFailed, fmt.Sprintf("%s\n\nNo answer within %s: %s stopped waiting.", x.Text, wording(q.wait()), x.Agent))
 	if _, err := q.Server.Poster.Post(ctx, gateway.Post{Agent: x.Agent, Channel: x.Channel, Parent: x.Root,
-		Text: fmt.Sprintf("No answer within %s, so I stopped waiting. Ask me again in the channel if it is still needed.", wording(q.wait()))}); err != nil {
+		Text: fmt.Sprintf("No answer within %s, so I stopped waiting. Ask me again if it is still needed.", wording(q.wait()))}); err != nil {
 		log.Printf("questions: %d: %v", x.ID, err)
 	}
 	log.Printf("questions: %d expired", x.ID)

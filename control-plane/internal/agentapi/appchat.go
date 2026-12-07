@@ -189,12 +189,50 @@ func (s *Server) appSay(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "say something: text is empty")
 		return
 	}
+	if x, ok := s.waitingQuestion(r.Context(), person.Name, id); ok {
+		s.answerInApp(w, r, x, in.Text)
+		return
+	}
 	turn, status, err := s.startAppTurn(r.Context(), raw, person, id, in.Text, "")
 	if err != nil {
 		apiError(w, status, err.Error())
 		return
 	}
 	s.streamAppTurn(w, r, turn)
+}
+
+// waitingQuestion is the question an agent asked person in their chat id
+// (ask_person, posted there by AppPoster) that waits for its answer.
+func (s *Server) waitingQuestion(ctx context.Context, person string, id int64) (events.Question, bool) {
+	if s.Questions == nil || s.Questions.Store == nil {
+		return events.Question{}, false
+	}
+	list, err := s.Questions.Store.Questions(ctx, events.QuestionWaiting)
+	if err != nil {
+		return events.Question{}, false
+	}
+	for _, x := range list {
+		if x.Channel == AppChannel(id) && x.Person == person {
+			return x, true
+		}
+	}
+	return events.Question{}, false
+}
+
+// answerInApp keeps the person's answer to x in its chat: no turn starts,
+// the routine that asked goes on with it there (Questions.Check reads it).
+func (s *Server) answerInApp(w http.ResponseWriter, r *http.Request, x events.Question, text string) {
+	id, _ := appChannelID(x.Channel)
+	if _, err := s.Chats.AddChatMessage(r.Context(), events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: text}); err != nil {
+		apiError(w, http.StatusBadGateway, "cannot store the message")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	b, _ := json.Marshal(map[string]string{"id": "", "steps": "",
+		"text": fmt.Sprintf("Passed on: %s goes on with your answer, and says here what it did.", x.Agent)})
+	fmt.Fprintf(w, "event: done\ndata: %s\n\n", b)
 }
 
 // appFollow: GET /app/chats/{id}/turn: the running turn of the chat,

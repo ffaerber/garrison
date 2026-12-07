@@ -3,6 +3,7 @@ package events
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -73,6 +74,9 @@ type Chats interface {
 	PersonChats(ctx context.Context, person, agent string) ([]Chat, error)
 	// ChatOf is chat id, if it is person's.
 	ChatOf(ctx context.Context, id int64, person string) (Chat, bool, error)
+	// ChatByID is chat id, whoever's it is: for the agent service, which
+	// posts into it.
+	ChatByID(ctx context.Context, id int64) (Chat, bool, error)
 	// ChatMessages are a chat's messages, the oldest first.
 	ChatMessages(ctx context.Context, id int64) ([]ChatMessage, error)
 	// AddChatMessage adds m to its chat; the person's first names the chat.
@@ -155,6 +159,14 @@ func (p *Postgres) ChatOf(ctx context.Context, id int64, person string) (Chat, b
 	return c, err == nil, err
 }
 
+func (p *Postgres) ChatByID(ctx context.Context, id int64) (Chat, bool, error) {
+	c, err := scanChat(p.Pool.QueryRow(ctx, `SELECT `+chatColumns+` FROM chats WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Chat{}, false, nil
+	}
+	return c, err == nil, err
+}
+
 func (p *Postgres) ChatMessages(ctx context.Context, id int64) ([]ChatMessage, error) {
 	rows, err := p.Pool.Query(ctx, `SELECT id, chat, role, text, steps, at FROM chat_messages WHERE chat = $1 ORDER BY id`, id)
 	if err != nil {
@@ -229,6 +241,14 @@ func (l *Lazy) ChatOf(ctx context.Context, id int64, person string) (Chat, bool,
 	return pg.ChatOf(ctx, id, person)
 }
 
+func (l *Lazy) ChatByID(ctx context.Context, id int64) (Chat, bool, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return Chat{}, false, err
+	}
+	return pg.ChatByID(ctx, id)
+}
+
 func (l *Lazy) ChatMessages(ctx context.Context, id int64) ([]ChatMessage, error) {
 	pg, err := l.get(ctx)
 	if err != nil {
@@ -286,6 +306,8 @@ func (m *MemoryChats) PersonChats(_ context.Context, person, agent string) ([]Ch
 			out = append(out, c)
 		}
 	}
+	// As Postgres: the latest talked in first.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
 	return out, nil
 }
 
@@ -294,6 +316,17 @@ func (m *MemoryChats) ChatOf(_ context.Context, id int64, person string) (Chat, 
 	defer m.mu.Unlock()
 	for _, c := range m.chats {
 		if c.ID == id && c.Person == person {
+			return c, true, nil
+		}
+	}
+	return Chat{}, false, nil
+}
+
+func (m *MemoryChats) ChatByID(_ context.Context, id int64) (Chat, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, c := range m.chats {
+		if c.ID == id {
 			return c, true, nil
 		}
 	}
