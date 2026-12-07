@@ -356,32 +356,33 @@ class Person:
         self.snap("answered")
         return chat.get_by_test_id("answer").last.locator(".text").inner_text()
 
-    def commander(self, text: str, new: bool = False, seconds: float = 600) -> str:
-        """Asks the commander in the panel beside every page (new: in a new
-        chat); its answer."""
+    def _commander_panel(self, new: bool):
+        """The commander's panel beside the app's pages, opened (new: on a
+        new chat). It waits for the page to show the panel or its toggle:
+        the toggle lies under an open panel, so clicking it before the page
+        drew the panel waited forever."""
         p = self.page
         if not p.url.startswith(APP + "/"):
             self.app("/")
         panel = p.get_by_test_id("commander")
+        p.locator("[data-testid=commander], [data-testid=commander-toggle]").first.wait_for(timeout=30_000)
         if not panel.count():
             p.get_by_test_id("commander-toggle").click()
             panel.wait_for()
         if new:
             panel.get_by_role("button", name="New").click()
+        return panel
+
+    def commander(self, text: str, new: bool = False, seconds: float = 600) -> str:
+        """Asks the commander in the panel beside every page (new: in a new
+        chat); its answer."""
+        panel = self._commander_panel(new)
         return self._chat_say(panel.get_by_test_id("chat"), text, seconds)
 
     def commander_send(self, text: str, new: bool = False) -> bool:
         """Says text to the commander in the panel and does not wait for its
         answer: the turn goes on in the agent service."""
-        p = self.page
-        if not p.url.startswith(APP + "/"):
-            self.app("/")
-        panel = p.get_by_test_id("commander")
-        if not panel.count():
-            p.get_by_test_id("commander-toggle").click()
-            panel.wait_for()
-        if new:
-            panel.get_by_role("button", name="New").click()
+        panel = self._commander_panel(new)
         box = panel.get_by_test_id("chat-input")
         box.fill(text)
         box.press("Enter")
