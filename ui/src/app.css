@@ -139,3 +139,56 @@ ol.steps { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-d
 .feed li > button { align-self: center; }
 .hint { color: var(--muted); font-size: 14px; margin: 6px 0 0; }
 .waits { margin: 6px 0 0; font-weight: 500; }
+
+/* The commander beside every page, and the chats. On a wide screen the
+   page makes room for it; on a narrow one it covers the page. */
+.page.with-side { margin-right: 420px; }
+.side { position: fixed; top: 0; right: 0; bottom: 0; width: 420px; z-index: 20; display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line); }
+.side-head { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.side-head select { flex: 1; min-width: 0; }
+.side .chat { flex: 1; min-height: 0; padding: 0 12px 12px; }
+@media (max-width: 900px) {
+  .page.with-side { margin-right: 0; }
+  .side { width: auto; left: 0; }
+}
+button.ghost { border-color: transparent; background: none; padding: 4px 10px; }
+button.ghost:hover { background: var(--hover); }
+button.ask.on { background: var(--chip); }
+.chat { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.chat .msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 12px 0; min-height: 0; }
+.msg { max-width: 92%; overflow-wrap: anywhere; }
+.msg.me { align-self: flex-end; white-space: pre-wrap; background: var(--chip); padding: 8px 12px; border-radius: 12px 12px 2px 12px; }
+.msg.agent { align-self: flex-start; }
+.msg .text > :first-child { margin-top: 0; } .msg .text > :last-child { margin-bottom: 0; }
+.msg .text pre { background: var(--chip); padding: 8px; border-radius: 8px; overflow-x: auto; font-size: 13px; }
+.msg .text code { font-size: 13px; }
+.msg .text img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.msg .text table { border-collapse: collapse; font-size: 14px; display: block; overflow-x: auto; }
+.msg .text th, .msg .text td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
+.steps { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+.steps summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steps pre { white-space: pre-wrap; max-height: 240px; overflow-y: auto; background: var(--chip); padding: 8px; border-radius: 8px; }
+.dots { color: var(--muted); margin: 0; }
+.dots span { animation: blink 1.2s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+.chat .empty { font-size: 14px; }
+.chat form { display: flex; gap: 8px; align-items: flex-end; }
+.chat textarea { flex: 1; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text); resize: vertical; min-height: 44px; }
+.talk { display: grid; grid-template-columns: 220px 1fr; gap: 16px; height: calc(100vh - 190px); min-height: 360px; }
+.talk .chat { min-height: 0; }
+.talk .chats { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.talk .chats button { text-align: left; border-color: transparent; background: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk .chats button.on { background: var(--chip); }
+.talk .busy { font-style: normal; font-size: 12px; color: var(--running); }
+@media (max-width: 700px) {
+  .talk { grid-template-columns: 1fr; height: auto; }
+  .talk .chats { flex-direction: row; overflow-x: auto; }
+  .talk .chat { height: 70vh; }
+}
+.talk-to { margin: 0 0 16px; }
+.talk-to h2 { font-size: 16px; margin: 0 0 4px; }
+.talk-to .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
+.talk-to .agent { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; text-decoration: none; color: inherit; font-size: 14px; }
+.talk-to .agent:hover { background: var(--hover); }

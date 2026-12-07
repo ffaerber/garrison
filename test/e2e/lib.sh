@@ -179,6 +179,29 @@ api_send() {
 # set_secret WHO NS NAME VALUE: WHO sets the secret NAME of the unit NS, as
 # on the Secrets page in the app; prints the status.
 set_secret() { api_send "$1" PUT "/v1/secrets/$2/$3" "$(json_obj "value=$4")"; }
+# chat_start WHO AGENT: WHO starts a chat with AGENT (<unit>/<agent>) in the
+# app; prints its ID, empty if refused.
+chat_start() {
+  [ "$(api_send "$1" POST /v1/chats "$(json_obj agent="$2")")" = 201 ] && api_answer "$1" id
+}
+# chat_say WHO ID TEXT: WHO says TEXT in their chat ID and waits for the
+# agent's answer, streamed back; prints the answer, fails if there is none.
+# The whole stream is in $tmp/chat-WHO.sse.
+chat_say() {
+  local who=$1 id=$2 code
+  code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
+    -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+  [ "$code" = 200 ] || { echo "status $code: $(head -c 300 "$tmp/chat-$who.sse")" >&2; return 1; }
+  python3 -c '
+import json,sys
+kind, done = "", None
+for line in open(sys.argv[1]):
+    line = line.rstrip("\n")
+    if line.startswith("event: "): kind = line[7:]
+    elif line.startswith("data: ") and kind == "done": done = json.loads(line[6:])
+if done is None: sys.exit(1)
+print(done.get("text", ""))' "$tmp/chat-$who.sse"
+}
 # api_answer WHO KEY: KEY of WHO's last answer (api_send).
 api_answer() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$tmp/api-$1.json" "$2"; }
 # app_as WHO PATH [CURL...]: the front end at app.<domain>, as WHO.

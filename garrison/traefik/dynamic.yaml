@@ -29,6 +29,21 @@ http:
     sso:
       chain:
         middlewares: [sso-check, sso-drop-token]
+    # The API's: sso-check, also passing the person's access token from the
+    # sign-in (X-Auth-Request-Access-Token), with which the app's chats run
+    # agents as the person. Traefik replaces any such header a browser sent.
+    # No app gets it.
+    sso-api:
+      chain:
+        middlewares: [sso-check-token, sso-drop-token]
+    sso-check-token:
+      forwardAuth:
+        address: http://sso.garrison.svc.cluster.local:4180/
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
+          - X-Auth-Request-Access-Token
     sso-drop-token:
       headers:
         customRequestHeaders:

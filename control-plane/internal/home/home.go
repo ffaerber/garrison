@@ -55,6 +55,10 @@ type Server struct {
 	// Running, if set, says which agents work now (/api/running and the
 	// API's /v1/running).
 	Running Running
+	// Chats with ChatAgents, if set, back the app's chats: a person's
+	// private conversations with agents (apichat.go).
+	Chats      events.Chats
+	ChatAgents ChatAgents
 	// Traces, if set, backs the Agents page: each agent's turns, step by
 	// step, for those who may read their answers.
 	Traces Traces

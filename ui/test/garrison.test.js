@@ -38,6 +38,7 @@ test('the routes', () => {
   assert.deepEqual(route('/'), { page: 'feed' });
   assert.deepEqual(route('/inbox'), { page: 'inbox' });
   assert.deepEqual(route('/e/42'), { page: 'event', id: 42 });
+  assert.deepEqual(route('/u/todo/coder'), { page: 'talk', unit: 'todo', agent: 'coder' });
   assert.deepEqual(route('/c/todo/config/4'), { page: 'change', ns: 'todo', repo: 'config', n: 4 });
   assert.deepEqual(route('/units'), { page: 'units', unit: '' });
   assert.deepEqual(route('/u/todo'), { page: 'units', unit: 'todo' });

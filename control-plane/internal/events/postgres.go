@@ -66,7 +66,7 @@ func Open(ctx context.Context, url string, wait time.Duration) (*Postgres, error
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		_, err = pool.Exec(ctx, schema+notifySchema+routineSchema+questionSchema+traceSchema+inviteSchema+shotSchema)
+		_, err = pool.Exec(ctx, schema+notifySchema+routineSchema+questionSchema+traceSchema+inviteSchema+shotSchema+chatSchema)
 		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
 			break
 		}

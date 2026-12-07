@@ -404,6 +404,20 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		s.Events.Record(ctx, ev)
 	}
 
+	// From a chat in the app: the asked agent starts the person's own chat
+	// with it there, private, and they go on in it.
+	if in.Background && strings.HasPrefix(c.Chat, AppChatPrefix) && s.Chats != nil && !c.Run.Unattended {
+		said := fmt.Sprintf("Handed over by %s: %s", c.Agent, strings.TrimSpace(in.Task))
+		link, err := s.handOverInApp(context.WithoutCancel(ctx), c.Token, gateway.Person{Name: who, Admin: c.Run.Admin}, target, said, text)
+		if err != nil {
+			return "not allowed: " + err.Error() + "; ask with mode answer, or tell the person whom to talk to", true
+		}
+		if s.Events != nil {
+			ev.Status, ev.Detail = events.StatusOK, "In "+who+"'s chat with "+target.ID()+" in the app."
+			s.Events.Record(ctx, ev)
+		}
+		return fmt.Sprintf("%s is working on it in %s's own chat with it in the app: %s. Tell the person to open that link: the work goes on there, with them. Do not wait for it.", target.ID(), who, link), false
+	}
 	if in.Background {
 		channel, inChannel := strings.CutPrefix(c.Chat, "channel:")
 		// From a private chat, the asked agent starts the conversation in

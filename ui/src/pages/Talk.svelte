@@ -1,0 +1,53 @@
+<script>
+  // Talking to one of a unit's agents: the person's chats with it there,
+  // private, and the one open. The agent works in the unit, as the person;
+  // what it changes reaches the unit as a change to approve.
+  import { get } from '../lib/api.js';
+  import Chat from '../lib/Chat.svelte';
+
+  let { unit, agent } = $props();
+  const id = `${unit}/${agent}`;
+  let about = $state(null);
+  let chats = $state([]);
+  let shown = $state(0);
+  // active is the chat being had: shown, or the new one it became.
+  let active = $state(0);
+  let error = $state('');
+
+  async function list() {
+    try {
+      chats = await get(`/v1/chats?agent=${encodeURIComponent(id)}`);
+    } catch (e) {
+      error = e.message;
+    }
+  }
+  $effect(() => {
+    // Its description: among the unit's agents, or the Garrison-wide ones
+    // (a hand-over to the operator lands here too).
+    Promise.all([get(`/v1/chats/agents?unit=${unit}`), get('/v1/chats/agents')]).then(([here, wide]) => {
+      about = [...here, ...wide].find((a) => a.id === id || a.name === agent) || null;
+    }).catch(() => {});
+    // ?chat=N opens that chat: where a hand-over links.
+    const asked = +new URLSearchParams(location.search).get('chat') || 0;
+    list().then(() => {
+      if (asked && chats.some((c) => c.id === asked)) shown = active = asked;
+      else if (chats.length) shown = active = chats[0].id;
+    });
+  });
+</script>
+
+<a class="back" href="/u/{unit}">← {unit}</a>
+<h1>{agent} <small class="muted">in {unit}</small></h1>
+{#if about?.description}<p class="muted">{about.description}</p>{/if}
+{#if error}<p class="error" data-testid="error">{error}</p>{/if}
+<div class="talk">
+  <nav class="chats" aria-label="Chats">
+    <button class:on={active === 0} onclick={() => (shown = active = 0)}>+ New chat</button>
+    {#each chats as c (c.id)}
+      <button class:on={active === c.id} onclick={() => (shown = active = c.id)} title={c.title}>{c.title || 'A chat'}{#if c.working} <i class="busy">working</i>{/if}</button>
+    {/each}
+  </nav>
+  {#key shown}
+    <Chat agent={id} id={shown} started={(c) => { active = c; list(); }} placeholder="Ask {agent} about {unit}…" />
+  {/key}
+</div>

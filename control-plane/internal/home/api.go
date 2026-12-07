@@ -67,6 +67,7 @@ func (s *Server) apiRoutes() []apiRoute {
 	hasPeople := func(s *Server) bool { return s.People != nil && s.Invites != nil }
 	hasSecrets := func(s *Server) bool { return s.Secrets != nil }
 	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
+	hasChats := func(s *Server) bool { return s.Chats != nil && s.ChatAgents != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
 		{Method: "GET", Path: "/v1/events", Tag: "feed", Summary: "The feed's events the person may see, newest first", Returns: "[]Event",
@@ -139,8 +140,23 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Path: "/v1/models/choice", Tag: "models", Summary: "Propose the default model and each agent's, in one change (its number) for a root admin to review", Returns: "",
 			Body:    []apiParam{{"default", "body", "string", "<provider>/<model>"}, {"agents", "body", "object", "agent name: <provider>/<model>, or empty for the default"}},
 			handler: s.apiModelsDo("choose"), on: hasModels},
+		{Method: "GET", Path: "/v1/chats/agents", Tag: "chats", Summary: "The agents the person may talk to in a unit (its specialists); without unit, the Garrison-wide ones (the commander, beside every page)", Returns: "",
+			Params: []apiParam{{"unit", "query", "string", "the unit"}}, handler: s.apiChatAgents, on: hasChats},
+		{Method: "GET", Path: "/v1/chats", Tag: "chats", Summary: "The person's chats with agents, the latest first: private, only theirs", Returns: "",
+			Params: []apiParam{{"agent", "query", "string", "only those with this agent, unit/name"}}, handler: s.apiChats, on: hasChats},
+		{Method: "POST", Path: "/v1/chats", Tag: "chats", Summary: "Start a chat with an agent the person may talk to", Returns: "",
+			Body: []apiParam{{"agent", "body", "string", "<unit>/<agent>, as /v1/chats/agents names it"}}, handler: s.apiNewChat, on: hasChats},
+		{Method: "GET", Path: "/v1/chats/{id}", Tag: "chats", Summary: "A chat and its messages, the agent's with the steps it took", Returns: "",
+			Params: chatParams, handler: s.apiChat, on: hasChats},
+		{Method: "POST", Path: "/v1/chats/{id}/messages", Tag: "chats", Summary: "Say something in the chat: the agent answers as the person, and its answer streams back as Server-Sent Events (step: what it does; text: a piece of its answer; retract: drop the text so far, it was a step; done: the stored answer; failed). The turn goes on, and is stored, if the caller goes; 409 while it still answers",
+			Returns: "stream", Params: chatParams, Body: []apiParam{{"text", "body", "string", "what the person says"}}, handler: s.apiChatSay, on: hasChats},
+		{Method: "GET", Path: "/v1/chats/{id}/turn", Tag: "chats", Summary: "The agent's turn running in the chat, from its start, as POST .../messages streams it; 204 when it is not answering",
+			Returns: "stream", Params: chatParams, handler: s.apiChatTurn, on: hasChats},
 	}
 }
+
+// chatParams name a chat.
+var chatParams = []apiParam{{"id", "path", "integer", "the chat's ID"}}
 
 // me is what /v1/me answers.
 type me struct {

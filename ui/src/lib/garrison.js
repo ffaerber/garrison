@@ -73,13 +73,14 @@ export function merge(shown, arrived, max = 500) {
 }
 
 // route reads the app's address: the feed, the inbox, an event, a change,
-// the units or one, the apps, the agents or one, a turn, the people, the
+// the units or one, a chat with one of a unit's agents, the apps, the agents or one, a turn, the people, the
 // secrets, the models.
 export function route(path) {
   let m;
   if (path === '/inbox') return { page: 'inbox' };
   if (path === '/units') return { page: 'units', unit: '' };
   if ((m = path.match(/^\/u\/([a-z0-9-]+)$/))) return { page: 'units', unit: m[1] };
+  if ((m = path.match(/^\/u\/([a-z0-9-]+)\/([a-z0-9-]+)$/))) return { page: 'talk', unit: m[1], agent: m[2] };
   if (['/apps', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
   if (path === '/agents') return { page: 'agents', agent: '' };
   if ((m = path.match(/^\/agents\/([^/]+)\/([^/]+)$/))) return { page: 'agents', agent: `${m[1]}/${m[2]}` };

@@ -70,6 +70,13 @@ spec:
             - { name: OAUTH2_PROXY_UPSTREAMS, value: "static://202" }
             - { name: OAUTH2_PROXY_REVERSE_PROXY, value: "true" }
             - { name: OAUTH2_PROXY_SET_XAUTHREQUEST, value: "true" }
+            # The person's access token, in X-Auth-Request-Access-Token: only
+            # the API's middleware (sso-api in Traefik's dynamic.yaml) passes it
+            # on, for the agents to act as the person in the app's chats. A
+            # session older than a minute is refreshed first, so the token
+            # passed is fresh (Keycloak's last five minutes).
+            - { name: OAUTH2_PROXY_PASS_ACCESS_TOKEN, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_REFRESH, value: "1m" }
             - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
             # A Keycloak access token for this client (Open WebUI's carry it as an
             # audience) also counts as signed in: an agent's browser, as the person.

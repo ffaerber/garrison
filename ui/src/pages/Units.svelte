@@ -18,6 +18,13 @@
   }
   $effect(() => { load(); });
 
+  // The unit's agents to talk to: its specialists. The commander, for all
+  // of Garrison, is beside every page.
+  let agents = $state([]);
+  $effect(() => {
+    if (unit) get(`/v1/chats/agents?unit=${unit}`).then((a) => (agents = a)).catch(() => (agents = []));
+  });
+
   async function decide(to) {
     busy = true;
     error = notice = '';
@@ -55,6 +62,17 @@
           <small>At once.</small>{/if}
       {/if}
     </div>
+  {/if}
+  {#if unit && agents.length}
+    <section class="talk-to" data-testid="unit-agents">
+      <h2>Talk to its agents</h2>
+      <p class="muted">Privately: they work in {unit} as you, and what they change comes to the unit as a change to approve.</p>
+      <div class="agents">
+        {#each agents as a (a.id)}
+          <a class="panel agent" href="/u/{unit}/{a.name}"><b>{a.name}</b><span class="muted">{a.description}</span></a>
+        {/each}
+      </div>
+    </section>
   {/if}
   <!-- unit.md as HTML, from the API, which escapes every text in it. -->
   <article class="panel md">{@html u.html}</article>
