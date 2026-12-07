@@ -241,9 +241,14 @@ chat_id = int(bob.page.url.split("chat=")[1].split("&")[0]) if "chat=" in bob.pa
 
 
 def answer_there():
-    box = bob.page.get_by_test_id("chat-input")
+    """bob answers once the chat shows the question: typed before the
+    page loaded it, the answer was never sent."""
+    p = bob.page
+    p.get_by_test_id("answer").filter(has_text="cleared every Sunday").first.wait_for(timeout=30_000)
+    box = p.get_by_test_id("chat-input")
     box.fill("Yes, clear them on Sundays.")
     box.press("Enter")
+    p.get_by_test_id("said").filter(has_text="clear them on Sundays").first.wait_for(timeout=30_000)
     return True
 
 

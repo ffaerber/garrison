@@ -5,6 +5,7 @@ import { markdown, sseReader, turnState, applyTurn } from '../src/lib/chat.js';
 test('an answer as HTML, with nothing passing as HTML', () => {
   assert.equal(markdown('Hello <b>you</b> & "them"'), '<p>Hello &lt;b&gt;you&lt;/b&gt; &amp; &quot;them&quot;</p>');
   assert.equal(markdown('**Done** — see *this*.'), '<p><strong>Done</strong> — see <em>this</em>.</p>');
+  assert.equal(markdown('_Answer here; it waits._ Not my_file_name.'), '<p><em>Answer here; it waits.</em> Not my_file_name.</p>');
   assert.equal(markdown('Run `rm <x>`'), '<p>Run <code>rm &lt;x&gt;</code></p>');
   assert.equal(markdown('```\n<script>x</script>\n```'), '<pre><code>&lt;script&gt;x&lt;/script&gt;</code></pre>');
   assert.equal(markdown('## Apps\n- todo: up\n- quotes: down'), '<h4>Apps</h4>\n<ul><li>todo: up</li><li>quotes: down</li></ul>');

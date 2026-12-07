@@ -12,7 +12,7 @@ export function escapeHTML(s) {
 const notEntity = String.raw`(?!&(?:quot|#39|lt|gt);)`;
 const url = String.raw`https?:\/\/(?:${notEntity}[^\s<>()"'])*${notEntity}[^\s<>()"'.,;:!?]`;
 
-// inline is a line's text as HTML: `code`, **bold**, *italic*,
+// inline is a line's text as HTML: `code`, **bold**, *italic* or _italic_,
 // [links](https://...), pictures ![alt](https://...) and bare addresses.
 // Everything is escaped first; only http(s) addresses become links.
 function inline(s) {
@@ -26,6 +26,7 @@ function inline(s) {
     h = h.replace(new RegExp(String.raw`(^|[\s(])(${url})`, 'g'), (_, p, u) => p + keep(`<a href="${u}">${u}</a>`));
     h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
     h = h.replace(/(^|[^*\w])\*([^*\s][^*\n]*)\*(?!\w)/g, '$1<em>$2</em>');
+    h = h.replace(/(^|[^_\w])_([^_\s][^_\n]*?)_(?![\w_])/g, '$1<em>$2</em>');
     return h.replace(/\u0000(\d+)\u0000/g, (_, n) => tags[+n]);
   }).join('');
 }
