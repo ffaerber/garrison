@@ -1,9 +1,10 @@
 """What the UI scenarios share: a browser per person, signed in through
-Keycloak as they would, the pages of Gitea, Open WebUI and Garrison's app,
-and checks reported as the other steps report them (ok / FAIL).
+Keycloak as they would, the pages of Gitea and Garrison's app (its chats
+with the agents too), and checks reported as the other steps report them
+(ok / FAIL).
 
-Selectors of Gitea's and Open WebUI's pages live here, one helper each, so
-an upgrade of either means changing this file only.
+Selectors of Gitea's and the app's pages live here, one helper each, so an
+upgrade of either means changing this file only.
 """
 
 import base64
@@ -25,7 +26,6 @@ ADMIN_USER = os.environ["ADMIN_USER"]
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
 OUT = os.environ.get("OUT", "out")
 GIT = f"https://git.{DOMAIN}"
-CHAT = f"https://chat.{DOMAIN}"
 HOME = f"https://{DOMAIN}"  # the setup and links to join; its pages send people to the app
 APP = f"https://app.{DOMAIN}"  # the front end
 API = f"https://api.{DOMAIN}"  # what the front end calls
@@ -65,11 +65,6 @@ def check(name: str, fn, *args, **kwargs):
         took = time.time() - t0
         if took >= 10:
             print(f"slow  {int(took):4d}s  {name}", flush=True)
-
-
-def channel_id(url: str) -> str:
-    """The channel of an Open WebUI page /channels/<id>[?thread=…]."""
-    return url.split("/channels/", 1)[1].split("?", 1)[0].split("/", 1)[0]
 
 
 def until(seconds: float, fn, *args, every: float = 2, **kwargs):
@@ -119,14 +114,6 @@ def gitea(path: str, method: str = "GET", body=None):
         if e.code == 404:
             return None
         raise
-
-
-def typed(text: str) -> str:
-    """text as Open WebUI's editor shows it once typed, or as it was: the
-    editor turns -- into a dash and ' into a curly quote as one types."""
-    for a, b in (("\u2014", "--"), ("\u2013", "--"), ("\u2019", "'"), ("\u2018", "'"), ("\u201c", '"'), ("\u201d", '"')):
-        text = text.replace(a, b)
-    return text
 
 
 def raw(org: str, repo: str, path: str, ref: str = "main"):
@@ -192,37 +179,20 @@ class Person:
         self.name, self.password = name, password
         self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1400, "height": 900})
         self.ctx.set_default_timeout(30_000)
-        # Open WebUI keeps whether its sidebar is open in localStorage, and
-        # has two buttons named "Open Sidebar": one in the narrow rail, which
-        # opens it, and one in the open sidebar, which closes it. Each page
-        # starts with it open, and nothing clicks either button.
-        self.ctx.add_init_script("try { localStorage.setItem('sidebar', 'true') } catch (e) {}")
         self.page: Page = self.ctx.new_page()
         self.page.goto = _steady(self.page.goto)
-        # Open WebUI's release notes ("What's New") open once per person,
-        # some seconds after a page loads, over whatever was to be clicked:
-        # Playwright closes them whenever they are in the way.
-        self.page.add_locator_handler(self.page.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes"),
-                                      self._close_release_notes, no_wait_after=True)
         Person.all.append(self)
 
     def snap(self, what: str):
         """A screenshot of what the person sees now, into out/."""
         global shot
         shot += 1
-        # Once the page has loaded: Gitea's pages after a click, Open
-        # WebUI's channels and threads after their spinner.
+        # Once the page has loaded: Gitea's pages after a click.
         p = self.page
         try:
             p.wait_for_load_state("networkidle", timeout=5_000)
-        except Exception:  # noqa: BLE001 - Open WebUI keeps a socket open
+        except Exception:  # noqa: BLE001 - the app keeps its feed's stream open
             pass
-        if p.url.startswith(f"{CHAT}/channels/"):
-            try:
-                p.locator("#chat-input").last.wait_for(timeout=15_000)
-                p.wait_for_timeout(1_000)
-            except Exception:  # noqa: BLE001 - shot as it is
-                pass
         try:
             self.page.screenshot(path=f"{OUT}/{shot:03d}-{self.name}-{re.sub(r'[^a-z0-9]+', '-', what.lower())[:50]}.png")
         except Exception:  # noqa: BLE001 - a screenshot is no reason to fail
@@ -246,25 +216,6 @@ class Person:
         p.goto(f"{GIT}/")
         return p.locator(f"img.avatar[alt='{self.name}'], .user-menu, [aria-label='Profile and Settings…']").count() > 0 or \
             self.name in p.content()
-
-    def sign_in_chat(self):
-        p = self.page
-        p.goto(f"{CHAT}/auth")
-        p.get_by_text("Continue with Keycloak").click()
-        # Keycloak asks for the password unless the person is signed in
-        # there already; which one comes takes a moment to tell.
-        chat = re.compile(rf"^{re.escape(CHAT)}/(?!auth)")
-        for _ in range(120):
-            if p.locator("#username").count():
-                self.keycloak()
-                break
-            if chat.match(p.url):
-                break
-            p.wait_for_timeout(500)
-        p.wait_for_url(chat, timeout=60_000)
-        self.dismiss()
-        self.snap("chat")
-        return True
 
     def sign_in_home(self):
         """Signs in to Garrison: the bare domain sends the person to the
@@ -387,302 +338,87 @@ class Person:
         self.snap("the app")
         return self.name in p.locator("[data-testid=who]").inner_text()
 
-    # ---------- Open WebUI ----------
+    # ---------- talking to the agents, in the app ----------
 
-    def _close_release_notes(self, dialog=None):
-        """Closes Open WebUI's release notes: its Okay button (whatever its
-        apostrophe), else Escape; then waits for the dialog to be gone."""
+    def _chat_say(self, chat, text: str, seconds: float) -> str:
+        """Says text in the chat (a locator of data-testid=chat) and waits
+        for the agent's answer: the newest answer's text."""
+        before = chat.get_by_test_id("answer").count()
+        box = chat.get_by_test_id("chat-input")
+        box.fill(text)
+        box.press("Enter")
+        self.snap("asked")
+
+        def answered():
+            return chat.get_by_test_id("working").count() == 0 and chat.get_by_test_id("answer").count() > before
+        if not until(seconds, answered, every=3):
+            raise AssertionError(f"no answer within {int(seconds)}s")
+        self.snap("answered")
+        return chat.get_by_test_id("answer").last.locator(".text").inner_text()
+
+    def commander(self, text: str, new: bool = False, seconds: float = 600) -> str:
+        """Asks the commander in the panel beside every page (new: in a new
+        chat); its answer."""
         p = self.page
-        dialog = dialog or p.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes")
-        try:
-            ok = dialog.get_by_role("button", name=re.compile(r"^\s*Okay", re.I))
-            if ok.count():
-                ok.first.click(timeout=5_000, force=True)
-            else:
-                p.keyboard.press("Escape")
-            dialog.first.wait_for(state="hidden", timeout=5_000)
-        except Exception:  # noqa: BLE001 - Escape as the last word
-            p.keyboard.press("Escape")
+        if not p.url.startswith(APP + "/"):
+            self.app("/")
+        panel = p.get_by_test_id("commander")
+        if not panel.count():
+            p.get_by_test_id("commander-toggle").click()
+            panel.wait_for()
+        if new:
+            panel.get_by_role("button", name="New").click()
+        return self._chat_say(panel.get_by_test_id("chat"), text, seconds)
 
-    def dismiss(self):
-        """Closes Open WebUI's release notes, shown at a first sign-in."""
+    def commander_send(self, text: str, new: bool = False) -> bool:
+        """Says text to the commander in the panel and does not wait for its
+        answer: the turn goes on in the agent service."""
         p = self.page
-        p.wait_for_timeout(1500)
-        if p.locator("div[role='dialog'][aria-modal='true']").filter(has_text="Release Notes").count():
-            self._close_release_notes()
-
-    def channel(self, name: str):
-        """Opens a channel from the sidebar."""
-        p = self.page
-        p.goto(f"{CHAT}/")
-        self.dismiss()
-        # By its address: the link's text gains an unread count.
-        cid = next(c["id"] for c in self.owui("/api/v1/channels/") if c["name"] == name)
-        link = p.locator(f"a[href$='/channels/{cid}']")
-        # The sidebar renders after the page, and may not list a channel
-        # made since it loaded. Its Channels section may be closed, and opens
-        # on a click; a click on an open one closes it, so it is clicked only
-        # when no channel at all shows.
-        for attempt in range(6):
-            try:
-                link.first.wait_for(timeout=5_000)
-                break
-            except Exception:  # noqa: BLE001 - not shown (yet)
-                if attempt == 5:
-                    raise
-            if p.locator("a[href*='/channels/']").count():
-                p.reload()  # open, without it
-            elif p.get_by_text("Channels", exact=True).first.is_visible():
-                p.get_by_text("Channels", exact=True).first.click()  # closed
-        link.first.click()
-        p.wait_for_url(f"{CHAT}/channels/**")
-        p.wait_for_selector("#chat-input")
-        return channel_id(p.url)
-
-    def has_channel(self, name: str) -> bool:
-        return any(c["name"] == name for c in self.owui("/api/v1/channels/"))
-
-    def owui(self, path: str):
-        """Open WebUI's API as the page itself calls it, with the person's
-        session, which lives in Open WebUI's pages only."""
-        for attempt in range(2):
-            if not self.page.url.startswith(CHAT) or "/auth" in self.page.url:
-                self.page.goto(f"{CHAT}/")
-                try:
-                    self.page.wait_for_function("() => !!localStorage.token", timeout=15_000)
-                except Exception:  # noqa: BLE001 - no session: the 401 below signs in
-                    pass
-            status, out = self.page.evaluate(
-                "path => fetch(path, {headers: {Authorization: 'Bearer ' + localStorage.token}})"
-                ".then(async r => [r.status, await r.json().catch(() => null)])", path)
-            if status != 401 or attempt:
-                return out
-            # Open WebUI ended the session (its Keycloak token was not
-            # renewed): visible in the log, then signed in again.
-            print(f"info  Open WebUI signed {self.name} out; signing in again", flush=True)
-            self.sign_in_chat()
-
-    def owui_list(self, path: str) -> list:
-        """A list from Open WebUI's API; empty while it answers with an
-        error instead (a {"detail": ...}), so a wait goes on."""
-        out = self.owui(path)
-        return out if isinstance(out, list) else []
-
-    def mention(self, box, agent: str, retries: int = 3):
-        """In the editor box: types @agent and picks it from the list. The
-        page knows the agents there were when it loaded; one of a unit
-        made since appears after a reload, as for a person."""
-        p = self.page
-        option = p.locator("button.selected-command-option-button, button[data-selected='true']").filter(has_text=agent)
-        for attempt in range(retries):
-            box.click()
-            p.keyboard.press("Control+A")
-            p.keyboard.press("Delete")
-            p.keyboard.type("@" + agent)
-            try:
-                option.first.wait_for(timeout=10_000)
-                break
-            except Exception:  # noqa: BLE001 - not offered (yet)
-                if attempt == retries - 1:
-                    raise
-                p.reload()
-                box.wait_for()
-        option.first.click()
-        p.wait_for_timeout(500)  # the editor swallows keys while it inserts the mention
-
-    def say(self, agent: str, text: str) -> str:
-        """In the open channel: types @agent, picks it from the list, types
-        text and sends it. Returns the message's id."""
-        p = self.page
-        cid = channel_id(p.url)
-        before = {m["id"] for m in self.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50")}
-        self.mention(p.locator("#chat-input"), agent)
-        p.keyboard.type(" " + text)
-        p.keyboard.press("Enter")
-        mine = until(30, lambda: [m for m in self.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50")
-                                  if m["id"] not in before and agent in (m.get("content") or "")])
-        self.snap(f"asked {agent}")
-        return mine[0]["id"]
-
-    def answer(self, message: str, agent: str, seconds: float = 600) -> str:
-        """The agent's answer in the thread of message, once finished; opens
-        the thread on the page."""
-        p = self.page
-        cid = channel_id(p.url)
-
-        def finished():
-            for m in self.owui_list(f"/api/v1/channels/{cid}/messages/{message}/thread?limit=50"):
-                meta = m.get("meta") or {}
-                if meta.get("model_id") == agent and meta.get("done"):
-                    return m.get("content") or " "
-            return None
-        text = until(seconds, finished, every=5)
-        p.goto(f"{CHAT}/channels/{cid}?thread={message}")
-        p.wait_for_timeout(2000)
-        self.snap(f"answer of {agent}")
-        return text
-
-    def ask(self, channel: str, agent: str, text: str, seconds: float = 600) -> str:
-        """Asks agent, as typed after @ (its name in the chat) in channel,
-        where it works in that unit. The agents are garrison's: the
-        model of @operator is garrison/operator."""
-        self.channel(channel)
-        return self.answer(self.say(agent, text), "garrison/" + agent, seconds)
-
-    def answers(self, message: str, agent: str) -> list[str]:
-        """The finished answers of agent in the thread of message of the open
-        channel, oldest first."""
-        cid = channel_id(self.page.url)
-        done = [m for m in self.owui_list(f"/api/v1/channels/{cid}/messages/{message}/thread?limit=50")
-                if (m.get("meta") or {}).get("model_id") == agent and (m.get("meta") or {}).get("done")]
-        return [m.get("content") or " " for m in sorted(done, key=lambda m: m.get("created_at") or 0)]
-
-    def answer_ids(self, message: str, agent: str) -> list[str]:
-        """The ids of agent's finished answers in the thread of message of
-        the open channel, oldest first."""
-        cid = channel_id(self.page.url)
-        done = [m for m in self.owui_list(f"/api/v1/channels/{cid}/messages/{message}/thread?limit=50")
-                if (m.get("meta") or {}).get("model_id") == agent and (m.get("meta") or {}).get("done")]
-        return [m["id"] for m in sorted(done, key=lambda m: m.get("created_at") or 0)]
-
-    def next_answer(self, message: str, agent: str, seen: int, seconds: float = 600) -> str:
-        """The agent's answer after the first seen ones in the thread of
-        message, once finished; shows the thread."""
-        cid = channel_id(self.page.url)
-        text = until(seconds, lambda: (self.answers(message, agent)[seen:] or [None])[-1], every=5)
-        self.page.goto(f"{CHAT}/channels/{cid}?thread={message}")
-        self.page.wait_for_timeout(2000)
-        self.snap(f"answer {seen + 1} of {agent}")
-        return text
-
-    def sidebar_has(self, name: str) -> bool:
-        """Whether Open WebUI's sidebar shows the channel name to the person,
-        as they see it after loading the page. Every signed-in person has
-        garrison's channel: until its link shows, the list is not there yet
-        (a page loaded right after Open WebUI started can show none), so
-        it loads the page again, signing in again on the second try; a
-        sidebar that never shows it is a failure, not an answer."""
-        p = self.page
-        links = p.locator("a[href*='/channels/']")
-        garrison = links.filter(has_text=re.compile(r"^\s*#?\s*garrison\b"))
-        for attempt in range(4):
-            if attempt == 2:
-                self.sign_in_chat()
-            p.goto(f"{CHAT}/")
-            self.dismiss()
-            try:
-                garrison.first.wait_for(timeout=15_000)
-                break
-            except Exception:  # noqa: BLE001 - closed, or not loaded yet
-                # The section may be closed: a click opens it.
-                if p.get_by_text("Channels", exact=True).first.is_visible():
-                    p.get_by_text("Channels", exact=True).first.click()
-                    try:
-                        garrison.first.wait_for(timeout=5_000)
-                        break
-                    except Exception:  # noqa: BLE001
-                        pass
-        else:
-            self.snap("sidebar without channels")
-            raise AssertionError(f"{self.name}'s sidebar shows no channels, not even garrison's")
-        self.snap(f"sidebar, looking for {name}")
-        return links.filter(has_text=re.compile(rf"^\s*#?\s*{re.escape(name)}\b")).count() > 0
-
-    def reads(self, cid: str) -> bool:
-        """Whether Open WebUI lets the person read the messages of the channel
-        cid, asked by its id as a link to it would."""
-        out = self.owui(f"/api/v1/channels/{cid}/messages?skip=0&limit=5")
-        return isinstance(out, list)
-
-    def reply(self, message: str, text: str, agent: str = ""):
-        """Replies in the thread of message of the open channel. With agent,
-        the reply mentions it, as a person must for an agent to answer in a
-        thread: Open WebUI calls a model only when a message mentions it."""
-        p = self.page
-        cid = channel_id(p.url)
-        # The thread's box, not the channel's: the pane opens after the page,
-        # and now and then not at all, so the thread is opened again.
-        box = p.locator("#chat-input[aria-label='Reply to thread...']")
-
-        def open_thread():
-            for tries in range(3):
-                p.goto(f"{CHAT}/channels/{cid}?thread={message}")
-                try:
-                    box.wait_for(timeout=20_000)
-                    return
-                except Exception:  # noqa: BLE001
-                    if tries == 2:
-                        self.snap("no thread pane")
-                        raise
-        open_thread()
-        # The pane redraws as its messages load and takes the focus away
-        # mid-typing; type again until the box holds the whole text.
-        for attempt in range(5):
-            if agent:
-                # The redraw can also close the list of agents before one
-                # is picked: that is tried again here, reloading the thread.
-                try:
-                    self.mention(box, agent, retries=1)
-                except Exception:  # noqa: BLE001
-                    if attempt == 4:
-                        raise
-                    open_thread()
-                    continue
-                p.keyboard.type(" " + text)
-            else:
-                box.click()
-                p.keyboard.press("Control+A")
-                p.keyboard.press("Delete")
-                p.keyboard.type(text)
-            p.wait_for_timeout(700)
-            held = typed(box.inner_text())
-            if held.strip().endswith(typed(text)) and (not agent or agent in held):
-                break
-        else:
-            raise AssertionError(f"the thread's box holds {box.inner_text()!r}")
-        # Enter in the thread's box does not send; its button does.
-        p.locator("#send-message-button").last.click()
-        until(20, lambda: any(typed(text) in typed(m.get("content") or "")
-                              for m in self.owui_list(f"/api/v1/channels/{cid}/messages/{message}/thread?limit=50")))
-        self.snap("replied")
+        if not p.url.startswith(APP + "/"):
+            self.app("/")
+        panel = p.get_by_test_id("commander")
+        if not panel.count():
+            p.get_by_test_id("commander-toggle").click()
+            panel.wait_for()
+        if new:
+            panel.get_by_role("button", name="New").click()
+        box = panel.get_by_test_id("chat-input")
+        box.fill(text)
+        box.press("Enter")
+        panel.get_by_test_id("working").wait_for(timeout=60_000)
+        self.snap("asked")
         return True
 
-    def reply_to(self, message: str, to: str, text: str) -> dict:
-        """In the thread of message of the open channel, answers the message
-        to with its Reply button, as a person does to go on with the agent
-        that wrote it, without mentioning it. Returns the posted message."""
+    def told(self, *texts: str) -> bool:
+        """An agent told the person every text, in one of their chats."""
+        for c in self.api_json("/v1/chats") or []:
+            for m in (self.api_json(f"/v1/chats/{c['id']}") or {}).get("messages", []):
+                if m["role"] == "agent" and all(t in m["text"] for t in texts):
+                    return True
+        return False
+
+    def talk(self, unit: str, agent: str, text: str, new: bool = False, seconds: float = 600) -> str:
+        """Asks a unit's agent on its page in the app (new: in a new chat);
+        its answer."""
         p = self.page
-        cid = channel_id(p.url)
-        box = p.locator("#chat-input[aria-label='Reply to thread...']")
-        # A message's id is on two nested elements; its tools are on the outer.
-        target = p.locator(f"[id='message-{message}-{to}']").first
-        for attempt in range(5):
-            p.goto(f"{CHAT}/channels/{cid}?thread={message}")
-            try:
-                box.wait_for(timeout=20_000)
-                target.wait_for(timeout=20_000)
-                # Its tools show while the pointer is over it.
-                target.hover()
-                target.locator("button[aria-label='Reply']").first.click(timeout=10_000)
-                # The box then says whom it answers.
-                p.get_by_text("Replying to", exact=False).first.wait_for(timeout=10_000)
-                box.click()
-                p.keyboard.type(text)
-                p.wait_for_timeout(700)
-                if typed(box.inner_text()).strip().endswith(typed(text)):
-                    break
-            except Exception:  # noqa: BLE001 - the pane redrew under the pointer
-                if attempt == 4:
-                    self.snap("no Reply")
-                    raise
-        else:
-            raise AssertionError(f"the thread's box holds {box.inner_text()!r}")
-        self.snap("replying")
-        p.locator("#send-message-button").last.click()
-        sent = until(20, lambda: next((m for m in self.owui_list(f"/api/v1/channels/{cid}/messages/{message}/thread?limit=50")
-                                       if typed(text) in typed(m.get("content") or "")), None))
-        self.snap("replied with Reply")
-        return sent
+        if f"/u/{unit}/{agent}" not in p.url:
+            self.app(f"/u/{unit}/{agent}")
+        if new:
+            p.get_by_role("button", name="+ New chat").click()
+        chat = p.locator("main [data-testid=chat], .talk [data-testid=chat]").first
+        return self._chat_say(chat, text, seconds)
+
+    def next_steps(self) -> list[str]:
+        """The next steps offered under the commander's last answer."""
+        panel = self.page.get_by_test_id("commander")
+        return [b.inner_text() for b in panel.get_by_test_id("next").get_by_role("button").all()]
+
+    def may_talk_in(self, unit: str) -> bool:
+        """The app offers the person the agents of unit."""
+        if not self.page.url.startswith(APP + "/"):
+            self.app("/")
+        status = self.page.evaluate("url => fetch(url, {credentials: 'include'}).then(r => r.status)", f"{API}/v1/chats/agents?unit={unit}")
+        return status == 200
 
     # ---------- Gitea ----------
 

@@ -31,23 +31,23 @@ func (s *interruptStore) Interrupted(_ context.Context, started time.Time, why s
 }
 
 // Turns cut off by a restart are ended and their people told: in the
-// channel for a turn there, naming them; in the feed for each; never for
+// app's chat for a turn there, naming them; in the feed for each; never for
 // the turn another agent asked for, which the asking one covers.
 func TestInterruptedTurnsAreReported(t *testing.T) {
 	poster := &fakePoster{}
 	var feed events.Memory
 	s := &Server{Poster: poster, Events: &feed}
 	store := &interruptStore{fails: 1, turns: []events.Trace{
-		{ID: 4, Unit: "superfreeeze", Agent: "superfreeeze/coder", Person: "alice", Chat: "channel:c1", StartedBy: "person", Shared: true,
+		{ID: 4, Unit: "superfreeeze", Agent: "superfreeeze/coder", Person: "alice", Chat: "app:1", StartedBy: "person", Shared: true,
 			Task: "alice: coder Update the news page freeze-dryers\nmore"},
-		{ID: 5, Unit: "superfreeeze", Agent: "superfreeeze/scout", Person: "alice", Chat: "channel:c1", StartedBy: "agent superfreeeze/coder", Shared: true, Task: "Find news"},
+		{ID: 5, Unit: "superfreeeze", Agent: "superfreeeze/scout", Person: "alice", Chat: "app:1", StartedBy: "agent superfreeeze/coder", Shared: true, Task: "Find news"},
 		{ID: 6, Unit: "lab", Agent: "lab/sentry", Person: "bob", Chat: "chat-9", StartedBy: "person", Task: "why is it down?"},
 	}}
 	s.ReportInterrupted(context.Background(), store)
 	if store.why != InterruptedWhy {
 		t.Errorf("why: %q", store.why)
 	}
-	if len(poster.posts) != 1 || poster.posts[0].Channel != "c1" || poster.posts[0].Mention != "alice" || poster.posts[0].Agent != "superfreeeze/coder" ||
+	if len(poster.posts) != 1 || poster.posts[0].Channel != "app:1" || poster.posts[0].Mention != "alice" || poster.posts[0].Agent != "superfreeeze/coder" ||
 		!strings.Contains(poster.posts[0].Text, `"alice: coder Update the news page freeze-dryers"`) || !strings.Contains(poster.posts[0].Text, "ask me again") {
 		t.Errorf("posts: %+v", poster.posts)
 	}

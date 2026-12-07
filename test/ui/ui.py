@@ -1,5 +1,5 @@
-"""The UI scenarios: everything a person does, clicked and typed in Gitea,
-Open WebUI and the app, from the unit todo to its todo app deployed, a
+"""The UI scenarios: everything a person does, clicked and typed in Gitea
+and the app (its chats with the agents too), from the unit todo to its todo app deployed, a
 screenshot, a scheduled job and a question a routine asks. See
 docs/scenarios.md, "In the browser". Run by test/ui/run.sh ui.
 """
@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lib import (CHAT, channel_id, DOMAIN, GIT, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
+from lib import (APP, DOMAIN, GIT, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
                  raw, runs_of, section, until)
 
 # The app is the template todo: the repo REPO, deployed as the stack STACK
@@ -27,24 +27,24 @@ b = browser()
 alice, bob, admin = Person(b, "alice"), Person(b, "bob"), Person(b, os.environ["ADMIN_USER"], os.environ["ADMIN_PASSWORD"])
 
 
-def retry(person, channel, agent, ask, again, found):
-    """Asks an agent; if found() has nothing, asks again more plainly, as a
-    person would. Returns what found() returns."""
-    answer = person.ask(channel, agent, ask)
-    out = found()
-    if not out:
-        print(f"retry {agent} did not do it; it said: {answer[:300]!r}", flush=True)
-        person.ask(channel, agent, again)
-        out = found()
-    return out
+def retry(person, ask, again, found):
+    """Asks the commander, beside every page, which hands the work on; if
+    found() has nothing after a while, asks again more plainly, as a person
+    would. Returns what found() returns."""
+    answer = person.commander(ask, True)
+    try:
+        return until(300, found, every=10)
+    except AssertionError:
+        print(f"retry it was not done; it said: {answer[:300]!r}", flush=True)
+        person.commander(again)
+        return until(300, found, every=10)
 
 
 section("people sign in through Keycloak")
 check("alice signs in to Gitea", alice.sign_in_gitea)
-check("to Open WebUI, without signing in again", alice.sign_in_chat)
-check("and to the app", alice.sign_in_home)
+check("and to the app, without signing in again", alice.sign_in_home)
 check("bob signs in to Gitea", bob.sign_in_gitea)
-check("and to Open WebUI", bob.sign_in_chat)
+check("and to the app", bob.sign_in_home)
 check("the admin signs in to Gitea", admin.sign_in_gitea)
 
 section(f"alice makes the unit {NS} in Gitea's form")
@@ -57,8 +57,8 @@ def config_listed():
 
 
 check("Gitea shows its repo config", until, 20, config_listed)
-check("Open WebUI shows its channel in alice's sidebar", until, 20, lambda: alice.channel(NS))
-check("bob, not in it, does not see it", lambda: not bob.has_channel(NS))
+check("alice may talk to its agents in the app", until, 20, alice.may_talk_in, NS)
+check("bob, not in it, may not", lambda: not bob.may_talk_in(NS))
 
 
 def loop_on():
@@ -79,14 +79,9 @@ def loop_on():
 check("a new unit has the human in the loop off; alice turns it on, on its page", until, 60, loop_on, every=5)
 
 
-def channel_has(person, text):
-    cid = next(c["id"] for c in person.owui("/api/v1/channels/") if c["name"] == NS)
-    return next((m for m in person.owui(f"/api/v1/channels/{cid}/messages?skip=0&limit=50") if text in (m.get("content") or "")), None)
-
-
-check("the operator welcomes her there, with what to ask", until, 120, channel_has, alice, f"Welcome to {NS}", every=5)
-alice.channel(NS)
-alice.snap("welcome in the channel")
+check("the commander welcomes her, with the unit's page and what to ask", until, 120, alice.told, f"Welcome to {NS}", f"/u/{NS}", every=5)
+alice.commander("Thanks!")
+alice.snap("welcome from the commander")
 
 
 def set_up_in_feed():
@@ -113,8 +108,8 @@ check("the page lists its name, never its value",
 check(f"it is in {NS}'s config, encrypted", lambda: "ENC[" in (raw(NS, "config", "secrets/api-token.yaml") or ""))
 alice.snap("secrets")
 
-section(f"alice has the operator, in {NS}'s channel, make the todo app; alone in {NS}, she merges it")
-stack_pr = check("the operator makes the repo from the template and proposes the stack", retry, alice, NS, "operator",
+section(f"alice has the commander make the todo app in {NS}; alone in {NS}, she merges it")
+stack_pr = check("the operator makes the repo from the template and proposes the stack", retry, alice,
                  f"Make the repo {REPO} in {NS} from the template todo, then propose its stack stacks/{STACK}.yaml in {NS}/config "
                  "as its README says, with the environments main and dev. You have everything you need; do not ask back.",
                  f"Please do it now: create_repo {REPO} in {NS} with template todo if it is missing, then propose stacks/{STACK}.yaml in "
@@ -177,14 +172,14 @@ alice.snap("screenshot in Gitea")
 gitea(f"/repos/{NS}/{REPO}/pulls/{shot_pr or 0}", "PATCH", {"state": "closed"})
 
 section(f"bob joins {NS}; main of its app then takes only approved pull requests")
-member_pr = check("the operator proposes bob as a member", retry, alice, NS, "operator",
+member_pr = check("the operator proposes bob as a member", retry, alice,
                   f"Add bob as a member of the unit {NS}; alice stays its admin. Do not ask back.",
                   f"Please propose members.yaml in {NS}/config now: admins [alice], members [bob].",
                   lambda: newest_pr(NS, "config", "alice", file="members.yaml"))
 check("the admin approves it", admin.approve, NS, "config", member_pr or 0)
 check("the approval check passes", until, 60, lambda: approval(NS, member_pr or 0) == "success")
 check("alice merges it", alice.merge, NS, "config", member_pr or 0)
-check(f"bob sees {NS}'s channel now", until, 30, lambda: bob.has_channel(NS))
+check(f"bob may talk to {NS}'s agents now", until, 60, bob.may_talk_in, NS, every=5)
 page_now = (raw(NS, REPO, "page.html") or "")
 BOBS = "<h1>Our todos</h1>"
 time.sleep(25)  # the members sync puts the rule on main
@@ -221,13 +216,12 @@ check("alice merges", alice.merge, NS, "config", routines_pr or 0)
 print(f"info  greeting at {greet_at:%H:%M}, sundays at {ask_at:%H:%M} ({ZONE})", flush=True)
 
 
-check(f"at its time, the greeting is posted in {NS}'s channel", until, 600, channel_has, alice, "Routine greeting, for alice", every=15)
-alice.channel(NS)
-alice.snap("greeting in the channel")
+check(f"at its time, the greeting is posted in {NS}'s feed", until, 600, alice.feed_says, "Routine greeting, for alice", ns=NS, every=15)
+alice.app(f"/?ns={NS}")
+alice.snap("greeting in the feed")
 
 section("the routine asks bob; he answers from his inbox")
-question = check("the other routine asks bob in the channel", until, 600, channel_has, bob, "Should done todos be cleared every Sunday", every=15)
-check("bob signs in to the app", bob.sign_in_home)
+check("the other routine asks bob, in a chat of his own", until, 600, bob.told, "Should done todos be cleared every Sunday", every=15)
 
 
 def waiting_for_bob():
@@ -241,24 +235,29 @@ def waiting_for_bob():
 
 check("it waits for him in his inbox", until, 30, waiting_for_bob)
 bob.snap("waiting for you")
-# The chat is another domain: a click opens its link in a new window. He
-# follows it in this one, which keeps what Person set up on its page.
-bob.page.goto(bob.page.locator("[data-testid=questions] a.answer").first.get_attribute("href") or "")
-check("its link opens the question's thread", lambda: bob.page.wait_for_url(f"{CHAT}/channels/**?thread={question['id'] if question else ''}") or True)
-check("he answers in its thread", bob.reply, question["id"] if question else "", "Yes, clear them on Sundays.")
+bob.page.locator("[data-testid=questions] a.answer").first.click()
+check("its link opens his chat with the operator, at the question", lambda: bob.page.wait_for_url(f"{APP}/u/{NS}/operator?chat=*") or True)
+chat_id = int(bob.page.url.split("chat=")[1].split("&")[0]) if "chat=" in bob.page.url else 0
+
+
+def answer_there():
+    box = bob.page.get_by_test_id("chat-input")
+    box.fill("Yes, clear them on Sundays.")
+    box.press("Enter")
+    return True
+
+
+check("he answers there", answer_there)
 
 
 def went_on():
-    cid = next(c["id"] for c in bob.owui("/api/v1/channels/") if c["name"] == NS)
-    for m in bob.owui(f"/api/v1/channels/{cid}/messages/{question['id']}/thread?limit=50"):
-        c = m.get("content") or ""
-        if c.startswith("**operator**") and "<@U:" not in c and len(c) > 30:
-            return c
-    return None
+    msgs = (bob.api_json(f"/v1/chats/{chat_id}") or {}).get("messages", [])
+    after = [m["text"] for m in msgs[2:] if m["role"] == "agent" and len(m["text"]) > 10]
+    return after[0] if after else None
 
 
-check("the routine goes on with his answer, in the thread", until, 300, went_on, every=5)
-bob.page.goto(f"{CHAT}/channels/{channel_id(bob.page.url)}?thread={question['id'] if question else ''}")
+check("the routine goes on with his answer, in that chat", until, 300, went_on, every=5)
+bob.page.reload()
 bob.snap("the routine went on")
 # The question's link is gone; changes waiting for him may still be listed.
 def question_gone():
@@ -269,10 +268,9 @@ def question_gone():
 
 check("his inbox no longer lists it", until, 30, question_gone)
 
-section(f"the commander, by its name, in {NS}'s channel")
-# The same agent in every channel, @commander; here it works in the unit.
-said = check("bob types @commander, picks it and asks it", bob.ask, NS, "commander",
-             f"Which agent should I ask to change the todo app of {NS}/{REPO}? Only tell me whom; do not do it yourself.")
+section("the commander, beside every page")
+said = check("bob opens it and asks it", bob.commander,
+             f"Which agent should I ask to change the todo app of {NS}/{REPO}? Only tell me whom; do not do it yourself.", True)
 check("it answers, naming the coder or the operator", lambda: any(a in (said or "").lower() for a in ("coder", "operator")))
 bob.snap("asked the commander")
 

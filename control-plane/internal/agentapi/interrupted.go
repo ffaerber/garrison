@@ -78,11 +78,11 @@ func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
 			}
 			s.Events.Record(ctx, ev)
 		}
-		channel, inChannel := strings.CutPrefix(t.Chat, "channel:")
-		if !inChannel || s.Poster == nil || t.Person == "" {
+		// In the app's chat it was asked in, the person reads why it stopped.
+		if !strings.HasPrefix(t.Chat, AppChatPrefix) || s.Poster == nil || t.Person == "" {
 			continue
 		}
-		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: channel, Mention: t.Person,
+		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: t.Chat, Mention: t.Person,
 			Text: fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. Nothing was changed by it. Please ask me again.", task)}); err != nil {
 			log.Printf("interrupted: %s: post: %v", t.Agent, err)
 		}

@@ -1,5 +1,5 @@
-"""Vague requests in todo's channel, and the agents guiding the person to
-what they mean. todo has two apps, todo/app (the todo list) and todo/quotes,
+"""Vague requests to the commander, beside every page of the app, and the
+agents guiding the person to what they mean. todo has two apps, todo/app (the todo list) and todo/quotes,
 so "the background" is ambiguous: the commander asks which, and the change
 goes to the app's code, not its stack. An address for an app is the
 opposite: its stack, in todo/config, not its code. It is asked for quotes,
@@ -15,7 +15,6 @@ from lib import Person, browser, check, done, gitea, newest_pr, pr_files, sectio
 
 NS, REPO, STACK = "todo", "app", "todo"
 HOST = f"{STACK}.{NS}"  # its address below the domain
-COMMANDER = "garrison/commander"
 b = browser()
 bob, carol = Person(b, "bob"), Person(b, "carol")
 
@@ -56,21 +55,19 @@ def bg_of(diff: str) -> list[str]:
 
 
 section("bob asks, vaguely, for a blue background")
-check("bob signs in to Open WebUI", bob.sign_in_chat)
+check("bob signs in to the app", bob.sign_in_home)
 check("carol signs in to Gitea", carol.sign_in_gitea)
 before = last(REPO)
-bob.channel(NS)
-asked = bob.say("commander", "Please make the background blue.")
-first = check("the commander answers", bob.next_answer, asked, COMMANDER, 0) or ""
+# bob is in todo alone: the unit is plain, the app is not.
+first = check("the commander answers", bob.commander, "In todo, please make the background blue.", True) or ""
 print(f"it said: {first[:300]!r}", flush=True)
 check("it asks which app: todo has two", lambda: asks_back(first, "quotes", "which", "todo"))
 check("and changes nothing yet", lambda: newest(REPO, before) is None and newest("quotes") is None)
-bob.reply(asked, "The todo list, its page.", "commander")
-check("told, it goes on", bob.next_answer, asked, COMMANDER, 1)
+check("told, it goes on", bob.commander, "The todo list, its page.")
 pr = check("a pull request on todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
 if not pr:
     print("retry nothing proposed yet; asking plainly", flush=True)
-    bob.reply(asked, "Please propose it now: in todo/app, set the page's background colour (--bg in page.html) to a blue.", "commander")
+    bob.commander("Please propose it now: in todo/app, set the page's background colour (--bg in page.html) to a blue.")
     pr = check("asked plainly, a pull request on todo/app", until, 900, lambda: newest(REPO, before), every=10)
 diff = (gitea(f"/repos/{NS}/{REPO}/pulls/{pr}.diff") if pr else "") or ""
 def sets_blue():
@@ -88,16 +85,13 @@ check("the todo list turns blue, as carol sees it", until, 1200, lambda: blue(ca
 
 section("bob asks for an address of quotes' own")
 before_cfg, before_app = last("config"), last("quotes")
-bob.channel(NS)
 # quotes starts only with QUOTES_FILE, the file it serves (test/e2e/apps/
 # quotes): bob says so, or the operator rightly proposes nothing that would
 # fail at start.
-asked = bob.say("commander", "Can the quotes app run at its own address, sayings.todo.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.")
-answer = check("the commander answers", bob.next_answer, asked, COMMANDER, 0) or ""
+answer = check("the commander answers", bob.commander, "Can the quotes app of todo run at its own address, sayings.todo.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.", True) or ""
 print(f"it said: {answer[:300]!r}", flush=True)
 if not newest("config", before_cfg):
-    bob.reply(asked, "Yes, please propose it.", "commander")
-    check("told, it goes on", bob.next_answer, asked, COMMANDER, 1)
+    check("told, it goes on", bob.commander, "Yes, please propose it.")
 cfg = check("a pull request on todo/config, as bob", until, 900, lambda: newest("config", before_cfg), every=10)
 # A stack's file name is its address: stacks/sayings.yaml answers at sayings.todo.<domain>.
 check("it changes the stacks, in todo/config", lambda: all(f.startswith("stacks/") for f in pr_files(NS, "config", cfg)))

@@ -1,48 +1,45 @@
-"""A thread in a unit's channel, as a person goes on in it with the agents.
-Open WebUI calls an agent only for a message that mentions it, or that is a
-Reply to one of its messages (its Reply button): a plain message in the thread
-goes to no agent. A thread is not one agent's: another agent mentioned
-answers there too. See docs/scenarios.md, "Going on in a thread". Run by
-test/ui/run.sh threads.
+"""Going on in a chat: a person talks to one of a unit's agents on its page
+in the app, and the conversation goes on, the agent knowing what was said
+before; the chat is kept, and a new one starts afresh beside it. See
+docs/scenarios.md, "Going on in a chat". Run by test/ui/run.sh threads.
 """
 
-from lib import Person, browser, check, done, section
+from lib import Person, browser, check, done, section, until
 
 NS = "todo"
-OPERATOR, COMMANDER = "garrison/operator", "garrison/commander"
 b = browser()
 bob = Person(b, "bob")
 
-section("bob asks the operator in todo's channel")
-check("bob signs in to Open WebUI", bob.sign_in_chat)
-bob.channel(NS)
-asked = bob.say("operator", "Which stacks does the unit todo have? Only their names, in one line.")
-check("the operator answers in the thread", bob.next_answer, asked, OPERATOR, 0)
+section("bob asks todo's coder, on its page")
+check("bob signs in to the app", bob.sign_in_home)
+first = check("the coder answers", bob.talk, NS, "coder",
+              "Which files are in the repo todo/app? Only their names, in one line. Change nothing.", True) or ""
+print(f"it said: {first[:200]!r}", flush=True)
+check("naming the app's files", lambda: "page.html" in first or "main.go" in first)
 
-section("a plain message in the thread goes to no agent")
-bob.reply(asked, "And which repos does todo have? Only their names.")
-
-
-def nobody_answered():
-    bob.page.wait_for_timeout(90_000)
-    if len(bob.answers(asked, OPERATOR)) != 1 or bob.answers(asked, COMMANDER):
-        raise AssertionError("an agent answered a message that neither mentions nor replies to it")
-    return True
+section("the conversation goes on, the agent knowing what was said")
+second = check("a follow-up gets another answer", bob.talk, NS, "coder",
+               "Of those, which one is the web page? Only its name.") or ""
+check("from what it said before", lambda: "page.html" in second)
 
 
-check("after a minute and a half, no agent has answered it", nobody_answered)
+def kept():
+    bob.page.reload()
+    bob.page.get_by_test_id("chat").wait_for()
+    return bob.page.get_by_test_id("said").count() == 2 and bob.page.get_by_test_id("answer").count() == 2
 
-section("Reply on the operator's message goes on with it, without @")
-its = bob.answer_ids(asked, OPERATOR)[-1]
-sent = check("bob answers it with its Reply button", bob.reply_to, asked, its,
-             "Which repos does todo have? Only their names, in one line.") or {}
-check("his message is a Reply to the operator's, and mentions nobody",
-      lambda: sent.get("reply_to_id") == its and "<@" not in (sent.get("content") or ""))
-check("the operator answers it", bob.next_answer, asked, OPERATOR, 1)
 
-section("the thread holds several agents: @commander answers there too")
-bob.reply(asked, "Which agent makes screenshots? Only its name.", "commander")
-check("the commander answers in the same thread", bob.next_answer, asked, COMMANDER, 0)
-check("and the operator does not answer that", lambda: len(bob.answers(asked, OPERATOR)) == 2)
+check("opened again, the chat holds both", until, 60, kept)
+
+section("a new chat starts afresh, beside it")
+check("a new chat answers", bob.talk, NS, "coder", "Say hello in one word.", True)
+
+
+def two_chats():
+    bob.page.reload()
+    return bob.page.locator("nav.chats button").count() >= 3  # "+ New chat" and two chats
+
+
+check("the page lists both chats", until, 60, two_chats)
 
 done()

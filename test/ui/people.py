@@ -1,10 +1,9 @@
-"""Joining and leaving a unit, as each person sees it in Open WebUI.
-alice, todo's only person, asks the commander, vaguely, to bring bob and
-carol in; it asks which roles, and she answers. Then bob and carol find
-todo's channel in their sidebar, with its how-to and its history. Later
-alice says, as vaguely, that bob has left: he loses the channel, and its
-messages are refused to him, while alice and carol keep it. See
-docs/scenarios.md, "Joining and leaving". Run by test/ui/run.sh people.
+"""Joining and leaving a unit, as each person sees it in the app. alice,
+todo's only person, asks the commander, vaguely, to bring bob and carol in;
+it asks which roles, and she answers. Then bob and carol may talk to todo's
+agents. Later alice says, as vaguely, that bob has left: he may no longer,
+while alice and carol keep them. See docs/scenarios.md, "Joining and
+leaving". Run by test/ui/run.sh people.
 """
 
 import yaml
@@ -12,7 +11,6 @@ import yaml
 from lib import Person, browser, check, done, gitea, newest_pr, raw, section, until
 
 NS = "todo"
-COMMANDER = "garrison/commander"
 b = browser()
 alice, bob, carol = Person(b, "alice"), Person(b, "bob"), Person(b, "carol")
 
@@ -44,31 +42,24 @@ def team_members(team: str) -> list:
 
 section("before: todo is alice's alone")
 for p in (alice, bob, carol):
-    check(f"{p.name} signs in to Open WebUI", p.sign_in_chat)
-check("alice has todo's channel in her sidebar", alice.sidebar_has, NS)
-cid = check("she opens it", alice.channel, NS)
-check("its how-to is pinned", lambda: any(m.get("is_pinned") and "How to ask the agents" in (m.get("content") or "")
-                                          for m in alice.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50")))
-check("bob does not have it", lambda: not bob.sidebar_has(NS))
-check("nor carol", lambda: not carol.sidebar_has(NS))
-check("Open WebUI refuses bob its messages", lambda: not bob.reads(cid))
+    check(f"{p.name} signs in to the app", p.sign_in_home)
+check("alice may talk to todo's agents", alice.may_talk_in, NS)
+check("bob may not", lambda: not bob.may_talk_in(NS))
+check("nor carol", lambda: not carol.may_talk_in(NS))
 
 section("alice asks the commander, vaguely, to bring them in")
 before = last_pr()
-alice.channel(NS)
-asked = alice.say("commander", "Can bob and carol help out here?")
-first = check("the commander answers", alice.next_answer, asked, COMMANDER, 0) or ""
+first = check("the commander answers", alice.commander, "Can bob and carol help out in todo?", True) or ""
 print(f"it said: {first[:300]!r}", flush=True)
 # Asking back may end on "say the word" rather than a question mark: what
 # counts is that it raises their roles and proposes nothing yet.
 check("it asks back, about their roles", lambda: any(w in first.lower() for w in ("admin", "member", "role")))
 check("and proposes nothing yet", lambda: members_pr(before) is None)
-alice.reply(asked, "bob as a member, carol as an admin.", "commander")
-check("told, it goes on", alice.next_answer, asked, COMMANDER, 1)
+check("told, it goes on", alice.commander, "bob as a member, carol as an admin.")
 pr = check("a pull request on todo/config changes members.yaml, as alice", until, 600, lambda: members_pr(before), every=10)
 if not pr:
     print("retry the agent proposed nothing; asking plainly", flush=True)
-    alice.reply(asked, "Please propose it now: bob under members, carol under admins, alice stays admin.", "commander")
+    alice.commander("Please propose it now: bob under members, carol under admins, alice stays admin.")
     pr = check("asked plainly, it proposes it", until, 600, lambda: members_pr(before), every=10)
 check("bob a member, carol an admin, alice still an admin",
       lambda: roster(pr_head(pr)) == {"admins": ["alice", "carol"], "members": ["bob"]})
@@ -78,37 +69,28 @@ check("as todo's only person, her own change passes the check", until, 120,
 check("alice merges it in Gitea", alice.sign_in_gitea)
 check("with its button", alice.merge, NS, "config", pr)
 
-section("after: bob and carol see todo")
-check("bob finds todo's channel in his sidebar", until, 120, bob.sidebar_has, NS, every=10)
-check("so does carol", until, 120, carol.sidebar_has, NS, every=10)
+section("after: bob and carol are in todo")
+check("bob may talk to todo's agents", until, 120, bob.may_talk_in, NS, every=10)
+check("so may carol", until, 120, carol.may_talk_in, NS, every=10)
 # carol opens Gitea, as a new admin would before approving anything: her
 # account is made then, and the sync puts it in todo's admins, which Gitea
 # needs for her approval to count (an approval given before is not).
 check("carol signs in to Gitea", carol.sign_in_gitea)
 check("and is in todo's admins there", until, 120, lambda: "carol" in team_members("admins"), every=5)
-check("bob opens it", bob.channel, NS)
-check("he reads its history: alice's question", lambda: any("bob and carol help out" in (m.get("content") or "")
-                                                            for m in bob.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50")))
-check("and its pinned how-to", lambda: any(m.get("is_pinned") for m in bob.owui_list(f"/api/v1/channels/{cid}/messages?skip=0&limit=50")))
-answer = check("bob asks the operator there, which works in todo for him", bob.ask, NS, "operator",
-               "Which stacks does this unit have? Use your tools and list their names.") or ""
+answer = check("bob asks the commander about todo, for him", bob.commander,
+               "Which stacks does the unit todo have? Use your tools and list their names.", True) or ""
 check("its answer names todo's stack", lambda: "todo" in answer.lower())
 
 section("alice says, as vaguely, that bob has left")
 before = last_pr()
-alice.channel(NS)
-asked = alice.say("commander", "bob isn't on the project any more.")
-seen = 0
-first = check("the commander answers", alice.next_answer, asked, COMMANDER, 0) or ""
+first = check("the commander answers", alice.commander, "bob isn't on the todo project any more.", True) or ""
 print(f"it said: {first[:300]!r}", flush=True)
-seen = 1
 pr = None
 try:
     pr = until(60, lambda: members_pr(before), every=10)
 except AssertionError:
     # It asked first, as it may: alice confirms.
-    alice.reply(asked, "Yes, remove him from todo.", "commander")
-    check("told, it goes on", alice.next_answer, asked, COMMANDER, seen)
+    check("told, it goes on", alice.commander, "Yes, remove him from todo.")
 pr = pr or check("a pull request removes bob from members.yaml, as alice", until, 600, lambda: members_pr(before), every=10)
 check("bob is out, carol and alice stay admins",
       lambda: roster(pr_head(pr)) == {"admins": ["alice", "carol"], "members": []})
@@ -118,11 +100,9 @@ check("the approval check passes", until, 120,
       lambda: gitea(f"/repos/{NS}/config/commits/{pr_head(pr)}/status").get("state") == "success", every=5)
 check("alice merges it", alice.merge, NS, "config", pr)
 
-section("after: bob no longer sees todo")
-check("todo's channel is gone from bob's sidebar", until, 120, lambda: not bob.sidebar_has(NS), every=10)
-check("Open WebUI refuses him its messages, even by its address", lambda: not bob.reads(cid))
-check("alice still has it", alice.sidebar_has, NS)
-check("so does carol", carol.sidebar_has, NS)
-check("and carol reads its history", lambda: carol.reads(cid))
+section("after: bob is out of todo")
+check("bob may no longer talk to todo's agents", until, 120, lambda: not bob.may_talk_in(NS), every=10)
+check("alice still may", alice.may_talk_in, NS)
+check("so may carol", carol.may_talk_in, NS)
 
 done()

@@ -34,14 +34,20 @@ def soon(found, seconds=60):
 
 
 def retry(person, agent, ask, again, found, seconds=900):
-    """Asks an agent in NS's channel; if found() has nothing within a
-    minute of its answer, asks again more plainly, as a person would."""
-    answer = person.ask(NS, agent, ask, seconds)
-    out = soon(found, 60)
+    """Asks an agent in the app: the operator through the commander, beside
+    every page, which hands it the work; another on NS's page. If found()
+    has nothing within a few minutes of its answer, asks again more
+    plainly, as a person would."""
+    def say(text, new):
+        if agent == "operator":
+            return person.commander(text, new, seconds)
+        return person.talk(NS, agent, text, new, seconds)
+    answer = say(ask, True)
+    out = soon(found, 180)
     if not out:
         print(f"retry {agent} did not do it; it said: {answer[:300]!r}", flush=True)
-        person.ask(NS, agent, again, seconds)
-        out = soon(found, 120)
+        say(again, False)
+        out = soon(found, 180)
     return out
 
 
@@ -116,8 +122,7 @@ def act(person, repo, n, action):
 
 
 section("S9: a new unit builds itself")
-check("alice signs in to Open WebUI", alice.sign_in_chat)
-check("and to the app", alice.sign_in_home)
+check("alice signs in to the app", alice.sign_in_home)
 check("deals' page says the human in the loop is off", until, 60, loop_says, alice, "Off")
 check("alice, its admin, may turn it on", lambda: "Turn on" in switch(alice).inner_text())
 alice.snap("deals: the human in the loop is off")
@@ -129,7 +134,7 @@ def stack_merged():
 
 
 stack = check("alice asks for a page; the operator makes it and merges its stack itself", retry, alice, "operator",
-              "Build me a small page in this unit that lists Frostmore freeze dryer deals. Use the template news; "
+              f"Build me a small page in the unit {NS} that lists Frostmore freeze dryer deals. Use the template news; "
               "name it page. You have everything you need; do not ask back.",
               f"Please do it now: create_repo page in {NS} with template news if it is missing, then propose "
               f"stacks/page.yaml in {NS}/config with propose_change, as the README of {NS}/page says, and merge it "
@@ -160,7 +165,7 @@ def members_pr():
 
 
 mpr = check("alice asks for bob and carol; the operator proposes members.yaml", retry, alice, "operator",
-            "Add bob to this unit as a member, and carol as an admin.",
+            f"Add bob to the unit {NS} as a member, and carol as an admin.",
             f"Please do it now: propose members.yaml in {NS}/config with propose_change, keeping alice as admin, "
             "adding carol as an admin and bob as a member.",
             members_pr)
@@ -195,8 +200,8 @@ check("carol signs in to the app", carol.sign_in_home)
 check("carol, an admin, may turn it off", until, 60, lambda: "Turn off" in switch(carol).inner_text())
 
 section("S4: bob's change waits for an admin, who merges it in the app")
-check("bob signs in to Open WebUI", bob.sign_in_chat)
-check("he sees deals' channel", until, 120, bob.has_channel, NS, every=5)
+check("bob signs in to the app", bob.sign_in_home)
+check("he may talk to deals' agents", until, 120, bob.may_talk_in, NS, every=5)
 
 
 def seo_pr():
