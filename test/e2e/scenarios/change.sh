@@ -2,6 +2,8 @@
 # change: bob changes the app through an agent, the developer with Git, on dev, with previews; an agent installs packages.
 section_change() {
 talk_setup || return 0
+# bob talks to the agents in the app, as people do (ask_app).
+local ASK_VIA=app
 echo "# bob changes the app through the agent; carol merges"
 since=$(last_pr app)
 answer=$(ask_agent todo bob "In the repo app of the unit todo, change the heading of page.html from Todo to Our todos, in both the <title> and the <h1>. Read the file first and propose the whole new file.")
