@@ -33,6 +33,7 @@ check "naming the app's files"             grep -qiE 'main\.go|go\.mod|page\.htm
 roles() { python3 -c 'import json,sys; print(" ".join(m["role"] for m in json.load(open(sys.argv[1]))["messages"]))' "$tmp/api-$1.json"; }
 code=$(api_send bob GET "/v1/chats/${id:-0}")
 check "the chat keeps both messages"       test "$(roles bob)" = "person agent"
+see bob "/u/todo/coder?chat=${id:-0}" "Which files are in the repo todo/app?"
 check "only bob's: alice cannot read it"   test "$(api_send alice GET "/v1/chats/${id:-0}")" = 404
 check "nor talk in it"                     test "$(api_send alice POST "/v1/chats/${id:-0}/messages" '{"text":"hi"}')" = 404
 

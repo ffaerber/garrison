@@ -866,6 +866,22 @@ PY
 
 # ui_run NAME: the browser scenario test/ui/NAME.py, its checks counted with
 # the others.
+# see WHO PAGE TEXT: with UI=1, WHO opens PAGE (a path of the app, e.g.
+# /inbox) in the browser and finds TEXT there: what an API check found, as
+# the app shows it (test/ui/see.py). Without UI, nothing: the API checks
+# stand alone, and a run is quicker.
+see() {
+  [ "${UI:-}" = 1 ] || return 0
+  local out
+  out=$(SEE_WHO=$1 SEE_PAGE=$2 SEE_TEXT=$3 KEEP_OUT=1 test/ui/run.sh see 2>&1)
+  if grep -q '^all checks passed' <<<"$out"; then
+    echo "ok    the app shows it: $1 on $2"
+  else
+    echo "FAIL  the app shows it: $1 on $2: $3"
+    grep -E '^(FAIL|      )' <<<"$out" | head -4
+    failed=$((failed + 1))
+  fi
+}
 ui_run() {
   echo "# the browser scenario $1 (test/ui/$1.py), in Playwright's Chromium"
   test/ui/run.sh "$1" 2>"$tmp/ui.err" | tee "$tmp/ui.out" || true

@@ -13,6 +13,10 @@
 #   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
 #                                  the quick tier and the agents' main ways
 #   test/vm/steps.sh routines media  only these, and the fixtures they start from
+#   test/vm/steps.sh --ui chats    also looks at the app's pages where a
+#                                  scenario says what it should show (see in
+#                                  test/e2e/lib.sh); green steps stay green,
+#                                  so name the ones to look at
 #   test/vm/steps.sh --from login  rerun from `login`: it and all that grows from it
 #   test/vm/steps.sh --list        the tree, and what is green, valid or stale
 #   test/vm/steps.sh --clean       delete the VMs, their snapshots and the green marks
@@ -281,7 +285,7 @@ step_install() {
   put_llm_key
   put_provider_keys
   in_vm sudo garrison/install.sh --answers "garrison/$ANSWERS"
-  in_vm sudo bash -c "cd garrison && SETUP_PROVIDERS='$PROVIDERS' SETUP_DEFAULT='$DEFAULT_MODEL' WAIT_READY=600 test/e2e/smoke.sh setup"
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' SETUP_PROVIDERS='$PROVIDERS' SETUP_DEFAULT='$DEFAULT_MODEL' WAIT_READY=600 test/e2e/smoke.sh setup"
   in_vm sudo bash -c 'cd garrison && test/e2e/add-test-users.sh'
   smoke system
 }
@@ -303,7 +307,7 @@ step_platform() {
 step_models() {
   sync_repo
   put_llm_key
-  in_vm sudo bash -c "cd garrison && AGENT_MODELS='$AGENT_MODELS' WAIT_READY=600 test/e2e/smoke.sh models"
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' AGENT_MODELS='$AGENT_MODELS' WAIT_READY=600 test/e2e/smoke.sh models"
 }
 
 # The unit agents talking to the real LLM, with alice's and bob's rights.
@@ -442,7 +446,7 @@ step_threads() { browser_scenario threads; }
 step_media() {
   sync_repo
   put_llm_key
-  in_vm sudo bash -c "cd garrison && COMFYUI_URL='$COMFYUI_URL' WAIT_READY=600 test/e2e/smoke.sh media"
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' COMFYUI_URL='$COMFYUI_URL' WAIT_READY=600 test/e2e/smoke.sh media"
 }
 
 # animalfacts: a YouTube channel as a unit; @designer sets up its project
@@ -453,7 +457,7 @@ step_animalfacts() {
   sync_repo
   put_llm_key
   local rc=0 out=$ROOT/bin/animalfacts
-  in_vm sudo bash -c "cd garrison && COMFYUI_URL='$COMFYUI_URL' TTS_URL='$TTS_URL' WAIT_READY=600 test/e2e/smoke.sh animalfacts" || rc=$?
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' COMFYUI_URL='$COMFYUI_URL' TTS_URL='$TTS_URL' WAIT_READY=600 test/e2e/smoke.sh animalfacts" || rc=$?
   if in_vm test -s /home/ubuntu/animalfacts.tar; then
     multipass transfer "$VM:animalfacts.tar" "$ROOT/bin/animalfacts.tar" &&
       rm -rf "$out" && mkdir -p "$out" && tar -C "$out" -xf "$ROOT/bin/animalfacts.tar" || true
@@ -496,7 +500,7 @@ put_provider_keys() {
 }
 
 smoke() {
-  in_vm sudo bash -c "cd garrison && WAIT_READY=600 test/e2e/smoke.sh $*"
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' WAIT_READY=600 test/e2e/smoke.sh $*"
 }
 
 # Puts this checkout into the VM at ~/garrison: tracked and new files, never
@@ -1055,6 +1059,7 @@ while [ $# -gt 0 ]; do
     --full)   full=1; shift ;;
     --dev)    full=dev; shift ;;
     --quick)  full=; shift ;;
+    --ui)     UI=1; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
     *)        targets+=("$1"); shift ;;
   esac

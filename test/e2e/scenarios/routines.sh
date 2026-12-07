@@ -76,6 +76,7 @@ import json,sys
 sys.exit(0 if any(q.get("agent") == "todo/asker" for q in json.load(sys.stdin)["questions"]) else 1)'
 }
 check "bob's inbox lists it as waiting for him" until_true 60 asked_in_inbox bob
+see bob /inbox "todo/asker asks bob"
 check "the feed has it, waiting"           in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['actor'] == 'bob' and e['status'] == 'waiting'"
 check "bob answers there"                  grep -q "goes on with your answer" <<<"$(chat_say bob "${qid:-0}" "Green, please.")"
 # asker_reply: what the asker said in that chat after bob's answer.

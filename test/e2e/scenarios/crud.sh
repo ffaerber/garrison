@@ -92,6 +92,7 @@ check "but bob, not in it, may not"        not talks_in bob $ns
 check "and garrison's operator, which bob may use too" has_agent garrison/operator bob
 check "alice opens her dashboard"          until_true 60 home_login alice
 check "whose feed says crud is set up"     in_feed_soon alice ns=$ns 20 "e['kind'] == 'unit' and e['actor'] == 'alice'"
+see alice "/?ns=$ns" "The unit $ns is set up"
 check "bob sees the unit"             grep -q '"username":"crud"' <<<"$(gitea_api bob "$api/orgs?limit=50")"
 check "and reads its config"               test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$api/repos/$ns/config/raw/members.yaml")" = 200
 check "alice changes its description"      test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"description":"Changed by the crud test"}' "$o")" = 200
