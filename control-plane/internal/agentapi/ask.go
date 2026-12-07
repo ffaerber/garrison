@@ -80,14 +80,13 @@ func retryHint(target string, o Outcome, n int) string {
 	return fmt.Sprintf("\n\n%s did not finish (%s). If its answer is not enough, ask it once more with a sharper task: say what this answer lacked, and change what blocked it (other sources or ways, a narrower scope, a clearer format in done_when). Do not repeat the same task. You may ask it %d more time(s) this turn; otherwise answer with what you have and say what is missing.", target, o.Status, left)
 }
 
-// Poster posts an answer no message waits for into a channel, and tells
-// what a channel is.
+// Poster says what no message waits for: into a person's chat, or a unit's
+// feed (AppPoster).
 type Poster interface {
 	Post(ctx context.Context, p gateway.Post) (gateway.Posted, error)
-	Channel(ctx context.Context, id string) (gateway.ChannelInfo, error)
-	// Thread is the thread under a message, oldest first.
+	// Thread is a chat after a message, oldest first.
 	Thread(ctx context.Context, channel, message string) ([]gateway.ThreadMessage, error)
-	// UnitChannel is the address of a unit's channel, "" while it has none.
+	// UnitChannel is the address of a unit's page in the app.
 	UnitChannel(ctx context.Context, unit string) (string, error)
 }
 
@@ -167,7 +166,7 @@ func askSpec(a agents.Agent) toolSpec {
 	}
 	return toolSpec{
 		Name:        "ask_agent",
-		Description: fmt.Sprintf("Hands work to another agent and returns its answer, which ends with its status: done, partial or stuck, and why. It works for the same person, with its own tools and rights, in a workspace of its own. If it is partial or stuck, you may ask it again with a sharper task, up to %d times in all per turn. mode says how: answer, you wait for its answer in this turn (a question, a quick task); hand_over, it works on after this turn and posts its answer in the channel instead: in this one, or, from a private chat, in its unit's channel, mentioning the person, who goes on with it there (work with back and forth).", MaxAsks),
+		Description: fmt.Sprintf("Hands work to another agent and returns its answer, which ends with its status: done, partial or stuck, and why. It works for the same person, with its own tools and rights, in a workspace of its own. If it is partial or stuck, you may ask it again with a sharper task, up to %d times in all per turn. mode says how: answer, you wait for its answer in this turn (a question, a quick task); hand_over, it works on after this turn: from a person's chat in the app, it starts their own chat with that agent, where they go on with it (work with back and forth); from a routine, its answer goes into the unit's feed.", MaxAsks),
 		InputSchema: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -175,7 +174,7 @@ func askSpec(a agents.Agent) toolSpec {
 				"task":      map[string]any{"type": "string", "description": "what it should do, with what it needs to know, e.g. the repo and branch"},
 				"limits":    map[string]any{"type": "string", "description": "what bounds it: what not to do, how far to go"},
 				"done_when": map[string]any{"type": "string", "description": "what a good answer looks like"},
-				"mode":      map[string]any{"type": "string", "enum": []string{"answer", "hand_over"}, "description": "answer: wait for its answer now; hand_over: it goes on after this turn and posts in the channel (from a private chat: in its unit's channel, mentioning the person, who goes on there)"},
+				"mode":      map[string]any{"type": "string", "enum": []string{"answer", "hand_over"}, "description": "answer: wait for its answer now; hand_over: it goes on after this turn, in the person's own chat with it in the app (from a routine: its answer goes into the unit's feed)"},
 			},
 			"required":             []string{"agent", "task", "done_when", "mode"},
 			"additionalProperties": false,
@@ -199,13 +198,13 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	}
 	// A choice the model must make: a flag it could leave out was left out
 	// even when the person asked for a hand-over, and the agent answered
-	// into the private chat instead of starting in its unit's channel.
+	// into the same chat instead of starting the person's own with it.
 	switch {
 	case in.Mode == "hand_over":
 		in.Background = true
 	case in.Mode == "answer", in.Mode == "" && in.Background:
 	case in.Mode == "":
-		return "error: ask_agent needs mode: answer (wait for its answer now) or hand_over (it goes on with the person in the channel); call it again with one", true
+		return "error: ask_agent needs mode: answer (wait for its answer now) or hand_over (it goes on with the person in their own chat with it); call it again with one", true
 	default:
 		return fmt.Sprintf("error: mode %q: answer or hand_over", in.Mode), true
 	}
@@ -338,28 +337,11 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		return fmt.Sprintf("%s is working on it in %s's own chat with it in the app: %s. Tell the person to open that link: the work goes on there, with them. Do not wait for it.", target.ID(), who, link), false
 	}
 	if in.Background {
-		channel, inChannel := strings.CutPrefix(c.Chat, "channel:")
-		// From a private chat, the asked agent starts the conversation in
-		// its unit's channel, naming the person, who goes on there.
-		handOver := !inChannel && !c.Run.Unattended
-		if !inChannel {
-			channel = "" // the asked agent's unit's
-		}
+		// Nobody waits for it here (a routine): its answer goes into the
+		// unit's feed when it is done.
 		if s.Poster == nil {
-			return "error: background needs the chat's channels; ask without it", true
+			return "error: hand_over needs somewhere to post; ask with mode answer", true
 		}
-		if handOver {
-			if why, err := s.mayHandOver(ctx, who, target.Unit); err != nil {
-				return "error: " + err.Error(), true
-			} else if why != "" {
-				return "not allowed: " + why + "; ask without background, or tell the person whom to talk to there", true
-			}
-		}
-		mention := ""
-		if handOver {
-			mention = who
-		}
-		task := strings.TrimSpace(in.Task)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), s.turnTimeout(target))
 			defer cancel()
@@ -375,27 +357,11 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 				answer = strings.TrimSpace(answer + "\n\nIt stopped: " + err.Error())
 			}
 			text := fmt.Sprintf("For %s, asked by %s:\n\n%s", who, c.Agent, answer)
-			if handOver {
-				// The task goes with it: the thread is all the agent
-				// knows when the person goes on there.
-				text = fmt.Sprintf("For %s, handed over by %s from a private chat. The task: %s\n\n%s\n\n_Reply to this message to go on with %s._", who, c.Agent, task, answer, target.Name)
-			}
-			if _, err := s.Poster.Post(pctx, gateway.Post{Agent: target.ID(), Channel: channel, Mention: mention, Text: text}); err != nil {
+			if _, err := s.Poster.Post(pctx, gateway.Post{Agent: target.ID(), Text: text}); err != nil {
 				log.Printf("agents: %s: %s's answer for %s: %v", who, target.ID(), c.Agent, err)
 			}
 		}()
-		if handOver {
-			where := "the channel of " + target.Unit
-			if url, err := s.Poster.UnitChannel(ctx, target.Unit); err == nil && url != "" {
-				where += " (" + url + ")"
-			}
-			return fmt.Sprintf("%s is working on it and will start the conversation in %s, mentioning %s. Tell the person to go there, with the link, and to answer its message with Reply: the work goes on there, with them. Do not wait for it.", target.ID(), where, who), false
-		}
-		where := "this channel"
-		if !inChannel {
-			where = "the channel of " + target.Unit
-		}
-		return fmt.Sprintf("%s is working on it and will post its answer in %s. Tell the person so; do not wait for it.", target.ID(), where), false
+		return fmt.Sprintf("%s is working on it and will post its answer in the feed of %s. Do not wait for it.", target.ID(), target.Unit), false
 	}
 
 	out := &collect{show: c.Run.Show, prefix: "[" + target.ID() + "] "}
@@ -433,23 +399,6 @@ func lesson(ask events.Event, asker, target string, before sandbox.Miss, task st
 	return l
 }
 
-// mayHandOver says why the person may not be handed over to the channel of
-// unit: one they do not read. garrison's everyone reads; the others its
-// people, and root admins, whom Open WebUI shows every channel. "" if they
-// may.
-func (s *Server) mayHandOver(ctx context.Context, person, unit string) (string, error) {
-	if s.Gitea == nil || unit == agents.PlatformUnit {
-		return "", nil
-	}
-	if admin, err := s.Gitea.IsAdmin(ctx, person); err != nil || admin {
-		return "", err
-	}
-	if role, err := s.Gitea.Role(ctx, unit, person); err != nil || role != "" {
-		return "", err
-	}
-	return fmt.Sprintf("%s is not one of the people of %s, so does not read its channel", person, unit), nil
-}
-
 // instance is the agent asked for as it works: in the unit named, as
 // <unit>/<agent>, or else, by its name (or garrison/<name>), in ns.
 func instance(id, ns string) string {
@@ -459,8 +408,8 @@ func instance(id, ns string) string {
 	return ns + "/" + agents.NameOf(id)
 }
 
-// mayAnswer says why target may not work for the caller's person here: one
-// they may not use, or a private agent where outsiders read. "" if it may.
+// mayAnswer says why target may not work for the caller's person: one they
+// may not use. "" if it may.
 func (s *Server) mayAnswer(ctx context.Context, c sandbox.Caller, target agents.Agent) (string, error) {
 	if s.Gitea != nil {
 		person := gateway.Person{Name: c.Person, Admin: c.Run.Admin, Unattended: c.Run.Unattended, Owner: c.Run.Owner}
@@ -474,30 +423,5 @@ func (s *Server) mayAnswer(ctx context.Context, c sandbox.Caller, target agents.
 			return fmt.Sprintf("%s is for the people of %s, and %s is not one of them", target.ID(), target.Unit, person.Name), nil
 		}
 	}
-	return s.privateHere(ctx, target, c.Chat)
-}
-
-// privateHere says why a private agent may not answer in chat, where people
-// outside its unit would read it: a channel other than its unit's,
-// which only its people read. "" if it may: a public agent, a private chat,
-// a routine.
-func (s *Server) privateHere(ctx context.Context, a agents.Agent, chat string) (string, error) {
-	id, inChannel := strings.CutPrefix(chat, "channel:")
-	if !inChannel || s.Gitea == nil {
-		return "", nil
-	}
-	private, err := s.Gitea.AgentPrivate(ctx, &a)
-	if err != nil || !private {
-		return "", err
-	}
-	if s.Poster != nil {
-		info, err := s.Poster.Channel(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		if info.Members && info.Unit == a.Unit {
-			return "", nil
-		}
-	}
-	return fmt.Sprintf("%s works on private repos of %s, so it answers only where only %s's people read: ask it in the channel %s or in a private chat", a.ID(), a.Unit, a.Unit, a.Unit), nil
+	return "", nil
 }

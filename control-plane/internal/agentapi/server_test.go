@@ -326,20 +326,17 @@ func TestATurnEnds(t *testing.T) {
 	}
 }
 
-// A model is garrison's agent; in a unit's channel, it works there.
-func TestAChatRunsTheAgentWhereItsChannelIs(t *testing.T) {
-	s := &Server{Poster: &fakePoster{channels: map[string]gateway.ChannelInfo{
-		"c-lab": {Unit: "lab", Members: true}, "c-garrison": {Unit: "garrison"},
-	}}}
-	for _, c := range []struct{ model, chat, want string }{
-		{"garrison/operator", "channel:c-lab", "lab/operator"},
-		{"operator", "channel:c-lab", "lab/operator"},
-		{"garrison/operator", "channel:c-garrison", "garrison/operator"},
-		{"garrison/operator", "chat-1", "garrison/operator"}, // a private chat: in no unit
-		{"todo/operator", "channel:c-lab", "todo/operator"},  // an instance named as it is
+// A model is an agent as it works: garrison's by its name, an instance as
+// it is named.
+func TestAChatRunsTheAgentItNames(t *testing.T) {
+	s := &Server{}
+	for _, c := range []struct{ model, want string }{
+		{"garrison/operator", "garrison/operator"},
+		{"operator", "garrison/operator"},
+		{"todo/operator", "todo/operator"},
 	} {
-		if got, err := s.placed(context.Background(), c.model, c.chat); err != nil || got != c.want {
-			t.Errorf("%s in %s: %q %v, want %q", c.model, c.chat, got, err, c.want)
+		if got, err := s.placed(context.Background(), c.model, "chat-1"); err != nil || got != c.want {
+			t.Errorf("%s: %q %v, want %q", c.model, got, err, c.want)
 		}
 	}
 }

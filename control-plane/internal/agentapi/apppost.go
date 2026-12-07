@@ -2,7 +2,6 @@ package agentapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -102,11 +101,6 @@ func (a *AppPoster) Thread(ctx context.Context, channel, message string) ([]gate
 		out = append(out, t)
 	}
 	return out, nil
-}
-
-// Channel: the app has no channels of units.
-func (a *AppPoster) Channel(ctx context.Context, id string) (gateway.ChannelInfo, error) {
-	return gateway.ChannelInfo{}, errors.New("the app has no channels")
 }
 
 // UnitChannel is the unit's page in the app, where its people talk to its

@@ -59,7 +59,9 @@ func (s *Server) unitContext(ctx context.Context, chat string, a agents.Agent, p
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	private := a.Unit == agents.PlatformUnit && !strings.HasPrefix(chat, "channel:")
+	// garrison's agents (the commander, the operator) work for all of
+	// Garrison: the person's units, not one.
+	private := a.Unit == agents.PlatformUnit
 	var md, what string
 	var err error
 	if private {

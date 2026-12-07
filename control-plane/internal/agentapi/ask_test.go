@@ -21,18 +21,13 @@ import (
 )
 
 type fakePoster struct {
-	mu       sync.Mutex
-	posts    []gateway.Post
-	channels map[string]gateway.ChannelInfo
-	threads  map[string][]gateway.ThreadMessage // channel/message
-}
-
-func (f *fakePoster) Channel(_ context.Context, id string) (gateway.ChannelInfo, error) {
-	return f.channels[id], nil
+	mu      sync.Mutex
+	posts   []gateway.Post
+	threads map[string][]gateway.ThreadMessage // channel/message
 }
 
 func (f *fakePoster) UnitChannel(_ context.Context, unit string) (string, error) {
-	return "https://chat.home.test/channels/ch-" + unit, nil
+	return "https://app.home.test/u/" + unit, nil
 }
 
 // Post keeps p; its message is m<n>, in the channel named or ch-<unit>,
@@ -147,12 +142,12 @@ func TestTheCommanderFindsAndHandsOver(t *testing.T) {
 	if strings.Contains(got, "- commander") || strings.Contains(got, "name it as") {
 		t.Errorf("the commander lists itself, or another unit:\n%s", got)
 	}
-	if strings.Contains(got, "/channels/") {
-		t.Errorf("a channel link without in_unit:\n%s", got)
+	if strings.Contains(got, "/u/") {
+		t.Errorf("a unit's page without in_unit:\n%s", got)
 	}
 	s.Poster = &fakePoster{}
 	if got := find(c, `{"in_unit":"todo"}`); strings.Contains(got, "homepage/site") || !strings.Contains(got, "- designer") || !strings.Contains(got, "name it as todo/<agent>") ||
-		!strings.Contains(got, "The channel of todo, where people talk to its agents: https://chat.home.test/channels/ch-todo") {
+		!strings.Contains(got, "The page of todo in the app, where its people talk to its agents: https://app.home.test/u/todo") {
 		t.Errorf("by unit:\n%s", got)
 	}
 	if got := find(c, `{"in_unit":"nope"}`); !strings.Contains(got, "no agent you may ask") {
@@ -211,8 +206,8 @@ func TestAskingHasLimits(t *testing.T) {
 		t.Errorf("too deep: %q", got)
 	}
 	c = sandbox.Caller{Agent: "homepage/lead", Chat: "chat-1", Person: "alice", Run: sandbox.Run{Chain: []string{"homepage/lead"}}}
-	if got := ask(c, `{"agent":"homepage/tester","task":"x","done_when":"y","background":true}`); !strings.Contains(got, "background needs the chat's channels") {
-		t.Errorf("background without channels: %q", got)
+	if got := ask(c, `{"agent":"homepage/tester","task":"x","done_when":"y","background":true}`); !strings.Contains(got, "hand_over needs somewhere to post") {
+		t.Errorf("hand_over with nowhere to post: %q", got)
 	}
 }
 
@@ -222,8 +217,8 @@ func TestBackgroundAnswersArePosted(t *testing.T) {
 	withSandboxes(t, s)
 	poster := &fakePoster{}
 	s.Poster = poster
-	_, content := chatIn(t, s, "channel:c1", "homepage/lead", Message{Role: "user", Content: `call ask_agent {"agent":"homepage/tester","task":"Check it.","done_when":"y","background":true}`})
-	if !strings.Contains(content, "will post its answer in this channel") {
+	_, content := chatIn(t, s, "chat-1", "homepage/lead", Message{Role: "user", Content: `call ask_agent {"agent":"homepage/tester","task":"Check it.","done_when":"y","background":true}`})
+	if !strings.Contains(content, "will post its answer in the feed of homepage") {
 		t.Fatalf("content %q", content)
 	}
 	deadline := time.Now().Add(5 * time.Second)
@@ -231,62 +226,8 @@ func TestBackgroundAnswersArePosted(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	posts := poster.all()
-	if len(posts) != 1 || posts[0].Agent != "homepage/tester" || posts[0].Channel != "c1" || !strings.Contains(posts[0].Text, "For alice, asked by homepage/lead:") {
+	if len(posts) != 1 || posts[0].Agent != "homepage/tester" || posts[0].Channel != "" || posts[0].Mention != "" || !strings.Contains(posts[0].Text, "For alice, asked by homepage/lead:") {
 		t.Errorf("posts: %+v", posts)
-	}
-}
-
-// From a private chat, a background ask hands the person over: the asked
-// agent starts the conversation in its unit's channel, mentioning them,
-// with the task, and the asker gets the channel's link.
-func TestHandingOverFromAPrivateChat(t *testing.T) {
-	s, _, _ := setup(t)
-	withTeam(s)
-	withSandboxes(t, s)
-	poster := &fakePoster{}
-	s.Poster = poster
-	_, content := chatIn(t, s, "chat-9", "homepage/lead", Message{Role: "user", Content: `call ask_agent {"agent":"homepage/tester","task":"A website for our candy.","done_when":"y","background":true}`})
-	if !strings.Contains(content, "will start the conversation in the channel of homepage (https://chat.home.test/channels/ch-homepage), mentioning alice") ||
-		!strings.Contains(content, "answer its message with Reply") {
-		t.Fatalf("content %q", content)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for len(poster.all()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-	}
-	posts := poster.all()
-	if len(posts) != 1 || posts[0].Agent != "homepage/tester" || posts[0].Channel != "" || posts[0].Mention != "alice" ||
-		!strings.Contains(posts[0].Text, "For alice, handed over by homepage/lead from a private chat. The task: A website for our candy.") ||
-		!strings.Contains(posts[0].Text, "Reply to this message to go on with tester") {
-		t.Errorf("posts: %+v", posts)
-	}
-}
-
-// Only into a channel the person reads: their unit's, garrison's, or any
-// for a root admin.
-func TestHandOverOnlyWhereThePersonReads(t *testing.T) {
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/users/root":
-			io.WriteString(w, `{"is_admin":true}`)
-		case "/api/v1/users/alice", "/api/v1/users/mallory":
-			io.WriteString(w, `{"is_admin":false}`)
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	s := &Server{Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}}
-	for _, c := range []struct {
-		person, unit string
-		ok           bool
-	}{{"alice", "homepage", true}, {"root", "homepage", true}, {"mallory", "garrison", true}, {"mallory", "homepage", false}} {
-		why, err := s.mayHandOver(context.Background(), c.person, c.unit)
-		if err != nil || (why == "") != c.ok {
-			t.Errorf("%s into %s: %q %v", c.person, c.unit, why, err)
-		}
 	}
 }
 
@@ -445,50 +386,6 @@ func TestOnPushWithPaths(t *testing.T) {
 	posts := poster.all()
 	if len(posts) != 1 || !strings.Contains(posts[0].Text, "main of homepage/site moved to c3, changing topics.md") {
 		t.Fatalf("a change of topics.md: %+v", posts)
-	}
-}
-
-func TestPrivateAgentsAnswerOnlyAmongTheirPeople(t *testing.T) {
-	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\n")
-		case "/api/v1/repos/homepage/secret":
-			io.WriteString(w, `{"private":true}`)
-		case "/api/v1/repos/homepage/site":
-			io.WriteString(w, `{"private":false}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	s.Gitea = &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
-	s.Poster = &fakePoster{channels: map[string]gateway.ChannelInfo{
-		"homepage": {Unit: "homepage", Members: true}, "garrison": {Unit: "garrison"}, "shop": {Unit: "shop", Members: true},
-	}}
-	s.Agents = fakeAgents{
-		{Unit: "homepage", Name: "keeper", Prompt: "Keep.", Grants: []agents.Grant{{Repo: "secret", Level: agents.LevelPropose}}},
-		{Unit: "homepage", Name: "desk", Prompt: "Desk.", Grants: []agents.Grant{{Repo: "site", Level: agents.LevelPropose}}},
-	}
-	withSandboxes(t, s)
-	for _, c := range []struct {
-		agent, chat string
-		code        int
-	}{
-		{"homepage/keeper", "channel:garrison", http.StatusForbidden}, // everyone reads it
-		{"homepage/keeper", "channel:shop", http.StatusForbidden},     // shop's people do
-		{"homepage/keeper", "channel:homepage", http.StatusOK},
-		{"homepage/keeper", "chat-1", http.StatusOK},
-		{"homepage/desk", "channel:garrison", http.StatusOK},
-	} {
-		w := post(t, s, "tok-alice", map[string]string{ChatHeader: c.chat}, map[string]any{"model": c.agent, "stream": true, "messages": []Message{{Role: "user", Content: "hi"}}})
-		if w.Code != c.code {
-			t.Errorf("%s in %s: %d, want %d: %s", c.agent, c.chat, w.Code, c.code, w.Body)
-		}
-		if c.code == http.StatusForbidden && !strings.Contains(w.Body.String(), "ask it in the channel homepage or in a private chat") {
-			t.Errorf("the refusal does not say where: %s", w.Body)
-		}
 	}
 }
 
@@ -781,9 +678,9 @@ func TestABackgroundAnswerIsPostedWhenTheTurnTimesOut(t *testing.T) {
 	s.TurnTimeout = 200 * time.Millisecond
 	poster := &ctxPoster{}
 	s.Poster = poster
-	c := sandbox.Caller{Agent: "homepage/lead", Chat: "channel:c1", Person: "alice", Run: sandbox.Run{Chain: []string{"homepage/lead"}}}
+	c := sandbox.Caller{Agent: "homepage/lead", Chat: "chat-1", Person: "alice", Run: sandbox.Run{Chain: []string{"homepage/lead"}}}
 	text, isErr := s.askAgent(context.Background(), c, json.RawMessage(`{"agent":"homepage/tester","task":"call list_repos {}","done_when":"y","background":true}`))
-	if isErr || !strings.Contains(text, "will post its answer in this channel") {
+	if isErr || !strings.Contains(text, "will post its answer in the feed of homepage") {
 		t.Fatalf("asked: %q", text)
 	}
 	deadline := time.Now().Add(5 * time.Second)

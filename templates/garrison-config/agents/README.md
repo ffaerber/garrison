@@ -1,6 +1,6 @@
 # Agents
 
-Garrison's agents, one folder per agent. Every agent works in every unit: people mention it by its folder's name, as `@<folder>`, in a unit's channel, and there it works in that unit, with the rights of the person asking. Only root admins change this repo, so only they add or change agents.
+Garrison's agents, one folder per agent. Every agent works in every unit: people talk to a unit's agents on its page in the app, where each works in that unit, with the rights of the person asking; the commander and the operator (`wide: true`) are for all of Garrison, beside every page. Only root admins change this repo, so only they add or change agents.
 
 An installation starts with these, each with only the tools its role needs:
 

@@ -21,7 +21,7 @@ var findSpec = toolSpec{
 		"properties": map[string]any{
 			// Not "unit": agents are told to pass their own to every
 			// tool that takes one.
-			"in_unit": map[string]any{"type": "string", "description": "the agents as they work in another unit, with its rights there, and the link to its channel; leave it out for the one you work in, which is what you usually want"},
+			"in_unit": map[string]any{"type": "string", "description": "the unit the request is about: its agents as they work there, with its rights, its repos, and the link to its page in the app; leave it out for the one you work in"},
 		},
 		"additionalProperties": false,
 	},
@@ -47,12 +47,11 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 		return "error: " + err.Error(), true
 	}
 	var b strings.Builder
-	if channel, ok := strings.CutPrefix(c.Chat, "channel:"); ok && s.Poster != nil {
-		if info, err := s.Poster.Channel(ctx, channel); err == nil && info.Unit != "" {
-			fmt.Fprintf(&b, "This channel belongs to the unit %s.\n", info.Unit)
-			s.writeRepos(ctx, &b, c.Person, info.Unit)
-			b.WriteString("\n")
-		}
+	// The unit's repos: whether "the app" could mean several.
+	if in.Unit != "" {
+		fmt.Fprintf(&b, "The unit %s.\n", in.Unit)
+		s.writeRepos(ctx, &b, c.Person, in.Unit)
+		b.WriteString("\n")
 	}
 	ns := asker.Unit
 	if in.Unit != "" {
@@ -82,7 +81,7 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 	// Where to send the person to talk to them.
 	if in.Unit != "" && s.Poster != nil {
 		if url, err := s.Poster.UnitChannel(ctx, ns); err == nil && url != "" {
-			fmt.Fprintf(&b, "\nThe channel of %s, where people talk to its agents: %s", ns, url)
+			fmt.Fprintf(&b, "\nThe page of %s in the app, where its people talk to its agents: %s", ns, url)
 		}
 	}
 	return strings.TrimSpace(b.String()), false

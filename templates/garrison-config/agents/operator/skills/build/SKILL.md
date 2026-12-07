@@ -26,7 +26,7 @@ Agents are garrison's only: a unit never gets an `agents/` folder. A grant or ro
 
 Ask in one message for what you would otherwise guess, and only that:
 
-- the unit, unless the channel says it;
+- the unit, unless the request says it;
 - names: of the unit, the repo, the app;
 - for a routine: when (a time, a weekday), and what the agent should do each time, if the wish leaves it open.
 
@@ -51,7 +51,7 @@ add_routine also takes on_push (a repo, a branch, and paths: the files whose cha
 - Always put the task in double quotes: a task with a colon in it (a time, a URL, "Note: ...") is not valid YAML otherwise. Inside it, write ' instead of ".
 
 - One of `schedule` (cron, or `@daily`, `@hourly`, ...), `every` (`10m` to `168h`), `on_push: {repo: todo, branch: main}` or `on_alert: {alertname: ServiceFailing}`. Not more often than every 10 minutes.
-- Its answer is posted in the unit's channel.
+- Its answer is posted in the unit's feed; a question it asks (ask_person) goes to its owner, in a chat of theirs with the agent.
 - It runs with nobody watching, with the agent's own account: it may change a repo only through a grant with `unattended: true` and the owner in its `for`, with propose_patch or screenshot (and merge_change where the grant's level allows). Propose that grant in the same pull request when the task changes something.
 - Its browser signs in as the agent's own account, so screenshot and browse work, also on private environments. propose_change, create_unit and create_repo need a person and are refused.
 - The agent must have the tools the task needs, and no more: pick the one whose role fits: the sentry reads logs and metrics, tries apps in the browser and takes screenshots (good for checks and `on_alert`), the coder proposes code with propose_patch. find_agents shows each agent's tools.

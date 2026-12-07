@@ -35,10 +35,3 @@ type ThreadMessage struct {
 	Content string `json:"content"`
 	At      int64  `json:"at"` // nanoseconds since 1970
 }
-
-// ChannelInfo is what a chat is to the platform: whose unit's.
-type ChannelInfo struct {
-	Unit string `json:"unit"` // empty: not a unit's
-	// Members: only the unit's people read it.
-	Members bool `json:"members"`
-}

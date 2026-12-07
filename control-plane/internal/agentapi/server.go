@@ -221,14 +221,6 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if why, err := s.privateHere(r.Context(), agent, chat); err != nil {
-		apiError(w, http.StatusBadGateway, err.Error())
-		return
-	} else if why != "" {
-		log.Printf("agents: %s: %s: refused in %s: private", person.Name, agent.ID(), chat)
-		apiError(w, http.StatusForbidden, why)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), s.turnTimeout(agent))
 	defer cancel()
 
@@ -252,10 +244,8 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	out.finish()
 }
 
-// placed is the agent a chat asks for (model: garrison's agent, as Open
-// WebUI lists them) as it works there: its instance in the unit of the
-// chat's channel, and garrison's in a private chat. A model naming an
-// instance in another unit is taken as it is.
+// placed is the agent a chat asks for (model: <unit>/<agent>, or an agent's
+// name, garrison's) as it works there.
 func (s *Server) placed(ctx context.Context, model, chat string) (string, error) {
 	ns, name, ok := strings.Cut(model, "/")
 	if !ok {
@@ -263,15 +253,6 @@ func (s *Server) placed(ctx context.Context, model, chat string) (string, error)
 	}
 	if ns != agents.PlatformUnit {
 		return model, nil
-	}
-	if id, inChannel := strings.CutPrefix(chat, "channel:"); inChannel && s.Poster != nil {
-		info, err := s.Poster.Channel(ctx, id)
-		if err != nil {
-			return "", err
-		}
-		if info.Unit != "" {
-			ns = info.Unit
-		}
 	}
 	return ns + "/" + name, nil
 }
