@@ -35,45 +35,23 @@ check "someone not signed in cannot browse it either" bash -c "[ \"\$(curl -s -o
 check "bob cannot make himself admin"      test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"login_name":"bob","source_id":0,"admin":true}' "https://git.$DOMAIN/api/v1/admin/users/bob")" = 403
 check "bob is still not a Gitea admin"     grep -q '"is_admin":false' <<<"$(gitea_api "" "https://git.$DOMAIN/api/v1/users/bob")"
 
-echo "# Open WebUI"
-check "Open WebUI is healthy over valid TLS" status_is 200 chat /health 300
-check "it sends visitors to the Keycloak login" \
-  grep -q "^https://keycloak.$DOMAIN/realms/garrison/protocol/openid-connect/auth" <<<"$(web -o /dev/null -w '%{redirect_url}' "$chat/oauth/oidc/login")"
-check "it shows nothing without signing in" test "$(web -o /dev/null -w '%{http_code}' "$chat/api/models")" = 401
+echo "# the agents, in the app"
 for u in alice bob; do
-  chat_login $u
-  check "$u signs in to Open WebUI through Keycloak" grep -q "\"name\":\"$u\"\|\"email\":\"$u@" <<<"$(chat_api $u "$chat/api/v1/auths/")"
+  check "$u signs in to the app through Keycloak" until_true 120 home_login $u
 done
-check "alice is shown as alice"            grep -q '"name":"alice"' <<<"$(chat_api alice "$chat/api/v1/auths/")"
-check "alice is an Open WebUI admin"       grep -q '"role":"admin"' <<<"$(chat_api alice "$chat/api/v1/auths/")"
-check "bob is a user"                      grep -q '"role":"user"'  <<<"$(chat_api bob "$chat/api/v1/auths/")"
-has_agent() { chat_api bob "$chat/api/models" | grep -q "\"id\":\"$1\""; }
-check "bob has the operator agent of the unit garrison" until_true 180 has_agent garrison/operator
-check "and the commander, which finds the agent for a task" has_agent garrison/commander
-check "the agents come from the agent service" grep -q '"owned_by":"garrison"' <<<"$(chat_api bob "$chat/api/models")"
-check "Open WebUI has no LLM key" \
-  test -z "$(kubectl --namespace garrison exec -i deployment/openwebui -- printenv OPENAI_API_KEY)"
+check "bob may talk to the operator, for all of Garrison" until_true 180 has_agent garrison/operator bob
+check "and to the commander, which finds the agent for a task" has_agent garrison/commander bob
 check "the agent service wants a token" \
-  test "$(agents_api -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"model":"garrison/operator","messages":[]}' /v1/chat/completions)" = 401
+  test "$(agents_api -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"text":"hi"}' /app/chats/1/messages)" = 401
 check "it refuses a made-up token" \
-  test "$(agents_api -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' -d '{"model":"garrison/operator","messages":[]}' /v1/chat/completions)" = 401
+  test "$(agents_api -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' -d '{"text":"hi"}' /app/chats/1/messages)" = 401
 check "the agent service is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' "https://agents.$DOMAIN/v1/models")" = 404
 check "garrison has its config repo with the operator" \
   test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/config/raw/agents/operator/agent.yaml")" = 200
-check "bob sees the channel of the unit garrison" until_true 120 system_channel
-cid=$(system_channel)
-check "bob cannot rename it" \
-  test "$(chat_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"bobs-channel"}' "$chat/api/v1/channels/$cid/update")" = 403
-check "bob cannot delete it"               test "$(chat_api bob -o /dev/null -w '%{http_code}' -X DELETE "$chat/api/v1/channels/$cid/delete")" = 403
-check "it is still there, unchanged"       test "$(system_channel)" = "$cid"
-howto_pinned() { chat_api bob "$chat/api/v1/channels/$cid/messages/pinned" | grep -q 'How to ask the agents'; }
-check "it has the how-to pinned"           until_true 120 howto_pinned
-check "the gateway's account says it is not the agent" \
-  grep -q '"name":"Gateway (not the agent)"' <<<"$(chat_api bob "$chat/api/v1/channels/$cid/members?page=1")"
 check "the gateway is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' "https://gateway.$DOMAIN/mcp")" = 404
 check "its MCP endpoint wants a token"     test "$(mcp -o /dev/null -w '%{http_code}' -X POST -d '{}')" = 401
 check "it refuses a made-up token"         test "$(mcp -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' -d '{}')" = 401
-check "it refuses identity headers"        test "$(mcp -o /dev/null -w '%{http_code}' -X POST -H 'X-OpenWebUI-User-Name: alice' -H 'X-Forwarded-User: alice' -d '{}')" = 401
+check "it refuses identity headers"        test "$(mcp -o /dev/null -w '%{http_code}' -X POST -H 'X-Forwarded-User: alice' -H 'X-Auth-Request-User: alice' -d '{}')" = 401
 
 echo "# roles in Grafana"
 check "Grafana is healthy over valid TLS"  status_is 200 grafana /api/health 300

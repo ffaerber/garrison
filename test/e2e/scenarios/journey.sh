@@ -7,8 +7,6 @@
 
 section_journey() {
 echo "# journey: lab/example, from nothing to main, through the agents"
-# alice talks to the agents in the app, as people do (ask_app).
-local ASK_VIA=app
 lab=$api/repos/lab
 # page NAME: the page at https://NAME.<domain>, as alice: the todo app is
 # behind the sign-in, so she signs in when it asks her to.
@@ -35,7 +33,7 @@ for p in sorted(json.load(sys.stdin), key=lambda p: -p["number"]):
   return 1
 }
 lab_merge() { gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$lab/$1/pulls/$2/merge"; }
-check "alice signs in to the chat"         chat_login alice
+check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# alice has the operator make the unit and the repo"
 answer=$(ask_agent garrison alice "Make a unit lab for our experiments, and in it the repo example from the template todo: a todo list we will deploy. You have everything you need; do not ask back.")
@@ -50,17 +48,11 @@ check "and the repo lab/example from the template" example_made
 check "with its pipeline"                  test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/.gitea/workflows/pipeline.yaml")" = 200
 started_by() { gitea_api "" "$lab/example/commits?sha=main&limit=1" | python3 -c 'import json,sys; print((json.load(sys.stdin)[0].get("author") or {}).get("login", ""))'; }
 check "written as alice"                   test "$(started_by)" = alice
-lab_channel() { channel_of lab alice >/dev/null; }
-# The operator answers once lab is set up, so its channel is there as soon
-# as it has; there the agents, garrison's, work in lab.
-check "lab has its channel when the operator answers" until_true 5 lab_channel
-# lab_said TEXT...: a message in lab's channel holds every TEXT.
-lab_said() {
-  chat_api alice "$chat/api/v1/channels/$(channel_of lab alice)/messages?skip=0&limit=50" | python3 -c '
-import json,sys
-sys.exit(0 if any(all(t in (m.get("content") or "") for t in sys.argv[1:]) for m in json.load(sys.stdin)) else 1)' "$@"
-}
-check "the operator welcomes alice there, with what to ask" until_true 120 lab_said "Welcome to lab" "@operator" "https://$DOMAIN"
+# lab_said TEXT...: an agent told alice every TEXT, in a chat of hers.
+lab_said() { said_to alice "$@"; }
+# The unit is new: the commander welcomes alice where units are made, with
+# its page in the app.
+check "the commander welcomes alice, with lab's page and what to ask" until_true 120 lab_said "Welcome to lab" "https://app.$DOMAIN/u/lab"
 # lab is new, so its agents decide by themselves; this journey is about
 # people approving, so alice turns the human in the loop on.
 check "alice turns the human in the loop on in lab" human_on lab
@@ -108,7 +100,7 @@ check "a merge from another site is refused" test "$(api_as alice "/v1/changes/l
 check "alice merges it"                    until_true 60 api_merged alice lab config "${spr:-0}"
 check "the card says it is merged"         python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1])["merged"] else 1)' "$(card)"
 check "the feed says she merged it in the app" in_feed_soon alice ns=lab 60 "e['title'] == 'alice merged lab/config#${spr:-0} in the app'"
-check "the operator says in lab's channel that it is merged" until_true 120 lab_said "lab/config#${spr:-0}" "is merged, by alice" "I will say here when it is deployed"
+check "the operator tells alice that it is merged" until_true 120 lab_said "lab/config#${spr:-0}" "is merged, by alice" "I will say here when it is deployed"
 deployed() { garrison applied | grep -q "^app lab/example@$1 $2 "; }
 check "the deployer deploys main"          until_true 600 deployed main example.lab
 shows() { page "$1" | grep -qF -- "$2"; }

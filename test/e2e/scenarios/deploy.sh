@@ -97,10 +97,8 @@ bob_api -o /dev/null -X POST "https://todo.todo.$DOMAIN/todos/$alice_todo/delete
 check "he cannot delete hers"              grep -q 'Water the plants' <<<"$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos")"
 check "its database has its own dataset"   test "$(zfs get -H -o value quota garrison/ns/todo/stacks/todo/todo.todo.todo-db)" = 2G
 check "its password is a generated secret" app_secret todo.todo db-password
-chat_admin=$(curl -sS --max-time 20 --cacert "$ETC/tls.crt" --resolve "chat.$DOMAIN:443:127.0.0.1" -H 'Content-Type: application/json' \
-  -d "$(python3 -c 'import json,sys; print(json.dumps({"email": sys.argv[1], "password": sys.argv[2]}))' "installer@$DOMAIN" "$PASSWORD")" "$chat/api/v1/auths/signin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-ns_channel() { web -H "Authorization: Bearer $chat_admin" "$chat/api/v1/channels/" | grep -q '"name":"todo"'; }
-check "todo has its channel in Open WebUI, where the agents work in it" until_true 120 ns_channel
+todo_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=todo")" = 200 ] && grep -q '"id":"todo/coder"' "$tmp/api-alice.json"; }
+check "alice may talk to todo's agents in the app" until_true 120 todo_agents
 
 echo "# a dev environment"
 check "alice creates the branch dev" \

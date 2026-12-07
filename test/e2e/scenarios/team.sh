@@ -37,6 +37,7 @@ printf 'You try the unit'"'"'s apps in the browser, as the person you work for, 
 cat > "$tmp/desk.yaml" <<'YAML'
 description: Takes requests for changes to the unit's apps from anyone
 tools: [read_file, propose_change, propose_patch]
+wide: true  # for anyone: beside every page in the app, in no unit
 YAML
 printf 'You take requests for small changes to the unit'"'"'s apps from anyone, and propose them as pull requests for the unit'"'"'s people to review.
 ' > "$tmp/desk.md"
@@ -54,7 +55,7 @@ check "the developer gets an account"      until_true 120 has_account agent-todo
 collaborates() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$hp/$2/collaborators/$1")" = 204 ]; }
 check "it may write to app"               until_true 60 collaborates agent-todo-developer app
 check "and to nothing else"                test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$hp/config/collaborators/agent-todo-developer")" = 404
-check "Open WebUI has the developer"       until_true 120 has_model garrison/developer
+check "the app offers the developer in todo" until_true 120 has_agent todo/developer
 check "the tester, without grants, gets none" test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/users/agent-todo-tester")" = 404
-check "Open WebUI has the tester"          until_true 120 has_model garrison/tester
+check "and the tester"                     until_true 120 has_agent todo/tester
 }

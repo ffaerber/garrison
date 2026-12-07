@@ -109,7 +109,7 @@ export function sseReader(onEvent) {
 // turnState follows a turn as its events come: the steps it took, and its
 // answer so far; done once it ended, with error if it failed.
 export function turnState() {
-  return { steps: '', text: '', done: false, error: '' };
+  return { steps: '', text: '', next: [], done: false, error: '' };
 }
 
 // applyTurn is the state after one event of a turn.
@@ -118,7 +118,7 @@ export function applyTurn(s, kind, data) {
     case 'step': return { ...s, steps: s.steps + (data.text || '') };
     case 'text': return { ...s, text: s.text + (data.text || '') };
     case 'retract': return { ...s, text: '' };
-    case 'done': return { ...s, text: data.text ?? s.text, steps: data.steps ?? s.steps, done: true };
+    case 'done': return { ...s, text: data.text ?? s.text, steps: data.steps ?? s.steps, next: data.next || [], done: true };
     case 'failed': return { ...s, done: true, error: data.error || 'the turn failed' };
   }
   return s;

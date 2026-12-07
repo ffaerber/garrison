@@ -2,8 +2,6 @@
 # marketing: the marketing agent shoots the app, follows its skill, keeps to its rights, works in a sandbox, and shoots by itself.
 section_marketing() {
 talk_setup || return 0
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
 echo "# bob asks the marketing agent for a screenshot"
 # The marketing agent comes with a shared skill for homepage screenshots.
 cat > "$tmp/skill.md" <<'SKILL'
@@ -22,7 +20,7 @@ mpr=$(add_agent marketing marketing 'list_stacks, screenshot' "Makes screenshots
   "You make screenshots of the unit's apps for its homepage and docs. Each app answers at https://<stack>.<domain>/; list_stacks shows them. Put each screenshot where the person asks." \
   homepage-screenshots "skills/homepage-screenshots/SKILL.md=$tmp/skill.md")
 check "a root admin approves the marketing agent in garrison, alice merges it" lands "$mpr"
-check "Open WebUI has the marketing agent"     until_true 120 has_model garrison/marketing
+check "the app offers the marketing agent in todo" until_true 120 has_agent todo/marketing
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 shooter_from=$at  # bob's conversation with the marketing agent begins

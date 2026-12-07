@@ -14,8 +14,8 @@ import (
 )
 
 // Followups close the loop on the changes agents open. Once a person merges
-// one, the agent that opened it says so in the unit's channel, naming
-// whom it was for, so they hear of it without looking; if merging deploys
+// one, the agent that opened it says so in their chat with it in the app,
+// naming whom it was for, so they hear of it without looking; if merging deploys
 // it, the agent says again once it is live, with its address, or that it
 // failed. It follows the feed, from where it was when it started: what
 // waits for a deploy is kept in memory, and lost with a restart.
@@ -26,9 +26,11 @@ type Followups struct {
 	}
 	Poster Poster
 	Now    func() time.Time
-	// Dashboard is the dashboard's address, https://<domain>, for the
-	// welcome; "": the welcome points to Gitea.
+	// Dashboard is the dashboard's address, https://<domain>.
 	Dashboard string
+	// App is the app's address, https://app.<domain>, for the welcome;
+	// "": the welcome points to Gitea.
+	App string
 	// Platform is the platform's Gitea account, which merges for the
 	// agents where a unit's human in the loop is off: a merge by it is
 	// told as the agent's, for its person.
@@ -40,14 +42,13 @@ type Followups struct {
 	welcomes []welcome
 }
 
-// welcome is the greeting of a unit just set up, still to be posted:
-// its channel follows it by moments.
+// welcome is the greeting of a unit just set up, still to be posted.
 type welcome struct {
 	ns, person string
 	until      time.Time
 }
 
-// How long a welcome waits for its channel.
+// How long a welcome is tried again.
 const welcomeWait = 10 * time.Minute
 
 // awaited is a merged change whose deploy is still to come.
@@ -131,11 +132,11 @@ func (f *Followups) Check(ctx context.Context) {
 	now := f.now()
 	pending := f.welcomes[:0]
 	for _, w := range f.welcomes {
-		_, err := f.Poster.Post(ctx, gateway.Post{Agent: w.ns + "/" + agents.OperatorName, Mention: w.person, Text: f.welcomeText(w.ns)})
+		_, err := f.Poster.Post(ctx, gateway.Post{Agent: agents.PlatformUnit + "/" + agents.CommanderName, Mention: w.person, Text: f.welcomeText(w.ns)})
 		switch {
 		case err == nil:
 		case now.Before(w.until):
-			pending = append(pending, w) // its channel is not there yet
+			pending = append(pending, w) // tried again
 		default:
 			log.Printf("followups: welcome in %s: %v", w.ns, err)
 		}
@@ -188,7 +189,7 @@ func (f *Followups) merged(ctx context.Context, e events.Event) {
 		for _, file := range c.Files {
 			switch {
 			case file.Path == "routines.yaml":
-				parts = append(parts, "Its routines run from now on, as routines.yaml says; what they find is posted here.")
+				parts = append(parts, "Its routines run from now on, as routines.yaml says; what they find is posted in the unit's feed.")
 			case file.Path == "grants.yaml":
 				parts = append(parts, "The agents have the rights it gives from now on.")
 			case file.Path == "members.yaml":
@@ -264,18 +265,21 @@ func firstLine(s string) string {
 	return line
 }
 
-// welcomeText greets the person who made a unit in its channel: what
-// they can ask for, in words, and where what is proposed waits for them.
+// welcomeText greets the person who made a unit, in their chat with the
+// commander, where units are made: where its page is, what they can ask
+// for, in words, and where what is proposed waits for them.
 func (f *Followups) welcomeText(ns string) string {
-	where := "in Gitea, as a pull request"
-	if f.Dashboard != "" {
-		where = "on your dashboard, " + strings.TrimSuffix(f.Dashboard, "/") + ", under Waiting for you"
+	page, where := ns+"'s page in the app", "in Gitea, as a pull request"
+	if f.App != "" {
+		app := strings.TrimSuffix(f.App, "/")
+		page = fmt.Sprintf("%s's page in the app, %s/u/%s,", ns, app, ns)
+		where = "in your inbox in the app, " + app + "/inbox"
 	}
-	return fmt.Sprintf("Welcome to %[1]s, your new unit. This is its channel: only its people read it, and here the agents work in %[1]s. Ask me in words, for example:\n\n"+
-		"- `@operator make the repo app in %[1]s from the template todo, and put it online as todo`\n"+
-		"- `@operator every Monday at 8, check that todo answers and tell us here`\n"+
-		"- `@operator add bob to %[1]s as a member`\n"+
-		"- `@operator give us a morning brief every weekday, and a retro on Fridays`\n"+
-		"- `@herald write the news post for our first release`\n\n"+
-		"The human in the loop is off, as in every new unit: the agents build, merge and deploy what you ask for by themselves, and say here what they changed, so you see quickly whether it works. When %[1]s's apps have users or matter, turn it on on the dashboard (%[1]s's page under Units): from then on, every change waits for you %[2]s, and you merge it with a click.", ns, where)
+	return fmt.Sprintf("Welcome to %[1]s, your new unit. %[3]s lists its agents: talk to them there, or ask me here, in words, for example:\n\n"+
+		"- make the repo app in %[1]s from the template todo, and put it online as todo\n"+
+		"- every Monday at 8, check that todo answers and tell us\n"+
+		"- add bob to %[1]s as a member\n"+
+		"- give %[1]s a morning brief every weekday, and a retro on Fridays\n"+
+		"- have the herald write the news post for our first release\n\n"+
+		"The human in the loop is off, as in every new unit: the agents build, merge and deploy what you ask for by themselves, and say what they changed, so you see quickly whether it works. When %[1]s's apps have users or matter, turn it on on its page: from then on, every change waits for you %[2]s, and you merge it with a click.", ns, where, page)
 }

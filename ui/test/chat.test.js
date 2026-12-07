@@ -34,7 +34,8 @@ test('a turn read from its stream, in pieces', () => {
   assert.deepEqual(got.map((g) => g[0]), ['step', 'text', 'text', 'done']);
   let s = turnState();
   for (const [k, d] of got) s = applyTurn(s, k, d);
-  assert.deepEqual(s, { steps: 'read_file(\n', text: 'Blue.', done: true, error: '' });
+  assert.deepEqual(s, { steps: 'read_file(\n', text: 'Blue.', next: [], done: true, error: '' });
+  assert.deepEqual(applyTurn(turnState(), 'done', { text: 'Done.', next: ['Have @coder fix it'] }).next, ['Have @coder fix it']);
   assert.equal(applyTurn({ ...s, text: 'I will look' }, 'retract', {}).text, '');
   assert.equal(applyTurn(turnState(), 'failed', { error: 'no' }).error, 'no');
 });

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # test/e2e/ask-bank.sh [QUESTIONS] [OUT]: asks the agents every question of
-# test/e2e/questions.tsv (person, agent, question), each in a fresh private
-# chat with an id, as the browser's, so it runs in a sandbox, and writes one JSON line per answer to OUT (/var/tmp/ask-bank.jsonl):
+# test/e2e/questions.tsv (person, agent, question), each in a fresh chat of
+# the person's in the app (the Garrison-wide agents as beside every page,
+# the others as they work in todo), and writes one JSON line per answer to
+# OUT (/var/tmp/ask-bank.jsonl):
 # who asked whom what, the answer, how long it took, and flags for answers
 # that went wrong before (asking back without naming the choices, asking leave
 # for a question that only looks, a cut-off message, a made-up address). Not
@@ -15,20 +17,27 @@ out=${2:-/var/tmp/ask-bank.jsonl}
 : > "$out"
 declare -A in=()
 n=0
-# Right after a VM starts, the agents answer a while later than the chat:
-# the questions wait for a first answer.
-chat_login bob >/dev/null 2>&1 || true
-ready() { ask_chat bob garrison/commander "Answer with one word: ready." >/dev/null 2>&1; }
+# ask_fresh WHO AGENT QUESTION: WHO asks AGENT (its name) in a new chat of
+# theirs; prints the answer.
+ask_fresh() {
+  local id agent
+  agent=$(app_agent "$1" todo "$2") || return 1
+  id=$(chat_start "$1" "$agent") && [ -n "$id" ] || return 1
+  chat_say "$1" "$id" "$3"
+}
+# Right after a VM starts, the agents answer a while after the app: the
+# questions wait for a first answer.
+ready() { ask_fresh bob commander "Answer with one word: ready." >/dev/null 2>&1; }
 until_true 600 ready || echo "warn  the agents do not answer yet; asking anyway" >&2
 while IFS=$'\t' read -r who agent question; do
   [ -n "$who" ] && [ "${who:0:1}" != "#" ] || continue
   if [ -z "${in[$who]:-}" ]; then
-    chat_login "$who" || echo "warn  $who could not sign in to the chat" >&2
+    until_true 120 home_login "$who" || echo "warn  $who could not sign in to the app" >&2
     in[$who]=1
   fi
   n=$((n + 1))
   t0=$SECONDS
-  answer=$(ask_chat "$who" "garrison/$agent" "$question" 2>&1) || answer="(no answer: $answer)"
+  answer=$(ask_fresh "$who" "$agent" "$question" 2>&1) || answer="(no answer: $answer)"
   took=$((SECONDS - t0))
   python3 - "$out" "$n" "$who" "$agent" "$question" "$answer" "$took" "$DOMAIN" <<'PY'
 import json, re, sys

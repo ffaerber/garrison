@@ -262,7 +262,7 @@ echo "# an agent proposes a skill for the agent it asks; a root admin approves i
 service_key=$(python3 -c 'import hmac,hashlib,sys; print(hmac.new(sys.argv[1].encode(), b"garrison agent service v1", hashlib.sha256).hexdigest())' "$PASSWORD")
 # as_coder TOOL ARGS_JSON: the coder's tool call; prints the tool's text.
 as_coder() {
-  kubectl --namespace garrison exec -i deployment/openwebui -- curl -sS --max-time 30 \
+  sys_curl -sS --max-time 30 \
     -H "X-Garrison-Service: $service_key" -H "X-Garrison-Owner: alice" -H "X-Garrison-Started-By: routine garrison/coder/e2e" \
     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     -d "$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")" \
@@ -305,15 +305,6 @@ gitea_api "" -o /dev/null -X POST -H 'Content-Type: application/json' \
 check "a skill branch with another file is refused" until_true 90 approval_has "${more_pr:-0}" "^failure.*a skill branch changes only"
 gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/pulls/${more_pr:-0}"
 
-# A unit's channel link, which create_unit gives and the commander passes on
-# (find_agents with in_unit): the agent service asks the gateway for it.
-channel_url() {
-  kubectl --namespace garrison exec deployment/openwebui -- curl -sS --max-time 30 -H "X-Garrison-Service: ${2:-$service_key}" \
-    "http://gateway:8080/internal/units/$1/channel"
-}
-check "the gateway links garrison's channel" grep -qE "\"url\":\"https://chat\\.$DOMAIN/channels/[A-Za-z0-9-]+\"" <<<"$(channel_url garrison)"
-check "only for the agent service"           grep -q "only for the agent service" <<<"$(channel_url garrison wrong)"
-
 # The agents' web search: SearXNG answers the agent service as JSON (results
 # depend on the search engines, so only the shape is checked), and no one
 # else reaches it.
@@ -322,7 +313,7 @@ searx() {
     python3 -c 'import json,sys; sys.exit(0 if "results" in json.load(sys.stdin) else 1)'
 }
 check "SearXNG answers the agent service"  until_true 120 searx
-check "and no one else"                    bash -c '! kubectl --namespace garrison exec deployment/openwebui -- curl -sS --max-time 5 -o /dev/null http://searxng:8080/healthz 2>/dev/null'
+check "and no one else"                    bash -c '! kubectl --namespace garrison exec deployment/grafana -- curl -sS --max-time 5 -o /dev/null http://searxng:8080/healthz 2>/dev/null'
 
 # The scout browses the public web in its own browser, through the agents'
 # internet proxy as itself: a public page opens, the home network is
@@ -330,7 +321,7 @@ check "and no one else"                    bash -c '! kubectl --namespace garris
 # have steered it). Called as in a routine, with nobody watching. as_scout
 # URL opens a page; as_scout JSON takes browse's arguments.
 as_scout() {
-  kubectl --namespace garrison exec -i deployment/openwebui -- curl -sS --max-time 90 \
+  sys_curl -sS --max-time 90 \
     -H "X-Garrison-Service: $service_key" -H "X-Garrison-Owner: alice" -H "X-Garrison-Started-By: routine garrison/scout/e2e" \
     -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
     -d "$(python3 -c 'import json,sys; a=sys.argv[1]; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browse","arguments":json.loads(a) if a.startswith("{") else {"url":a}}}))' "$1")" \

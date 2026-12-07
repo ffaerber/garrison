@@ -21,24 +21,15 @@ printf 'Notes.\n' > "$tmp/notes.md"
 check "a change lands on app's main"       to_main app NOTES.md "$tmp/notes.md" "Notes"
 
 echo "# a routine runs when main moves, with nobody watching"
-hcid=$(channel_of todo)
-routine_post() {
-  chat_api bob "$chat/api/v1/channels/$hcid/messages?skip=0&limit=50" | python3 -c '
-import json,sys
-for m in json.load(sys.stdin):
-    c = m.get("content") or ""
-    if c.startswith("**developer**") and "Routine main-moved, for bob" in c:
-        print(m["id"]); sys.exit(0)
-sys.exit(1)'
-}
-check "its answer is posted in the channel" until_true 600 routine_post
+# routine_post: the developer's report of its run, a post in todo's feed.
+routine_post() { in_feed bob ns=todo "e['kind'] == 'post' and e['agent'] == 'todo/developer' and 'Routine main-moved, for bob' in e['detail']"; }
+check "its answer is posted in todo's feed" until_true 600 routine_post
 routine_post >/dev/null ||
   for s in agents gateway; do kubectl --namespace garrison logs "deployment/$s" --since=15m 2>&1 | grep -E 'main-moved|post: ' | tail -8 | sed 's/^/      /'; done
 check "it read as its own account, for bob" bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-developer): todo/developer: [a-z_]* \[routine todo/developer/main-moved\]"' "$mainmoved"
 head_kept() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/developer/main-moved'")" = "$(gitea_api "" "$hp/app/branches/main" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])')" ]; }
 check "the commit it saw is kept, for after a restart" head_kept
 check "the feed has the run, for todo's people" in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/developer' and e['actor'] == 'bob' and e['status'] == 'ok' and e['detail'] != ''"
-if id=$(routine_post); then web -o /dev/null -X DELETE -H "Authorization: Bearer $admin_token" "$chat/api/v1/channels/$hcid/messages/$id/delete"; fi
 
 echo "# a routine asks its person, and goes on with the answer"
 printf 'description: Asks before it decides\ntools: [list_repos]\n' > "$tmp/asker.yaml"
@@ -61,16 +52,21 @@ asker_seen() { kubectl --namespace garrison exec -i deployment/postgres -- psql 
 check "the routine sees main"              until_true 180 asker_seen
 printf 'More notes.\n' > "$tmp/notes2.md"
 check "another change lands on app's main" to_main app NOTES2.md "$tmp/notes2.md" "More notes"
+# question_post: the asker's question to bob: a chat of his with it that the
+# asker started, asking; prints the chat's id.
 question_post() {
-  chat_api bob "$chat/api/v1/channels/$hcid/messages?skip=0&limit=50" | python3 -c '
+  api_send bob GET "/v1/chats?agent=todo/asker" >/dev/null || return 1
+  local id
+  for id in $(python3 -c 'import json,sys; [print(c["id"]) for c in json.load(open(sys.argv[1]))]' "$tmp/api-bob.json"); do
+    api_send bob GET "/v1/chats/$id" >/dev/null
+    python3 -c '
 import json,sys
-for m in json.load(sys.stdin):
-    c = m.get("content") or ""
-    if c.startswith("**asker**") and "<@U:" in c and "|bob>" in c and "Reply in this thread" in c:
-        print(m["id"]); sys.exit(0)
-sys.exit(1)'
+m = json.load(open(sys.argv[1]))["messages"]
+sys.exit(0 if m and m[0]["role"] == "agent" and "Which colour" in m[0]["text"] and "Answer here" in m[0]["text"] else 1)' "$tmp/api-bob.json" && { echo "$id"; return 0; }
+  done
+  return 1
 }
-check "it asks bob in the channel, naming him" until_true 600 question_post
+check "it asks bob, in a chat of his own with it" until_true 600 question_post
 qid=$(question_post)
 # asked_in_inbox WHO: the asker's question waits in WHO's inbox (the app's,
 # through the API).
@@ -81,18 +77,18 @@ sys.exit(0 if any(q.get("agent") == "todo/asker" for q in json.load(sys.stdin)["
 }
 check "bob's inbox lists it as waiting for him" until_true 60 asked_in_inbox bob
 check "the feed has it, waiting"           in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['actor'] == 'bob' and e['status'] == 'waiting'"
-check "bob answers in its thread" \
-  test "$(chat_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"Green, please.","parent_id":"'"$qid"'"}' "$chat/api/v1/channels/$hcid/messages/post")" = 200
+check "bob answers there"                  grep -q "goes on with your answer" <<<"$(chat_say bob "${qid:-0}" "Green, please.")"
+# asker_reply: what the asker said in that chat after bob's answer.
 asker_reply() {
-  chat_api bob "$chat/api/v1/channels/$hcid/messages/$qid/thread?limit=50" | python3 -c '
+  api_send bob GET "/v1/chats/${qid:-0}" >/dev/null || return 1
+  python3 -c '
 import json,sys
-for m in json.load(sys.stdin):
-    c = m.get("content") or ""
-    if c.startswith("**asker**") and "<@U:" not in c and len(c) > len("**asker**") + 2:
-        print(c); sys.exit(0)
-sys.exit(1)'
+m = json.load(open(sys.argv[1]))["messages"]
+after = [x["text"] for x in m[2:] if x["role"] == "agent" and x["text"].strip()]
+if not after: sys.exit(1)
+print(after[0])' "$tmp/api-bob.json"
 }
-check "the routine goes on, and says so in the thread" until_true 600 asker_reply
+check "the routine goes on, and says so there" until_true 600 asker_reply
 check "with bob's answer"                  grep -qi green <<<"$(asker_reply)"
 check "the question is answered in the feed" in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['status'] == 'ok' and 'Green' in e['detail']"
 # The feed itself still lists the question; the inbox no longer offers to

@@ -29,7 +29,7 @@ check "a real ComfyUI answers, with a GPU" bash -c \
   'curl -sf --max-time 10 "$0/system_stats" | grep -q "\"type\": \"cuda\""' "$comfy"
 check "a text-to-speech service answers"   bash -c \
   'curl -sf --max-time 10 "$0/v1/voices" | grep -q voices' "$tts"
-check "alice signs in to the chat"         chat_login alice
+check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# the unit animalfacts, with its file browser"
 code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"animalfacts","visibility":"limited","description":"Our YouTube channel Animal Facts"}' "$api/orgs")
@@ -58,8 +58,8 @@ af_agents_say() {
 }
 check "the agent service uses both"        until_true 120 af_agents_say
 check "the project animalfacts/shorts, only its README" installer/push-repo.sh --update animalfacts/shorts test/e2e/media/animalfacts
-af_channel() { channel_of animalfacts alice >/dev/null; }
-check "animalfacts has its channel"        until_true 120 af_channel
+af_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=animalfacts")" = 200 ]; }
+check "alice may talk to its agents"       until_true 120 af_agents
 
 echo "# @designer sets the project up: no workflow given, it writes them"
 af_setup_pr() {
@@ -170,7 +170,7 @@ done
 check "five shorts in the library"         test "$(af_shorts)" -ge 5
 
 echo "# the dashboard's agent pages: each turn of @designer, step by step"
-# Its turns in the channel are for animalfacts' people: alice sees them with
+# Its turns are for animalfacts' people: alice sees them with
 # their tool calls; bob, in no unit here, sees none of them.
 af_run() { api_as alice "/v1/agents?agent=animalfacts/designer" | python3 -c 'import json,sys; g=json.load(sys.stdin); print(g[0]["runs"][0]["id"] if g and g[0]["runs"] else "")' | grep .; }
 run_id=$(until_true 60 af_run >/dev/null && af_run)

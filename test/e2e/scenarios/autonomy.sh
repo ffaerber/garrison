@@ -17,8 +17,8 @@ check "it has its config"                  until_true 120 has_config
 # decides WHO: autonomy.yaml of deals says WHO decides (agents or people).
 decides() { local f; f=$(gitea_api "" -f "$api/repos/deals/config/raw/autonomy.yaml") && grep -q "^decide: $1" <<<"$f"; }
 check "with the human in the loop off"     decides agents
-deals_channel() { channel_of deals alice >/dev/null; }
-check "and its channel"                    until_true 120 deals_channel
+deals_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=deals")" = 200 ]; }
+check "and alice may talk to its agents"   until_true 120 deals_agents
 
 ui_run autonomy
 

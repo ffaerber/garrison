@@ -16,8 +16,6 @@
 # alice makes the unit research and is its only person.
 section_research() {
 talk_setup || return 0
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
 local ns=research-web today
 today=$(date -u +%F)
 
@@ -224,31 +222,33 @@ front <<<"$(story zorblat-2-3 "Zorblat 2.3 adds plugin signing" "Zorblat 2.3 che
 put_site "$tmp/site.html"
 fresher() { kubectl --namespace garrison exec -i deployment/agents -- wget -qO- "http://$site_ip/" | grep -q "Zorblat 2.3"; }
 check "the site has another story"         until_true 120 fresher
-hcid=$(channel_of research alice)
-# question_post: the coder's question to alice in research's channel; prints its id.
+# question_post: the coder's question to alice: a chat of hers with it that
+# the coder started, asking; prints the chat's id.
 question_post() {
-  chat_api alice "$chat/api/v1/channels/$hcid/messages?skip=0&limit=50" | python3 -c '
+  api_send alice GET "/v1/chats?agent=research/coder" >/dev/null || return 1
+  local id
+  for id in $(python3 -c 'import json,sys; [print(c["id"]) for c in json.load(open(sys.argv[1]))]' "$tmp/api-alice.json"); do
+    api_send alice GET "/v1/chats/$id" >/dev/null
+    python3 -c '
 import json,sys
-for m in json.load(sys.stdin):
-    c = m.get("content") or ""
-    if c.startswith("**coder**") and "|alice>" in c and "Reply in this thread" in c:
-        print(m["id"]); sys.exit(0)
-sys.exit(1)'
+m = json.load(open(sys.argv[1]))["messages"]
+sys.exit(0 if m and m[0]["role"] == "agent" and "Answer here" in m[0]["text"] else 1)' "$tmp/api-alice.json" && { echo "$id"; return 0; }
+  done
+  return 1
 }
 check "alice adds a line to the topics"    update "And plugin signing"
 if ! until_true 1200 question_post; then
   echo "retry the coder asked nothing; once more"
   update "Look at The Daily Byte again: there is a new Zorblat release" && until_true 1200 question_post
 fi
-check "the coder asks alice in the channel" question_post
+check "the coder asks alice, in a chat of her own with it" question_post
 qid=$(question_post)
 # open_pr: research/zorblat has an open pull request of the coder's.
 open_pr() { gitea_api "" "$hp/zorblat/pulls?state=open&limit=10" | python3 -c 'import json,sys; sys.exit(0 if any(p["user"]["login"] == "agent-research-coder" for p in json.load(sys.stdin)) else 1)'; }
 check "its pull request waits, open"       open_pr
 not_yet() { ! listed zorblat-2-3; }
 check "and main does not have it yet"      not_yet
-check "alice answers yes in its thread" \
-  test "$(chat_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"Yes, merge it.","parent_id":"'"$qid"'"}' "$chat/api/v1/channels/$hcid/messages/post")" = 200
+check "alice answers yes there"            grep -q "goes on with your answer" <<<"$(chat_say alice "${qid:-0}" "Yes, merge it.")"
 third() { listed zorblat-2-3 && listed zorblat-2-0; }
 check "then the coder merges it"           until_true 900 third
 check "its own account merged it"          merged_by_coder

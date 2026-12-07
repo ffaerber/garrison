@@ -200,6 +200,18 @@ chat_say() {
   [ "$code" = 200 ] || { echo "status $code: $(head -c 300 "$tmp/chat-$who.sse")" >&2; return 1; }
   chat_done "$tmp/chat-$who.sse"
 }
+# chat_next WHO: the next steps the agent offered after WHO's last answer
+# (its done event's next), one per line.
+chat_next() {
+  python3 -c '
+import json,sys
+kind = ""
+for line in open(sys.argv[1]):
+    line = line.rstrip("\n")
+    if line.startswith("event: "): kind = line[7:]
+    elif line.startswith("data: ") and kind == "done":
+        for step in json.loads(line[6:]).get("next") or []: print(step)' "$tmp/chat-$1.sse"
+}
 # chat_follow WHO ID: follows the turn running in WHO's chat ID to its end,
 # as a page opened again does; prints its answer, nothing if none runs.
 chat_follow() {
@@ -484,64 +496,37 @@ poll() {
 }
 g=https://grafana.$DOMAIN
 
-chat=https://chat.$DOMAIN
-# chat_api PERSON ARGS...: Open WebUI's API with that person's session, signed
-# in through Keycloak (see section login).
-chat_api() {
-  local as=$1; shift
-  web -b "$tmp/chat-$as.jar" -H "Authorization: Bearer $(chat_token "$as")" "$@"
-}
-chat_token() { awk '$6 == "token" { print $7 }' "$tmp/chat-$1.jar" | tail -n1; }
-# chat_login PERSON: signs in to Open WebUI through Keycloak. Tried again for
-# up to two minutes: right after a restore, Open WebUI or Keycloak may still be starting.
-chat_login() {
-  local i
-  for i in $(seq 24); do
-    rm -f "$tmp/chat-$1.jar"
-    sso_login "$tmp/chat-$1.jar" "$chat/oauth/oidc/login" "$TEST_PASSWORD" "$tmp/chat-$1.html" "$1" >/dev/null 2>&1
-    chat_api "$1" "$chat/api/v1/auths/" 2>/dev/null | grep -q "\"name\":\"$1\"" && return 0
-    sleep 5
-  done
-  return 1
-}
-# system_channel [PERSON]: the id of the channel of the unit garrison.
-system_channel() { chat_api "${1:-bob}" "$chat/api/v1/channels/" | python3 -c 'import json,sys; print(next(c["id"] for c in json.load(sys.stdin) if c["name"] == "garrison"))' 2>/dev/null; }
+# sys_curl ARGS...: curl from a pod on the system network (Grafana's), which
+# reaches the platform's services as they reach each other.
+sys_curl() { kubectl --namespace garrison exec -i deployment/grafana -- curl "$@"; }
 # mcp_calls SINCE PERSON: the tools the gateway ran for PERSON, as "mcp: PERSON: TOOL".
 mcp_calls() { logs_since "$1" gateway | grep -oE "mcp: $2: [a-z0-9._-]+/[a-z0-9-]+: [a-z_]+" | sed -E 's#: [^ ]+/[^ ]+: #: #' | sort -u; }
-# mcp ARGS...: the gateway's MCP endpoint, which only Open WebUI reaches.
-mcp() {
-  kubectl --namespace garrison exec -i deployment/openwebui -- \
-    curl -sS --max-time 20 "$@" http://gateway:8080/mcp
-}
-
+# mcp ARGS...: the gateway's MCP endpoint, which only the system network reaches.
+mcp() { sys_curl -sS --max-time 20 "$@" http://gateway:8080/mcp; }
 # agents_api ARGS... PATH: the agent service, which only the system network reaches.
 agents_api() {
   local path=${!#}
-  kubectl --namespace garrison exec -i deployment/openwebui -- \
-    curl -sS --max-time 20 "${@:1:$#-1}" "http://agents:8070$path"
+  sys_curl -sS --max-time 20 "${@:1:$#-1}" "http://agents:8070$path"
 }
-
-# The agents, asked in Open WebUI channels as people do. What is posted is
-# listed in $tmp/posted, to be deleted at the end of the talk section.
-: > "$tmp/posted"
-# channel_of NAME [PERSON]: the id of a channel PERSON (bob) sees.
-channel_of() { chat_api "${2:-bob}" "$chat/api/v1/channels/" | python3 -c 'import json,sys; print(next(c["id"] for c in json.load(sys.stdin) if c["name"] == sys.argv[1]))' "$1" 2>/dev/null; }
-# mention CHANNEL PERSON AGENT TEXT: PERSON posts TEXT in CHANNEL, mentioning
-# AGENT; prints the channel's and the message's id.
-mention() {
-  local cid mid
-  cid=$(channel_of "$1" "$2") || return 1
-  mid=$(chat_api "$2" -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"content": "<@M:%s|%s> %s" % (sys.argv[1], sys.argv[1], sys.argv[2])}))' "$3" "$4")" \
-    "$chat/api/v1/channels/$cid/messages/post" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') || return 1
-  echo "$cid $mid" >> "$tmp/posted"
-  echo "$cid $mid"
+# said_to WHO TEXT...: an agent told WHO something holding every TEXT, in one
+# of WHO's chats in the app (where follow-ups, welcomes and routines'
+# questions go).
+said_to() {
+  local who=$1 id; shift
+  api_send "$who" GET /v1/chats >/dev/null || return 1
+  for id in $(python3 -c 'import json,sys; [print(c["id"]) for c in json.load(open(sys.argv[1]))]' "$tmp/api-$who.json"); do
+    api_send "$who" GET "/v1/chats/$id" >/dev/null
+    python3 -c '
+import json,sys
+ms = json.load(open(sys.argv[1]))["messages"]
+sys.exit(0 if any(m["role"] == "agent" and all(t in m["text"] for t in sys.argv[2:]) for m in ms) else 1)' "$tmp/api-$who.json" "$@" && return 0
+  done
+  return 1
 }
 # ask_agent UNIT PERSON QUESTION [AGENT]: asks an agent, the operator by
-# default, about the unit UNIT and prints its answer: in the app
-# (ask_app) when ASK_VIA is app, else in the unit's Open WebUI channel
-# (ask_channel), until Open WebUI goes.
-ask_agent() { if [ "${ASK_VIA:-channel}" = app ]; then ask_app "$@"; else ask_channel "$@"; fi; }
+# default, about the unit UNIT and prints its answer, as PERSON does in the
+# app (ask_app).
+ask_agent() { ask_app "$@"; }
 # ask_app UNIT PERSON QUESTION [AGENT]: as PERSON asks in the app. A unit's
 # own agents are asked as UNIT/AGENT, on its page; the Garrison-wide ones
 # (the commander, the operator) beside every page, so a question for them
@@ -577,49 +562,6 @@ print(ids[0])' "$tmp/api-$1.json" "$3" && return 0
   done
   return 1
 }
-# ask_channel UNIT PERSON QUESTION [AGENT]: asks an agent, the operator by
-# default, in the unit's channel (or $CHANNEL), where it works in that
-# unit, and prints its answer from the thread. The agents are
-# garrison's: their model is garrison/<agent>. It waits ASK_WAIT seconds
-# (360) for the answer; a turn may take up to the agent service's 10 minutes.
-ask_channel() {
-  local ns=$1 who=$2 question=$3 id=garrison/${4:-operator} cid mid i
-  read -r cid mid <<<"$(mention "${CHANNEL:-$ns}" "$who" "$id" "$question")"
-  [ -n "$mid" ] || return 1
-  for i in $(seq $(( ${ASK_WAIT:-360} / 5 ))); do
-    chat_api "$who" "$chat/api/v1/channels/$cid/messages/$mid/thread" | python3 -c '
-import json,sys
-for m in json.load(sys.stdin):
-    meta = m.get("meta") or {}
-    if meta.get("model_id") == sys.argv[1] and meta.get("done"):
-        print(m.get("content") or ""); sys.exit(0)
-sys.exit(1)' "$id" && return 0
-    sleep 5
-  done
-  return 1
-}
-
-# ask_private PERSON AGENT QUESTION: asks an agent in a chat of PERSON's own,
-# through Open WebUI's API, and prints its answer.
-# ask_chat PERSON AGENT QUESTION: as ask_private, in a chat with an id of its
-# own (ASK_CHAT, else a fresh one), as every chat in the browser has: only then
-# does the agent service run it in a sandbox, with unit.md, ask_agent and the
-# workspace's tools; without one it runs its older loop.
-ask_chat() {
-  chat_api "$1" --max-time 900 -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "stream": False, "chat_id": sys.argv[3], "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$2" "$3" "${ASK_CHAT:-local:e2e-$(date +%s%N)}")" \
-    "$chat/api/chat/completions" | python3 -c '
-import json,sys
-raw=sys.stdin.read()
-try: print(json.loads(raw)["choices"][0]["message"]["content"])
-except Exception: sys.exit("no answer: " + raw[:300])'
-}
-ask_private() {
-  chat_api "$1" --max-time 600 -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "stream": False, "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$2" "$3")" \
-    "$chat/api/chat/completions" | python3 -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
-}
-
 # ---------- sections ----------
 # system: the stacks the installer deploys are up and safe.
 
@@ -654,11 +596,8 @@ fi
 hp=$api/repos/todo
 for u in alice bob carol; do
   sso_login "$tmp/git-$u.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/git-$u.html" $u >/dev/null 2>&1
-  check "$u signs in to Open WebUI" chat_login $u
+  check "$u signs in to the app" until_true 120 home_login $u
 done
-admin_token=$(curl -sS --max-time 20 --cacert "$ETC/tls.crt" --resolve "chat.$DOMAIN:443:127.0.0.1" -H 'Content-Type: application/json' \
-  -d "$(python3 -c 'import json,sys; print(json.dumps({"email": sys.argv[1], "password": sys.argv[2]}))' "installer@$DOMAIN" "$PASSWORD")" \
-  "$chat/api/v1/auths/signin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 gitea_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
 gitea_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
 }
@@ -785,9 +724,13 @@ refused_only() {
   logs_since "$1" gateway | grep "mcp: $2: [^ ]*: $3" | grep -v "$4" | grep -q . && return 1
   return 0
 }
-# has_model ID [PERSON]: Open WebUI offers the agent to PERSON (bob). Not the
-# admin: an admin sees an agent before the gateway lets everyone use it.
-has_model() { chat_api "${2:-bob}" "$chat/api/models" | grep -q "\"id\":\"$1\""; }
+# has_agent ID [PERSON]: the app offers PERSON (bob) the agent ID,
+# <unit>/<agent>, to talk to: among the unit's, or the Garrison-wide ones.
+has_agent() {
+  local who=${2:-bob}
+  [ "$(api_send "$who" GET "/v1/chats/agents?unit=${1%%/*}")" = 200 ] && grep -q "\"id\":\"$1\"" "$tmp/api-$who.json" && return 0
+  [ "$(api_send "$who" GET /v1/chats/agents)" = 200 ] && grep -q "\"name\":\"${1#*/}\"" "$tmp/api-$who.json"
+}
 can_push() { gitea_api "$1" "$hp/app" | grep -q '"push":true'; }
 cannot_push() { ! can_push "$1"; }
 
@@ -849,11 +792,11 @@ has_account() { gitea_api "" "$api/users/$1" | grep -q '"full_name":"Agent todo/
 # label_value V: V as a label value, as the agent service writes it on a
 # sandbox's pod (sandbox.labelValue): other characters become _.
 label_value() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9._-]+/_/g; s/^[_.-]+//; s/[_.-]+$//' | cut -c1-63; }
-# sandbox_of AGENT [CHAT]: the running sandbox pod of AGENT for CHAT, todo's
-# channel by default (talk_chat gives an app chat's).
+# sandbox_of AGENT CHAT: the running sandbox pod of AGENT for CHAT, the
+# agent service's name of a chat (talk_chat gives an app chat's).
 sandbox_of() {
   kubectl --namespace garrison-sandboxes get pods --field-selector status.phase=Running --output name \
-    --selector "garrison.sandbox=true,garrison.agent=$(label_value "$1"),garrison.chat=$(label_value "${2:-channel:$(channel_of todo)}")" | head -n1 | sed 's#^pod/##'
+    --selector "garrison.sandbox=true,garrison.agent=$(label_value "$1"),garrison.chat=$(label_value "$2")" | head -n1 | sed 's#^pod/##'
 }
 # talk_chat WHO UNIT NAME: the agent service's chat of WHO's app chat with
 # NAME about UNIT, as ask_app keeps it: app:<id>.

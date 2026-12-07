@@ -107,7 +107,7 @@ func TestOneTurnAtATimeInAnAppChat(t *testing.T) {
 		t.Errorf("while answering: %d", code)
 	}
 	// Following it: what was said so far, then what follows.
-	busy.send(appEvent{"text", map[string]string{"text": "Half"}})
+	busy.send(appEvent{"text", map[string]any{"text": "Half"}})
 	done := make(chan []string)
 	go func() {
 		r := httptest.NewRequest(http.MethodGet, "/app/chats/1/turn", nil)
@@ -117,7 +117,7 @@ func TestOneTurnAtATimeInAnAppChat(t *testing.T) {
 		done <- sse(w.Body.String())
 	}()
 	time.Sleep(50 * time.Millisecond)
-	busy.send(appEvent{"done", map[string]string{"text": "Half done."}})
+	busy.send(appEvent{"done", map[string]any{"text": "Half done."}})
 	select {
 	case got := <-done:
 		if len(got) < 2 || got[0] != `text {"text":"Half"}` || !strings.HasPrefix(got[len(got)-1], "done ") {

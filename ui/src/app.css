@@ -173,6 +173,8 @@ button.ask.on { background: var(--chip); }
 .dots span { animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: .2; } }
 .chat .empty { font-size: 14px; }
+.chat .next { display: flex; flex-wrap: wrap; gap: 6px; align-self: flex-start; }
+.chat .next button { font-size: 14px; padding: 4px 10px; border-radius: 14px; text-align: left; }
 .chat form { display: flex; gap: 8px; align-items: flex-end; }
 .chat textarea { flex: 1; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel); color: var(--text); resize: vertical; min-height: 44px; }

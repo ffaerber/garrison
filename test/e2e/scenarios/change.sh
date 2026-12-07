@@ -2,8 +2,6 @@
 # change: bob changes the app through an agent, the developer with Git, on dev, with previews; an agent installs packages.
 section_change() {
 talk_setup || return 0
-# bob talks to the agents in the app, as people do (ask_app).
-local ASK_VIA=app
 echo "# bob changes the app through the agent; carol merges"
 since=$(last_pr app)
 answer=$(ask_agent todo bob "In the repo app of the unit todo, change the heading of page.html from Todo to Our todos, in both the <title> and the <h1>. Read the file first and propose the whole new file.")
@@ -39,7 +37,7 @@ handled() { thread_has carol "$change" "e['kind'] == 'pr-merged' and e['actor'] 
 check "how it was handled: carol merged it, the deployer deployed it" until_true 60 handled
 
 echo "# bob has the developer agent change the app with Git"
-check "Open WebUI has the developer"       until_true 120 has_model garrison/developer
+check "the app offers the developer"      until_true 120 has_agent todo/developer
 since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Clone the repo app of the unit todo into your workspace. Find every place the text 'Our todos' appears (grep -rn) and change it to 'Team todos'. Then propose your changes, titled: Rename the heading to Team todos." developer)
@@ -120,7 +118,7 @@ printf 'description: Tries things out with the tools it needs\ntools: [list_repo
 printf 'You try things out in your sandbox, installing the tools a task needs. Show the commands you ran and what they printed.\n' > "$tmp/builder.md"
 bpr=$(REPO=$gc propose_config builder "Add the builder" "agents/builder/agent.yaml=$tmp/builder.yaml" "agents/builder/prompt.md=$tmp/builder.md")
 check "a root admin approves the builder, alice merges it" lands "$bpr"
-check "Open WebUI has the builder"         until_true 120 has_model garrison/builder
+check "the app offers the builder"        until_true 120 has_agent todo/builder
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 installed() { in_sandbox "$(sandbox_of todo/builder "$(talk_chat bob todo builder)")" python3 -c 'print(6*7)' 2>/dev/null | grep -qx 42; }
 answer=$(ask_agent todo bob "Install Python in your sandbox with: apk add python3. Then run python3 -c 'print(6*7)' and tell me what it printed." builder)

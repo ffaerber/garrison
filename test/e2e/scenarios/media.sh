@@ -4,14 +4,12 @@
 # real LLM. Sourced by smoke.sh, whose helpers it uses.
 
 section_media() {
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
 echo "# media: a library, its file browser, and agents making media into it"
 # The library's dataset; OpenEBS mounts it only into pods, so the checks
 # read it through a mount of their own on the machine, as restores do.
 lib_ds=garrison/ns/media/shares/media.shares.media
 lib=$tmp/library
-check "alice signs in to the chat"         chat_login alice
+check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# the unit media, with its file browser"
 code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"media","visibility":"limited","description":"Our pictures and videos"}' "$api/orgs")
@@ -50,8 +48,8 @@ check "the agent service uses it"          until_true 120 agents_say
 check "the project media/demo goes to Gitea" installer/push-repo.sh --update media/demo test/e2e/media/demo
 
 echo "# @designer makes pictures and a video in the project's styles"
-media_channel() { channel_of media alice >/dev/null; }
-check "media has its channel"              until_true 120 media_channel
+media_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=media")" = 200 ]; }
+check "alice may talk to media's agents"   until_true 120 media_agents
 answer=$(ask_agent media alice "For the project media/demo: make two pictures of the fox riding a bike in the style comic, and one short video of the fox waving in the style motion. Do not ask back." designer)
 made() { [ "$(ls "$lib"/demo/*.png 2>/dev/null | wc -l)" -ge 2 ] && ls "$lib"/demo/*.mp4 >/dev/null 2>&1; }
 if ! made; then

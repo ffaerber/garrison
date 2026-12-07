@@ -2,9 +2,6 @@
 # operator: why an app does not run, a new app from nothing, data back.
 section_operator() {
 talk_setup || return 0
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
-hcid=$(channel_of todo)
 echo "# the operator finds out why an app does not run"
 # First the operator learns to look by itself when an app keeps failing.
 printf -- '- agent: operator\n  name: on-failure\n  on_alert: { alertname: ServiceFailing }\n  owner: alice\n  task: An app of todo keeps failing. Find out why from its stack'"'"'s tasks and logs, and say what to change, naming the setting.\n' >> "$tmp/routines.yaml"
@@ -27,18 +24,19 @@ check "an alert fires: it keeps failing"   until_true 400 quotes_alert
 check "todo's people see it in the feed"   in_feed_soon carol ns=todo 120 "e['kind'] == 'alert' and e['status'] == 'failed' and 'quotes.todo_web' in e['title']"
 # Who outside todo sees it is home's TestEachSeesWhatTheyMayRead: here bob
 # and carol are both todo's (the fixture team).
-# alert_post: the operator's post of the run: its report, or a question to
-# alice (ask_person), which it may ask first, e.g. whether to propose the fix.
+# alert_post: what the operator's run told: its report, a post in todo's
+# feed, or a question to alice (ask_person), which it may ask first, e.g.
+# whether to propose the fix; prints it.
 alert_post() {
-  chat_api alice "$chat/api/v1/channels/$hcid/messages?skip=0&limit=50" | python3 -c '
+  feed alice "/api/events?limit=500&ns=todo" | python3 -c '
 import json,sys
-for m in json.load(sys.stdin):
-    c = m.get("content") or ""
-    if c.startswith("**operator**") and ("Routine on-failure, for alice (the alert ServiceFailing fired" in c or "todo/operator goes on with your answer" in c):
-        print(c); sys.exit(0)
+for e in json.load(sys.stdin):
+    d = e.get("detail") or ""
+    if e.get("agent") == "todo/operator" and ((e.get("kind") == "post" and "Routine on-failure, for alice (the alert ServiceFailing fired" in d) or e.get("kind") == "question"):
+        print(d); sys.exit(0)
 sys.exit(1)'
 }
-check "it starts the operator, which posts in todo's channel" until_true 600 alert_post
+check "it starts the operator, which tells todo's people" until_true 600 alert_post
 check "naming the missing setting"         grep -q QUOTES_FILE <<<"$(alert_post)"
 check "the feed has its run"               in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/operator' and 'ServiceFailing' in e['title']"
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)

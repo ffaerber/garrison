@@ -1,7 +1,7 @@
 # crud: every kind of thing a unit holds is made, read, changed and
 # removed the way people do it (Gitea's API as alice, pull requests to
 # config), and the test checks what the platform does about each: Gitea's
-# teams and accounts, Open WebUI's channels, groups and agents (garrison's,
+# teams and accounts, who may talk to its agents in the app (garrison's,
 # with crud's grants and routines), the
 # deployer's stacks, datasets, secrets and hostnames. No LLM. Sourced by
 # smoke.sh, whose helpers it uses; the unit is crud.
@@ -66,18 +66,15 @@ user_status() { gitea_api "" -o /dev/null -w '%{http_code}' "$api/users/$1"; }
 locked() { gitea_api "" "$api/users/$1" | grep -q '"prohibit_login":true'; }
 unlocked() { gitea_api "" "$api/users/$1" | grep -q '"prohibit_login":false'; }
 collaborator() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/$1/collaborators/$2")" = 204 ]; }   # NS/REPO ACCOUNT
-# Open WebUI
-sees_model() { chat_api "$1" "$chat/api/models" | grep -q "\"id\":\"$2\""; }          # PERSON ID
-sees_channel() { chat_api "$1" "$chat/api/v1/channels/" | python3 -c 'import json,sys; sys.exit(0 if any(c["name"]==sys.argv[1] for c in json.load(sys.stdin)) else 1)' "$2"; }
-has_group() { chat_api alice "$chat/api/v1/groups/" | grep -q "\"name\":\"garrison $1\""; }
-model_says() { chat_api alice "$chat/api/v1/models/model?id=$1" | grep -q "$2"; }   # ID TEXT
+# the agents, in the app
+talks_in() { [ "$(api_send "$1" GET "/v1/chats/agents?unit=$2")" = 200 ]; }         # PERSON UNIT: may talk to its agents
+agent_says() { api_send alice GET "/v1/chats/agents?unit=$1" >/dev/null && grep -q "$2" "$tmp/api-alice.json"; }   # UNIT TEXT
 # the deployer
 stack_up() { app_up "$1"; }
 claimed() { python3 -c 'import json,sys; sys.exit(0 if any(c["Hostname"]==sys.argv[2] for c in json.load(open(sys.argv[1]))) else 1)' /var/lib/garrison/deployer/claims.json "$1"; }
 says() { req "$1" "https://$1.$DOMAIN/" | grep -q "$2"; }                            # HOST TEXT
 
 section_crud() {
-for u in alice bob; do chat_login $u; done
 ns=crud
 o=$api/orgs/$ns
 
@@ -90,10 +87,9 @@ check "within seconds it has its config, alice its first admin" until_true 15 fi
 check "and alice joins its admins"         until_true 15 team_has $ns admins alice
 builder() { [ "$(user_status $ns-builder)" = 200 ] && gitea_api "" "$o/actions/secrets" | grep -q REGISTRY_TOKEN; }
 check "a build account, with its token"    until_true 20 builder
-check "a group in Open WebUI"              until_true 20 has_group $ns
-check "a channel alice sees"               until_true 20 sees_channel alice $ns
-check "but bob, not in it, does not"       not sees_channel bob crud
-check "and garrison's operator, which bob may use too" until_true 20 sees_model bob garrison/operator
+check "alice may talk to its agents in the app" until_true 60 talks_in alice $ns
+check "but bob, not in it, may not"        not talks_in bob $ns
+check "and garrison's operator, which bob may use too" has_agent garrison/operator bob
 check "alice opens her dashboard"          until_true 60 home_login alice
 check "whose feed says crud is set up"     in_feed_soon alice ns=$ns 20 "e['kind'] == 'unit' and e['actor'] == 'alice'"
 check "bob sees the unit"             grep -q '"username":"crud"' <<<"$(gitea_api bob "$api/orgs?limit=50")"
@@ -110,7 +106,7 @@ check "alice adds bob as a member"         change_config $ns "" members.yaml="$(
 check "he joins its members"               until_true 120 team_has $ns members bob
 pushes() { can_push_to bob crud/config; }
 check "and may push to its repos"          until_true 60 pushes
-check "he sees its channel now"            until_true 120 sees_channel bob $ns
+check "he may talk to its agents now"      until_true 120 talks_in bob $ns
 check "alice makes him an admin"           change_config $ns "" members.yaml="$(put_file m2 'admins: [alice, bob]\nmembers: []\n')"
 check "he joins its admins"                until_true 120 team_has $ns admins bob
 not_member() { ! team_has $ns members bob; }
@@ -121,8 +117,8 @@ not_admin() { ! team_has $ns admins bob; }
 check "he leaves its admins"               until_true 120 not_admin
 no_push() { ! can_push_to bob crud/config; }
 check "and may no longer push"             until_true 60 no_push
-no_channel() { ! sees_channel bob $ns; }
-check "nor see its channel"                until_true 120 no_channel
+no_talk() { ! talks_in bob $ns; }
+check "nor talk to its agents"             until_true 120 no_talk
 check "alice is still its admin"           team_has $ns admins alice
 
 echo "# a repo"
@@ -174,9 +170,9 @@ agent_yaml() { put_file "$1" "description: $2\ntools: [list_stacks, read_file]\n
 prompt=$(put_file prompt.md 'You help with the notes of a unit.\n')
 check "an agent without its prompt fails the check" refused_by_check garrison "" agents/helper/agent.yaml="$(agent_yaml a0 'Helps with notes')"
 check "alice adds the agent helper to garrison" change_config garrison "" agents/helper/agent.yaml="$(agent_yaml a1 'Helps with notes')" agents/helper/prompt.md="$prompt"
-check "Open WebUI has it, as helper, for bob too" until_true 120 sees_model bob garrison/helper
+check "the app offers it, in crud"         until_true 120 has_agent $ns/helper alice
 check "alice changes its description"      change_config garrison "" agents/helper/agent.yaml="$(agent_yaml a2 'Helps with the notes, now')"
-check "Open WebUI shows the new one"       until_true 120 model_says garrison/helper 'Helps with the notes, now'
+check "the app shows the new one"          until_true 120 agent_says $ns 'Helps with the notes, now'
 check "an agent folder in crud fails the check" refused_by_check $ns "" agents/helper/agent.yaml="$(agent_yaml a3 'Mine')" agents/helper/prompt.md="$prompt"
 check "it says agents are garrison's"      grep -q "agents are defined in garrison/config only" "$tmp/refused.out"
 check "a grant on config fails the check"  refused_by_check $ns "" grants.yaml="$(put_file g3 '- { agent: helper, repo: config, level: propose }\n')"
@@ -208,9 +204,9 @@ no_collab() { ! collaborator $ns/notes agent-$ns-helper; }
 check "its account may no longer write"    until_true 120 no_collab
 check "and is locked"                      until_true 60 locked agent-$ns-helper
 check "alice removes the agent from garrison" change_config garrison "" agents/helper/agent.yaml=- agents/helper/prompt.md=-
-gone_model() { ! sees_model alice garrison/helper; }
-check "Open WebUI no longer has it"        until_true 120 gone_model
-check "the operator stays"                 sees_model bob garrison/operator
+gone_agent() { ! has_agent $ns/helper alice; }
+check "the app no longer offers it"        until_true 120 gone_agent
+check "the operator stays"                 has_agent garrison/operator bob
 
 echo "# an app"
 stack_yaml() { put_file "$1" "entrypoint: web\nservices:\n  web:\n    image: traefik/whoami:v1.11\n    port: 80\n    env: { WHOAMI_NAME: $2 }\n    secrets: [token]\n    volumes: { data: { dataset: data, size: $3, path: /data } }\nenvironments:\n  main: {}\n"; }
@@ -295,10 +291,6 @@ check "the deployer takes its app down"    until_true 180 keep_down
 keep_free() { ! claimed keep.$ns; }
 check "and frees its hostname"             until_true 60 keep_free
 check "its data is kept"                   zfs list garrison/ns/$ns/stacks/keep/keep.$ns.data
-no_ch() { ! sees_channel alice $ns; }
-check "its channel is removed"             until_true 120 no_ch
-no_group() { ! has_group $ns; }
-check "and its group"                      until_true 120 no_group
 no_builder() { [ "$(user_status $ns-builder)" = 404 ]; }
 check "its build account is removed"       until_true 120 no_builder
 check "the agents' accounts there are locked" until_true 120 locked agent-$ns-operator

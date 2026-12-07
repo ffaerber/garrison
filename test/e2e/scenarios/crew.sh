@@ -7,8 +7,6 @@
 # fixture team.
 section_crew() {
 talk_setup || return 0
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
 
 echo "# alice's new unit crew, with a website keeping its news as Markdown files"
 code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"crew","visibility":"limited","description":"crew: the Frostmore freeze dryer shop"}' "$api/orgs")
@@ -29,8 +27,8 @@ cat > "$tmp/site/news/2026-11-20-welcome.md" <<'MD'
 We sell and repair Frostmore home freeze dryers. News about the machines and the shop will appear here.
 MD
 check "alice pushes crew/site"             installer/push-repo.sh --update crew/site "$tmp/site"
-crew_channel() { channel_of crew alice >/dev/null; }
-check "crew has its channel"               until_true 120 crew_channel
+crew_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=crew")" = 200 ]; }
+check "alice may talk to crew's agents"    until_true 120 crew_agents
 
 echo "# the herald writes a news post; it waits for a person"
 # herald_pr: the open pull request of crew/site on a branch public/herald/.

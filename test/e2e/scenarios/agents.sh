@@ -1,7 +1,6 @@
 # shellcheck shell=bash
-# agents: the unit agents answer in their channels in Open WebUI, when
-# mentioned, and propose through the gateway's MCP tools, with the
-# rights of the person who mentioned them. They talk to the real
+# agents: the agents answer people in their chats in the app and propose
+# through the gateway's MCP tools, with the rights of the person who asks. They talk to the real
 # LLM, so answers vary; the checks look at what the agents did (tools called,
 # changes in Gitea), not at their wording.
 section_agents() {
@@ -10,45 +9,10 @@ if [ ! -s $ETC/llm-api-key ]; then
   echo "skip  no LLM key in $ETC/llm-api-key"
   return
 fi
-for u in alice bob; do check "$u signs in to Open WebUI" chat_login $u; done
-# The gateway's own Open WebUI account; it may delete any message.
-admin_token=$(curl -sS --max-time 20 --cacert "$ETC/tls.crt" --resolve "chat.$DOMAIN:443:127.0.0.1" -H 'Content-Type: application/json' \
-  -d "$(python3 -c 'import json,sys; print(json.dumps({"email": sys.argv[1], "password": sys.argv[2]}))' "installer@$DOMAIN" "$PASSWORD")" \
-  "$chat/api/v1/auths/signin" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-cid=$(system_channel)
-: > "$tmp/posted"   # ids of the test's messages; ask runs in a subshell
-# ask PERSON QUESTION: posts in the channel of garrison, mentioning its agent, as
-# the chat page does, and waits for the agent's answer in the message's thread.
-# Prints the answer.
-ask() {
-  local who=$1 question=$2 mid i
-  mid=$(chat_api "$who" -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"content": "<@M:garrison/operator|garrison/operator> " + sys.argv[1]}))' "$question")" \
-    "$chat/api/v1/channels/$cid/messages/post" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') || return 1
-  echo "$mid" >> "$tmp/posted"
-  for i in $(seq 60); do
-    chat_api "$who" "$chat/api/v1/channels/$cid/messages/$mid/thread" | python3 -c '
-import json,sys
-for m in json.load(sys.stdin):
-    meta = m.get("meta") or {}
-    if meta.get("model_id") == "garrison/operator" and meta.get("done"):
-        print(m.get("content") or ""); sys.exit(0)
-sys.exit(1)' && return 0
-    sleep 5
-  done
-  return 1
-}
+# ask PERSON QUESTION: PERSON asks garrison's operator in the app, in their
+# own chat with it; prints the answer.
+ask() { ask_app garrison "$1" "$2" operator; }
 reply() { cat; }
-# Leaves the channel as it was: deletes the test's questions and their threads.
-cleanup_channel() {
-  local mid
-  for mid in $(cat "$tmp/posted"); do
-    for id in $(chat_api bob "$chat/api/v1/channels/$cid/messages/$mid/thread" | python3 -c 'import json,sys; [print(m["id"]) for m in json.load(sys.stdin)]' 2>/dev/null) $mid; do
-      web -o /dev/null -X DELETE -H "Authorization: Bearer $admin_token" "$chat/api/v1/channels/$cid/messages/$id/delete"
-    done
-  done
-}
-
 # The model sometimes writes a tool call out as text instead of making it. A
 # question whose answer shows no sign of the system is asked once more, and
 # the retry is printed so it shows in the log.
@@ -58,7 +22,7 @@ if ! grep -qi grafana <<<"$answer"; then
   printf 'retry the agent answered %q; asking again\n' "$(head -c 200 <<<"$answer")"
   answer=$(ask bob "Which stacks run in the unit garrison? Call list_stacks and list their names." | reply)
 fi
-check "the agent answers bob in the channel" test -n "$answer"
+check "the agent answers bob in the app"  test -n "$answer"
 check "its answer names grafana"           grep -qi grafana <<<"$answer"
 check "it asked the gateway, as bob" grep -q "mcp: bob: " <<<"$(mcp_calls "$since" bob)"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -91,8 +55,6 @@ check "a pull request on providers.yaml, by alice" test -n "$provider_pr"
 models_link() { grep -q "https://$DOMAIN/models?provider=smoke-chat" <<<"$1" || { echo "answer: $(tr '\n' ' ' <<<"$1" | head -c 400)"; return 1; }; }
 check "the answer sends the key to the Models page" models_link "$answer"
 [ -n "$provider_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/pulls/$provider_pr"
-cleanup_channel
-check "the test left no messages in the channel" bash -c '[ "$(python3 -c "import json,sys; print(len([m for m in json.load(sys.stdin) if not (m.get(\"content\") or \"\").startswith(\"**How to ask the agent\")]))" <<<"$0")" = 0 ]' "$(chat_api bob "$chat/api/v1/channels/$cid/messages")"
 
 echo "# the scout's browser, under gVisor"
 # The command web of the sandbox image, as the scout runs it: Chromium

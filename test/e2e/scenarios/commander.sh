@@ -2,35 +2,27 @@
 # commander: the commander finds the agent; the operator guides, asking what it cannot know.
 section_commander() {
 talk_setup || return 0
-echo "# bob asks the commander in todo's channel, which finds the agent for him"
+echo "# bob asks the commander, beside every page, which finds the agent for him"
 answer=$(ask_agent todo bob "Which agent should I talk to for screenshots of the todo app for its homepage? Only tell me whom; do not do it yourself." commander)
 if ! grep -qiE "sentry|marketing" <<<"$answer"; then
   printf 'retry it named no agent for screenshots; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent todo bob "Please call find_agents and tell me which agent makes screenshots." commander)
 fi
 check "it names an agent for screenshots"  grep -qiE "sentry|marketing" <<<"$answer"
-# In its thread, a Reply to its answer goes on without mentioning it: Open
-# WebUI calls the model whose message is replied to. A plain message in the
-# thread does not (AGENTS.md); the pinned how-to says so.
-read -r tcid tmid < <(tail -n1 "$tmp/posted")
-thread_json() { chat_api bob "$chat/api/v1/channels/$tcid/messages/$tmid/thread"; }
-answers() { thread_json | python3 -c 'import json,sys; print(sum(1 for m in json.load(sys.stdin) if (m.get("meta") or {}).get("model_id") == "garrison/commander" and (m.get("meta") or {}).get("done")))'; }
-its=$(thread_json | python3 -c 'import json,sys; print(next((m["id"] for m in json.load(sys.stdin) if (m.get("meta") or {}).get("model_id") == "garrison/commander"), ""))')
-chat_api bob -o /dev/null -X POST -H 'Content-Type: application/json' \
-  -d "{\"content\":\"And which one looks things up on the web? Only the name.\",\"parent_id\":\"$tmid\",\"reply_to_id\":\"$its\"}" \
-  "$chat/api/v1/channels/$tcid/messages/post"
-two() { [ "$(answers)" -ge 2 ]; }
-check "a Reply to its answer, without @, gets another" until_true 300 two
-# There it works in todo: it hands work to the agents as they work in todo.
-handed() { in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['actor'] == 'bob' and e['agent'].startswith('todo/')" >/dev/null; }
+# In the same chat, a follow-up question gets another answer.
+answer=$(ask_agent todo bob "And which one looks things up on the web? Only the name." commander)
+check "a follow-up in its chat gets another answer" grep -qi scout <<<"$answer"
+# It is Garrison's, for all of it: it hands work to the agents as they work
+# in todo.
+handed() { in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent garrison/commander' and e['actor'] == 'bob' and e['agent'].startswith('todo/')" >/dev/null; }
 # While it works, the dashboard lists it: bob's, as it works for him.
 # working WHO AGENT: the dashboard's /api/running, as WHO, lists AGENT at
-# work in todo for WHO.
+# work for WHO.
 working() {
   feed "$1" /api/running | python3 -c '
 import json,sys
 v = json.load(sys.stdin)
-sys.exit(0 if any(a["unit"] == "todo" and a["agent"] == sys.argv[1] and a["for"] == sys.argv[2] for a in v["agents"]) else 1)' "$2" "$1"
+sys.exit(0 if any(a["agent"] == sys.argv[1] and a["for"] == sys.argv[2] for a in v["agents"]) else 1)' "$2" "$1"
 }
 idle() { ! working bob commander; }
 ask_agent todo bob "Hand this to the agent that knows the stacks: which stacks does the unit todo have? Have it answer here." commander >"$tmp/handoff" &
@@ -45,7 +37,7 @@ if ! handed; then
   answer=$(ask_agent todo bob "Please use ask_agent now: ask the operator which stacks the unit todo has." commander)
 fi
 check "it hands a task over, as the feed shows" handed
-check "which the agent finishes"           in_feed_soon bob ns=todo 300 "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander' and e['status'] == 'ok'"
+check "which the agent finishes"           in_feed_soon bob ns=todo 300 "e['kind'] == 'ask' and e['started_by'] == 'agent garrison/commander' and e['status'] == 'ok'"
 
 echo "# the operator guides: it asks for what it cannot know, then does it"
 # orgs: the names of every unit.
@@ -67,7 +59,7 @@ check "it names it a unit"            grep -qi 'unit' <<<"$asked_back $answer"
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 # routines.yaml may not exist yet: Gitea's 404 is JSON, not a list.
 routines_before=$(gitea_api "" "$hp/config/raw/routines.yaml" | python3 -c 'import sys,yaml; d = yaml.safe_load(sys.stdin); print(len(d) if isinstance(d, list) else 0)')
-answer=$(ask_agent todo alice "Please create me a cron job: every day at 9 o'clock in the morning, check that the todo app answers on main and tell us in this channel. Do not ask back.")
+answer=$(ask_agent todo alice "Please create me a cron job: every day at 9 o'clock in the morning, check that the todo app answers on main and tell us. Do not ask back.")
 # routine_pr: the open pull request of todo/config by alice that changes routines.yaml.
 routine_pr() {
   local n
@@ -98,91 +90,48 @@ check "carol approves it"                  test "$(gitea_api carol -o /dev/null 
 check "the approval check passes"          until_true 120 cron_ok
 gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/${cpr:-0}"
 
-while read -r c m; do
-  for id in $(web -H "Authorization: Bearer $admin_token" "$chat/api/v1/channels/$c/messages/$m/thread" | python3 -c 'import json,sys; [print(x["id"]) for x in json.load(sys.stdin)]' 2>/dev/null) $m; do
-    web -o /dev/null -X DELETE -H "Authorization: Bearer $admin_token" "$chat/api/v1/channels/$c/messages/$id/delete"
-  done
-done < "$tmp/posted"
-
-echo "# in a private chat, the commander hands bob over: the agent starts in todo's channel"
-# ask_chat PERSON AGENT QUESTION: as ask_private, in a chat with an id of its
-# own, as every chat in the browser has: the agent service runs a chat in a
-# sandbox, with ask_agent, only then. Open WebUI keeps a "local:" chat for
-# no one.
-chat_seq=$(date +%s%N)
-ask_chat() {
-  chat_api "$1" --max-time 600 -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"model": sys.argv[1], "stream": False, "chat_id": sys.argv[3], "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$2" "$3" "${ASK_CHAT:-local:e2e-$chat_seq}")" \
-    "$chat/api/chat/completions" | python3 -c 'import json,sys; print(json.load(sys.stdin)["choices"][0]["message"]["content"])'
-}
-# handed_over: todo's channel holds the agent's first message for bob, with
-# his task, from the commander's hand-over.
-handed_over() {
-  chat_api bob "$chat/api/v1/channels/$(channel_of todo bob)/messages?skip=0&limit=50" | python3 -c '
-import json,sys
-sys.exit(0 if any("handed over by garrison/commander from a private chat" in (m.get("content") or "") and "For bob" in (m.get("content") or "") for m in json.load(sys.stdin)) else 1)'
-}
-answer=$(ask_chat bob garrison/commander "In the unit todo, I want a dark mode for the todo app, and I will decide the details along the way with the agent. Hand me over to it.")
-if ! until_true 300 handed_over; then
-  printf 'retry it handed bob over to no one; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_chat bob garrison/commander "Please call ask_agent now with background true: agent todo/coder, task: bob wants a dark mode for the todo app of the unit todo and decides the details with you; done_when: your first questions to him.")
-fi
-check "the agent starts the conversation in todo's channel" until_true 300 handed_over
-check "the commander links the channel"    grep -q "chat\.$DOMAIN/channels/" <<<"$answer"
-
-echo "# something that is not what the unit is for: it asks where it belongs"
-# todo is "Our todo list". A news page on freeze dryers asked for in its
-# channel does not belong there by itself: the commander asks which unit
-# (research, a new one, another, or todo all the same) and hands nothing
-# over yet (prompt.md; the freeze-dryer page once went into todo).
+echo "# something new: it asks which unit it belongs in"
+# The commander has no unit's context: a news page on freeze dryers fits
+# none of bob's units (todo is "Our todo list"), so it asks where it goes
+# (research, a new unit, or one of his all the same) and hands nothing over
+# yet (prompt.md).
 repos() { gitea_api "" "$api/orgs/todo/repos?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(r["name"] for r in json.load(sys.stdin))))'; }
 todo_repos=$(repos)
 # The newest handover of the commander's in todo so far: in_feed prints the newest match.
-# A handover starts with an event running; its end, a later event, is no new one.
-last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent todo/commander'" || echo 0)
-answer=$(ask_agent todo bob "Make me a news page that follows what is new about freeze dryers." commander)
+last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent garrison/commander'" || echo 0)
+rm -f "$tmp/talk-bob-garrison-commander"   # a new chat
+answer=$(ask_agent garrison bob "Make me a news page that follows what is new about freeze dryers." commander)
 printf 'it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
 check "it asks where it belongs"           grep -Eqi '\?' <<<"$answer"
-check "naming a unit of its own or research" grep -Eqi 'new unit|own unit|unit of its own|research|another unit|separate unit' <<<"$answer"
+check "naming a unit of its own or research" grep -Eqi 'new unit|own unit|unit of its own|research|another unit|separate unit|todo|family' <<<"$answer"
 check "and makes nothing in todo"          test "$(repos)" = "$todo_repos"
-nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['status'] == 'running' and e['started_by'] == 'agent todo/commander' and e['id'] > $last_handed" >/dev/null; }
+nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['status'] == 'running' and e['started_by'] == 'agent garrison/commander' and e['id'] > $last_handed" >/dev/null; }
 check "nor hands it to an agent there yet" nothing_handed
 
-echo "# \"my units\" in a private chat: all of bob's units, without asking back"
-# Open WebUI's suggestion sends this as it is. bob is in todo and family by
-# now: a question that only looks needs no choice, so the commander answers
-# for each (from unit.md, or asking the agents), and asks neither which unit
-# nor leave to look.
-chat_seq=$(date +%s%N) # a new chat, as a click on the suggestion starts
-answer=$(ask_chat bob garrison/commander "Which apps run in my units, and are they healthy?")
+echo "# \"my units\": all of bob's units, without asking back"
+# bob is in todo and family by now: a question that only looks needs no
+# choice, so the commander answers for each (from unit.md, or asking the
+# agents), and asks neither which unit nor leave to look.
+rm -f "$tmp/talk-bob-garrison-commander"   # a new chat
+answer=$(ask_agent garrison bob "Which apps run in my units, and are they healthy?" commander)
 check "it answers for todo, and whether its app runs" bash -c 'grep -qi "todo" <<<"$0" && grep -qiE "running|healthy|up|ready" <<<"$0"' "$answer"
 check "without asking which unit, or leave to look" bash -c '! grep -qiE "which unit|which one|want me to|shall i|should i ask|or all" <<<"$0"' "$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
 
-echo "# next steps as buttons: the follow-ups are the commander's own"
-# Something left to do: the commander offers it with suggest, and Open
-# WebUI's follow-up request for the chat gets those steps (suggest's
-# whole requests), not the LLM's guesses: the request carries only
-# "Thanks.", in which no guess finds the coder. A retry with a plainer request,
-# as models differ in when they offer steps.
-follow_ups() {
-  chat_api bob -X POST -H 'Content-Type: application/json' \
-    -d "$(python3 -c 'import json,sys; print(json.dumps({"model": "garrison/commander", "chat_id": sys.argv[1], "messages": [{"role": "user", "content": sys.argv[2]}]}))' "$1" "$2")" \
-    "$chat/api/v1/tasks/follow_up/completions" | python3 -c '
-import json,sys
-r=json.load(sys.stdin)
-for s in json.loads(r["choices"][0]["message"]["content"])["follow_ups"]: print(s)'
-}
+echo "# next steps as buttons: the commander's own"
+# Something left to do: the commander offers it with suggest, and the app
+# shows those steps (suggest's whole requests) as buttons under its answer.
+# A retry with a plainer request, as models differ in when they offer steps.
 offered() { grep -qiE "coder" <<<"$1" && ! grep -qiE "^(sure|yes|ok)\b" <<<"$1"; }
-fu_chat="local:e2e-next-$(date +%s%N)"
-ASK_CHAT=$fu_chat ask_chat bob garrison/commander "The todo app's page background should be light green instead of white. Do not change anything yet: tell me which agent would make that change, and offer it as a next step." >/dev/null
-steps=$(follow_ups "$fu_chat" "Thanks.")
+rm -f "$tmp/talk-bob-garrison-commander"
+ask_agent garrison bob "The todo app's page background should be light green instead of white. Do not change anything yet: tell me which agent would make that change, and offer it as a next step." commander >/dev/null
+steps=$(chat_next bob)
 if ! offered "$steps"; then
-  fu_chat="local:e2e-next-$(date +%s%N)"
-  ASK_CHAT=$fu_chat ask_chat bob garrison/commander "Do not change anything. Call the tool suggest with one next step: have @coder make the background of the todo app light green." >/dev/null
-  steps=$(follow_ups "$fu_chat" "Thanks.")
+  rm -f "$tmp/talk-bob-garrison-commander"
+  ask_agent garrison bob "Do not change anything. Call the tool suggest with one next step: have @coder make the background of the todo app light green." commander >/dev/null
+  steps=$(chat_next bob)
 fi
-check "the follow-ups are its next steps, for @coder" offered "$steps"
-check "each a whole request"                       bash -c 'while read -r l; do [ ${#l} -ge 8 ] || exit 1; done <<<"$0"' "$steps"
-[ $failed -eq 0 ] || printf 'note  follow-ups: %s\n' "$(tr '\n' '|' <<<"$steps")"
+check "its next steps are offered, for @coder" offered "$steps"
+check "each a whole request"                  bash -c 'while read -r l; do [ ${#l} -ge 8 ] || exit 1; done <<<"$0"' "$steps"
+[ $failed -eq 0 ] || printf 'note  next steps: %s\n' "$(tr '\n' '|' <<<"$steps")"
 }

@@ -52,8 +52,8 @@ type appTurn struct {
 }
 
 type appEvent struct {
-	Kind string            // step, text, done, failed
-	Data map[string]string // its JSON
+	Kind string         // step, text, done, failed
+	Data map[string]any // its JSON
 }
 
 func (t *appTurn) send(e appEvent) {
@@ -61,9 +61,9 @@ func (t *appTurn) send(e appEvent) {
 	defer t.mu.Unlock()
 	switch e.Kind {
 	case "step":
-		t.steps.WriteString(e.Data["text"])
+		t.steps.WriteString(e.Data["text"].(string))
 	case "text":
-		t.text.WriteString(e.Data["text"])
+		t.text.WriteString(e.Data["text"].(string))
 	case "retract": // the text so far was a step, now among the steps
 		t.text.Reset()
 	case "done", "failed":
@@ -117,7 +117,7 @@ type appOut struct {
 
 func (o *appOut) reasoning(s string) {
 	if s != "" {
-		o.turn.send(appEvent{"step", map[string]string{"text": s}})
+		o.turn.send(appEvent{"step", map[string]any{"text": s}})
 	}
 }
 
@@ -125,7 +125,7 @@ func (o *appOut) content(s string) {
 	o.mu.Lock()
 	o.text.WriteString(s)
 	o.mu.Unlock()
-	o.turn.send(appEvent{"text", map[string]string{"text": s}})
+	o.turn.send(appEvent{"text", map[string]any{"text": s}})
 }
 
 // step: what it wrote was a step before a tool call, not the answer.
@@ -134,7 +134,7 @@ func (o *appOut) step() {
 	t := strings.TrimSpace(o.text.String())
 	o.text.Reset()
 	o.mu.Unlock()
-	o.turn.send(appEvent{"retract", map[string]string{}})
+	o.turn.send(appEvent{"retract", map[string]any{}})
 	if t != "" {
 		o.reasoning(t + "\n")
 	}
@@ -280,10 +280,10 @@ func (s *Server) streamAppTurn(w http.ResponseWriter, r *http.Request, turn *app
 	steps, text, ch, stop := turn.listen()
 	defer stop()
 	if steps != "" {
-		send(appEvent{"step", map[string]string{"text": steps}})
+		send(appEvent{"step", map[string]any{"text": steps}})
 	}
 	if text != "" {
-		send(appEvent{"text", map[string]string{"text": text}})
+		send(appEvent{"text", map[string]any{"text": text}})
 	}
 	if ch == nil {
 		turn.mu.Lock()
@@ -478,10 +478,15 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 	s.Chats.SetChatWorking(store, chat.ID, false)
 	if serr != nil {
 		log.Printf("agents: %s: chat %s: cannot store the answer: %v", person.Name, key, serr)
-		turn.send(appEvent{"failed", map[string]string{"error": "the answer could not be stored"}})
+		turn.send(appEvent{"failed", map[string]any{"error": "the answer could not be stored"}})
 		return
 	}
-	turn.send(appEvent{"done", map[string]string{"id": strconv.FormatInt(mid, 10), "text": answer, "steps": steps}})
+	// The next steps it offered (suggest), as buttons under the answer.
+	next := s.next.get(key)
+	if next == nil {
+		next = []string{}
+	}
+	turn.send(appEvent{"done", map[string]any{"id": strconv.FormatInt(mid, 10), "text": answer, "steps": steps, "next": next}})
 }
 
 // handOverInApp starts the person's chat with target in the app, its

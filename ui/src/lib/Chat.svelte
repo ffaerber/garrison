@@ -12,6 +12,8 @@
   let chatId = $state(id);
   let messages = $state([]);
   let live = $state(null); // the turn running: turnState()
+  // next: the steps the agent offered after its last answer, as buttons.
+  let next = $state([]);
   let error = $state('');
   let text = $state('');
   let box;
@@ -55,6 +57,7 @@
         return;
       }
       if (live?.error) error = live.error;
+      next = live?.next || [];
     } catch (e) {
       error = e.message;
       if (e.status === 409) { live = null; return follow(); }
@@ -83,6 +86,7 @@
       }
     }
     text = '';
+    next = [];
     messages = [...messages, { id: -Date.now(), role: 'person', text: said }];
     await run('POST', `/v1/chats/${chatId}/messages`, { text: said });
     box?.focus();
@@ -111,6 +115,11 @@
           <details class="steps"><summary>{lastStep || 'Steps'}</summary><pre>{live.steps}</pre></details>
         {/if}
         {#if live.text}<div class="text">{@html markdown(live.text)}</div>{:else}<p class="dots">Working<span>…</span></p>{/if}
+      </div>
+    {/if}
+    {#if next.length && !live}
+      <div class="next" data-testid="next">
+        {#each next as step}<button type="button" onclick={() => { text = step; send(); }}>{step}</button>{/each}
       </div>
     {/if}
     {#if !messages.length && !live}<p class="muted empty">Private: only you see this chat. What the agent changes shows to others as a change to approve.</p>{/if}

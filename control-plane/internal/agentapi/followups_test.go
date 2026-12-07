@@ -63,7 +63,7 @@ func TestAgentsFollowUpTheirChanges(t *testing.T) {
 	for i, want := range []struct{ agent, person, text string }{
 		{"lab/operator", "alice", "Your change [Deploy example](https://git/lab/config/pulls/3) (lab/config#3) is merged, by bob. I will say here when it is deployed."},
 		{"lab/coder", "alice", "is merged, by alice. Its pipeline builds it now"},
-		{"todo/operator", "bob", "Its routines run from now on, as routines.yaml says; what they find is posted here. The agents have the rights it gives from now on."},
+		{"todo/operator", "bob", "Its routines run from now on, as routines.yaml says; what they find is posted in the unit's feed. The agents have the rights it gives from now on."},
 	} {
 		if p := posts[i]; p.Agent != want.agent || p.Mention != want.person || !strings.Contains(p.Text, want.text) {
 			t.Errorf("post %d: %+v, want %+v", i, p, want)
@@ -143,18 +143,18 @@ func TestANewUnitIsWelcomed(t *testing.T) {
 	feed := &events.Memory{}
 	poster := &failingPoster{fakePoster: &fakePoster{}, fail: 2}
 	now := time.Now()
-	f := &Followups{Feed: feed, Cards: fakeCards{}, Poster: poster, Dashboard: "https://home.test", Now: func() time.Time { return now }}
+	f := &Followups{Feed: feed, Cards: fakeCards{}, Poster: poster, Dashboard: "https://home.test", App: "https://app.home.test", Now: func() time.Time { return now }}
 	f.Check(ctx)
 	feed.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK, Unit: "lab", Actor: "alice", Key: "ns-lab"})
 	feed.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK, Unit: "gone", Actor: "bob", Key: "ns-gone"})
-	f.Check(ctx) // no channels yet
+	f.Check(ctx) // the posts fail at first
 	if len(poster.all()) != 0 || len(f.welcomes) != 2 {
 		t.Fatalf("posts %+v, waiting %d", poster.all(), len(f.welcomes))
 	}
 	f.Check(ctx)
 	p := poster.all()
-	if len(p) != 2 || p[0].Agent != "lab/operator" || p[0].Mention != "alice" || !strings.Contains(p[0].Text, "Welcome to lab") ||
-		!strings.Contains(p[0].Text, "on your dashboard, https://home.test, under Waiting for you") || len(f.welcomes) != 0 {
+	if len(p) != 2 || p[0].Agent != "garrison/commander" || p[0].Mention != "alice" || !strings.Contains(p[0].Text, "Welcome to lab") ||
+		!strings.Contains(p[0].Text, "https://app.home.test/u/lab") || !strings.Contains(p[0].Text, "in your inbox in the app, https://app.home.test/inbox") || len(f.welcomes) != 0 {
 		t.Fatalf("posts %+v", p)
 	}
 	f.Check(ctx)
@@ -162,7 +162,7 @@ func TestANewUnitIsWelcomed(t *testing.T) {
 		t.Error("welcomed twice")
 	}
 
-	// A channel that never comes: it stops trying.
+	// Posts that keep failing: it stops trying.
 	poster.fail = 1000
 	feed.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK, Unit: "x", Actor: "bob", Key: "ns-x"})
 	f.Check(ctx)

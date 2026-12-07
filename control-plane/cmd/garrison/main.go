@@ -893,8 +893,8 @@ func agentsCmd(args []string) error {
 		}()
 		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
-			// Agents say in the channel when their changes are merged and live.
-			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain, Platform: g.User}).Run(ctx, 10*time.Second)
+			// Agents say in the person's chat when their changes are merged and live.
+			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain, App: "https://app." + domain, Platform: g.User}).Run(ctx, 10*time.Second)
 		}
 		if store != nil {
 			routines.Store = store

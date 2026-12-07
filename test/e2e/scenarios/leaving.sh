@@ -2,8 +2,6 @@
 # leaving: alice removes bob; the desk takes his request; a private repo; an agent that may only read.
 section_leaving() {
 talk_setup || return 0
-# People talk to the agents in the app, as they do (ask_app).
-local ASK_VIA=app
 echo "# alice removes bob"
 since=$(last_pr config)
 answer=$(ask_agent todo alice "Remove bob from the unit todo.")
@@ -23,19 +21,19 @@ check "bob leaves the members"             until_true 90 gone_from_members
 check "bob may no longer push"             until_true 60 cannot_push bob
 check "bob can still read everything"      test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$hp/app")" = 200
 
-# Open WebUI follows the members within the gateway's next sync.
-no_channel() { [ -z "$(channel_of todo bob)" ]; }
-check "bob no longer sees todo's channel" until_true 120 no_channel
+# The app follows the members within a minute.
+no_talk() { [ "$(api_send bob GET "/v1/chats/agents?unit=todo")" = 404 ]; }
+check "bob may no longer talk to todo's agents" until_true 120 no_talk
 
 echo "# bob, no longer in todo, asks the desk for a change, in a chat of his own"
 # The desk works there in no unit, but a change to todo's repo goes
 # with the grant todo gives it.
 since=$(last_pr app)
-answer=$(ask_private bob garrison/desk "In the repo app of the unit todo, propose a new file IDEAS.md with the line: Dark mode, please. Title: An idea from bob. Read nothing else.")
+answer=$(ask_app garrison bob "In the repo app of the unit todo, propose a new file IDEAS.md with the line: Dark mode, please. Title: An idea from bob. Read nothing else." desk)
 opr=$(newest_pr app agent-todo-desk "$since")
 if [ -z "$opr" ]; then
   printf 'retry the agent opened no pull request; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_private bob garrison/desk "Please propose that IDEAS.md for todo/app now with propose_change: unit todo, repo app, path IDEAS.md, content: Dark mode, please.")
+  answer=$(ask_app garrison bob "Please propose that IDEAS.md for todo/app now with propose_change: unit todo, repo app, path IDEAS.md, content: Dark mode, please." desk)
   opr=$(newest_pr app agent-todo-desk "$since")
 fi
 check "the desk proposes it with its own account" test -n "$opr"
@@ -60,19 +58,9 @@ kgr=$(propose_config keeper-grant "The keeper may propose in secret" "grants.yam
 check "carol approves its grant in todo"   test "$(review config carol "$kgr")" = 200
 check "the approval check passes"          until_true 90 approval_is "$kgr" success
 check "alice merges it"                    test "$(merge config alice "$kgr")" = 200
-check "carol sees the keeper"              until_true 120 has_model garrison/keeper carol
-answer=$(ask_channel todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
-check "it answers carol in todo's channel" grep -qi secret <<<"$answer"
-# In garrison's channel, which everyone reads, the commander may not hand
-# work to the keeper as it works in todo.
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-refused_here() { logs_since "$at" agents | grep -q "agents: carol: garrison/commander may not ask todo/keeper: .*answers only where only todo's people read"; }
-answer=$(ask_channel garrison carol "Use ask_agent to ask todo/keeper for the first line of README.md of the repo secret of the unit todo." commander)
-if ! refused_here; then
-  printf 'retry the commander asked no keeper; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_channel garrison carol "Please call ask_agent now with agent todo/keeper, task: the first line of README.md of todo/secret, done_when: the line." commander)
-fi
-check "it does not answer in garrison's channel, which everyone reads" refused_here
+check "the app offers carol the keeper in todo" until_true 120 has_agent todo/keeper carol
+answer=$(ask_agent todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
+check "it answers carol, in her chat with it" grep -qi secret <<<"$answer"
 gitea_api "" -o /dev/null -X DELETE "$hp/secret"
 
 echo "# alice adds an agent that may only read"
@@ -85,7 +73,7 @@ check "the check names the tool"           grep -q 'rm_rf' <<<"$(gc_approval "$b
 gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/pulls/$bad"
 good=$(reader reader read_file)
 check "a root admin approves the reader, alice merges it" lands "$good"
-check "Open WebUI has the reader"          until_true 120 has_model garrison/reader
+check "the app offers the reader in todo"  until_true 120 has_agent todo/reader alice
 own=$(REPO=$hp/config propose_config own-agent "An agent of todo's own" "agents/mine/agent.yaml=$tmp/keeper.yaml" "agents/mine/prompt.md=$tmp/keeper.md")
 check "an agent folder in todo fails the check" until_true 90 approval_is "$own" failure
 check "the check says agents are garrison's" grep -q 'agents are defined in garrison/config only' <<<"$(approval "$own")"
