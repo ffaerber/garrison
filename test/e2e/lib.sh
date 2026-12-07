@@ -849,11 +849,15 @@ has_account() { gitea_api "" "$api/users/$1" | grep -q '"full_name":"Agent todo/
 # label_value V: V as a label value, as the agent service writes it on a
 # sandbox's pod (sandbox.labelValue): other characters become _.
 label_value() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9._-]+/_/g; s/^[_.-]+//; s/[_.-]+$//' | cut -c1-63; }
-# sandbox_of AGENT: the running sandbox pod of AGENT for todo's channel.
+# sandbox_of AGENT [CHAT]: the running sandbox pod of AGENT for CHAT, todo's
+# channel by default (talk_chat gives an app chat's).
 sandbox_of() {
   kubectl --namespace garrison-sandboxes get pods --field-selector status.phase=Running --output name \
-    --selector "garrison.sandbox=true,garrison.agent=$(label_value "$1"),garrison.chat=$(label_value "channel:$(channel_of todo)")" | head -n1 | sed 's#^pod/##'
+    --selector "garrison.sandbox=true,garrison.agent=$(label_value "$1"),garrison.chat=$(label_value "${2:-channel:$(channel_of todo)}")" | head -n1 | sed 's#^pod/##'
 }
+# talk_chat WHO UNIT NAME: the agent service's chat of WHO's app chat with
+# NAME about UNIT, as ask_app keeps it: app:<id>.
+talk_chat() { echo "app:$(cat "$tmp/talk-$1-$2-$3" 2>/dev/null)"; }
 # in_sandbox POD COMMAND...: runs COMMAND in a sandbox, as the agent would.
 in_sandbox() { local pod=$1; shift; kubectl --namespace garrison-sandboxes exec -i "$pod" -- "$@"; }
 # sandbox_image: the sandbox image the agent service runs.

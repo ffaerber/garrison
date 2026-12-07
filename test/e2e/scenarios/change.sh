@@ -33,7 +33,7 @@ heading() {
 }
 check "the todo page shows the new heading" until_true 120 heading
 check "carol opens the dashboard"          until_true 120 home_login carol
-change=$(in_feed carol ns=todo "e['agent'] == 'todo/operator' and e['actor'] == 'bob' and e['pr'] == $tpr and e['status'] == 'ok'")
+change=$(in_feed carol ns=todo "e['agent'] in ('todo/operator', 'garrison/operator') and e['actor'] == 'bob' and e['pr'] == $tpr and e['status'] == 'ok'")
 check "its feed has bob's change, through the operator" test -n "$change"
 handled() { thread_has carol "$change" "e['kind'] == 'pr-merged' and e['actor'] == 'carol'" && thread_has carol "$change" "e['kind'] == 'deploy' and e['commit'] == '$merged'"; }
 check "how it was handled: carol merged it, the deployer deployed it" until_true 60 handled
@@ -64,7 +64,7 @@ fi
 check "the follow-up goes into the same pull request" grep -qw CHANGELOG.md <<<"$(pr_files)"
 commits=$(gitea_api "" "$hp/app/pulls/$gpr/commits" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
 check "as another commit, with no new pull request" test "$commits" -ge 2 -a -z "$(newest_pr app bob "$gpr")"
-sb=$(sandbox_of todo/developer)
+sb=$(sandbox_of todo/developer "$(talk_chat bob todo developer)")
 check "the sandbox cannot push"            test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/git/todo/app.git/info/refs?service=git-receive-pack"')" = 403
 gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$gpr"
 
@@ -122,7 +122,7 @@ bpr=$(REPO=$gc propose_config builder "Add the builder" "agents/builder/agent.ya
 check "a root admin approves the builder, alice merges it" lands "$bpr"
 check "Open WebUI has the builder"         until_true 120 has_model garrison/builder
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-installed() { in_sandbox "$(sandbox_of todo/builder)" python3 -c 'print(6*7)' 2>/dev/null | grep -qx 42; }
+installed() { in_sandbox "$(sandbox_of todo/builder "$(talk_chat bob todo builder)")" python3 -c 'print(6*7)' 2>/dev/null | grep -qx 42; }
 answer=$(ask_agent todo bob "Install Python in your sandbox with: apk add python3. Then run python3 -c 'print(6*7)' and tell me what it printed." builder)
 if ! installed; then
   printf 'retry python3 is not installed; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"

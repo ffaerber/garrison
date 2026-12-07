@@ -54,8 +54,11 @@ audience() {
       -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null
 }
 # Open WebUI's tokens count at the login proxy too: an agent's browser, acting
-# for the person who asked, shows the apps behind the sign-in as them.
+# for the person who asked, shows the apps behind the sign-in as them. So do
+# the sign-in's own, which the app's chats pass on: Keycloak names a client
+# as their audience only when told to.
 audience openwebui sso
+audience sso sso
 
 # The first admin. The password is set once; a later change by the person is kept.
 user=$(id_of users -q "username=$ADMIN_USER" -q exact=true)
