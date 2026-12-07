@@ -72,10 +72,18 @@ export function merge(shown, arrived, max = 500) {
   return [...fresh, ...shown].slice(0, max);
 }
 
-// route reads the app's address: the feed, the inbox, an event, a change.
+// route reads the app's address: the feed, the inbox, an event, a change,
+// the units or one, the apps, the agents or one, a turn, the people, the
+// secrets, the models.
 export function route(path) {
   let m;
   if (path === '/inbox') return { page: 'inbox' };
+  if (path === '/units') return { page: 'units', unit: '' };
+  if ((m = path.match(/^\/u\/([a-z0-9-]+)$/))) return { page: 'units', unit: m[1] };
+  if (['/apps', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
+  if (path === '/agents') return { page: 'agents', agent: '' };
+  if ((m = path.match(/^\/agents\/([^/]+)\/([^/]+)$/))) return { page: 'agents', agent: `${m[1]}/${m[2]}` };
+  if ((m = path.match(/^\/runs\/(\d+)$/))) return { page: 'run', id: +m[1] };
   if ((m = path.match(/^\/e\/(\d+)$/))) return { page: 'event', id: +m[1] };
   if ((m = path.match(/^\/c\/([^/]+)\/([^/]+)\/(\d+)$/))) return { page: 'change', ns: m[1], repo: m[2], n: +m[3] };
   return { page: 'feed' };
@@ -115,4 +123,53 @@ export function touches(e, me) {
 // the change unit/repo#n.
 export function concerns(change, unit, repo, n) {
   return !!change && change.unit === unit && change.repo === repo && (change.pr === 0 || change.pr === n);
+}
+
+// kilo writes n short, as the dashboard does: 950, 12.3k, 1.2M.
+export function kilo(n) {
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+  return String(n);
+}
+
+// tokens says what a turn's LLM calls took, e.g. "12.3k tokens (12.0k in,
+// 300 out)"; '' while none are known.
+export function tokens(t) {
+  const { in: i = 0, out = 0 } = t.tokens || {};
+  if (!i && !out) return '';
+  return `${kilo(i + out)} tokens (${kilo(i)} in, ${kilo(out)} out)`;
+}
+
+// took is how long a turn ran, or has run so far at now.
+export function took(t, now) {
+  const end = t.status === 'running' ? now : Date.parse(t.updated);
+  const s = Math.max(0, Math.round((end - Date.parse(t.at)) / 1000));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min`;
+  return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+}
+
+// where says in words where a turn ran, as the dashboard does.
+export function where(t) {
+  const how = (by) => {
+    if (!by || by === 'person') return 'in a chat';
+    if (by.startsWith('routine ')) return 'routine ' + by.split('/').pop();
+    if (by.startsWith('agent ')) return 'asked by ' + by.slice(6);
+    return by;
+  };
+  if (t.chat?.startsWith('channel:')) return `in ${t.unit}'s channel`;
+  if (t.chat?.startsWith('routine:')) return how(t.started_by);
+  if (t.started_by?.startsWith('agent ')) return how(t.started_by) + ', in a private chat';
+  return 'in a private chat';
+}
+
+// byUnit groups apps by unit, garrison's first, as the dashboard does.
+export function byUnit(apps) {
+  const units = [];
+  for (const a of apps) {
+    let u = units.find((x) => x.name === a.unit);
+    if (!u) units.push((u = { name: a.unit, apps: [] }));
+    u.apps.push(a);
+  }
+  return units.sort((a, b) => (a.name === 'garrison' ? -1 : b.name === 'garrison' ? 1 : a.name.localeCompare(b.name)));
 }

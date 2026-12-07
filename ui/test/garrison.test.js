@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -39,6 +39,13 @@ test('the routes', () => {
   assert.deepEqual(route('/inbox'), { page: 'inbox' });
   assert.deepEqual(route('/e/42'), { page: 'event', id: 42 });
   assert.deepEqual(route('/c/todo/config/4'), { page: 'change', ns: 'todo', repo: 'config', n: 4 });
+  assert.deepEqual(route('/units'), { page: 'units', unit: '' });
+  assert.deepEqual(route('/u/todo'), { page: 'units', unit: 'todo' });
+  assert.deepEqual(route('/apps'), { page: 'apps' });
+  assert.deepEqual(route('/secrets'), { page: 'secrets' });
+  assert.deepEqual(route('/agents/todo/coder'), { page: 'agents', agent: 'todo/coder' });
+  assert.deepEqual(route('/runs/12'), { page: 'run', id: 12 });
+  assert.deepEqual(route('/nowhere'), { page: 'feed' });
 });
 
 test('a change offers what the person may do', () => {
@@ -67,4 +74,23 @@ test('an event refreshes only what it touches', () => {
   assert.equal(touches(q, me).notice.tone, 'ask');
   assert.equal(touches(q, { person: 'carol' }).notice, null);
   assert.equal(touches({ id: 6, kind: 'unit', status: 'ok' }, me).change, null);
+});
+
+test('a turn in words', () => {
+  assert.equal(kilo(950), '950');
+  assert.equal(kilo(12345), '12.3k');
+  assert.equal(tokens({ tokens: { in: 12000, out: 345 } }), '12.3k tokens (12.0k in, 345 out)');
+  assert.equal(tokens({ tokens: { in: 0, out: 0 } }), '');
+  const t = { at: '2026-12-06T10:00:00Z', updated: '2026-12-06T10:02:30Z', status: 'ok' };
+  assert.equal(took(t, 0), '2 min');
+  assert.equal(took({ ...t, status: 'running' }, Date.parse('2026-12-06T10:00:40Z')), '40 s');
+  assert.equal(where({ chat: 'channel:x', unit: 'todo' }), "in todo's channel");
+  assert.equal(where({ chat: 'routine:todo/dev/n', started_by: 'routine todo/dev/morning' }), 'routine morning');
+  assert.equal(where({ chat: 'c', started_by: 'agent todo/coder' }), 'asked by todo/coder, in a private chat');
+});
+
+test('apps by unit, garrison first', () => {
+  const units = byUnit([{ unit: 'todo', app: 'a' }, { unit: 'garrison', app: 'g' }, { unit: 'lab', app: 'l' }, { unit: 'todo', app: 'b' }]);
+  assert.deepEqual(units.map((u) => u.name), ['garrison', 'lab', 'todo']);
+  assert.equal(units[2].apps.length, 2);
 });

@@ -31,7 +31,10 @@ section_models() {
     fields+=("agent-$agent=$model")
   done
   # shellcheck disable=SC2046
-  check "the Models page offers them" bash -c 'page=$1; shift; for m; do grep -qF "<option value=\"$m\"" <<<"$page" || exit 1; done' _ "$(feed alice /models)" $(for p in $AGENT_MODELS; do echo "${p#*=}"; done)
+  check "the Models page offers them" python3 -c '
+import json,sys
+offered = sum(json.loads(sys.argv[1])["offered"].values(), [])
+sys.exit(0 if all(m in offered for m in sys.argv[2:]) else 1)' "$(api_as alice /v1/models)" $(for p in $AGENT_MODELS; do echo "${p#*=}"; done)
   res=$(models_form action=choose "default=$(llm providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')" "${fields[@]}")
   pr=$(config_pr_in "$res")
   check "alice chooses them in one change" test -n "$pr"

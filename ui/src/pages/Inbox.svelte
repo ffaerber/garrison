@@ -23,7 +23,7 @@
           <div>
             <a class="title" href={e.link || `/e/${e.id}`}>{e.title}</a>
             {#if e.detail}<p class="detail">{e.detail}</p>{/if}
-            <div class="meta">{#if e.agent}<span class="ag">{e.agent}</span>{/if}{#if e.unit}<span class="chip">{e.unit}</span>{/if}{#if e.link}<a href={e.link}>Answer in the chat</a>{/if}</div>
+            <div class="meta">{#if e.agent}<span class="ag">{e.agent}</span>{/if}{#if e.unit}<span class="chip">{e.unit}</span>{/if}{#if e.link}<a class="answer" href={e.link}>Answer in the chat</a>{/if}</div>
           </div>
           <span class="when">{ago(now, Date.parse(e.at))}</span>
         </li>

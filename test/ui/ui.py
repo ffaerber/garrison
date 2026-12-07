@@ -1,5 +1,5 @@
 """The UI scenarios: everything a person does, clicked and typed in Gitea,
-Open WebUI and the dashboard, from the unit todo to its todo app deployed, a
+Open WebUI and the app, from the unit todo to its todo app deployed, a
 screenshot, a scheduled job and a question a routine asks. See
 docs/scenarios.md, "In the browser". Run by test/ui/run.sh ui.
 """
@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lib import (CHAT, channel_id, DOMAIN, GIT, HOME, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
+from lib import (CHAT, channel_id, DOMAIN, GIT, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
                  raw, runs_of, section, until)
 
 # The app is the template todo: the repo REPO, deployed as the stack STACK
@@ -42,7 +42,7 @@ def retry(person, channel, agent, ask, again, found):
 section("people sign in through Keycloak")
 check("alice signs in to Gitea", alice.sign_in_gitea)
 check("to Open WebUI, without signing in again", alice.sign_in_chat)
-check("and to the dashboard", alice.sign_in_home)
+check("and to the app", alice.sign_in_home)
 check("bob signs in to Gitea", bob.sign_in_gitea)
 check("and to Open WebUI", bob.sign_in_chat)
 check("the admin signs in to Gitea", admin.sign_in_gitea)
@@ -62,17 +62,18 @@ check("bob, not in it, does not see it", lambda: not bob.has_channel(NS))
 
 
 def loop_on():
-    """On the unit's page on the dashboard, alice turns the human in the
-    loop on: a new unit starts with it off, and this scenario is about
-    people approving and merging."""
-    p = alice.page
-    p.goto(f"{HOME}/u/{NS}")
-    on = p.locator(".panel.decide").get_by_role("button", name="Turn on")
+    """On the unit's page in the app, alice turns the human in the loop on:
+    a new unit starts with it off, and this scenario is about people
+    approving and merging."""
+    p = alice.app(f"/u/{NS}")
+    loop = p.locator("[data-testid=loop]")
+    loop.wait_for(timeout=30_000)
+    on = loop.get_by_role("button", name="Turn on")
     if on.count():  # not again once it is on
         on.click()
-        p.wait_for_load_state("domcontentloaded")
+        p.wait_for_selector("[data-testid=notice], [data-testid=error]", timeout=30_000)
         alice.snap("the human in the loop on")
-    return "On." in p.locator(".panel.decide").inner_text() and "decide: people" in (raw(NS, "config", "autonomy.yaml") or "")
+    return ": on." in loop.inner_text().lower() and "decide: people" in (raw(NS, "config", "autonomy.yaml") or "")
 
 
 check("a new unit has the human in the loop off; alice turns it on, on its page", until, 60, loop_on, every=5)
@@ -89,23 +90,26 @@ alice.snap("welcome in the channel")
 
 
 def set_up_in_feed():
-    alice.page.goto(f"{HOME}/?ns={NS}")
-    return f"The unit {NS} is set up" in alice.page.content()
+    p = alice.app(f"/?ns={NS}")
+    try:
+        p.locator("[data-testid=feed] li", has_text=f"The unit {NS} is set up").first.wait_for(timeout=10_000)
+    except Exception:
+        return False
+    return True
 
 
-check("alice's dashboard says it is set up", until, 20, set_up_in_feed)
+check("alice's feed says it is set up", until, 20, set_up_in_feed)
 alice.snap(f"feed: {NS} is set up")
 
-section("alice sets a secret in the dashboard")
-p = alice.page
-p.goto(f"{HOME}/secrets?ns={NS}")
-check(f"the Secrets page offers {NS}", lambda: p.locator("form.setform").count() > 0)
+section("alice sets a secret in the app")
+p = alice.app(f"/secrets?ns={NS}")
+check(f"the Secrets page offers {NS}", lambda: p.locator("form.setform").first.wait_for(timeout=30_000) or True)
 p.fill("form.setform input[name='name']", "api-token")
-p.fill("form.setform textarea[name='value']", "tok-ui-123456")
+p.fill("form.setform input[name='value']", "tok-ui-123456")
 p.locator("form.setform").get_by_role("button", name="Save").click()
-check("she saves it", lambda: "Saved api-token" in p.content())
+check("she saves it", lambda: p.locator("[data-testid=notice]", has_text="Saved api-token").wait_for(timeout=60_000) or True)
 check("the page lists its name, never its value",
-      lambda: p.locator("#names code", has_text="api-token").count() == 1 and "tok-ui-123456" not in p.content())
+      lambda: p.locator("[data-testid=secrets] code", has_text="api-token").count() == 1 and "tok-ui-123456" not in p.content())
 check(f"it is in {NS}'s config, encrypted", lambda: "ENC[" in (raw(NS, "config", "secrets/api-token.yaml") or ""))
 alice.snap("secrets")
 
@@ -122,11 +126,12 @@ check(f"as {NS}'s only person, her own passes the approval check", until, 60, la
 
 
 def card_needs_no_approval():
-    alice.page.goto(f"{HOME}/c/{NS}/config/{stack_pr or 0}")
-    return "It needs no other approval here" in alice.page.content()
+    p = alice.app(f"/c/{NS}/config/{stack_pr or 0}")
+    p.wait_for_selector("[data-testid=waits]", timeout=30_000)
+    return "It needs no other approval here" in p.locator("[data-testid=waits]").inner_text()
 
 
-check("its card on the dashboard says it needs no other approval", until, 30, card_needs_no_approval)
+check("its card in the app says it needs no other approval", until, 30, card_needs_no_approval)
 alice.snap("card of the stack")
 check("alice merges it with the button", alice.merge, NS, "config", stack_pr or 0)
 # Behind the sign-in: alice's browser is signed in to Keycloak, so it passes.
@@ -201,7 +206,7 @@ routines = f"""- agent: operator
   name: greeting
   schedule: "{greet_at.minute} {greet_at.hour} * * *"
   owner: alice
-  task: Say in one sentence that the scheduled greeting of {NS} ran. Change nothing.
+  task: Report in one sentence that the scheduled greeting of {NS} ran. That sentence is your report, so do not answer that there is nothing to do. Change no files.
 - agent: operator
   name: sundays
   schedule: "{ask_at.minute} {ask_at.hour} * * *"
@@ -220,21 +225,25 @@ check(f"at its time, the greeting is posted in {NS}'s channel", until, 600, chan
 alice.channel(NS)
 alice.snap("greeting in the channel")
 
-section("the routine asks bob; he answers from his dashboard")
+section("the routine asks bob; he answers from his inbox")
 question = check("the other routine asks bob in the channel", until, 600, channel_has, bob, "Should done todos be cleared every Sunday", every=15)
-check("bob signs in to the dashboard", bob.sign_in_home)
+check("bob signs in to the app", bob.sign_in_home)
 
 
 def waiting_for_bob():
-    bob.page.goto(f"{HOME}/")
-    return "Waiting for you" in bob.page.content() and f"{NS}/operator asks bob" in bob.page.content()
+    p = bob.app("/inbox")
+    try:
+        p.locator("[data-testid=questions] li", has_text=f"{NS}/operator asks bob").first.wait_for(timeout=10_000)
+    except Exception:
+        return False
+    return True
 
 
-check("it waits for him there", until, 30, waiting_for_bob)
+check("it waits for him in his inbox", until, 30, waiting_for_bob)
 bob.snap("waiting for you")
 # The chat is another domain: a click opens its link in a new window. He
 # follows it in this one, which keeps what Person set up on its page.
-bob.page.goto(bob.page.locator("section.waiting a.answer").first.get_attribute("href") or "")
+bob.page.goto(bob.page.locator("[data-testid=questions] a.answer").first.get_attribute("href") or "")
 check("its link opens the question's thread", lambda: bob.page.wait_for_url(f"{CHAT}/channels/**?thread={question['id'] if question else ''}") or True)
 check("he answers in its thread", bob.reply, question["id"] if question else "", "Yes, clear them on Sundays.")
 
@@ -252,7 +261,13 @@ check("the routine goes on with his answer, in the thread", until, 300, went_on,
 bob.page.goto(f"{CHAT}/channels/{channel_id(bob.page.url)}?thread={question['id'] if question else ''}")
 bob.snap("the routine went on")
 # The question's link is gone; changes waiting for him may still be listed.
-check("his dashboard no longer lists it", lambda: (bob.page.goto(f"{HOME}/"), bob.page.locator("section.waiting a.answer").count() == 0)[1])
+def question_gone():
+    p = bob.app("/inbox")
+    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
+    return p.locator("[data-testid=questions] a.answer").count() == 0
+
+
+check("his inbox no longer lists it", until, 30, question_gone)
 
 section(f"the commander, by its name, in {NS}'s channel")
 # The same agent in every channel, @commander; here it works in the unit.

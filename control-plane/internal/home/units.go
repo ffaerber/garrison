@@ -97,32 +97,45 @@ func (s *Server) unitsPage(w http.ResponseWriter, r *http.Request, v events.Visi
 // to people at once, to the agents as a change to approve, which it opens.
 func (s *Server) decidePost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
 	unit := r.PathValue("unit")
-	if s.Autonomy == nil || !unitPath.MatchString(unit) {
-		http.NotFound(w, r)
-		return
-	}
 	if r.Header.Get("Origin") != "https://"+s.Domain {
 		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
 		return
 	}
 	decide := r.FormValue("decide")
-	n, err := s.Autonomy.SetDecide(r.Context(), unit, v.Person, decide)
+	n, err := s.setDecide(r.Context(), v, unit, decide, "")
 	if err != nil {
-		log.Printf("home: %s: decide %s in %s: %v", v.Person, decide, unit, err)
-		http.Error(w, err.Error(), http.StatusForbidden)
+		http.Error(w, err.Error(), statusOf(err))
 		return
 	}
-	title := fmt.Sprintf("%s turned the human in the loop on in %s", v.Person, unit)
-	if decide == agents.DecideAgents {
-		title = fmt.Sprintf("%s proposed to turn the human in the loop off in %s", v.Person, unit)
-	}
-	s.Events.Record(r.Context(), events.Event{Source: events.SourceHome, Kind: events.KindAutonomy, Status: events.StatusOK,
-		Unit: unit, Repo: "config", PR: n, Actor: v.Person, Title: title})
 	if n > 0 {
 		http.Redirect(w, r, fmt.Sprintf("/c/%s/config/%d", unit, n), http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, "/u/"+url.PathEscape(unit)+"?done="+decide, http.StatusSeeOther)
+}
+
+// setDecide switches who decides in unit, for one of its admins: back to
+// people at once (0), to the agents as a change to approve, whose number
+// it gives. where says where it was done, e.g. " in the app".
+func (s *Server) setDecide(ctx context.Context, v events.Visibility, unit, decide, where string) (int, error) {
+	if s.Autonomy == nil || !unitPath.MatchString(unit) {
+		return 0, refusal{http.StatusNotFound, "there is no such unit"}
+	}
+	if decide != agents.DecideAgents && decide != agents.DecidePeople {
+		return 0, refusal{http.StatusBadRequest, "decide is agents or people"}
+	}
+	n, err := s.Autonomy.SetDecide(ctx, unit, v.Person, decide)
+	if err != nil {
+		log.Printf("home: %s: decide %s in %s: %v", v.Person, decide, unit, err)
+		return 0, refusal{http.StatusForbidden, err.Error()}
+	}
+	title := fmt.Sprintf("%s turned the human in the loop on in %s%s", v.Person, unit, where)
+	if decide == agents.DecideAgents {
+		title = fmt.Sprintf("%s proposed to turn the human in the loop off in %s%s", v.Person, unit, where)
+	}
+	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindAutonomy, Status: events.StatusOK,
+		Unit: unit, Repo: "config", PR: n, Actor: v.Person, Title: title})
+	return n, nil
 }
 
 func (s *Server) unitMarkdown(w http.ResponseWriter, r *http.Request, v events.Visibility, unit string) {

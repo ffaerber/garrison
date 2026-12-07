@@ -160,96 +160,115 @@ func (s *Server) peoplePost(w http.ResponseWriter, r *http.Request, v events.Vis
 		w.WriteHeader(status)
 		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), PeoplePage: pv})
 	}
-	record := func(title string, unit string) {
-		if unit == "" {
-			unit = events.PlatformUnit
-		}
-		s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindPeople, Status: events.StatusOK,
-			Unit: unit, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title,
-			Link: "https://" + s.Domain + "/people"})
-	}
-	now := s.now()
 	switch f.Get("action") {
 	case "invite":
-		unit, role, note := strings.TrimSpace(f.Get("unit")), f.Get("role"), strings.TrimSpace(f.Get("note"))
-		if unit == "" {
-			role = ""
-		} else if role != "admin" && role != "member" {
-			render(http.StatusBadRequest, "", "", "A role is admin or member.")
-			return
-		}
-		ok, err := s.mayInvite(ctx, v, unit)
+		link, what, err := s.invite(ctx, v, strings.TrimSpace(f.Get("unit")), f.Get("role"), strings.TrimSpace(f.Get("note")))
 		if err != nil {
-			render(http.StatusServiceUnavailable, "", "", err.Error())
+			render(statusOf(err), "", "", err.Error())
 			return
 		}
-		if !ok {
-			msg := "Only root admins invite people without a unit."
-			if unit != "" {
-				msg = "Only " + unit + "'s admins and root admins invite people into it."
-			}
-			render(http.StatusForbidden, "", "", msg)
-			return
-		}
-		token, hash := newToken()
-		in := events.Invite{Kind: events.InviteNew, Unit: unit, Role: role, Note: note, By: v.Person, At: now, Expires: now.Add(events.KeepInvites)}
-		if _, err := s.Invites.MakeInvite(ctx, in, hash); err != nil {
-			log.Printf("home: %s: invite: %v", v.Person, err)
-			render(http.StatusServiceUnavailable, "", "", "The link could not be made: "+err.Error())
-			return
-		}
-		what := "a new person"
-		if unit != "" {
-			what = "a new " + role + " of " + unit
-		}
-		if note != "" {
-			what += " (" + note + ")"
-		}
-		record(fmt.Sprintf("%s invited %s", v.Person, what), unit)
-		render(http.StatusOK, "https://"+s.Domain+"/join?token="+token, what, "")
+		render(http.StatusOK, link, what, "")
 	case "reset":
-		name := strings.TrimSpace(f.Get("username"))
-		if !v.All {
-			render(http.StatusForbidden, "", "", "Only root admins make reset links.")
-			return
-		}
-		list, err := s.People.List(ctx)
+		link, what, err := s.resetLink(ctx, v, strings.TrimSpace(f.Get("username")))
 		if err != nil {
-			render(http.StatusServiceUnavailable, "", "", err.Error())
+			render(statusOf(err), "", "", err.Error())
 			return
 		}
-		if !slices.ContainsFunc(list, func(p Person) bool { return p.Username == name }) {
-			render(http.StatusBadRequest, "", "", "There is nobody called "+name+".")
-			return
-		}
-		token, hash := newToken()
-		in := events.Invite{Kind: events.InviteReset, Username: name, By: v.Person, At: now, Expires: now.Add(24 * time.Hour)}
-		if _, err := s.Invites.MakeInvite(ctx, in, hash); err != nil {
-			render(http.StatusServiceUnavailable, "", "", "The link could not be made: "+err.Error())
-			return
-		}
-		record(fmt.Sprintf("%s made a link for %s to set a new password", v.Person, name), "")
-		render(http.StatusOK, "https://"+s.Domain+"/join?token="+token, "a new password for "+name, "")
+		render(http.StatusOK, link, what, "")
 	case "revoke":
 		id, _ := strconv.ParseInt(f.Get("id"), 10, 64)
-		pv, err := s.peopleView(ctx, v)
-		if err != nil {
-			render(http.StatusServiceUnavailable, "", "", err.Error())
-			return
-		}
-		// Only a link the viewer sees: theirs, their units', or any for a root admin.
-		if !slices.ContainsFunc(pv.Invites, func(i inviteRow) bool { return i.ID == id }) {
-			render(http.StatusNotFound, "", "", "There is no such open link.")
-			return
-		}
-		if err := s.Invites.RevokeInvite(ctx, id); err != nil {
-			render(http.StatusServiceUnavailable, "", "", err.Error())
+		if err := s.revoke(ctx, v, id); err != nil {
+			render(statusOf(err), "", "", err.Error())
 			return
 		}
 		http.Redirect(w, r, "/people?notice=The+link+no+longer+works.", http.StatusSeeOther)
 	default:
 		http.Error(w, "unknown action", http.StatusBadRequest)
 	}
+}
+
+// recordPeople records what v did on the People page, for unit's people
+// (garrison's for none).
+func (s *Server) recordPeople(ctx context.Context, v events.Visibility, title, unit string) {
+	if unit == "" {
+		unit = events.PlatformUnit
+	}
+	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindPeople, Status: events.StatusOK,
+		Unit: unit, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title,
+		Link: "https://" + s.Domain + "/people"})
+}
+
+// invite makes a link for a new person, into unit with role if it names
+// one, with note saying whom it is for; it gives the link, shown once, and
+// whom it is for in words.
+func (s *Server) invite(ctx context.Context, v events.Visibility, unit, role, note string) (string, string, error) {
+	if unit == "" {
+		role = ""
+	} else if role != "admin" && role != "member" {
+		return "", "", refusal{http.StatusBadRequest, "A role is admin or member."}
+	}
+	ok, err := s.mayInvite(ctx, v, unit)
+	if err != nil {
+		return "", "", err
+	}
+	if !ok {
+		msg := "Only root admins invite people without a unit."
+		if unit != "" {
+			msg = "Only " + unit + "'s admins and root admins invite people into it."
+		}
+		return "", "", refusal{http.StatusForbidden, msg}
+	}
+	now := s.now()
+	token, hash := newToken()
+	in := events.Invite{Kind: events.InviteNew, Unit: unit, Role: role, Note: note, By: v.Person, At: now, Expires: now.Add(events.KeepInvites)}
+	if _, err := s.Invites.MakeInvite(ctx, in, hash); err != nil {
+		log.Printf("home: %s: invite: %v", v.Person, err)
+		return "", "", fmt.Errorf("The link could not be made: %w", err)
+	}
+	what := "a new person"
+	if unit != "" {
+		what = "a new " + role + " of " + unit
+	}
+	if note != "" {
+		what += " (" + note + ")"
+	}
+	s.recordPeople(ctx, v, fmt.Sprintf("%s invited %s", v.Person, what), unit)
+	return "https://" + s.Domain + "/join?token=" + token, what, nil
+}
+
+// resetLink makes a link for name to set a new password, for root admins.
+func (s *Server) resetLink(ctx context.Context, v events.Visibility, name string) (string, string, error) {
+	if !v.All {
+		return "", "", refusal{http.StatusForbidden, "Only root admins make reset links."}
+	}
+	list, err := s.People.List(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	if !slices.ContainsFunc(list, func(p Person) bool { return p.Username == name }) {
+		return "", "", refusal{http.StatusBadRequest, "There is nobody called " + name + "."}
+	}
+	now := s.now()
+	token, hash := newToken()
+	in := events.Invite{Kind: events.InviteReset, Username: name, By: v.Person, At: now, Expires: now.Add(24 * time.Hour)}
+	if _, err := s.Invites.MakeInvite(ctx, in, hash); err != nil {
+		return "", "", fmt.Errorf("The link could not be made: %w", err)
+	}
+	s.recordPeople(ctx, v, fmt.Sprintf("%s made a link for %s to set a new password", v.Person, name), "")
+	return "https://" + s.Domain + "/join?token=" + token, "a new password for " + name, nil
+}
+
+// revoke makes the open link id stop working: only one v sees (theirs,
+// their units', or any for a root admin).
+func (s *Server) revoke(ctx context.Context, v events.Visibility, id int64) error {
+	pv, err := s.peopleView(ctx, v)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(pv.Invites, func(i inviteRow) bool { return i.ID == id }) {
+		return refusal{http.StatusNotFound, "There is no such open link."}
+	}
+	return s.Invites.RevokeInvite(ctx, id)
 }
 
 // joinInvite is the open link of the request's token.

@@ -390,6 +390,9 @@ spec:
             # open only with the token of the link the installer printed.
             - -keycloak=http://keycloak:8080
             - -setup-token-file=/run/secrets/setup-token
+            # Its pages are the front end's now: it sends people there, once
+            # they have an account; the setup and links to join stay here.
+            - -app=https://app.${DOMAIN}
           ports: [{ containerPort: 8060 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
@@ -467,6 +470,24 @@ spec:
           - { path: /v1, pathType: Prefix, backend: { service: { name: api, port: { name: http } } } }
           - { path: /, pathType: Prefix, backend: { service: { name: swagger, port: { name: http } } } }
 ---
+# A browser asks the API whether the front end may send it JSON (a CORS
+# preflight, OPTIONS) without the person's cookies, so the sign-in would turn
+# it away and the browser would then refuse the request itself. Only these
+# reach the API without the sign-in; it answers them before anything else
+# (cors in internal/home/api.go), with no data, and only for app.<domain>.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: api-preflight
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`api.${DOMAIN}`) && PathPrefix(`/v1`) && Method(`OPTIONS`)
+      kind: Rule
+      priority: 1000
+      services: [{ name: api, port: 8062 }]
+  tls: {}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -487,10 +508,12 @@ spec:
             - api
             - -password-file=/run/secrets/admin-password
             - -events-db=postgres://garrison@postgres:5432/garrison
-            # The apps, which agents work now, and the units, as for the dashboard.
+            # The apps, which agents work now, the units, and the people
+            # (Keycloak), as for the dashboard; no setup here.
             - -deployer=http://deployer:8090
             - -agents=http://agents:8070
             - -gateway=http://gateway:8080
+            - -keycloak=http://keycloak:8080
           ports: [{ containerPort: 8062 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }

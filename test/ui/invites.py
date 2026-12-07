@@ -1,5 +1,5 @@
 """Invited with a link, as each person sees it in the browser. carol, an
-admin of todo, makes a link on the dashboard's People page and sends it to
+admin of todo, makes a link on the app's People page and sends it to
 frank, who has no account: he opens it, chooses his username and password,
 and signs in, sent to Gitea once on his first visit. Accepting proposes him
 in todo's members.yaml in carol's name: alice approves it in Gitea, carol
@@ -24,14 +24,18 @@ def team_members(team: str) -> list:
 
 
 section("carol invites frank into todo")
-check("carol signs in to the dashboard", carol.sign_in_home)
+check("carol signs in to the app", carol.sign_in_home)
 link = check("she makes a link for a member of todo on the People page", carol.invite, NS, "member", "Frank")
 check("it is a link to /join", lambda: link and link.startswith(f"{HOME}/join?token="))
 def open_row() -> str:
     """The open link's row on carol's People page, its words as one line."""
-    carol.page.goto(f"{HOME}/people")
-    row = carol.page.locator("li", has_text="Frank")
-    return " ".join(row.first.inner_text().split()) if row.count() else ""
+    p = carol.app("/people")
+    row = p.locator("[data-testid=invites] li", has_text="Frank")
+    try:
+        row.first.wait_for(timeout=10_000)
+    except Exception:
+        return ""
+    return " ".join(row.first.inner_text().split())
 
 
 check("the People page lists it as open", lambda: "member of todo" in open_row())
@@ -42,7 +46,7 @@ heading = check("frank makes his account with it", frank.join, link or "", "fran
 check("he is welcome", lambda: heading == "Welcome, frank")
 check("the page says carol proposes him in todo", lambda: "carol proposes you as member of todo" in frank.page.content())
 check("the link works once", lambda: not Person(b, "stranger").link_works(link or ""))
-check("he signs in: the dashboard has him open Gitea once, then it is his", frank.first_visit)
+check("he signs in: Garrison has him open Gitea once, then the app is his", frank.first_visit)
 
 section("todo's rules hold: another admin approves")
 pr = check("accepting proposed frank in members.yaml, in carol's name",
@@ -54,7 +58,7 @@ check("carol merges it", carol.merge, NS, "config", pr)
 check("frank is a member of todo", lambda: until(90, lambda: "frank" in team_members("members")))
 
 section("bob forgot his password")
-check("alice signs in to the dashboard", alice.sign_in_home)
+check("alice signs in to the app", alice.sign_in_home)
 reset = check("alice makes bob a password link", alice.password_link, "bob")
 heading = check("bob sets a new password with it", bob.join, reset or "")
 check("it is set", lambda: heading == "Your new password is set")

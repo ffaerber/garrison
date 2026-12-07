@@ -13,14 +13,15 @@ Garrison moved from Docker Swarm to k3s: the platform, the agents' sandboxes (po
   - `deploy`: the **deployer**, which applies Git to the cluster on each webhook and every 15 s. System stacks come from `garrison/*/kubernetes.yaml` (`internal/system`: `${VAR}`s, the label `garrison.io/stack`, ConfigMaps from files, `kubectl apply --prune`); apps come from `<ns>/config/stacks/*.yaml`, rendered by `internal/render`, with environments per branch, previews, snapshots before deploys, restores and secrets.
   - `gateway`: MCP tools for the agents (`internal/gateway/tools.go`), acting with each person's own token. It also syncs members to Gitea teams (`members.go`), and units, groups, channels and models to Open WebUI (`openwebui.go`). It runs the approval check `garrison/approval` on config pull requests.
   - `agents`: the **agent service**. Open WebUI calls it as an OpenAI-style API. It runs each chat in a sandbox container (`internal/sandbox`, image `sandbox/`: Pi, under gVisor), holds the LLM key, proxies the internet per agent, and runs routines and `ask_agent` (`internal/agentapi`).
-  - `home`: the dashboard at `https://<domain>/` (`internal/home`), with the feed, cards, secrets and Models page.
+  - `home`: the dashboard at `https://<domain>/` (`internal/home`): the setup, links to join, a person's first visit, and its forms; its pages send people to the front end.
+  - `api`: the API at `https://api.<domain>/v1` (`internal/home/api*.go`), with its OpenAPI description and the live feed (`/v1/stream`). The front end at `https://app.<domain>/` is a Svelte app (`ui/`, its own container) with every page: feed, inbox, changes, units, agents, apps, people, secrets, models.
   - `guard`, `gate`: Docker access for pipelines, and the sign-in gate in front of apps.
   - `validate`, `render`, `apply`, `applied`, `claims`: the CLI on the host.
 - **Agents** are defined only in `garrison/config` and work in every unit. A unit gives them rights (`grants.yaml`, which gives an agent account of its own in Gitea) and routines (`routines.yaml`). The defaults come from `templates/garrison-config/agents/`: operator, commander, coder, sentry, scout, designer. Design: [docs/agents.md](docs/agents.md).
 - **People** sign in through Keycloak (realm `garrison`). The group `root-admins` may change the platform. Unit roles come from `members.yaml`, applied to Gitea teams `admins` and `members`; nobody approves their own role change.
 - **Data**: Postgres (`garrison` database: events, routine state), ZFS datasets per app environment, Sanoid snapshots, and SOPS-encrypted secrets in Git.
 
-How a change travels: chat → agent (sandbox) → gateway tool, as the person → a pull request in Gitea → a person approves and merges → webhook → deployer → the cluster. The dashboard feed records each step.
+How a change travels: chat → agent (sandbox) → gateway tool, as the person → a pull request in Gitea → a person approves and merges → webhook → deployer → the cluster. The feed records each step.
 
 ## Where to change what
 

@@ -1,5 +1,5 @@
 """What the UI scenarios share: a browser per person, signed in through
-Keycloak as they would, the pages of Gitea, Open WebUI and the dashboard,
+Keycloak as they would, the pages of Gitea, Open WebUI and Garrison's app,
 and checks reported as the other steps report them (ok / FAIL).
 
 Selectors of Gitea's and Open WebUI's pages live here, one helper each, so
@@ -26,7 +26,9 @@ ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
 OUT = os.environ.get("OUT", "out")
 GIT = f"https://git.{DOMAIN}"
 CHAT = f"https://chat.{DOMAIN}"
-HOME = f"https://{DOMAIN}"
+HOME = f"https://{DOMAIN}"  # the setup and links to join; its pages send people to the app
+APP = f"https://app.{DOMAIN}"  # the front end
+API = f"https://api.{DOMAIN}"  # what the front end calls
 
 os.makedirs(OUT, exist_ok=True)
 failed = 0
@@ -249,85 +251,88 @@ class Person:
         return True
 
     def sign_in_home(self):
+        """Signs in to Garrison: the bare domain sends the person to the
+        app at app.<domain>, which names them."""
         p = self.page
         p.goto(f"{HOME}/")
         if p.locator("#username").count():
             self.keycloak()
-        p.wait_for_selector(".who")
-        self.snap("dashboard")
-        return self.name in p.locator(".who").inner_text()
+        p.wait_for_selector("[data-testid=who]", timeout=60_000)
+        self.snap("the app")
+        return self.name in p.locator("[data-testid=who]").inner_text()
 
-    # ---------- the dashboard: who works, the feed, what waits ----------
-
-    def home_json(self, path: str):
-        """One of the dashboard's JSON answers, with the person's session."""
+    def app(self, path: str = "/"):
+        """Opens the app at path, signing in first if needed."""
         p = self.page
-        if not p.url.startswith(HOME + "/") or p.url.startswith(CHAT):
-            p.goto(f"{HOME}/")
-            if p.locator("#username").count():
-                self.keycloak()
-        return p.evaluate("path => fetch(path, {credentials: 'same-origin'}).then(r => r.json())", path)
+        p.goto(f"{APP}{path}")
+        if p.locator("#username").count():
+            self.keycloak()
+            p.goto(f"{APP}{path}")
+        p.wait_for_selector("[data-testid=who]", timeout=60_000)
+        return p
+
+    # ---------- the app: who works, the feed, what waits ----------
+
+    def api_json(self, path: str):
+        """One of the API's answers (/v1/...), as the app gets it."""
+        p = self.page
+        if not p.url.startswith(APP + "/"):
+            self.app("/")
+        return p.evaluate("url => fetch(url, {credentials: 'include'}).then(r => r.json())", f"{API}{path}")
 
     def working_for_me(self) -> bool:
-        """An agent works for this person now (the dashboard's header)."""
-        return any(a.get("for") == self.name for a in (self.home_json("/api/running") or {}).get("agents") or [])
+        """An agent works for this person now."""
+        return any(a.get("for") == self.name for a in (self.api_json("/v1/running") or {}).get("agents") or [])
 
     def feed_says(self, text: str, **query) -> bool:
         """The person's feed has an entry whose title holds text."""
         q = "&".join(f"{k}={v}" for k, v in query.items())
-        return any(text in (e.get("title") or "") for e in self.home_json(f"/api/events?limit=200&{q}") or [])
+        return any(text in (e.get("title") or "") for e in self.api_json(f"/v1/events?limit=200&{q}") or [])
 
-    def act_in_window(self, title: str, action: str) -> str:
-        """On the dashboard, opens the change under Waiting for you whose
-        title holds title, in the window, and clicks its button action
-        (approve, merge or approve_merge); returns what the window then
-        says (its notice, or its error)."""
-        p = self.page
-        p.goto(f"{HOME}/")
-        if p.locator("#username").count():
-            self.keycloak()
-        p.locator("section.waiting li.change a.title", has_text=title).first.click()
-        p.wait_for_selector("dialog#modal[open] .card")
+    def act_in_app(self, title: str, action: str) -> str:
+        """In the app's inbox, opens the change whose title holds title and
+        clicks its button action (approve, merge or approve_merge); returns
+        what the page then says (its notice, or its error)."""
+        label = {"approve": "Approve only", "merge": "Merge", "approve_merge": "Approve and merge"}[action]
+        p = self.app("/inbox")
+        p.locator("[data-change] a.title", has_text=title).first.click()
+        p.locator(".actions button").first.wait_for(timeout=30_000)
         self.snap(f"the change {title}")
-        p.locator(f"dialog#modal button[value='{action}']").first.click()
-        p.wait_for_selector("dialog#modal[open] .notice, dialog#modal[open] .error", timeout=90_000)
+        p.locator(".actions button", has_text=re.compile(rf"^{re.escape(label)}$")).first.click()
+        p.wait_for_selector("[data-testid=notice], [data-testid=error]", timeout=90_000)
         self.snap(f"{action} of {title}")
-        return p.locator("dialog#modal .notice, dialog#modal .error").first.inner_text()
+        return p.locator("[data-testid=notice], [data-testid=error]").first.inner_text()
 
-    # ---------- the dashboard's People page and its links ----------
+    # ---------- the app's People page and its links ----------
 
     def invite(self, unit: str = "", role: str = "member", note: str = "") -> str:
         """Makes a link on the People page; returns it, as shown once."""
-        p = self.page
-        p.goto(f"{HOME}/people")
-        form = p.locator("form.setform")
+        p = self.app("/people")
+        form = p.locator("form.form", has_text="Invite someone")
         form.locator("select[name=unit]").select_option(unit)
         if unit:
             form.locator("select[name=role]").select_option(role)
         form.locator("input[name=note]").fill(note)
         form.get_by_role("button", name="Make the link").click()
-        p.wait_for_selector("#link input")
+        p.wait_for_selector("[data-testid=link] code")
         self.snap(f"invite {unit or 'no unit'}")
-        return p.locator("#link input").input_value()
+        return p.locator("[data-testid=link] code").inner_text().strip()
 
     def password_link(self, username: str) -> str:
         """Makes a link for username to set a new password; returns it."""
-        p = self.page
-        p.goto(f"{HOME}/people")
-        p.locator("li", has=p.locator(f"code:text-is('{username}')")).get_by_role("button", name="Password link").click()
-        p.wait_for_selector("#link input")
+        p = self.app("/people")
+        p.locator("[data-testid=people] li", has=p.locator(f".pe:text-is('{username}')")).get_by_role("button", name="Password link").click()
+        p.wait_for_selector("[data-testid=link] code")
         self.snap(f"password link {username}")
-        return p.locator("#link input").input_value()
+        return p.locator("[data-testid=link] code").inner_text().strip()
 
     def revoke(self, note: str):
         """Revokes the open link whose note is note."""
-        p = self.page
-        p.goto(f"{HOME}/people")
-        p.once("dialog", lambda d: d.accept())
-        p.locator("li", has_text=note).get_by_role("button", name="Revoke").click()
-        p.wait_for_selector(".notice")
+        p = self.app("/people")
+        p.locator("[data-testid=invites] li", has_text=note).get_by_role("button", name="Revoke").click()
+        p.wait_for_selector("[data-testid=notice]")
         self.snap("revoked")
-        return "no longer works" in p.locator(".notice").inner_text()
+        return "no longer works" in p.locator("[data-testid=notice]").inner_text()
 
     def join(self, link: str, username: str = "") -> str:
         """Opens a link and fills in its form with the person's password
@@ -350,21 +355,21 @@ class Person:
         return p.locator("form input[name=password]").count() > 0
 
     def first_visit(self) -> bool:
-        """Signs in to the dashboard for the first time: it sends the person
+        """Signs in to Garrison for the first time: the bare domain sends the person
         to Gitea once, which makes their account, and they come back."""
         p = self.page
         p.goto(f"{HOME}/")
         if p.locator("#username").count():
             self.keycloak()
-        p.wait_for_selector("#gitea, .who")
+        p.wait_for_selector("#gitea, [data-testid=who]")
         if p.locator("#gitea").count():
             self.snap("first visit")
             p.click("#gitea")
-            p.wait_for_url(re.compile(rf"^({re.escape(GIT)}|{re.escape(HOME)})/"), timeout=60_000)
+            p.wait_for_url(re.compile(rf"^({re.escape(GIT)}|{re.escape(HOME)}|{re.escape(APP)})/"), timeout=60_000)
             p.goto(f"{HOME}/")
-        p.wait_for_selector(".who")
-        self.snap("dashboard")
-        return self.name in p.locator(".who").inner_text()
+        p.wait_for_selector("[data-testid=who]", timeout=60_000)
+        self.snap("the app")
+        return self.name in p.locator("[data-testid=who]").inner_text()
 
     # ---------- Open WebUI ----------
 

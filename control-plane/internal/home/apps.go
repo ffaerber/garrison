@@ -86,7 +86,7 @@ type appView struct {
 	Stack       string   `json:"stack"` // the environment's stack name
 	// Snapshot: this person may take a snapshot of it (a person of the unit,
 	// or a root admin; not the platform's own).
-	Snapshot bool `json:"-"`
+	Snapshot bool `json:"snapshot"`
 }
 
 // visibleApps are the apps this person may see, with their state.
@@ -138,22 +138,32 @@ func (s *Server) snapshotPost(w http.ResponseWriter, r *http.Request, v events.V
 		return
 	}
 	unit, stack := r.FormValue("unit"), r.FormValue("stack")
-	if unit == agents.PlatformUnit || !(v.All || v.Members[unit]) {
-		http.Error(w, "only the people of a unit, and root admins, take its snapshots", http.StatusForbidden)
+	notice, err := s.takeSnapshot(r.Context(), v, unit, stack)
+	if statusOf(err) == http.StatusForbidden {
+		http.Error(w, err.Error(), http.StatusForbidden)
 		return
 	}
-	name, err := s.Snapshots.Snapshot(r.Context(), unit, stack, v.Person)
-	notice := ""
+	if err != nil {
+		notice = "The snapshot failed: " + err.Error()
+	}
+	http.Redirect(w, r, "/apps?notice="+url.QueryEscape(notice), http.StatusSeeOther)
+}
+
+// takeSnapshot takes a snapshot of an environment (unit, stack), for a
+// person of its unit or a root admin, and says what it did.
+func (s *Server) takeSnapshot(ctx context.Context, v events.Visibility, unit, stack string) (string, error) {
+	if unit == agents.PlatformUnit || !(v.All || v.Members[unit]) {
+		return "", refusal{http.StatusForbidden, "only the people of a unit, and root admins, take its snapshots"}
+	}
+	name, err := s.Snapshots.Snapshot(ctx, unit, stack, v.Person)
 	switch {
 	case err != nil:
 		log.Printf("home: %s: snapshot of %s/%s: %v", v.Person, unit, stack, err)
-		notice = "The snapshot failed: " + err.Error()
+		return "", err
 	case name == "":
-		notice = stack + " holds no data, so there is nothing to snapshot."
-	default:
-		notice = fmt.Sprintf("Took the snapshot %s of %s. It is kept with the others, and a restore can go back to it.", name, stack)
+		return stack + " holds no data, so there is nothing to snapshot.", nil
 	}
-	http.Redirect(w, r, "/apps?notice="+url.QueryEscape(notice), http.StatusSeeOther)
+	return fmt.Sprintf("Took the snapshot %s of %s. It is kept with the others, and a restore can go back to it.", name, stack), nil
 }
 
 // RemoteSnapshots asks the deployer, with the service key.

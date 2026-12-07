@@ -2,7 +2,6 @@ package home
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -189,110 +188,126 @@ func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request, v events.Vis
 		return
 	}
 	f := r.PostForm
-	name, action := strings.TrimSpace(f.Get("name")), f.Get("action")
-	apiURL, key := strings.TrimSpace(f.Get("url")), strings.TrimSpace(f.Get("key"))
-	var include []string
+	in := modelsInput{Action: f.Get("action"), Name: strings.TrimSpace(f.Get("name")), URL: strings.TrimSpace(f.Get("url")),
+		Key: strings.TrimSpace(f.Get("key")), Default: strings.TrimSpace(f.Get("default")), Choose: map[string]string{}}
 	for _, p := range strings.FieldsFunc(f.Get("include"), func(c rune) bool { return c == ',' || c == ' ' || c == '\n' }) {
-		include = append(include, p)
+		in.Include = append(in.Include, p)
 	}
-	fail := func(status int, err error) {
+	for k, vals := range f {
+		if a, ok := strings.CutPrefix(k, "agent-"); ok && len(vals) > 0 {
+			in.Choose[a] = strings.TrimSpace(vals[0])
+		}
+	}
+	res, err := s.changeModels(r.Context(), v, in, "")
+	if err != nil {
+		status := statusOf(err)
 		view, verr := s.modelsView(r.Context())
 		if verr != nil {
 			http.Error(w, err.Error(), status)
 			return
 		}
-		view.Error, view.Name, view.URL, view.Include, view.Provider = err.Error(), name, apiURL, f.Get("include"), name
+		view.Error, view.Name, view.URL, view.Include, view.Provider = err.Error(), in.Name, in.URL, f.Get("include"), in.Name
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Models: view})
-	}
-	failed := func(err error) {
-		switch {
-		case errors.Is(err, changes.ErrForbidden), errors.Is(err, secrets.ErrForbidden):
-			fail(http.StatusForbidden, err)
-		case errors.Is(err, models.ErrInvalidProvider), errors.Is(err, secrets.ErrInvalid):
-			fail(http.StatusBadRequest, err)
-		default:
-			log.Printf("home: %s: models %s %s: %v", v.Person, action, name, err)
-			fail(http.StatusServiceUnavailable, err)
-		}
-	}
-	if action == "choose" {
-		choose := map[string]string{}
-		for k, vals := range f {
-			if a, ok := strings.CutPrefix(k, "agent-"); ok && len(vals) > 0 {
-				choose[a] = strings.TrimSpace(vals[0])
-			}
-		}
-		n, err := s.Providers.ProposeModels(r.Context(), v.Person, strings.TrimSpace(f.Get("default")), choose)
-		if err != nil {
-			failed(err)
-			return
-		}
-		http.Redirect(w, r, changes.Path(models.Unit, models.Repo, n), http.StatusSeeOther)
 		return
+	}
+	if res.Change > 0 {
+		http.Redirect(w, r, changes.Path(models.Unit, models.Repo, res.Change), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/models?"+url.Values{"provider": {in.Name}, "done": {res.Done}}.Encode(), http.StatusSeeOther)
+}
+
+// modelsInput is what a root admin does on the Models page: action add (a
+// provider: Name, URL, Key, Include), key (a provider's new key: Name,
+// Key), delete (its key: Name) or choose (the Default model, and the model
+// of each agent in Choose, "" for the default).
+type modelsInput struct {
+	Action, Name, URL, Key string
+	Include                []string
+	Default                string
+	Choose                 map[string]string
+}
+
+// modelsDone is what changeModels did: a change it opened (Change), or
+// what it did at once (Done: key or deleted).
+type modelsDone struct {
+	Change int    `json:"change,omitempty"`
+	Done   string `json:"done,omitempty"`
+}
+
+// changeModels does in, as v, a root admin. where says where it was done,
+// e.g. " in the app".
+func (s *Server) changeModels(ctx context.Context, v events.Visibility, in modelsInput, where string) (modelsDone, error) {
+	if s.Providers == nil || s.Secrets == nil {
+		return modelsDone{}, refusal{http.StatusNotFound, "there are no models here"}
+	}
+	if !v.All {
+		return modelsDone{}, refusal{http.StatusForbidden, "only root admins manage the LLM providers"}
+	}
+	name := in.Name
+	failed := func(err error) (modelsDone, error) {
+		if statusOf(err) == http.StatusServiceUnavailable {
+			log.Printf("home: %s: models %s %s: %v", v.Person, in.Action, name, err)
+		}
+		return modelsDone{}, err
+	}
+	if in.Action == "choose" {
+		n, err := s.Providers.ProposeModels(ctx, v.Person, in.Default, in.Choose)
+		if err != nil {
+			return failed(err)
+		}
+		return modelsDone{Change: n}, nil
 	}
 	if !models.ValidNewProvider(name) {
-		failed(fmt.Errorf("%w: a provider's name is lowercase letters, digits and dashes, at most %d, e.g. openrouter", models.ErrInvalidProvider, models.MaxNewProvider))
-		return
+		return failed(fmt.Errorf("%w: a provider's name is lowercase letters, digits and dashes, at most %d, e.g. openrouter", models.ErrInvalidProvider, models.MaxNewProvider))
 	}
-	p, _, _, err := s.Providers.Providers(r.Context())
+	p, _, _, err := s.Providers.Providers(ctx)
 	if err != nil {
-		failed(err)
-		return
+		return failed(err)
 	}
 	_, exists := p.Providers[name]
 	record := func(title string) {
-		s.Events.Record(r.Context(), events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
+		s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
 			Unit: models.Unit, Repo: models.Repo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person,
-			Title: title, Link: "https://" + s.Domain + "/models?provider=" + url.QueryEscape(name)})
+			Title: title + where, Link: "https://" + s.Domain + "/models?provider=" + url.QueryEscape(name)})
 	}
-	done := url.Values{"provider": {name}}
-	switch action {
+	switch in.Action {
 	case "add":
 		if !exists {
 			// Checked before the key is stored, so a refused provider
 			// leaves no key behind.
-			if err := models.CheckProvider(name, apiURL, include); err != nil {
-				failed(err)
-				return
+			if err := models.CheckProvider(name, in.URL, in.Include); err != nil {
+				return failed(err)
 			}
 		}
 		fallthrough
 	case "key":
-		if action == "key" && !exists {
-			failed(fmt.Errorf("%w: %s has no provider %s; add it first", models.ErrInvalidProvider, models.ProvidersFile, name))
-			return
+		if in.Action == "key" && !exists {
+			return failed(fmt.Errorf("%w: %s has no provider %s; add it first", models.ErrInvalidProvider, models.ProvidersFile, name))
 		}
-		if err := secrets.CheckValue(key); err != nil {
-			failed(fmt.Errorf("%w: the API key is empty or not text", secrets.ErrInvalid))
-			return
+		if err := secrets.CheckValue(in.Key); err != nil {
+			return failed(fmt.Errorf("%w: the API key is empty or not text", secrets.ErrInvalid))
 		}
-		if err := s.Secrets.Set(r.Context(), secrets.PlatformUnit, models.KeySecret(name), key, v.Person); err != nil {
-			failed(err)
-			return
+		if err := s.Secrets.Set(ctx, secrets.PlatformUnit, models.KeySecret(name), in.Key, v.Person); err != nil {
+			return failed(err)
 		}
 		record(fmt.Sprintf("%s set the API key of the LLM provider %s", v.Person, name))
-		done.Set("done", "key")
 		if !exists {
-			n, err := s.Providers.ProposeProvider(r.Context(), v.Person, name, apiURL, include)
+			n, err := s.Providers.ProposeProvider(ctx, v.Person, name, in.URL, in.Include)
 			if err != nil {
-				failed(fmt.Errorf("the key of %s is saved, but %s could not be proposed: %w", name, models.ProvidersFile, err))
-				return
+				return failed(fmt.Errorf("the key of %s is saved, but %s could not be proposed: %w", name, models.ProvidersFile, err))
 			}
-			http.Redirect(w, r, changes.Path(models.Unit, models.Repo, n), http.StatusSeeOther)
-			return
+			return modelsDone{Change: n}, nil
 		}
+		return modelsDone{Done: "key"}, nil
 	case "delete":
-		if err := s.Secrets.Delete(r.Context(), secrets.PlatformUnit, models.KeySecret(name), v.Person); err != nil {
-			failed(err)
-			return
+		if err := s.Secrets.Delete(ctx, secrets.PlatformUnit, models.KeySecret(name), v.Person); err != nil {
+			return failed(err)
 		}
 		record(fmt.Sprintf("%s deleted the API key of the LLM provider %s", v.Person, name))
-		done.Set("done", "deleted")
-	default:
-		http.Error(w, "unknown action", http.StatusBadRequest)
-		return
+		return modelsDone{Done: "deleted"}, nil
 	}
-	http.Redirect(w, r, "/models?"+done.Encode(), http.StatusSeeOther)
+	return modelsDone{}, refusal{http.StatusBadRequest, "action is add, key, delete or choose"}
 }

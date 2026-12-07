@@ -211,8 +211,9 @@ check "and the commit waited for its image" in_feed alice ns=todo "e['kind'] == 
 check "the restore"                        in_feed alice ns=todo "e['kind'] == 'restore' and e['status'] == 'ok'"
 check "dev-todo taken down"                in_feed alice ns=todo "e['kind'] == 'undeploy' and 'dev-todo' in e['title']"
 check "the system stacks' deploys, for everyone" in_feed alice "" "e['kind'] == 'deploy' and e['unit'] == '' and 'traefik' in e['title']"
-page_lists() { local page; page=$(feed alice "/?ns=todo") && grep -q "deployed todo/todo@main at ${fixed:0:7}" <<<"$page"; }
-check "its page lists them"                page_lists
+# page_lists: the app's feed of todo, as the API gives it, names the deploy.
+page_lists() { local page; page=$(api_as alice "/v1/events?ns=todo&limit=100") && grep -q "deployed todo/todo@main at ${fixed:0:7}" <<<"$page"; }
+check "the app's feed lists them"          page_lists
 on_timeline() { feed alice "/timeline?hours=6&ns=todo" | python3 -c 'import json,sys
 d=json.load(sys.stdin); sys.exit(0 if any(e["g"] == "deploy" for e in d["events"]) and all(e["at"] <= d["now"] for e in d["events"]) else 1)'; }
 check "and its timeline, as dots in time"  on_timeline
@@ -235,7 +236,7 @@ check "it is in todo's config, encrypted for todo's key and the recovery key" en
 check "with .sops.yaml beside it"          bash -c 'grep -q "age: age1" <<<"$0"' "$(gitea_api "" "$api/repos/todo/config/raw/.sops.yaml")"
 author() { gitea_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token.yaml&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["commit"]["author"]["name"])'; }
 check "committed with alice as its author" test "$(author)" = alice
-listed() { local p; p=$(feed alice "/secrets?ns=todo") && grep -q smoke-token <<<"$p" && ! grep -q "$token" <<<"$p"; }
+listed() { local p; p=$(api_as alice "/v1/secrets?ns=todo") && grep -q '"smoke-token"' <<<"$p" && ! grep -q "$token" <<<"$p"; }
 check "the page lists it, never its value" listed
 check "the feed says alice set it"         in_feed_soon alice ns=todo 30 "e['kind'] == 'secret' and e['actor'] == 'alice' and 'smoke-token' in e['title']"
 check "only the deployer holds todo's key" bash -c 'test -s /etc/garrison/sops/todo.txt && [ "$(stat -c %a /etc/garrison/sops)" = 700 ] && ! test -e /etc/garrison/sops/recovery-key.txt'

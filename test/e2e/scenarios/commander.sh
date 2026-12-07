@@ -36,7 +36,7 @@ idle() { ! working bob commander; }
 ask_agent todo bob "Hand this to the agent that knows the stacks: which stacks does the unit todo have? Have it answer here." commander >"$tmp/handoff" &
 asking=$!
 check "while it works, bob's dashboard lists it" until_true 120 working bob commander
-check "and its header counts it"           bash -c 'grep -qE "[1-9][0-9]* agents? working" <<<"$0"' "$(feed bob /)"
+check "and the app's header counts it"     python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["total"] >= 1 else 1)' <<<"$(api_as bob /v1/running)"
 wait "$asking"
 answer=$(cat "$tmp/handoff")
 check "once it has answered, it is gone"   until_true 60 idle

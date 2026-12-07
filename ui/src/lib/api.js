@@ -6,30 +6,37 @@ export const base = apiBase(location, import.meta.env.VITE_API);
 
 // ApiError carries the API's reason, in plain words.
 export class ApiError extends Error {
-  constructor(status, message) {
+  constructor(status, message, body) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
-async function call(method, path) {
+async function call(method, path, body) {
   let r;
+  const headers = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
   try {
-    r = await fetch(base + path, { method, credentials: 'include', cache: 'no-store', headers: { Accept: 'application/json' } });
+    r = await fetch(base + path, { method, credentials: 'include', cache: 'no-store', headers,
+      body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     // The sign-in in front answers a lapsed session with a redirect the
     // browser may not follow across sites: sign in again from here.
     throw new ApiError(0, 'Garrison cannot be reached, or your sign-in lapsed. Reload the page.');
   }
   const text = await r.text();
-  let body;
-  try { body = text ? JSON.parse(text) : null; } catch { body = null; }
-  if (!r.ok) throw new ApiError(r.status, body?.error || text.trim() || `the API answered ${r.status}`);
-  return body;
+  let answer;
+  try { answer = text ? JSON.parse(text) : null; } catch { answer = null; }
+  if (!r.ok) throw new ApiError(r.status, answer?.error || text.trim() || `the API answered ${r.status}`, answer);
+  return answer;
 }
 
 export const get = (path) => call('GET', path);
-export const post = (path) => call('POST', path);
+// post, put and del send body, if any, as JSON.
+export const post = (path, body) => call('POST', path, body);
+export const put = (path, body) => call('PUT', path, body);
+export const del = (path) => call('DELETE', path);
 
 // follow listens to the live feed with the filter q from the event after
 // (or from now): each event to onEvent, and onReset when too many came at

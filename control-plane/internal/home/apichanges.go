@@ -42,6 +42,8 @@ type changeJSON struct {
 	NoApproval bool        `json:"no_approval"`
 	Mine       bool        `json:"mine"`
 	Approved   bool        `json:"approved"`
+	Deploys    bool        `json:"deploys"` // merging it deploys something
+	Waits      string      `json:"waits"`   // what it waits for, in a sentence, from the person's side
 }
 
 type fileJSON struct {
@@ -59,7 +61,7 @@ type checkJSON struct {
 func changeOf(c changes.Card) changeJSON {
 	j := changeJSON{Unit: c.Unit, Repo: c.Repo, Number: c.Number, Title: c.Title, Body: c.Body, Author: c.Author, Base: c.Base,
 		URL: c.URL, Created: c.Created, Approvals: c.Approvals, Merged: c.Merged, Closed: c.Closed, NoApproval: c.NoApproval,
-		Mine: c.Mine, Approved: c.Approved, Files: []fileJSON{}, Checks: []checkJSON{}}
+		Mine: c.Mine, Approved: c.Approved, Deploys: c.Deploys(), Waits: c.Waits(), Files: []fileJSON{}, Checks: []checkJSON{}}
 	if j.Approvals == nil {
 		j.Approvals = []string{}
 	}

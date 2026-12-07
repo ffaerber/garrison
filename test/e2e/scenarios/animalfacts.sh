@@ -172,7 +172,7 @@ check "five shorts in the library"         test "$(af_shorts)" -ge 5
 echo "# the dashboard's agent pages: each turn of @designer, step by step"
 # Its turns in the channel are for animalfacts' people: alice sees them with
 # their tool calls; bob, in no unit here, sees none of them.
-af_run() { feed alice "/agents/animalfacts/designer" | grep -o 'href="/runs/[0-9]*"' | head -n1 | grep -o '[0-9]*'; }
+af_run() { api_as alice "/v1/agents?agent=animalfacts/designer" | python3 -c 'import json,sys; g=json.load(sys.stdin); print(g[0]["runs"][0]["id"] if g and g[0]["runs"] else "")' | grep .; }
 run_id=$(until_true 60 af_run >/dev/null && af_run)
 check "alice's Agents page lists @designer's turns" test -n "$run_id"
 check "a turn shows its thinking and tool calls" bash -c 'grep -q "\"kind\":\"tool\"" <<<"$0" && grep -q "\"kind\":\"thinking\"" <<<"$0" && grep -q "generate_" <<<"$0"' "$(feed alice "/api/runs/$run_id")"

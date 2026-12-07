@@ -5,19 +5,20 @@ the unit deals for alice first.
 
 S9: in deals, new and so with the human in the loop off, alice asks the
 operator for a page; it makes it and merges it itself, and nothing waits
-on her dashboard. Asked to add bob and carol, it leaves members.yaml open
-for her: she merges it in the dashboard's window. She turns the human in
-the loop on, on the unit's page; bob, a member, has no switch. S4: bob asks
-the coder to make the page SEO friendly; the change waits for alice, who
-approves and merges it in the window, and the live page has its
-description. S9 again: alice turns it off, which is a change carol
-approves and merges in the app at app.<domain>, the front end on the API,
-while alice's app shows it live.
+in her inbox. Asked to add bob and carol, it leaves members.yaml open for
+her: she merges it in the app. She turns the human in the loop on, on the
+unit's page; bob, a member, has no switch. S4: bob asks the coder to make
+the page SEO friendly; the change waits for alice, who approves and merges
+it in the app, and the live page has its description. S9 again: alice
+turns it off, which is a change carol approves and merges in the app,
+while alice's app shows it live. Everything is in the app at
+app.<domain>, the front end on the API; the bare domain sends people
+there.
 """
 
 import re
 
-from lib import DOMAIN, HOME, Person, browser, check, done, gitea, pulls, raw, section, until, url
+from lib import APP, Person, browser, check, done, gitea, pulls, raw, section, until, url
 
 NS = "deals"
 b = browser()
@@ -45,23 +46,20 @@ def retry(person, agent, ask, again, found, seconds=900):
 
 
 def unit_page(person):
-    """The unit's page on the dashboard, as person sees it."""
-    p = person.page
-    p.goto(f"{HOME}/u/{NS}")
-    if p.locator("#username").count():
-        person.keycloak()
-        p.goto(f"{HOME}/u/{NS}")
+    """The unit's page in the app, as person sees it."""
+    p = person.app(f"/u/{NS}")
+    p.wait_for_selector("[data-testid=loop]", timeout=30_000)
     return p
 
 
 def loop_says(person, state):
     """The unit's page says the human in the loop is state (On or Off)."""
-    return f"{state}." in unit_page(person).locator(".panel.decide").inner_text()
+    return f": {state.lower()}." in unit_page(person).locator("[data-testid=loop]").inner_text().lower()
 
 
 def switch(person):
     """The switch's button on the unit's page, if person has one."""
-    return unit_page(person).locator(".panel.decide form button")
+    return unit_page(person).locator("[data-testid=loop] button")
 
 
 def decide():
@@ -81,34 +79,36 @@ def merged_prs(repo):
 
 
 def waits_for(person, repo, n):
-    """The change repo#n is under Waiting for you on person's dashboard."""
-    p = person.page
-    p.goto(f"{HOME}/")
-    return p.locator(f"section.waiting li.change a.title[href='/c/{NS}/{repo}/{n}']").count() > 0
+    """The change repo#n is in person's inbox in the app."""
+    p = person.app("/inbox")
+    try:
+        p.locator(f"[data-change='{NS}/{repo}#{n}']").wait_for(timeout=10_000)
+    except Exception:
+        return False
+    return True
 
 
 def in_inbox(person, repo, n):
     """The change repo#n is in person's inbox, and the header counts it."""
-    p = person.page
-    p.goto(f"{HOME}/inbox")
-    badge = p.locator("#inbox-count")
-    return (p.locator(f"#waiting-box li.change a.title[href='/c/{NS}/{repo}/{n}']").count() > 0
-            and badge.is_visible() and int(badge.inner_text().rstrip("+")) >= 1)
+    if not waits_for(person, repo, n):
+        return False
+    badge = person.page.locator("[data-testid=inbox-count]")
+    return badge.is_visible() and int(badge.inner_text().rstrip("+")) >= 1
 
 
 def nothing_waits(person):
-    p = person.page
-    p.goto(f"{HOME}/")
-    return p.locator(f"section.waiting li.change a.title[href^='/c/{NS}/']").count() == 0
+    p = person.app("/inbox")
+    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
+    return p.locator(f"[data-change^='{NS}/']").count() == 0
 
 
 def act(person, repo, n, action):
-    """Opens repo#n in the window and acts on it until it is merged: Gitea
+    """Opens repo#n in the app and acts on it until it is merged: Gitea
     may answer "try again later" right after an approval."""
     title = gitea(f"/repos/{NS}/{repo}/pulls/{n}")["title"]
     for _ in range(3):
-        said = person.act_in_window(title, action)
-        print(f"info  the window says: {said[:200]!r}", flush=True)
+        said = person.act_in_app(title, action)
+        print(f"info  the app says: {said[:200]!r}", flush=True)
         if soon(lambda: gitea(f"/repos/{NS}/{repo}/pulls/{n}").get("merged"), 60):
             return True
         action = "merge" if action == "approve_merge" else action
@@ -117,7 +117,7 @@ def act(person, repo, n, action):
 
 section("S9: a new unit builds itself")
 check("alice signs in to Open WebUI", alice.sign_in_chat)
-check("and to the dashboard", alice.sign_in_home)
+check("and to the app", alice.sign_in_home)
 check("deals' page says the human in the loop is off", until, 60, loop_says, alice, "Off")
 check("alice, its admin, may turn it on", lambda: "Turn on" in switch(alice).inner_text())
 alice.snap("deals: the human in the loop is off")
@@ -138,7 +138,7 @@ stack = check("alice asks for a page; the operator makes it and merges its stack
 stack = stack or "page"
 check("merged by the agents, not by alice",
       lambda: any(p["merged_by"]["login"] != "alice" for p in merged_prs("config")))
-check("nothing of deals waits on alice's dashboard", until, 30, nothing_waits, alice)
+check("nothing of deals waits in alice's inbox", until, 30, nothing_waits, alice)
 host = f"{stack}.{NS}"
 
 
@@ -165,10 +165,10 @@ mpr = check("alice asks for bob and carol; the operator proposes members.yaml", 
             "adding carol as an admin and bob as a member.",
             members_pr)
 check("and leaves it open for a person", lambda: not gitea(f"/repos/{NS}/config/pulls/{mpr or 0}").get("merged"))
-check("it waits on alice's dashboard", until, 60, waits_for, alice, "config", mpr or 0)
+check("it waits for alice", until, 60, waits_for, alice, "config", mpr or 0)
 check("and in her inbox, counted in the header", until, 60, in_inbox, alice, "config", mpr or 0)
 alice.snap("the inbox: a member's change waits for alice")
-check("alice merges it in the window (the unit's only person, she needs no other approval)",
+check("alice merges it in the app (the unit's only person, she needs no other approval)",
       act, alice, "config", mpr or 0, "merge")
 check("bob and carol are in deals", until, 60,
       lambda: all(n in (raw(NS, "config", "members.yaml") or "") for n in ("bob", "carol")))
@@ -179,7 +179,8 @@ section("S9: alice turns the human in the loop on")
 def turn(person, label):
     b = switch(person)
     b.click()
-    person.page.wait_for_load_state("domcontentloaded")
+    # Turning it on shows at once; turning it off opens its change.
+    person.page.wait_for_selector("[data-testid=notice], [data-testid=error], .actions", timeout=30_000)
     person.snap(f"{label} the human in the loop")
     return True
 
@@ -187,13 +188,13 @@ def turn(person, label):
 check("she clicks Turn on, on deals' page", turn, alice, "Turn on")
 check("at once: the page says it is on", until, 30, loop_says, alice, "On")
 check("and autonomy.yaml says people decide", until, 30, lambda: decide() == "people")
-check("bob signs in to the dashboard", bob.sign_in_home)
+check("bob signs in to the app", bob.sign_in_home)
 check("bob, a member, sees it on, without a switch", until, 120,
       lambda: loop_says(bob, "On") and switch(bob).count() == 0)
-check("carol signs in to the dashboard", carol.sign_in_home)
+check("carol signs in to the app", carol.sign_in_home)
 check("carol, an admin, may turn it off", until, 60, lambda: "Turn off" in switch(carol).inner_text())
 
-section("S4: bob's change waits for an admin, who merges it in the window")
+section("S4: bob's change waits for an admin, who merges it in the app")
 check("bob signs in to Open WebUI", bob.sign_in_chat)
 check("he sees deals' channel", until, 120, bob.has_channel, NS, every=5)
 
@@ -208,8 +209,8 @@ spr = check("bob asks the coder to make the page SEO friendly; it proposes the c
             "to the head of page.html, with propose_patch.",
             seo_pr)
 check("it is not merged: the human in the loop is on", lambda: not gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}").get("merged"))
-check("it waits on alice's dashboard", until, 120, waits_for, alice, stack, spr or 0)
-check("alice approves and merges it in the window", act, alice, stack, spr or 0, "approve_merge")
+check("it waits in alice's inbox", until, 120, waits_for, alice, stack, spr or 0)
+check("alice approves and merges it in the app", act, alice, stack, spr or 0, "approve_merge")
 check("merged by alice",
       lambda: gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}")["merged_by"]["login"] == "alice")
 check("the live page has its description, once deployed", until, 1500,
@@ -227,11 +228,10 @@ def off_pr():
 opr = check("a change to turn it off is proposed", until, 30, off_pr)
 check("alice is shown its card", lambda: alice.page.url.endswith(f"/c/{NS}/config/{opr or 0}"))
 check("it is still on meanwhile", lambda: decide() == "people")
-check("it waits on carol's dashboard", until, 60, waits_for, carol, "config", opr or 0)
+check("it waits in carol's inbox", until, 60, waits_for, carol, "config", opr or 0)
 
 # carol acts in the app at app.<domain>, the front end on the API, while
 # alice watches its feed: it shows what happens without reloading.
-APP = f"https://app.{DOMAIN}"
 watch = alice.ctx.new_page()
 
 

@@ -72,11 +72,14 @@ sys.exit(1)'
 }
 check "it asks bob in the channel, naming him" until_true 600 question_post
 qid=$(question_post)
-# The page is read whole first: grep -q stops at its first match, and curl,
-# writing the rest of a large page into the closed pipe, fails, which fails
-# the pipeline (pipefail).
-waiting_page() { local page; page=$(feed bob /) && grep -q "Waiting for you" <<<"$page" && grep -q "todo/asker asks bob" <<<"$page"; }
-check "bob's dashboard lists it as waiting for him" until_true 60 waiting_page
+# asked_in_inbox WHO: the asker's question waits in WHO's inbox (the app's,
+# through the API).
+asked_in_inbox() {
+  api_as "$1" /v1/inbox | python3 -c '
+import json,sys
+sys.exit(0 if any(q.get("agent") == "todo/asker" for q in json.load(sys.stdin)["questions"]) else 1)'
+}
+check "bob's inbox lists it as waiting for him" until_true 60 asked_in_inbox bob
 check "the feed has it, waiting"           in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['actor'] == 'bob' and e['status'] == 'waiting'"
 check "bob answers in its thread" \
   test "$(chat_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"Green, please.","parent_id":"'"$qid"'"}' "$chat/api/v1/channels/$hcid/messages/post")" = 200
@@ -92,10 +95,10 @@ sys.exit(1)'
 check "the routine goes on, and says so in the thread" until_true 600 asker_reply
 check "with bob's answer"                  grep -qi green <<<"$(asker_reply)"
 check "the question is answered in the feed" in_feed bob ns=todo "e['kind'] == 'question' and e['agent'] == 'todo/asker' and e['status'] == 'ok' and 'Green' in e['detail']"
-# The feed itself still lists the question; the list above it no longer
-# offers to answer it (what is broken in todo may still wait there).
-not_waiting() { local page; page=$(feed bob /) && ! grep -q 'class="answer"' <<<"$page"; }
-check "bob's dashboard no longer lists it" until_true 60 not_waiting
+# The feed itself still lists the question; the inbox no longer offers to
+# answer it (what is broken in todo may still wait there).
+not_waiting() { api_as bob /v1/inbox >/dev/null && ! asked_in_inbox bob; }
+check "bob's inbox no longer lists it"    until_true 60 not_waiting
 
 echo "# another unit's routine starts on todo's releases, once todo publishes them"
 # A unit site, whose sentry reports each release of todo/app. todo's

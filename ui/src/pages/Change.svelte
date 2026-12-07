@@ -52,6 +52,8 @@
     <div class="meta"><span class="chip">{c.unit}/{c.repo} #{c.number}</span> into <code>{c.base}</code> · proposed as <span class="pe">{c.author}</span></div>
     <h1>{c.title}</h1>
     {#if c.merged}<p class="status ok">merged</p>{:else if c.closed}<p class="status failed">closed</p>{/if}
+    {#if c.waits}<p class="waits" data-testid="waits">{c.waits}</p>{/if}
+    {#if c.deploys && !c.merged && !c.closed}<p class="hint">Merging it deploys it.</p>{/if}
     {#if c.body}<pre>{c.body}</pre>{/if}
     <h2>What it changes</h2>
     <ul class="files">

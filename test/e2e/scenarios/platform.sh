@@ -223,7 +223,7 @@ models_post() {
 }
 check "alice signs in to her dashboard"    until_true 60 home_login alice
 check "bob signs in to his"                until_true 60 home_login bob
-check "the Models page is a root admin's"  test "$(web -b "$tmp/home-bob.jar" -o /dev/null -w '%{http_code}' "https://$DOMAIN/models")" = 403
+check "the Models page is a root admin's"  test "$(api_as bob /v1/models -o /dev/null -w '%{http_code}')" = 403
 check "bob may not add a provider"         grep -q '^403' <<<"$(models_post bob action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-bob)"
 check "nor an app's page, for alice"       test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -d action=add -d name=smoke -d url=http://127.0.0.1:9/v1 -d key=tok "https://$DOMAIN/models")" = 403
 res=$(models_post alice action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-smoke)
@@ -238,15 +238,21 @@ stored=$(gitea_api "" "$api/repos/garrison/config/raw/secrets/llm-smoke.yaml")
 check "its key is in garrison's config, encrypted" bash -c 'grep -q "ENC\[" <<<"$0" && ! grep -q tok-smoke <<<"$0"' "$stored"
 key_is() { [ "$(cat $ETC/llm-keys/smoke 2>/dev/null)" = "$1" ] && [ "$(stat -c %a $ETC/llm-keys/smoke)" = 600 ]; }
 check "the deployer writes it where the agent service reads it, root only" until_true 90 key_is tok-smoke
-check "the page lists it, waiting for its change, never its key" bash -c 'grep -q "<code>smoke</code>" <<<"$0" && grep -q "waiting for its change" <<<"$0" && ! grep -q tok-smoke <<<"$0"' "$(feed alice /models)"
+check "the page lists it, waiting for its change, never its key" python3 -c '
+import json,sys
+m = json.loads(sys.argv[1])
+sys.exit(0 if any(p["name"] == "smoke" and p["pending"] and p["key"] for p in m["providers"]) and "tok-smoke" not in sys.argv[1] else 1)' "$(api_as alice /v1/models)"
 gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/pulls/${smoke_pr:-0}"
 check "alice deletes the key"              grep -q '^303' <<<"$(models_post alice action=delete name=smoke)"
 key_gone() { [ ! -e $ETC/llm-keys/smoke ]; }
 check "and the deployer removes its file"  until_true 90 key_gone
 
 echo "# the models agents use, chosen on the Models page"
-page=$(feed alice /models)
-check "the page offers every model, off ones marked" bash -c 'grep -qF "<option value=\"fake/fake-small\">fake-small (off)</option>" <<<"$0" && grep -qF "name=\"agent-coder\"" <<<"$0" && ! grep -qF "fake/fake-large\"" <<<"$0"' "$page"
+check "the page offers every model, off ones marked" python3 -c '
+import json,sys
+m = json.loads(sys.argv[1]); offered = sum(m["offered"].values(), [])
+sys.exit(0 if "fake/fake-small" in offered and "fake/fake-small" not in m["enabled"] and "fake/fake-large" not in offered
+         and any(a["name"] == "coder" for a in m["agents"]) else 1)' "$(api_as alice /v1/models)"
 res=$(models_post alice action=choose "default=$(llm_file providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')" agent-coder=fake/fake-small)
 check "alice puts the coder on fake-small; she lands on its change" landed
 choose_pr=$(grep -oE '/c/garrison/config/[0-9]+$' <<<"$res" | grep -oE '[0-9]+$')
@@ -433,6 +439,12 @@ check "Swagger UI shows it at the root"    grep -qi "swagger-ui" <<<"$(api_as al
 check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://api.$DOMAIN/v1/me")"
 check "the front end may call it from the browser" grep -qi "access-control-allow-origin: https://app.$DOMAIN" <<<"$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://app.$DOMAIN")"
 check "another site may not"               bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://evil.example")"
+# preflight ORIGIN: a browser's question, without cookies, whether a page of
+# ORIGIN may send the API JSON; the headers of the answer.
+preflight() { web -X OPTIONS -D - -o /dev/null -H "Origin: $1" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type' "https://api.$DOMAIN/v1/secrets/garrison/x"; }
+check "the browser may ask, before signing in, whether the front end may send JSON" grep -qi "access-control-allow-headers: .*content-type" <<<"$(preflight "https://app.$DOMAIN")"
+check "for another site it is not allowed"  bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(preflight https://evil.example)"
+check "nothing else passes without signing in" grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' -X PUT "https://api.$DOMAIN/v1/secrets/garrison/x")"
 echo "# the front end at app.<domain>"
 check "it serves the app, after signing in" grep -q '<div id="app">' <<<"$(app_as alice /)"
 check "any address of it is the app"       grep -q '<div id="app">' <<<"$(app_as alice /c/garrison/config/1)"
@@ -440,4 +452,20 @@ check "any address of it is the app"       grep -q '<div id="app">' <<<"$(app_as
 app_code() { local js; js=$(app_as alice / | grep -oE '/assets/[^"]+\.js' | head -n1); [ -n "$js" ] && app_as alice "$js" | grep -q "v1/stream"; }
 check "its code is there"                  app_code
 check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://app.$DOMAIN/")"
+# The dashboard's pages are the app's now: the bare domain sends people
+# there; the setup, links to join and unit.md stay.
+to_app() { test "$(feed alice "$1" -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN$2"; }
+check "the bare domain sends alice to the app" to_app / /
+each_page() { to_app /u /units && to_app /u/garrison /u/garrison && to_app "/secrets?ns=todo" "/secrets?ns=todo" && to_app /models /models; }
+check "and each page to its own"           each_page
+check "unit.md stays, as Markdown"         grep -q '^# ' <<<"$(feed alice /u/garrison.md)"
+echo "# the app's pages, through the API"
+check "alice's units"                      grep -q '"html"' <<<"$(api_as alice /v1/units)"
+check "garrison's page"                  grep -q '"unit":"garrison","markdown":"#' <<<"$(api_as alice /v1/units/garrison)"
+check "what agents did"                    python3 -c 'import json,sys; json.load(sys.stdin)' <<<"$(api_as alice /v1/agents)"
+check "the people, for a root admin"       grep -q '"username":"bob"' <<<"$(api_as alice /v1/people)"
+check "the secrets' names, never values"   grep -q '"names"' <<<"$(api_as alice "/v1/secrets?ns=todo")"
+roots_only() { [ "$(api_as alice /v1/models -o /dev/null -w '%{http_code}')" = 200 ] && [ "$(api_as bob /v1/models -o /dev/null -w '%{http_code}')" = 403 ]; }
+check "the models, for root admins only"   roots_only
+check "a secret is not set from another site's page" test "$(api_as alice /v1/secrets/todo/e2e-never -X PUT -H 'Content-Type: application/json' -H "Origin: https://todo.todo.$DOMAIN" -d '{"value":"x"}' -o /dev/null -w '%{http_code}')" = 403
 }

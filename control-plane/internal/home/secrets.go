@@ -2,7 +2,6 @@ package home
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -95,54 +94,12 @@ func (s *Server) secretsPost(w http.ResponseWriter, r *http.Request, v events.Vi
 		http.Error(w, "the value is too long", http.StatusRequestEntityTooLarge)
 		return
 	}
-	ns, name, action := r.PathValue("ns"), r.PostForm.Get("name"), r.PostForm.Get("action")
-	var err error
-	var done, title string
-	switch action {
-	case "set":
-		err = s.Secrets.Set(r.Context(), ns, name, r.PostForm.Get("value"), v.Person)
-		done, title = "set", fmt.Sprintf("%s set the secret %s of %s", v.Person, name, ns)
-	case "login":
-		// A site's login: secret login-<name>, typed into the site's pages
-		// by the gateway's browser for the agents logins.yaml names.
-		login := r.PostForm.Get("login")
-		name = secrets.LoginPrefix + login
-		var value string
-		if !secrets.LoginName.MatchString(login) {
-			err = fmt.Errorf("%w: a login's name is lowercase letters, digits and dashes, at most 26", secrets.ErrInvalid)
-		} else if value, err = secrets.NewLogin(r.PostForm.Get("site"), r.PostForm.Get("username"), r.PostForm.Get("password")); err == nil {
-			err = s.Secrets.Set(r.Context(), ns, name, value, v.Person)
-		}
-		done, title = "set", fmt.Sprintf("%s set the login %s of %s", v.Person, login, ns)
-	case "apikey":
-		// A service's API key: secret apikey-<name>, which the agent
-		// service adds to the requests of the agents apikeys.yaml names.
-		key := r.PostForm.Get("key")
-		name = secrets.APIKeyPrefix + key
-		var value string
-		if !secrets.APIKeyName.MatchString(key) {
-			err = fmt.Errorf("%w: a key's name is lowercase letters, digits and dashes, at most 26", secrets.ErrInvalid)
-		} else if value, err = secrets.NewAPIKey(r.PostForm.Get("site"), r.PostForm.Get("header"), r.PostForm.Get("value")); err == nil {
-			err = s.Secrets.Set(r.Context(), ns, name, value, v.Person)
-		}
-		done, title = "set", fmt.Sprintf("%s set the API key %s of %s", v.Person, key, ns)
-	case "delete":
-		err = s.Secrets.Delete(r.Context(), ns, name, v.Person)
-		done, title = "deleted", fmt.Sprintf("%s deleted the secret %s of %s", v.Person, name, ns)
-	default:
-		http.Error(w, "unknown action", http.StatusBadRequest)
-		return
-	}
+	ns, f := r.PathValue("ns"), r.PostForm
+	in := secretInput{Action: f.Get("action"), Name: f.Get("name"), Value: f.Get("value"), Login: f.Get("login"), Site: f.Get("site"),
+		Username: f.Get("username"), Password: f.Get("password"), Key: f.Get("key"), Header: f.Get("header")}
+	name, done, err := s.changeSecret(r.Context(), v, ns, in, "")
 	if err != nil {
-		status := http.StatusServiceUnavailable
-		switch {
-		case errors.Is(err, secrets.ErrForbidden):
-			status = http.StatusForbidden
-		case errors.Is(err, secrets.ErrInvalid):
-			status = http.StatusBadRequest
-		default:
-			log.Printf("home: %s: %s %s/%s: %v", v.Person, action, ns, name, err)
-		}
+		status := statusOf(err)
 		view, verr := s.secretsView(r.Context(), v.Person, ns)
 		if verr != nil {
 			http.Error(w, err.Error(), status)
@@ -154,8 +111,74 @@ func (s *Server) secretsPost(w http.ResponseWriter, r *http.Request, v events.Vi
 		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Secrets: view})
 		return
 	}
-	s.Events.Record(r.Context(), events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
-		Unit: ns, Repo: secrets.ConfigRepo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title,
-		Link: "https://" + s.Domain + "/secrets?ns=" + url.QueryEscape(ns)})
 	http.Redirect(w, r, "/secrets?"+url.Values{"ns": {ns}, "done": {done}, "name": {name}}.Encode(), http.StatusSeeOther)
+}
+
+// secretInput is what a person sets: action set (Name, Value), login (a
+// site's login: Login, Site, Username, Password), apikey (a service's
+// key: Key, Site, Header, Value) or delete (Name).
+type secretInput struct {
+	Action   string `json:"-"`
+	Name     string `json:"-"`
+	Value    string `json:"value"`
+	Login    string `json:"login"`
+	Site     string `json:"site"`
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Key      string `json:"key"`
+	Header   string `json:"header"`
+}
+
+// changeSecret does in to the secrets of ns, as v; it gives the secret's
+// name and what was done (set or deleted). where says where it was done,
+// e.g. " in the app".
+func (s *Server) changeSecret(ctx context.Context, v events.Visibility, ns string, in secretInput, where string) (string, string, error) {
+	if s.Secrets == nil {
+		return "", "", refusal{http.StatusNotFound, "there are no secrets here"}
+	}
+	name := in.Name
+	var err error
+	var done, title string
+	switch in.Action {
+	case "set":
+		err = s.Secrets.Set(ctx, ns, name, in.Value, v.Person)
+		done, title = "set", fmt.Sprintf("%s set the secret %s of %s", v.Person, name, ns)
+	case "login":
+		// A site's login: secret login-<name>, typed into the site's pages
+		// by the gateway's browser for the agents logins.yaml names.
+		name = secrets.LoginPrefix + in.Login
+		var value string
+		if !secrets.LoginName.MatchString(in.Login) {
+			err = fmt.Errorf("%w: a login's name is lowercase letters, digits and dashes, at most 26", secrets.ErrInvalid)
+		} else if value, err = secrets.NewLogin(in.Site, in.Username, in.Password); err == nil {
+			err = s.Secrets.Set(ctx, ns, name, value, v.Person)
+		}
+		done, title = "set", fmt.Sprintf("%s set the login %s of %s", v.Person, in.Login, ns)
+	case "apikey":
+		// A service's API key: secret apikey-<name>, which the agent
+		// service adds to the requests of the agents apikeys.yaml names.
+		name = secrets.APIKeyPrefix + in.Key
+		var value string
+		if !secrets.APIKeyName.MatchString(in.Key) {
+			err = fmt.Errorf("%w: a key's name is lowercase letters, digits and dashes, at most 26", secrets.ErrInvalid)
+		} else if value, err = secrets.NewAPIKey(in.Site, in.Header, in.Value); err == nil {
+			err = s.Secrets.Set(ctx, ns, name, value, v.Person)
+		}
+		done, title = "set", fmt.Sprintf("%s set the API key %s of %s", v.Person, in.Key, ns)
+	case "delete":
+		err = s.Secrets.Delete(ctx, ns, name, v.Person)
+		done, title = "deleted", fmt.Sprintf("%s deleted the secret %s of %s", v.Person, name, ns)
+	default:
+		return name, "", refusal{http.StatusBadRequest, "action is set, login, apikey or delete"}
+	}
+	if err != nil {
+		if statusOf(err) == http.StatusServiceUnavailable {
+			log.Printf("home: %s: %s %s/%s: %v", v.Person, in.Action, ns, name, err)
+		}
+		return name, "", err
+	}
+	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
+		Unit: ns, Repo: secrets.ConfigRepo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title + where,
+		Link: "https://" + s.Domain + "/secrets?ns=" + url.QueryEscape(ns)})
+	return name, done, nil
 }

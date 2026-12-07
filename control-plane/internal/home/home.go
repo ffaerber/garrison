@@ -65,6 +65,9 @@ type Server struct {
 	// SetupTokenFile until a root admin and the providers are there.
 	Setup          Setup
 	SetupTokenFile string
+	// App is the front end's address, e.g. https://app.<domain>: the
+	// dashboard's pages send people there (toApp); "" shows them here.
+	App string
 	// PlatformUser is the platform's own account, which is no person.
 	PlatformUser string
 	// HTTP asks the LLM providers the setup tests; nil: a client of its own.
@@ -161,19 +164,19 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /shots/{file}", s.signedIn(s.shotFile))
 	}
 	if s.Units != nil {
-		mux.Handle("GET /u", s.signedIn(s.unitsPage))
-		mux.Handle("GET /u/{unit}", s.signedIn(s.unitsPage))
+		mux.Handle("GET /u", s.signedIn(s.toApp(s.unitsPage)))
+		mux.Handle("GET /u/{unit}", s.signedIn(s.toApp(s.unitsPage)))
 		mux.Handle("POST /u/{unit}/decide", s.signedIn(s.decidePost))
 	}
 	if s.People != nil && s.Invites != nil {
-		mux.Handle("GET /people", s.signedIn(s.peoplePage))
+		mux.Handle("GET /people", s.signedIn(s.toApp(s.peoplePage)))
 		mux.Handle("POST /people", s.signedIn(s.peoplePost))
 	}
-	mux.Handle("GET /{$}", s.signedIn(s.feed))
+	mux.Handle("GET /{$}", s.signedIn(s.toApp(s.feed)))
 	mux.Handle("GET /feed", s.signedIn(s.more))
 	mux.Handle("GET /waiting", s.signedIn(s.waiting))
-	mux.Handle("GET /inbox", s.signedIn(s.inbox))
-	mux.Handle("GET /e/{id}", s.signedIn(s.event))
+	mux.Handle("GET /inbox", s.signedIn(s.toApp(s.inbox)))
+	mux.Handle("GET /e/{id}", s.signedIn(s.toApp(s.event)))
 	mux.Handle("GET /timeline", s.signedIn(s.timeline))
 	mux.Handle("GET /api/events", s.signedIn(s.apiList))
 	mux.Handle("GET /api/events/{id}", s.signedIn(s.apiEvent))
@@ -183,23 +186,23 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /api/running", s.signedIn(s.apiRunning))
 	}
 	if s.Apps != nil {
-		mux.Handle("GET /apps", s.signedIn(s.appsPage))
+		mux.Handle("GET /apps", s.signedIn(s.toApp(s.appsPage)))
 		mux.Handle("GET /api/apps", s.signedIn(s.apiApps))
 		if s.Snapshots != nil {
 			mux.Handle("POST /apps/snapshot", s.signedIn(s.snapshotPost))
 		}
 	}
-	mux.Handle("GET /secrets", s.signedIn(s.secretsPage))
+	mux.Handle("GET /secrets", s.signedIn(s.toApp(s.secretsPage)))
 	mux.Handle("POST /secrets/{ns}", s.signedIn(s.secretsPost))
-	mux.Handle("GET /models", s.signedIn(s.modelsPage))
+	mux.Handle("GET /models", s.signedIn(s.toApp(s.modelsPage)))
 	mux.Handle("POST /models", s.signedIn(s.modelsPost))
 	if s.Traces != nil {
-		mux.Handle("GET /agents", s.signedIn(s.agentsPage))
-		mux.Handle("GET /agents/{unit}/{name}", s.signedIn(s.agentsPage))
-		mux.Handle("GET /runs/{id}", s.signedIn(s.tracePage))
+		mux.Handle("GET /agents", s.signedIn(s.toApp(s.agentsPage)))
+		mux.Handle("GET /agents/{unit}/{name}", s.signedIn(s.toApp(s.agentsPage)))
+		mux.Handle("GET /runs/{id}", s.signedIn(s.toApp(s.tracePage)))
 		mux.Handle("GET /api/runs/{id}", s.signedIn(s.apiTrace))
 	}
-	mux.Handle("GET /c/{ns}/{repo}/{n}", s.signedIn(s.cardPage))
+	mux.Handle("GET /c/{ns}/{repo}/{n}", s.signedIn(s.toApp(s.cardPage)))
 	mux.Handle("POST /c/{ns}/{repo}/{n}", s.signedIn(s.cardPost))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return securityHeaders(mux)
@@ -217,6 +220,11 @@ func securityHeaders(h http.Handler) http.Handler {
 type handler func(w http.ResponseWriter, r *http.Request, v events.Visibility)
 
 func (s *Server) signedIn(h handler) http.Handler {
+	return s.signedInOr(h, s.firstVisit)
+}
+
+// signedInOr is signedIn, with first for someone without an account yet.
+func (s *Server) signedInOr(h handler, first func(w http.ResponseWriter, r *http.Request, who string)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := r.Header.Get(UserHeader)
 		if who == "" {
@@ -225,7 +233,7 @@ func (s *Server) signedIn(h handler) http.Handler {
 		}
 		v, err := s.visibility(r.Context(), who)
 		if errors.Is(err, events.ErrNoAccount) {
-			s.firstVisit(w, r, who)
+			first(w, r, who)
 			return
 		}
 		if err != nil {
@@ -235,6 +243,28 @@ func (s *Server) signedIn(h handler) http.Handler {
 		}
 		h(w, r, v)
 	})
+}
+
+// toApp sends a page to the same page in the front end, when there is
+// one (App): every page but unit.md as Markdown. Someone without an
+// account yet still gets the first visit's page here (signedIn), which
+// brings them back. The setup, links to join, the forms' posts and the
+// dashboard's own JSON stay here.
+func (s *Server) toApp(h handler) handler {
+	return func(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+		if s.App == "" || strings.HasSuffix(r.URL.Path, ".md") {
+			h(w, r, v)
+			return
+		}
+		path := r.URL.Path
+		if path == "/u" {
+			path = "/units"
+		}
+		if r.URL.RawQuery != "" {
+			path += "?" + r.URL.RawQuery
+		}
+		http.Redirect(w, r, s.App+path, http.StatusFound)
+	}
 }
 
 // firstVisit is the page for someone whose Gitea account is not made yet,

@@ -1,6 +1,6 @@
 """The user stories of docs/stories.md, played in the browser as people
 play them: typing to the agents in Open WebUI in plain words and looking at
-the dashboard. In parts (UI_PART), with what the machine does between them
+the app. In parts (UI_PART), with what the machine does between them
 in test/e2e/scenarios/stories.sh. Run by test/ui/run.sh stories.
 
 S2 and S8: alice asks in frost's channel what is new about Frostmore, in
@@ -23,10 +23,10 @@ alice = Person(b, "alice")
 if PART == "ask":
     section("S2: alice asks in plain words")
     check("alice signs in to Open WebUI", alice.sign_in_chat)
-    check("and to the dashboard", alice.sign_in_home)
+    check("and to the app", alice.sign_in_home)
     msg = alice.channel(NS) and alice.say("commander", ASK)
     check("she asks the commander in frost's channel", lambda: bool(msg))
-    check("an agent starts on it, for her (the dashboard says so)", lambda: until(300, alice.working_for_me, every=3))
+    check("an agent starts on it, for her (the app says so)", lambda: until(300, alice.working_for_me, every=3))
 
 if PART == "after":
     section("S8: cut off by a restart, she is told")

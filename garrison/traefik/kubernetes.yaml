@@ -98,7 +98,8 @@ spec:
           image: traefik:v3.6
           args:
             - --providers.kubernetesingress.ingressclass=traefik
-            # Only for Middleware objects, each used in its own namespace.
+            # For Middleware objects, each used in its own namespace, and the
+            # API's preflight route (control-plane, api-preflight).
             - --providers.kubernetescrd
             - --providers.kubernetescrd.allowCrossNamespace=false
             - --providers.file.filename=/etc/traefik/dynamic.yaml

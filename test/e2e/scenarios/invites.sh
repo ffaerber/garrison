@@ -33,7 +33,7 @@ section_invites() {
   check "a wrong token opens nothing"         test "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/join?token=$(printf '0%.0s' {1..64})")" = 404
   check "an invite's link is shown once"      test "$(people_post alice action=invite unit= note=once)" = 200
   link=$(link_of alice); token=${link##*token=}
-  check "and is not on the page again"        bash -c '[ -n "$0" ] && ! grep -qF "$0" <<<"$1"' "$token" "$(feed alice /people)"
+  check "and is not on the page again"        bash -c '[ -n "$0" ] && ! grep -qF "$0" <<<"$1"' "$token" "$(api_as alice /v1/people)"
   check "it does not take a weak password"    test "$(join_post "token=$token" username=weak password=short again=short)" = 400
   check "nor someone else's username"         test "$(join_post "token=$token" username=carol "password=long-enough-pass" "again=long-enough-pass")" = 400
   check "nor the platform's account"          test "$(join_post "token=$token" "username=$ADMIN_USER" "password=long-enough-pass" "again=long-enough-pass")" = 400

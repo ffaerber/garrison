@@ -5,11 +5,18 @@
   // app stays open.
   import { onMount } from 'svelte';
   import { get, follow } from './lib/api.js';
-  import { route, dashboard, touches } from './lib/garrison.js';
+  import { route, touches } from './lib/garrison.js';
   import Feed from './pages/Feed.svelte';
   import Inbox from './pages/Inbox.svelte';
   import EventPage from './pages/EventPage.svelte';
   import Change from './pages/Change.svelte';
+  import Units from './pages/Units.svelte';
+  import Apps from './pages/Apps.svelte';
+  import Agents from './pages/Agents.svelte';
+  import Run from './pages/Run.svelte';
+  import People from './pages/People.svelte';
+  import Secrets from './pages/Secrets.svelte';
+  import Models from './pages/Models.svelte';
 
   let where = $state(route(location.pathname));
   let me = $state(null);
@@ -23,7 +30,6 @@
   // notices are what the live feed says at once: a question to the
   // person, something that failed. Each goes after a while.
   let notices = $state([]);
-  const home = dashboard(location);
 
   let count = $derived(inbox ? inbox.questions.length + inbox.changes.length + inbox.broken.length : 0);
 
@@ -44,7 +50,12 @@
   }
 
   onMount(() => {
-    get('/v1/me').then((m) => (me = m)).catch((e) => (error = e.message));
+    get('/v1/me').then((m) => (me = m)).catch((e) => {
+      // Someone without an account yet: the dashboard's first visit makes
+      // it, and brings them back here.
+      if (e.body?.first_visit) { location.href = e.body.first_visit; return; }
+      error = e.message;
+    });
     loadInbox();
     // Each event refreshes what it touches: the inbox, at most every
     // second, if what waits may have changed; an open change, if it is
@@ -76,7 +87,8 @@
   });
 
   $effect(() => {
-    const names = { inbox: 'Inbox', event: 'Event', change: 'Change' };
+    const names = { inbox: 'Inbox', event: 'Event', change: 'Change', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
+      people: 'People', secrets: 'Secrets', models: 'Models' };
     document.title = (names[where.page] ? names[where.page] + ' · ' : '') + 'Garrison';
   });
 </script>
@@ -87,10 +99,15 @@
     <nav class="nav">
       <a href="/" class:on={where.page === 'feed' || where.page === 'event'}>Feed</a>
       <a href="/inbox" class:on={where.page === 'inbox' || where.page === 'change'}>Inbox{#if count}<b class="count" data-testid="inbox-count">{count > 9 ? '9+' : count}</b>{/if}</a>
-      <a href={home + '/'} title="Units, agents, apps, people, secrets and models are on the dashboard for now">Dashboard</a>
+      <a href="/units" class:on={where.page === 'units'}>Units</a>
+      <a href="/agents" class:on={where.page === 'agents' || where.page === 'run'}>Agents</a>
+      <a href="/apps" class:on={where.page === 'apps'}>Apps</a>
+      <a href="/people" class:on={where.page === 'people'}>People</a>
+      <a href="/secrets" class:on={where.page === 'secrets'}>Secrets</a>
+      {#if me?.root}<a href="/models" class:on={where.page === 'models'}>Models</a>{/if}
     </nav>
     <span class="live" class:off={!live} title={live ? 'Live: new events show as they happen' : 'Not live: connecting again'}><i></i>{live ? 'live' : 'offline'}</span>
-    {#if me}<span class="who" data-testid="who">{me.person}{#if me.root} · root admin{/if}</span>{/if}
+    {#if me}<span class="who" data-testid="who">{me.person}{me.root ? ' · root admin' : ''}</span>{/if}
   </div>
 </header>
 
@@ -101,6 +118,20 @@
     <Inbox {inbox} reload={loadInbox} />
   {:else if where.page === 'event'}
     {#key where.id}<EventPage id={where.id} />{/key}
+  {:else if where.page === 'units'}
+    {#key where.unit}<Units unit={where.unit} {me} {go} />{/key}
+  {:else if where.page === 'apps'}
+    <Apps />
+  {:else if where.page === 'agents'}
+    {#key where.agent}<Agents agent={where.agent} />{/key}
+  {:else if where.page === 'run'}
+    {#key where.id}<Run id={where.id} />{/key}
+  {:else if where.page === 'people'}
+    <People />
+  {:else if where.page === 'secrets'}
+    <Secrets />
+  {:else if where.page === 'models'}
+    <Models {go} />
   {:else if where.page === 'change'}
     {#key where.ns + where.repo + where.n}<Change ns={where.ns} repo={where.repo} n={where.n} {touched} done={loadInbox} />{/key}
   {:else}

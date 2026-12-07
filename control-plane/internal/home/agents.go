@@ -30,9 +30,9 @@ type agentsView struct {
 }
 
 type agentGroup struct {
-	Agent string // unit/name
-	Runs  []events.Trace
-	More  bool // more than shown here
+	Agent string         `json:"agent"` // unit/name
+	Runs  []events.Trace `json:"runs"`
+	More  bool           `json:"more"` // more than shown here
 }
 
 // traceView is one turn's page.
@@ -62,22 +62,30 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, v events.Vis
 		log.Printf("home: traces: %v", err)
 		p.AgentsPage.Error = "What the agents did cannot be read right now: " + err.Error()
 	}
+	p.AgentsPage.Groups = groupTurns(list, q.Agent == "")
+	s.render(w, "page", p)
+}
+
+// groupTurns puts turns, newest first, by agent, in the order each agent
+// last worked; with few, at most perAgent of each.
+func groupTurns(list []events.Trace, few bool) []agentGroup {
+	groups := []agentGroup{}
 	at := map[string]int{}
 	for _, t := range list {
 		i, ok := at[t.Agent]
 		if !ok {
-			i = len(p.AgentsPage.Groups)
+			i = len(groups)
 			at[t.Agent] = i
-			p.AgentsPage.Groups = append(p.AgentsPage.Groups, agentGroup{Agent: t.Agent})
+			groups = append(groups, agentGroup{Agent: t.Agent, Runs: []events.Trace{}})
 		}
-		g := &p.AgentsPage.Groups[i]
-		if q.Agent == "" && len(g.Runs) >= perAgent {
+		g := &groups[i]
+		if few && len(g.Runs) >= perAgent {
 			g.More = true
 			continue
 		}
 		g.Runs = append(g.Runs, t)
 	}
-	s.render(w, "page", p)
+	return groups
 }
 
 func (s *Server) tracePage(w http.ResponseWriter, r *http.Request, v events.Visibility) {

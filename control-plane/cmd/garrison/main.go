@@ -1048,6 +1048,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	gatewayURL := fs.String("gateway", "", "the gateway's URL, which gives each unit's unit.md for the Units page (e.g. http://gateway:8080); empty: no Units page")
 	keycloakURL := fs.String("keycloak", "", "Keycloak's URL, where the setup makes the first root admin (e.g. http://keycloak:8080); empty: no setup")
 	setupToken := fs.String("setup-token-file", "", "the setup's token, which the installer printed in its link; with -keycloak and -deployer, /setup completes the installation")
+	app := fs.String("app", "", "the front end's address (e.g. https://app.garrison.example): the dashboard's pages send people there once they have an account; empty: the dashboard shows them")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
 
@@ -1087,7 +1088,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	if store != nil {
 		s.Traces, s.Shots = store, store
 	}
-	s.PlatformUser = vars["ADMIN_USER"]
+	s.PlatformUser, s.App = vars["ADMIN_USER"], strings.TrimSuffix(*app, "/")
 	if *keycloakURL != "" {
 		kc := &gateway.Keycloak{URL: *keycloakURL, User: vars["ADMIN_USER"], Password: g.Password}
 		if *setupToken != "" && s.Secrets != nil {

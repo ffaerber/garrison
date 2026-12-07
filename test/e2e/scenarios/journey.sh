@@ -86,19 +86,26 @@ import json,sys
 sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "success" for s in json.load(sys.stdin).get("statuses") or []) else 1)'
 }
 check "the approval check passes"          until_true 120 stack_ok
-# alice merges it on its card, the link the operator gave her.
-card() { web -b "$tmp/home-alice.jar" "https://$DOMAIN/c/lab/config/${spr:-0}"; }
-check "alice signs in to her dashboard"    until_true 60 home_login alice
-waits_for_alice() { local page; page=$(web -b "$tmp/home-alice.jar" "https://$DOMAIN/") && grep -q "href=\"/c/lab/config/${spr:-0}\"" <<<"$page"; }
-check "it waits for her there"             waits_for_alice
-# The list offers the merge itself: alice's own, needing no other approval.
-check "with a Merge button in the list"    bash -c 'grep -q "<form class=\"quick\" method=\"post\" action=\"/c/lab/config/$1\"><button name=\"action\" value=\"merge\"" <<<"$0"' "$(web -b "$tmp/home-alice.jar" "https://$DOMAIN/")" "${spr:-0}"
-check "its card says what it changes, in plain words" bash -c 'grep -q "how the app example is deployed" <<<"$0" && grep -q "Merging it deploys it" <<<"$0" && grep -q "value=\"merge\"" <<<"$0"' "$(card)"
-check "a post from another site is refused" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://example.lab.$DOMAIN" -X POST -d action=merge "https://$DOMAIN/c/lab/config/${spr:-0}")" = 403
-# A merge takes her back to the dashboard, which says so.
-check "alice merges it on its card, and lands on her dashboard" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code} %{redirect_url}' -H "Origin: https://$DOMAIN" -X POST -d action=merge "https://$DOMAIN/c/lab/config/${spr:-0}")" = "303 https://$DOMAIN/?merged=lab%2Fconfig%23${spr:-0}"
-check "which says she merged it"           bash -c 'grep -q "You merged lab/config#$1." <<<"$0"' "$(web -b "$tmp/home-alice.jar" "https://$DOMAIN/?merged=lab%2Fconfig%23${spr:-0}")" "${spr:-0}"
-check "the card says it is merged"         bash -c 'grep -q "It is merged." <<<"$0"' "$(card)"
+# alice merges it on its card in the app, the link the operator gave her
+# (the dashboard's /c/... sends her there), as the app does: through the API.
+card() { api_as alice "/v1/changes/lab/config/${spr:-0}"; }
+check "alice signs in"                     until_true 60 home_login alice
+check "the link opens the card in the app" test "$(feed alice "/c/lab/config/${spr:-0}" -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN/c/lab/config/${spr:-0}"
+waits_for_alice() { api_as alice /v1/inbox | python3 -c '
+import json,sys
+n = int(sys.argv[1])
+sys.exit(0 if any(c["unit"] == "lab" and c["repo"] == "config" and c["number"] == n for c in json.load(sys.stdin)["changes"]) else 1)' "${spr:-0}"; }
+check "it waits for her in her inbox"      waits_for_alice
+# Her own, needing no other approval: the app offers Merge.
+check "hers to merge"                      python3 -c 'import json,sys; c=json.loads(sys.argv[1]); sys.exit(0 if c["mine"] or c["no_approval"] else 1)' "$(card)"
+check "its card says what it changes, in plain words" python3 -c '
+import json,sys
+c = json.loads(sys.argv[1])
+sys.exit(0 if c["deploys"] and any("how the app example is deployed" in f["what"] for f in c["files"]) else 1)' "$(card)"
+check "a merge from another site is refused" test "$(api_as alice "/v1/changes/lab/config/${spr:-0}/merge" -o /dev/null -w '%{http_code}' -X POST -H "Origin: https://example.lab.$DOMAIN")" = 403
+check "alice merges it"                    until_true 60 api_merged alice lab config "${spr:-0}"
+check "the card says it is merged"         python3 -c 'import json,sys; sys.exit(0 if json.loads(sys.argv[1])["merged"] else 1)' "$(card)"
+check "the feed says she merged it in the app" in_feed_soon alice ns=lab 60 "e['title'] == 'alice merged lab/config#${spr:-0} in the app'"
 check "the operator says in lab's channel that it is merged" until_true 120 lab_said "lab/config#${spr:-0}" "is merged, by alice" "I will say here when it is deployed"
 deployed() { garrison applied | grep -q "^app lab/example@$1 $2 "; }
 check "the deployer deploys main"          until_true 600 deployed main example.lab
@@ -150,5 +157,5 @@ sys.exit(0 if any(eval(sys.argv[1]) for a in json.load(sys.stdin)) else 1)' "$2"
 check "it lists lab's example on main, up"  until_true 60 in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'main' and a['state'] == 'up' and a['urls'] == ['https://example.lab.$DOMAIN/']"
 check "and its dev environment"             in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'dev' and a['urls'] == ['https://dev-example.lab.$DOMAIN/']"
 check "and Garrison's own, such as Grafana" in_apps alice "a['unit'] == 'garrison' and 'https://grafana.$DOMAIN/' in a['urls']"
-check "the Apps page links example"         grep -q "href=\"https://example.lab.$DOMAIN/\"" <(feed alice /apps)
+check "the dashboard's Apps page is the app's" test "$(feed alice /apps -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN/apps"
 }

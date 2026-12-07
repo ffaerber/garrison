@@ -23,6 +23,8 @@ type apiRoute struct {
 	Method, Path string
 	Tag, Summary string
 	Params       []apiParam
+	// Body is the JSON object the route takes, by field (In "body").
+	Body []apiParam
 	// Returns names the answer's schema: "Event", "[]Event", "stream" for
 	// Server-Sent Events, or "" for any JSON.
 	Returns string
@@ -42,6 +44,15 @@ var feedParams = []apiParam{
 	{"after", "query", "integer", "only events after this ID"},
 }
 
+// secretParams name a secret: its unit and name.
+var secretParams = []apiParam{
+	{"ns", "path", "string", "the unit"},
+	{"name", "path", "string", "the secret's name"},
+}
+
+// providerParams name an LLM provider.
+var providerParams = []apiParam{{"name", "path", "string", "the provider, e.g. openrouter"}}
+
 // changeParams name a change: its unit, repo and number.
 var changeParams = []apiParam{
 	{"ns", "path", "string", "the change's unit"},
@@ -52,6 +63,10 @@ var changeParams = []apiParam{
 func (s *Server) apiRoutes() []apiRoute {
 	always := func(*Server) bool { return true }
 	hasChanges := func(s *Server) bool { return s.Changes != nil }
+	hasUnits := func(s *Server) bool { return s.Units != nil }
+	hasPeople := func(s *Server) bool { return s.People != nil && s.Invites != nil }
+	hasSecrets := func(s *Server) bool { return s.Secrets != nil }
+	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
 		{Method: "GET", Path: "/v1/events", Tag: "feed", Summary: "The feed's events the person may see, newest first", Returns: "[]Event",
@@ -75,8 +90,55 @@ func (s *Server) apiRoutes() []apiRoute {
 			Params: changeParams, handler: s.apiAct("merge"), on: hasChanges},
 		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve-and-merge", Tag: "changes", Summary: "Approve the change and merge it once the checks the approval starts have passed (up to 40 seconds)", Returns: "Change",
 			Params: changeParams, handler: s.apiAct("approve-and-merge"), on: hasChanges},
-		{Method: "GET", Path: "/v1/apps", Tag: "apps", Summary: "The apps the person may see, their environments and whether they run", Returns: "",
+		{Method: "GET", Path: "/v1/apps", Tag: "apps", Summary: "The apps the person may see, their environments and whether they run; snapshot says whether they may take one", Returns: "",
 			handler: s.apiApps, on: func(s *Server) bool { return s.Apps != nil }},
+		{Method: "POST", Path: "/v1/apps/{unit}/{stack}/snapshot", Tag: "apps", Summary: "Take a snapshot of an environment's data now, for the unit's people and root admins; message says what was done", Returns: "",
+			Params:  []apiParam{{"unit", "path", "string", "the app's unit"}, {"stack", "path", "string", "the environment's stack, as /v1/apps names it"}},
+			handler: s.apiSnapshot, on: func(s *Server) bool { return s.Apps != nil && s.Snapshots != nil }},
+		{Method: "GET", Path: "/v1/units", Tag: "units", Summary: "The person's units, as unit.md lists them (markdown, and html with every text escaped)", Returns: "Unit",
+			handler: s.apiUnit, on: hasUnits},
+		{Method: "GET", Path: "/v1/units/{unit}", Tag: "units", Summary: "A unit as it is now (its unit.md, as the person may see it), and who decides on its changes: agents or people", Returns: "Unit",
+			Params: []apiParam{{"unit", "path", "string", "the unit"}}, handler: s.apiUnit, on: hasUnits},
+		{Method: "POST", Path: "/v1/units/{unit}/decide", Tag: "units", Summary: "Switch who decides, for the unit's admins: people at once (done), agents as a change to approve (change, its number in the unit's config)", Returns: "",
+			Params: []apiParam{{"unit", "path", "string", "the unit"}}, Body: []apiParam{{"decide", "body", "string", "agents or people"}},
+			handler: s.apiDecide, on: func(s *Server) bool { return s.Units != nil && s.Autonomy != nil }},
+		{Method: "GET", Path: "/v1/agents", Tag: "agents", Summary: "What the agents did, turn by turn, by agent: each agent's latest five turns (more says there are others), or one agent's last hundred", Returns: "",
+			Params: []apiParam{{"agent", "query", "string", "only this agent, unit/name"}}, handler: s.apiAgents, on: func(s *Server) bool { return s.Traces != nil }},
+		{Method: "GET", Path: "/v1/people", Tag: "people", Summary: "Everyone who signs in (for root admins), the units the person may invite into, and the open links they see", Returns: "",
+			handler: s.apiPeople, on: hasPeople},
+		{Method: "POST", Path: "/v1/invites", Tag: "people", Summary: "Make a link for a new person, into a unit with a role if it names one; the link is answered once, for the person to send by hand", Returns: "Link",
+			Body:    []apiParam{{"unit", "body", "string", "the unit, or empty for none (root admins)"}, {"role", "body", "string", "admin or member, with a unit"}, {"note", "body", "string", "whom it is for"}},
+			handler: s.apiInvite, on: hasPeople},
+		{Method: "DELETE", Path: "/v1/invites/{id}", Tag: "people", Summary: "Make an open link stop working: the person's own, their units', or any for a root admin", Returns: "",
+			Params: []apiParam{{"id", "path", "integer", "the link's ID, as /v1/people lists it"}}, handler: s.apiRevoke, on: hasPeople},
+		{Method: "POST", Path: "/v1/people/{username}/reset", Tag: "people", Summary: "Make a link for someone to set a new password, for root admins; answered once", Returns: "Link",
+			Params: []apiParam{{"username", "path", "string", "whose"}}, handler: s.apiReset, on: hasPeople},
+		{Method: "GET", Path: "/v1/secrets", Tag: "secrets", Summary: "The units whose secrets the person manages, and the names of one's secrets (the first, or ns): values are never read back", Returns: "",
+			Params: []apiParam{{"ns", "query", "string", "the unit"}}, handler: s.apiSecrets, on: hasSecrets},
+		{Method: "PUT", Path: "/v1/secrets/{ns}/{name}", Tag: "secrets", Summary: "Set a secret, encrypted into the unit's config; apps that use it get it as they redeploy", Returns: "",
+			Params: secretParams, Body: []apiParam{{"value", "body", "string", "its value"}}, handler: s.apiSecret("set"), on: hasSecrets},
+		{Method: "DELETE", Path: "/v1/secrets/{ns}/{name}", Tag: "secrets", Summary: "Delete a secret", Returns: "",
+			Params: secretParams, handler: s.apiSecret("delete"), on: hasSecrets},
+		{Method: "POST", Path: "/v1/secrets/{ns}/logins", Tag: "secrets", Summary: "Set a site's login (secret login-<login>), which the gateway's browser types in for the agents logins.yaml names", Returns: "",
+			Params:  []apiParam{{"ns", "path", "string", "the unit"}},
+			Body:    []apiParam{{"login", "body", "string", "its name"}, {"site", "body", "string", "the site's address"}, {"username", "body", "string", ""}, {"password", "body", "string", ""}},
+			handler: s.apiSecret("login"), on: hasSecrets},
+		{Method: "POST", Path: "/v1/secrets/{ns}/apikeys", Tag: "secrets", Summary: "Set a service's API key (secret apikey-<key>), which the agent service adds to the requests of the agents apikeys.yaml names", Returns: "",
+			Params:  []apiParam{{"ns", "path", "string", "the unit"}},
+			Body:    []apiParam{{"key", "body", "string", "its name"}, {"site", "body", "string", "the service's address"}, {"header", "body", "string", "the header it goes in"}, {"value", "body", "string", "the key"}},
+			handler: s.apiSecret("apikey"), on: hasSecrets},
+		{Method: "GET", Path: "/v1/models", Tag: "models", Summary: "The LLM providers, the models offered and turned on, the default and each agent's, for root admins", Returns: "",
+			handler: s.apiModels, on: hasModels},
+		{Method: "POST", Path: "/v1/models/providers", Tag: "models", Summary: "Add a provider with its key: the key is stored, and providers.yaml proposed as a change (its number)", Returns: "",
+			Body:    []apiParam{{"name", "body", "string", "e.g. openrouter"}, {"url", "body", "string", "its OpenAI-style API"}, {"key", "body", "string", "the API key"}, {"include", "body", "array", "which of its models to offer, as patterns"}},
+			handler: s.apiModelsDo("add"), on: hasModels},
+		{Method: "PUT", Path: "/v1/models/providers/{name}/key", Tag: "models", Summary: "Set a provider's key; the agents use it within a minute", Returns: "",
+			Params: providerParams, Body: []apiParam{{"key", "body", "string", "the API key"}}, handler: s.apiModelsDo("key"), on: hasModels},
+		{Method: "DELETE", Path: "/v1/models/providers/{name}/key", Tag: "models", Summary: "Delete a provider's key", Returns: "",
+			Params: providerParams, handler: s.apiModelsDo("delete"), on: hasModels},
+		{Method: "POST", Path: "/v1/models/choice", Tag: "models", Summary: "Propose the default model and each agent's, in one change (its number) for a root admin to review", Returns: "",
+			Body:    []apiParam{{"default", "body", "string", "<provider>/<model>"}, {"agents", "body", "object", "agent name: <provider>/<model>, or empty for the default"}},
+			handler: s.apiModelsDo("choose"), on: hasModels},
 	}
 }
 
@@ -111,12 +173,21 @@ func (s *Server) APIHandler(origins ...string) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range s.apiRoutes() {
 		if rt.on(s) {
-			mux.Handle(rt.Method+" "+rt.Path, s.signedIn(rt.handler))
+			mux.Handle(rt.Method+" "+rt.Path, s.signedInOr(rt.handler, s.apiFirstVisit))
 		}
 	}
 	mux.HandleFunc("GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, s.openAPI()) })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return cors(origins, mux)
+}
+
+// apiFirstVisit answers someone whose Gitea account is not made yet: the
+// front end sends them to the dashboard, whose first visit's page makes it.
+func (s *Server) apiFirstVisit(w http.ResponseWriter, r *http.Request, who string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusForbidden)
+	writeJSON(w, map[string]string{"error": "Welcome, " + who + ": open Garrison once at https://" + s.Domain + "/ to set up your account.",
+		"first_visit": "https://" + s.Domain + "/"})
 }
 
 // cors lets the browser call the API from origins only, with the person's
@@ -175,9 +246,27 @@ func (s *Server) openAPI() map[string]any {
 				"200": map[string]any{"description": "OK", "content": content},
 				"401": map[string]any{"description": "not signed in"},
 			}}
-		if rt.Method == "POST" {
-			op["responses"].(map[string]any)["409"] = map[string]any{"description": "refused, e.g. not theirs to approve or checks missing: error says why in plain words",
-				"content": map[string]any{"application/json": map[string]any{"schema": ref("Error")}}}
+		if rt.Method != "GET" {
+			refused := func(why string) map[string]any {
+				return map[string]any{"description": why + ": error says why in plain words", "content": map[string]any{"application/json": map[string]any{"schema": ref("Error")}}}
+			}
+			rs := op["responses"].(map[string]any)
+			rs["400"], rs["403"] = refused("what cannot be, e.g. a name that cannot be a secret's"), refused("not the person's to do")
+			if strings.HasPrefix(rt.Path, "/v1/changes/") {
+				rs["409"] = refused("refused, e.g. not theirs to approve or checks missing")
+			}
+		}
+		if len(rt.Body) > 0 {
+			props := map[string]any{}
+			for _, b := range rt.Body {
+				p := map[string]any{"type": b.Type, "description": b.Desc}
+				if b.Type == "array" {
+					p["items"] = map[string]any{"type": "string"}
+				}
+				props[b.Name] = p
+			}
+			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{
+				"schema": map[string]any{"type": "object", "properties": props}}}}
 		}
 		if len(params) > 0 {
 			op["parameters"] = params
@@ -217,6 +306,10 @@ func (s *Server) openAPI() map[string]any {
 				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": str, "state": str, "detail": str}}},
 				"merged":    boolean, "closed": boolean, "no_approval": boolean, "mine": boolean, "approved": boolean}},
 			"Error": map[string]any{"type": "object", "properties": map[string]any{"error": str}},
+			"Unit": map[string]any{"type": "object", "description": "A unit as it is now, or the person's units", "properties": map[string]any{
+				"unit": str, "markdown": str, "html": str, "decide": str, "may_decide": boolean}},
+			"Link": map[string]any{"type": "object", "description": "A link just made, shown once: the person sends it by hand", "properties": map[string]any{
+				"link": str, "for": str}},
 		}},
 	}
 }

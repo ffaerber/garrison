@@ -37,6 +37,9 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	defer func() { streamFor = was }()
 	s := traceServer()
 	s.Changes = newFakeChanges()
+	s.Units, s.Autonomy = fakeUnitPages{"todo": "# todo\n"}, &fakeAutonomy{}
+	s.People, s.Invites, s.Secrets = &fakePeople{passwords: map[string]string{}}, &events.MemoryInvites{}, &fakeSecrets{values: map[string]string{}}
+	s.Providers, s.Snapshots = &fakeProviders{}, &fakeSnapshots{}
 	h := s.APIHandler("https://app.home.test")
 	w := apiGet(h, "", "/v1/openapi.json")
 	var spec struct {
@@ -47,7 +50,7 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &spec); err != nil || w.Code != 200 || spec.OpenAPI != "3.0.3" || spec.Servers[0].URL != "https://api.home.test" {
 		t.Fatalf("%d %v %s", w.Code, err, w.Body.String())
 	}
-	served := 0
+	served := map[string]bool{}
 	for _, rt := range s.apiRoutes() {
 		if !rt.on(s) {
 			if _, ok := spec.Paths[rt.Path]; ok {
@@ -55,11 +58,11 @@ func TestTheAPIIsDescribed(t *testing.T) {
 			}
 			continue
 		}
-		served++
+		served[rt.Path] = true
 		if _, ok := spec.Paths[rt.Path][strings.ToLower(rt.Method)]; !ok {
 			t.Errorf("%s %s is not described", rt.Method, rt.Path)
 		}
-		path := strings.NewReplacer("{id}", "1", "{ns}", "todo", "{repo}", "config", "{n}", "4").Replace(rt.Path)
+		path := strings.NewReplacer("{id}", "1", "{ns}", "todo", "{repo}", "config", "{n}", "4", "{unit}", "todo", "{stack}", "todo", "{username}", "bob", "{name}", "x").Replace(rt.Path)
 		if w := apiDo(h, rt.Method, "bob", path); rt.Method == "GET" && w.Code == http.StatusNotFound && !strings.Contains(path, "/1") {
 			t.Errorf("%s: 404", path)
 		}
@@ -67,8 +70,8 @@ func TestTheAPIIsDescribed(t *testing.T) {
 			t.Errorf("%s %s without a person: %d", rt.Method, path, w.Code)
 		}
 	}
-	if len(spec.Paths) != served {
-		t.Errorf("%d paths described, %d served", len(spec.Paths), served)
+	if len(spec.Paths) != len(served) {
+		t.Errorf("%d paths described, %d served", len(spec.Paths), len(served))
 	}
 	if w := apiGet(h, "bob", "/v1/runs/1"); w.Code != 200 || !strings.Contains(w.Body.String(), "my private question") {
 		t.Errorf("bob's own turn: %d %s", w.Code, w.Body.String())
