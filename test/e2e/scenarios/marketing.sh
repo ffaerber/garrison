@@ -56,11 +56,12 @@ shot_code() { feed "$1" /api/events?limit=1 >/dev/null; web -b "$tmp/home-$1.jar
 check "bob may open it"                    test "$(shot_code bob)" = 200
 check "nothing was proposed for it"        test "$(last_pr app)" = "$since"
 
-echo "# a snapshot on request, from the dashboard's Apps page"
+echo "# a snapshot on request, from the app's Apps page"
 # bob, a member of todo, takes a snapshot of its app now: it needs no
 # review, as it changes no data.
-snap_res=$(feed bob /api/events?limit=1 >/dev/null; web -b "$tmp/home-bob.jar" -o /dev/null -w '%{redirect_url}' -H "Origin: https://$DOMAIN" -X POST -d unit=todo -d stack=todo "https://$DOMAIN/apps/snapshot")
-snap=$(grep -oE 'manual-[0-9]{8}-[0-9]{6}' <<<"$(python3 -c 'import sys,urllib.parse; print(urllib.parse.unquote_plus(sys.argv[1]))' "$snap_res")" | head -n1)
+snap_code=$(api_send bob POST /v1/apps/todo/todo/snapshot)
+snap=$(api_answer bob message | grep -oE 'manual-[0-9]{8}-[0-9]{6}' | head -n1)
+[ "$snap_code" = 200 ] || snap=
 check "bob takes a snapshot of todo"       test -n "$snap"
 snap_there() { zfs list -t snapshot -H -o name 2>/dev/null | grep -q "/stacks/todo@$snap$"; }
 check "it is there, on the machine"        until_true 60 snap_there

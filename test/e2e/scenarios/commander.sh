@@ -56,7 +56,8 @@ check "asked for an organisation, it makes none" test "$(orgs)" = "$before"
 check "and asks for its name"              grep -Eqi '\?|tell me|what name|the name|a name|its name|name for' <<<"$answer"
 printf 'it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
 asked_back=$answer
-answer=$(ask_agent garrison alice "Call it family.")
+# It may also ask what the unit is for: the answer says both.
+answer=$(ask_agent garrison alice "Call it family. It is for our family's apps and photos.")
 family_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/family")" = 200 ]; }
 check "told the name, it makes the unit family, as alice" until_true 30 family_made
 # The prompt says to call it a unit; the local model does so in its
