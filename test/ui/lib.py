@@ -168,6 +168,21 @@ def approval(org: str, n: int) -> str:
 
 # ---------- people ----------
 
+def _steady(goto):
+    """_steady(goto): page.goto, tried again when Chromium says the network
+    changed: a VM booting beside the test adds a network device to the host,
+    and Chromium drops the page it was loading (ERR_NETWORK_CHANGED)."""
+    def steady_goto(url, **kw):
+        for attempt in range(3):
+            try:
+                return goto(url, **kw)
+            except Exception as e:
+                if "ERR_NETWORK_CHANGED" not in str(e) or attempt == 2:
+                    raise
+                time.sleep(2)
+    return steady_goto
+
+
 class Person:
     """One person's browser, signed in to Keycloak once for every app."""
 
@@ -183,6 +198,7 @@ class Person:
         # starts with it open, and nothing clicks either button.
         self.ctx.add_init_script("try { localStorage.setItem('sidebar', 'true') } catch (e) {}")
         self.page: Page = self.ctx.new_page()
+        self.page.goto = _steady(self.page.goto)
         # Open WebUI's release notes ("What's New") open once per person,
         # some seconds after a page loads, over whatever was to be clicked:
         # Playwright closes them whenever they are in the way.

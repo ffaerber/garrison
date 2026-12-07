@@ -18,7 +18,7 @@ there.
 
 import re
 
-from lib import APP, Person, browser, check, done, gitea, pulls, raw, section, until, url
+from lib import APP, Person, _steady, browser, check, done, gitea, pulls, raw, section, until, url
 
 NS = "deals"
 b = browser()
@@ -233,6 +233,7 @@ check("it waits in carol's inbox", until, 60, waits_for, carol, "config", opr or
 # carol acts in the app at app.<domain>, the front end on the API, while
 # alice watches its feed: it shows what happens without reloading.
 watch = alice.ctx.new_page()
+watch.goto = _steady(watch.goto)
 
 
 def app_live(page):
@@ -273,6 +274,7 @@ check("alice's app follows the feed live", app_live, watch)
 # alice also has the change open in the app: the live feed's merge is its
 # own, so it reads itself again.
 alice_change = alice.ctx.new_page()
+alice_change.goto = _steady(alice_change.goto)
 
 
 def app_change_open(page, repo, n):
