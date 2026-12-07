@@ -6,13 +6,17 @@ End-to-end tests on throwaway Multipass VMs, in two tiers, and the checks that n
 | --- | --- | --- |
 | `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
 | `test/vm/steps.sh` | about 35 minutes | the **quick** tier: install with its setup, sign-in, the platform (`platform`), every kind of thing a unit holds (`crud`), an app built and deployed with its dev environment, snapshots, restore, secrets and alerts (`deploy`). No LLM: the same answer every time |
-| `test/vm/steps.sh --full` | 3 to 4 hours | every scenario: the agents on the real LLM, the browser, more machines, media |
+| `test/vm/steps.sh --dev` | 1.5 to 2 hours | the **dev** tier, for the branch `dev`: the quick tier, the app in the browser (`ui`), a unit's journey, invites, the human in the loop, the commander and chats in the app; not media, animalfacts, research, nodes, reboot, transfer |
+| `test/vm/steps.sh --full` | 3 to 4 hours | every scenario: the agents on the real LLM, the browser, more machines, media; for `main` |
+
+Branches: work goes on `feature/<name>` branches from `dev`, checked with `make check`; a feature passing it is merged into `dev` once `dev`'s last run is green, and `dev` runs the dev tier; `dev` green is merged into `main`, which runs the full tier. VM runs go from a worktree of their own (`git worktree add ../garrison-ci dev`, with `.env` and `bin/green`, `bin/times` copied), never from a checkout being edited: bash reads `steps.sh` while it runs it, and only one run may use the VMs at a time (each checkout has its own `bin/lock-run`).
 
 What each scenario plays, and which feature it covers, is in `docs/scenarios.md` (Coverage).
 
 ```
 make check                       # without a VM: Go, scripts, the tree's files
 test/vm/steps.sh                 # the quick tier, what of it is not green yet
+test/vm/steps.sh --dev           # the dev tier, what of it is not green yet
 test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it

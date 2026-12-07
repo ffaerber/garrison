@@ -9,7 +9,9 @@
 #
 #   test/vm/steps.sh               the quick tier (QUICK, below): the platform
 #                                  without agents, about 35 minutes
-#   test/vm/steps.sh --full        every scenario that is not green yet
+#   test/vm/steps.sh --full        every scenario that is not green yet (for main)
+#   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
+#                                  the quick tier and the agents' main ways
 #   test/vm/steps.sh routines media  only these, and the fixtures they start from
 #   test/vm/steps.sh --from login  rerun from `login`: it and all that grows from it
 #   test/vm/steps.sh --list        the tree, and what is green, valid or stale
@@ -112,6 +114,11 @@ FIXTURES=" base install login models deploy team "
 # unit's own deployed (the fixture deploy, with its checks), for a change
 # that needs a quick answer. Every other scenario is in the full tier only.
 QUICK=" platform crud deploy "
+# The dev tier (--dev), for the branch dev: the quick tier, the app in the
+# browser, and the agents' main ways (a journey, invites, the human in the
+# loop, the commander, chats), without the long ones (media, animalfacts,
+# research, nodes, reboot, transfer), which the full tier runs on main.
+DEV=" platform crud ui deploy journey invites autonomy commander chats "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -1044,6 +1051,7 @@ while [ $# -gt 0 ]; do
     --play)   play_on=models; shift
               case ${1:-} in models|deploy|team) play_on=$1; shift ;; off) play_on=off; shift ;; esac ;;
     --full)   full=1; shift ;;
+    --dev)    full=dev; shift ;;
     --quick)  full=; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
     *)        targets+=("$1"); shift ;;
@@ -1063,7 +1071,11 @@ if [ -n "$play_on" ]; then
 fi
 if [ ${#targets[@]} = 0 ]; then
   for s in "${STEPS[@]}"; do
-    if [ -n "$full" ]; then is_fixture "$s" || targets+=("$s"); else [[ $QUICK == *" $s "* ]] && targets+=("$s"); fi
+    case $full in
+      1)   is_fixture "$s" || targets+=("$s") ;;
+      dev) [[ $DEV == *" $s "* ]] && targets+=("$s") ;;
+      *)   [[ $QUICK == *" $s "* ]] && targets+=("$s") ;;
+    esac
   done
 fi
 for s in "${targets[@]}" $from; do
