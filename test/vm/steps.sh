@@ -96,19 +96,20 @@ cd "$ROOT"
 #                                                                                 +- 6.11 stories
 #                                                                                 +- 6.12 autonomy
 #                                                                                 +- 6.13 crew
+#                                                                                 +- 6.14 chats
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew reboot)
+STEPS=(base install login platform crud ui models media animalfacts agents deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [team]=deploy [reboot]=deploy
-  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team)
+  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [team]=5.4 [reboot]=5.10
-  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13)
+  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
 # unit's own deployed (the fixture deploy, with its checks), for a change
@@ -185,7 +186,7 @@ inputs() {
     nodes)    echo "$shared" installer/join.sh installer/node.sh host/hosts.sh ;;
     research) echo "$shared" templates/app/topic templates/garrison-config/chains ;;
     models)   echo "$shared" ;;
-    team|roles|change|marketing|routines|commander|operator|leaving|crew)
+    team|roles|change|marketing|routines|commander|operator|leaving|crew|chats)
               echo "$shared" test/e2e/apps ;;
     *)        echo "$shared" ;;
   esac
@@ -356,6 +357,7 @@ step_marketing() { scenario marketing; }
 step_routines()  { scenario routines; }
 step_commander() { scenario commander; }
 step_crew()      { scenario crew; }
+step_chats()     { scenario chats; }
 step_operator()  { scenario operator; }
 step_leaving()   { scenario leaving; }
 

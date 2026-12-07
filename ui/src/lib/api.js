@@ -1,6 +1,7 @@
 // The API at api.<domain>, called with the person's sign-in (the cookie
 // holds for every name under the domain), and its live feed.
 import { apiBase } from './garrison.js';
+import { sseReader } from './chat.js';
 
 export const base = apiBase(location, import.meta.env.VITE_API);
 
@@ -51,4 +52,35 @@ export function follow(q, after, { onEvent, onReset, onState }) {
   es.onopen = () => onState && onState(true);
   es.onerror = () => onState && onState(false);
   return () => es.close();
+}
+
+// stream sends a request whose answer is a stream of Server-Sent Events
+// (a chat's turn), calling onEvent(kind, data) with each as it comes.
+// Resolves true when the stream ended, false when there was none (204).
+export async function stream(method, path, body, onEvent) {
+  let r;
+  const headers = { Accept: 'text/event-stream' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  try {
+    r = await fetch(base + path, { method, credentials: 'include', cache: 'no-store', headers,
+      body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'Garrison cannot be reached, or your sign-in lapsed. Reload the page.');
+  }
+  if (r.status === 204) return false;
+  if (!r.ok) {
+    const text = await r.text();
+    let answer;
+    try { answer = JSON.parse(text); } catch { answer = null; }
+    throw new ApiError(r.status, answer?.error || text.trim() || `the API answered ${r.status}`, answer);
+  }
+  const read = sseReader(onEvent);
+  const reader = r.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    read(decoder.decode(value, { stream: true }));
+  }
+  return true;
 }

@@ -17,6 +17,8 @@
   import People from './pages/People.svelte';
   import Secrets from './pages/Secrets.svelte';
   import Models from './pages/Models.svelte';
+  import Talk from './pages/Talk.svelte';
+  import Commander from './lib/Commander.svelte';
 
   let where = $state(route(location.pathname));
   let me = $state(null);
@@ -30,6 +32,14 @@
   // notices are what the live feed says at once: a question to the
   // person, something that failed. Each goes after a while.
   let notices = $state([]);
+
+  // The commander beside every page, open as the person left it.
+  let commander = $state(null); // its agent, if the person may talk to it
+  let side = $state(false);
+  try { side = localStorage.getItem('garrison.commander') === 'open'; } catch { /* no storage */ }
+  $effect(() => {
+    try { localStorage.setItem('garrison.commander', side ? 'open' : 'closed'); } catch { /* no storage */ }
+  });
 
   let count = $derived(inbox ? inbox.questions.length + inbox.changes.length + inbox.broken.length : 0);
 
@@ -57,6 +67,9 @@
       error = e.message;
     });
     loadInbox();
+    get('/v1/chats/agents').then((list) => {
+      commander = list.find((a) => a.name === 'commander')?.id || null;
+    }).catch(() => {});
     // Each event refreshes what it touches: the inbox, at most every
     // second, if what waits may have changed; an open change, if it is
     // its own.
@@ -78,7 +91,7 @@
     const onClick = (ev) => {
       const a = ev.target.closest?.('a[href]');
       if (!a || a.target || ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
-      if (a.origin === location.origin) { ev.preventDefault(); go(a.pathname); return; }
+      if (a.origin === location.origin) { ev.preventDefault(); go(a.pathname + a.search); return; }
       if (/^https?:$/.test(a.protocol)) { a.target = '_blank'; a.rel = 'noopener'; }
     };
     addEventListener('popstate', onPop);
@@ -88,7 +101,7 @@
 
   $effect(() => {
     const names = { inbox: 'Inbox', event: 'Event', change: 'Change', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
-      people: 'People', secrets: 'Secrets', models: 'Models' };
+      people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat' };
     document.title = (names[where.page] ? names[where.page] + ' · ' : '') + 'Garrison';
   });
 </script>
@@ -99,7 +112,7 @@
     <nav class="nav">
       <a href="/" class:on={where.page === 'feed' || where.page === 'event'}>Feed</a>
       <a href="/inbox" class:on={where.page === 'inbox' || where.page === 'change'}>Inbox{#if count}<b class="count" data-testid="inbox-count">{count > 9 ? '9+' : count}</b>{/if}</a>
-      <a href="/units" class:on={where.page === 'units'}>Units</a>
+      <a href="/units" class:on={where.page === 'units' || where.page === 'talk'}>Units</a>
       <a href="/agents" class:on={where.page === 'agents' || where.page === 'run'}>Agents</a>
       <a href="/apps" class:on={where.page === 'apps'}>Apps</a>
       <a href="/people" class:on={where.page === 'people'}>People</a>
@@ -107,10 +120,12 @@
       {#if me?.root}<a href="/models" class:on={where.page === 'models'}>Models</a>{/if}
     </nav>
     <span class="live" class:off={!live} title={live ? 'Live: new events show as they happen' : 'Not live: connecting again'}><i></i>{live ? 'live' : 'offline'}</span>
+    {#if commander}<button class="ghost ask" class:on={side} onclick={() => (side = !side)} aria-pressed={side} data-testid="commander-toggle">Commander</button>{/if}
     {#if me}<span class="who" data-testid="who">{me.person}{me.root ? ' · root admin' : ''}</span>{/if}
   </div>
 </header>
 
+<div class="page" class:with-side={side && commander}>
 <main>
   {#if error}
     <p class="error">{error}</p>
@@ -118,6 +133,8 @@
     <Inbox {inbox} reload={loadInbox} />
   {:else if where.page === 'event'}
     {#key where.id}<EventPage id={where.id} />{/key}
+  {:else if where.page === 'talk'}
+    {#key where.unit + '/' + where.agent}<Talk unit={where.unit} agent={where.agent} />{/key}
   {:else if where.page === 'units'}
     {#key where.unit}<Units unit={where.unit} {me} {go} />{/key}
   {:else if where.page === 'apps'}
@@ -138,6 +155,8 @@
     <Feed {me} {inbox} />
   {/if}
 </main>
+{#if commander}<Commander agent={commander} bind:open={side} />{/if}
+</div>
 
 {#if notices.length}
   <aside class="toasts" data-testid="toasts" aria-live="polite">

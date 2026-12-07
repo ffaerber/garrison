@@ -221,6 +221,8 @@ The commander is for when someone does not know which agent to ask. It is writte
 
 Root admins change it like any agent of `garrison`, by a pull request to its folder.
 
+In the app (`app.<domain>`), the commander is beside every page, for all of Garrison, with no unit's context: its `agent.yaml` and the operator's say `wide: true`, so a unit's page offers only the other agents, its specialists, and set-up work reaches the operator through the commander. From a chat in the app, a hand-over starts the person's own private chat with the agent, which answers there, and the commander links it.
+
 ## The crew
 
 The agents are a small crew with one culture and roles that do not overlap: people decide; the commander routes work; the coder and the designer make; the operator and the sentry keep things running and watch; the scout brings the outside world in; the herald takes the unit's work out.

@@ -1,0 +1,462 @@
+package agentapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/sandbox"
+)
+
+// The app's chats: a person talks to one agent, privately (events.Chat).
+// The API at api.<domain> keeps the chats and passes each message here,
+// with the person's own access token; a turn runs here, as the person,
+// stores its answer and goes on when the person closes the page.
+
+// AppChatPrefix starts the chat id of an app's chat, as the sandboxes
+// and traces know it: app:<id>.
+const AppChatPrefix = "app:"
+
+// appChatStream: what a turn sends while it runs, as Server-Sent Events:
+// step (a line of what it does), text (a piece of its answer), retract
+// (the text so far was a step before a tool call: drop it, a step
+// follows), and done with the stored answer and steps, or failed with why.
+
+// appTurns are the turns running, by chat, so that a page opened again
+// follows the one running.
+type appTurns struct {
+	mu   sync.Mutex
+	runs map[int64]*appTurn
+}
+
+// appTurn is one running turn: what it said so far, and who listens.
+type appTurn struct {
+	mu        sync.Mutex
+	steps     strings.Builder
+	text      strings.Builder
+	listeners map[int]chan appEvent
+	next      int
+	done      bool
+	final     appEvent
+}
+
+type appEvent struct {
+	Kind string            // step, text, done, failed
+	Data map[string]string // its JSON
+}
+
+func (t *appTurn) send(e appEvent) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	switch e.Kind {
+	case "step":
+		t.steps.WriteString(e.Data["text"])
+	case "text":
+		t.text.WriteString(e.Data["text"])
+	case "retract": // the text so far was a step, now among the steps
+		t.text.Reset()
+	case "done", "failed":
+		t.done, t.final = true, e
+	}
+	for _, ch := range t.listeners {
+		select {
+		case ch <- e:
+		default: // a listener that cannot keep up misses pieces; done tells all
+		}
+	}
+	if t.done {
+		for id, ch := range t.listeners {
+			close(ch)
+			delete(t.listeners, id)
+		}
+	}
+}
+
+// listen returns what was said so far, and a channel of what follows; nil
+// when the turn is over.
+func (t *appTurn) listen() (string, string, chan appEvent, func()) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.done {
+		return t.steps.String(), t.text.String(), nil, func() {}
+	}
+	if t.listeners == nil {
+		t.listeners = map[int]chan appEvent{}
+	}
+	id := t.next
+	t.next++
+	ch := make(chan appEvent, 256)
+	t.listeners[id] = ch
+	return t.steps.String(), t.text.String(), ch, func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if c, ok := t.listeners[id]; ok {
+			close(c)
+			delete(t.listeners, id)
+		}
+	}
+}
+
+// appOut is a turn's output: steps and answer, sent to whoever listens.
+type appOut struct {
+	turn *appTurn
+	mu   sync.Mutex
+	text strings.Builder
+}
+
+func (o *appOut) reasoning(s string) {
+	if s != "" {
+		o.turn.send(appEvent{"step", map[string]string{"text": s}})
+	}
+}
+
+func (o *appOut) content(s string) {
+	o.mu.Lock()
+	o.text.WriteString(s)
+	o.mu.Unlock()
+	o.turn.send(appEvent{"text", map[string]string{"text": s}})
+}
+
+// step: what it wrote was a step before a tool call, not the answer.
+func (o *appOut) step() {
+	o.mu.Lock()
+	t := strings.TrimSpace(o.text.String())
+	o.text.Reset()
+	o.mu.Unlock()
+	o.turn.send(appEvent{"retract", map[string]string{}})
+	if t != "" {
+		o.reasoning(t + "\n")
+	}
+}
+
+func (o *appOut) answer() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return strings.TrimSpace(o.text.String())
+}
+
+// appChatID is the chat of a request's path value id.
+func appChatID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil && id > 0
+}
+
+// appPerson is the person whose access token the request carries.
+func (s *Server) appPerson(w http.ResponseWriter, r *http.Request) (gateway.Person, string, bool) {
+	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || raw == "" {
+		apiError(w, http.StatusUnauthorized, "a Keycloak access token is required")
+		return gateway.Person{}, "", false
+	}
+	person, err := s.Verifier.Verify(r.Context(), raw)
+	if err != nil {
+		log.Printf("agents: app chat: refused token: %v", err)
+		apiError(w, http.StatusUnauthorized, "invalid token")
+		return gateway.Person{}, "", false
+	}
+	return person, raw, true
+}
+
+// appSay: POST /app/chats/{id}/messages, {"text": ...}: the person says
+// text in their chat, and the agent answers; the answer streams back
+// (appChatStream) while the turn runs. The turn goes on if the caller
+// goes away; its answer is stored either way.
+func (s *Server) appSay(w http.ResponseWriter, r *http.Request) {
+	person, raw, ok := s.appPerson(w, r)
+	if !ok {
+		return
+	}
+	id, ok := appChatID(r)
+	if !ok {
+		apiError(w, http.StatusNotFound, "no such chat")
+		return
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
+		apiError(w, http.StatusBadRequest, "say something: text is empty")
+		return
+	}
+	turn, status, err := s.startAppTurn(r.Context(), raw, person, id, in.Text, "")
+	if err != nil {
+		apiError(w, status, err.Error())
+		return
+	}
+	s.streamAppTurn(w, r, turn)
+}
+
+// appFollow: GET /app/chats/{id}/turn: the running turn of the chat,
+// from its start, as appSay streams it; 204 when none runs.
+func (s *Server) appFollow(w http.ResponseWriter, r *http.Request) {
+	person, _, ok := s.appPerson(w, r)
+	if !ok {
+		return
+	}
+	id, ok := appChatID(r)
+	if !ok {
+		apiError(w, http.StatusNotFound, "no such chat")
+		return
+	}
+	if _, found, err := s.Chats.ChatOf(r.Context(), id, person.Name); err != nil || !found {
+		apiError(w, http.StatusNotFound, "no such chat")
+		return
+	}
+	s.appRuns.mu.Lock()
+	turn := s.appRuns.runs[id]
+	s.appRuns.mu.Unlock()
+	if turn == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	s.streamAppTurn(w, r, turn)
+}
+
+// streamAppTurn sends turn as Server-Sent Events until it ends or the
+// caller goes.
+func (s *Server) streamAppTurn(w http.ResponseWriter, r *http.Request, turn *appTurn) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	flush := func() {
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	send := func(e appEvent) {
+		b, _ := json.Marshal(e.Data)
+		fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Kind, b)
+		flush()
+	}
+	steps, text, ch, stop := turn.listen()
+	defer stop()
+	if steps != "" {
+		send(appEvent{"step", map[string]string{"text": steps}})
+	}
+	if text != "" {
+		send(appEvent{"text", map[string]string{"text": text}})
+	}
+	if ch == nil {
+		turn.mu.Lock()
+		final := turn.final
+		turn.mu.Unlock()
+		send(final)
+		return
+	}
+	keep := time.NewTicker(15 * time.Second)
+	defer keep.Stop()
+	for {
+		select {
+		case e, open := <-ch:
+			if !open {
+				turn.mu.Lock()
+				final, done := turn.final, turn.done
+				turn.mu.Unlock()
+				if done {
+					send(final)
+				}
+				return
+			}
+			send(e)
+		case <-keep.C:
+			fmt.Fprint(w, ": working\n\n")
+			flush()
+		case <-r.Context().Done():
+			return
+		}
+	}
+}
+
+// appAgent is an agent the app offers a chat with.
+type appAgent struct {
+	ID          string `json:"id"` // <unit>/<agent>
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Wide        bool   `json:"wide"` // for all of Garrison: beside every page, not in a unit
+}
+
+// appAgents: GET /app/agents?unit=U: the agents the person may talk to in
+// unit U, as they work there: every one of garrison's that is not Wide.
+// Without unit: the Wide ones, as they work in garrison.
+func (s *Server) appAgents(w http.ResponseWriter, r *http.Request) {
+	person, _, ok := s.appPerson(w, r)
+	if !ok {
+		return
+	}
+	unit := r.URL.Query().Get("unit")
+	list, err := s.Agents.All(r.Context())
+	if err != nil {
+		log.Printf("agents: app agents: %v", err)
+		apiError(w, http.StatusBadGateway, "cannot list the agents")
+		return
+	}
+	out := []appAgent{}
+	for _, def := range list {
+		if def.Unit != agents.PlatformUnit || def.Wide != (unit == "") {
+			continue
+		}
+		a := def
+		if unit != "" {
+			found := false
+			if a, found, err = s.Agents.Get(r.Context(), unit+"/"+def.Name); err != nil || !found {
+				continue
+			}
+		}
+		if s.Gitea != nil {
+			if ok, err := s.Gitea.CanUse(r.Context(), &a, person); err != nil || !ok {
+				continue
+			}
+		}
+		out = append(out, appAgent{ID: a.ID(), Name: a.DisplayName(), Description: a.Description, Wide: a.Wide})
+	}
+	writeJSON(w, out)
+}
+
+// ErrAppBusy: the agent is still answering in that chat.
+var ErrAppBusy = errors.New("the agent is still answering here; wait for its answer")
+
+// startAppTurn stores text as the person's message in chat id and starts
+// the agent's turn on it; an HTTP status with the error. prompt, if not
+// empty, is what the agent is given instead: a hand-over's whole task.
+func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.Person, id int64, text, prompt string) (*appTurn, int, error) {
+	if s.Chats == nil {
+		return nil, http.StatusNotFound, errors.New("chats are not kept here")
+	}
+	chat, found, err := s.Chats.ChatOf(ctx, id, person.Name)
+	if err != nil {
+		return nil, http.StatusBadGateway, errors.New("cannot read the chat")
+	}
+	if !found {
+		return nil, http.StatusNotFound, errors.New("no such chat")
+	}
+	agent, found, err := s.Agents.Get(ctx, chat.Agent)
+	if err != nil {
+		return nil, http.StatusBadGateway, errors.New("cannot read the agent")
+	}
+	if !found {
+		return nil, http.StatusNotFound, fmt.Errorf("no agent %s any more", chat.Agent)
+	}
+	if s.Gitea != nil {
+		ok, err := s.Gitea.CanUse(ctx, &agent, person)
+		if err != nil {
+			return nil, http.StatusBadGateway, errors.New("cannot read the unit's members")
+		}
+		if !ok {
+			return nil, http.StatusForbidden, fmt.Errorf("in %s, %s is for the people of %s; ask one of its admins to add you to members.yaml", agent.Unit, agent.Name, agent.Unit)
+		}
+	}
+	if s.stopping.Load() {
+		return nil, http.StatusServiceUnavailable, errors.New("the agent service is restarting; try again in a minute")
+	}
+
+	s.appRuns.mu.Lock()
+	if s.appRuns.runs == nil {
+		s.appRuns.runs = map[int64]*appTurn{}
+	}
+	if s.appRuns.runs[id] != nil {
+		s.appRuns.mu.Unlock()
+		return nil, http.StatusConflict, ErrAppBusy
+	}
+	turn := &appTurn{}
+	s.appRuns.runs[id] = turn
+	s.appRuns.mu.Unlock()
+
+	history, err := s.Chats.ChatMessages(ctx, id)
+	if err == nil {
+		_, err = s.Chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: text})
+	}
+	if err != nil {
+		s.endAppTurn(id)
+		return nil, http.StatusBadGateway, errors.New("cannot store the message")
+	}
+	s.Chats.SetChatWorking(ctx, id, true)
+
+	messages := make([]Message, 0, len(history)+1)
+	for _, m := range history {
+		role := "user"
+		if m.Role == events.ChatAgent {
+			role = "assistant"
+		}
+		messages = append(messages, Message{Role: role, Content: m.Text})
+	}
+	if prompt == "" {
+		prompt = text
+	}
+	messages = append(messages, Message{Role: "user", Content: prompt})
+
+	// The turn outlives the request that started it.
+	go s.runAppTurn(context.WithoutCancel(ctx), token, person, chat, agent, messages, turn)
+	return turn, 0, nil
+}
+
+func (s *Server) endAppTurn(id int64) {
+	s.appRuns.mu.Lock()
+	delete(s.appRuns.runs, id)
+	s.appRuns.mu.Unlock()
+}
+
+// runAppTurn runs the agent's turn in chat and stores its answer.
+func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn) {
+	defer s.endAppTurn(chat.ID)
+	ctx, cancel := context.WithTimeout(ctx, s.turnTimeout(agent))
+	defer cancel()
+	out := &appOut{turn: turn}
+	key := AppChatPrefix + strconv.FormatInt(chat.ID, 10)
+	var err error
+	var rounds int
+	if s.Sandboxes != nil {
+		run := sandbox.Run{Token: token, StartedBy: "person", Chain: []string{agent.ID()}, Admin: person.Admin, Show: out.reasoning,
+			Task: messages[len(messages)-1].Text()}
+		msg := func(fresh bool) (string, []sandbox.Image) { return promptFrom(messages, fresh) }
+		rounds, err = s.sandboxTurn(ctx, run, person.Name, key, key+"\x00"+agent.ID(), agent, msg, out)
+	} else {
+		rounds, err = s.turn(ctx, token, agent, messages, out)
+	}
+	answer := out.answer()
+	if err != nil {
+		log.Printf("agents: %s: %s: chat %s: %v", person.Name, agent.ID(), key, err)
+		if answer != "" {
+			answer += "\n\n"
+		}
+		answer += "The agent stopped: " + err.Error()
+	}
+	log.Printf("agents: %s: %s: chat %s: %d tool calls", person.Name, agent.ID(), key, rounds)
+	turn.mu.Lock()
+	steps := turn.steps.String()
+	turn.mu.Unlock()
+	store := context.WithoutCancel(ctx)
+	mid, serr := s.Chats.AddChatMessage(store, events.ChatMessage{Chat: chat.ID, Role: events.ChatAgent, Text: answer, Steps: steps})
+	s.Chats.SetChatWorking(store, chat.ID, false)
+	if serr != nil {
+		log.Printf("agents: %s: chat %s: cannot store the answer: %v", person.Name, key, serr)
+		turn.send(appEvent{"failed", map[string]string{"error": "the answer could not be stored"}})
+		return
+	}
+	turn.send(appEvent{"done", map[string]string{"id": strconv.FormatInt(mid, 10), "text": answer, "steps": steps}})
+}
+
+// handOverInApp starts the person's chat with target in the app, its
+// first message the task an agent hands over from the app's chat (said
+// shows it to the person, prompt is what target is given), and runs
+// target's turn there. It returns the chat's address in the app.
+func (s *Server) handOverInApp(ctx context.Context, token string, person gateway.Person, target agents.Agent, said, prompt string) (string, error) {
+	id, err := s.Chats.MakeChat(ctx, events.Chat{Person: person.Name, Agent: target.ID()})
+	if err != nil {
+		return "", errors.New("cannot start the chat")
+	}
+	if _, _, err := s.startAppTurn(ctx, token, person, id, said, prompt); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, target.Unit, target.Name, id), nil
+}

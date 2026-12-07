@@ -67,7 +67,11 @@ type Agent struct {
 	// Public: what it writes speaks for the unit in public (a website's
 	// news, release notes, announcements), so a person always merges it,
 	// even where the unit's agents decide; it has no merge_change.
-	Public   bool
+	Public bool
+	// Wide: it serves all of Garrison, not one unit (the commander, the
+	// operator): the app offers a chat with it beside every page, and not
+	// on a unit's page, where the unit's specialists are.
+	Wide     bool
 	Skills   []Skill  // shared ones it names, then its own
 	Visible  string   // members: only the unit's people; empty: as its repos (WorksOn)
 	Asks     []string // agents it may ask for work, by name
@@ -163,6 +167,7 @@ type config struct {
 	Turn        string   `yaml:"turn,omitempty"`   // e.g. 30m: how long a turn may take, at most MaxTurn
 	Memory      string   `yaml:"memory,omitempty"` // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
 	Public      bool     `yaml:"public,omitempty"` // it speaks for units in public: a person merges what it writes
+	Wide        bool     `yaml:"wide,omitempty"`   // it serves all of Garrison: the app offers it beside every page, not in a unit
 	// Not here any more: each unit gives the agent these in its own
 	// config repo, or none.
 	Repos    any `yaml:"repos,omitempty"`
@@ -582,7 +587,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	}
 	return Agent{
 		Unit: unit, Name: name, Description: c.Description, Model: c.Model,
-		Tools: []string(c.Tools), Prompt: prompt, Soul: strings.TrimSpace(soul), Skills: skills, Public: c.Public,
+		Tools: []string(c.Tools), Prompt: prompt, Soul: strings.TrimSpace(soul), Skills: skills, Public: c.Public, Wide: c.Wide,
 		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory,
 	}, nil, nil
 }

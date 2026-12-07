@@ -479,7 +479,7 @@ func gatewayCmd(args []string) error {
 	browser := fs.String("browser", "http://browser:9222", "headless Chrome's DevTools, for screenshots; empty: none")
 	loginsDir := fs.String("logins", "", "the units' site logins the deployer writes, <unit>/<name>.json, for browse; empty: none")
 	webBrowser := fs.String("web-browser", "http://webbrowser:9222", "DevTools of the browser for the public web, which goes out through the agent service's internet proxy; empty: browse only the installation's pages")
-	clients := fs.String("clients", "openwebui", "Keycloak clients whose access tokens are accepted, comma-separated")
+	clients := fs.String("clients", "openwebui,sso", "Keycloak clients whose access tokens are accepted, comma-separated: Open WebUI's, and the sign-in's, which the API passes on for the app's chats")
 	keycloakURL := fs.String("keycloak", "http://keycloak:8080", "Keycloak's URL, for the agents' accounts there; empty: agents get none, and runs without a person cannot browse")
 	deployerURL := fs.String("deployer", "", "the deployer's URL, which takes snapshots on request (take_snapshot), e.g. http://deployer:8090; empty: none")
 	hookURL := fs.String("hook-url", "", "the URL Gitea reaches this server's webhook (/hook) at; empty: only check every interval")
@@ -746,7 +746,7 @@ func agentsCmd(args []string) error {
 	modelsCheck := fs.Duration("models-check", time.Minute, "how often to look for a changed llm/providers.yaml in garrison's config")
 	modelsEvery := fs.Duration("models-every", 24*time.Hour, "how often to ask the providers for their models")
 	caFile := fs.String("ca", "/run/secrets/tls.crt", "certificate the installation's TLS is verified with")
-	clients := fs.String("clients", "openwebui", "Keycloak clients whose access tokens are accepted, comma-separated")
+	clients := fs.String("clients", "openwebui,sso", "Keycloak clients whose access tokens are accepted, comma-separated: Open WebUI's, and the sign-in's, which the API passes on for the app's chats")
 	image := fs.String("sandbox-image", "", "the sandbox image; if empty, turns run in this process")
 	namespace := fs.String("sandbox-namespace", "", "run the sandboxes as pods in this Kubernetes namespace; empty: as Docker containers through -sandbox-docker")
 	dockerAddr := fs.String("sandbox-docker", "sandbox-guard:2375", "the Docker API sandboxes are started through")
@@ -912,6 +912,15 @@ func agentsCmd(args []string) error {
 			srv.Questions.Store = store
 		}
 		go srv.Questions.Run(ctx)
+		if store != nil {
+			// The app's chats; a turn that ran before this start is gone.
+			srv.Chats = store
+			go func() {
+				if err := store.StopChats(ctx); err != nil {
+					log.Printf("agents: chats: %v", err)
+				}
+			}()
+		}
 		go routines.Run(ctx)
 		if store != nil {
 			// Turns cut off by the last stop: ended, and their people told.
@@ -1080,6 +1089,9 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	}
 	if *agentsURL != "" {
 		s.Running = home.RemoteRunning(*agentsURL, gateway.ServiceKey(g.Password))
+		if store != nil {
+			s.Chats, s.ChatAgents = store, home.RemoteChatAgents(*agentsURL)
+		}
 	}
 	if *gatewayURL != "" {
 		s.Units = home.RemoteUnits(*gatewayURL, gateway.ServiceKey(g.Password))

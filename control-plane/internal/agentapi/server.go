@@ -75,7 +75,11 @@ type Server struct {
 	next      nextSteps
 	Events    events.Recorder // the feed, which gets the routines' runs; nil: none
 	Questions *Questions      // what routines asked people (ask_person); nil: they cannot ask
-	stopping  atomic.Bool     // the service is stopping (Stop)
+	// Chats are the app's chats, whose turns run here (appchat.go); nil:
+	// none.
+	Chats    events.Chats
+	appRuns  appTurns
+	stopping atomic.Bool // the service is stopping (Stop)
 }
 
 // Headers Open WebUI's connection fills in for each request.
@@ -100,6 +104,9 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/models", s.models)
 	mux.HandleFunc("POST /v1/chat/completions", s.chat)
+	mux.HandleFunc("GET /app/agents", s.appAgents)
+	mux.HandleFunc("POST /app/chats/{id}/messages", s.appSay)
+	mux.HandleFunc("GET /app/chats/{id}/turn", s.appFollow)
 	mux.HandleFunc("GET /internal/running", s.running)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return mux
@@ -284,7 +291,7 @@ func (s *Server) turnTimeout(a agents.Agent) time.Duration {
 // turn runs one turn of the agent: the LLM answers, calling the agent's
 // tools as the person, until it answers without a tool call. It returns
 // the number of tool calls.
-func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incoming []Message, out *writer) (int, error) {
+func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incoming []Message, out output) (int, error) {
 	a.Internet = agents.Internet{} // without a sandbox, there is none
 	messages := []Message{{Role: "system", Content: agents.System(a, s.Domain)}}
 	for _, m := range incoming {

@@ -1,4 +1,7 @@
 # The operator: answers questions about a unit and proposes changes.
 description: Looks at a unit and proposes changes to it
 model: ""     # the default; or an enabled model of garrison/config llm/models.yaml
+# For all of Garrison: the app offers it beside every page, not on a unit's,
+# where people talk to the unit's specialists; the commander hands it work.
+wide: true
 tools: all    # every tool of the platform, including those added later

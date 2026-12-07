@@ -40,6 +40,7 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	s.Units, s.Autonomy = fakeUnitPages{"todo": "# todo\n"}, &fakeAutonomy{}
 	s.People, s.Invites, s.Secrets = &fakePeople{passwords: map[string]string{}}, &events.MemoryInvites{}, &fakeSecrets{values: map[string]string{}}
 	s.Providers, s.Snapshots = &fakeProviders{}, &fakeSnapshots{}
+	s.Chats, s.ChatAgents = &events.MemoryChats{}, &fakeChatAgents{}
 	h := s.APIHandler("https://app.home.test")
 	w := apiGet(h, "", "/v1/openapi.json")
 	var spec struct {

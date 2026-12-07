@@ -461,7 +461,7 @@ kind: Ingress
 metadata:
   name: api
   annotations:
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file
+    traefik.ingress.kubernetes.io/router.middlewares: sso-api@file
 spec:
   rules:
     - host: api.${DOMAIN}
