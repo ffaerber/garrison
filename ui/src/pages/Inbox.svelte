@@ -2,18 +2,44 @@
   // The inbox: everything waiting for the person. It is read again when the
   // live feed brings anything (App).
   import { ago } from '../lib/garrison.js';
+  import { get } from '../lib/api.js';
   import Entry from '../lib/Entry.svelte';
   let { inbox, reload } = $props();
   let now = $state(Date.now());
-  $effect(() => { reload(); });
+  // unread: the person's chats an agent wrote in since they last opened them
+  // (a routine's question, a follow-up on a change).
+  let unread = $state([]);
+  async function chats() {
+    try {
+      unread = (await get('/v1/chats')).filter((c) => c.unread);
+    } catch { unread = []; }
+  }
+  $effect(() => { reload(); chats(); });
+  // chatLink opens a chat on its agent's page.
+  const chatLink = (c) => `/u/${c.agent.split('/')[0]}/${c.agent.split('/')[1]}?chat=${c.id}`;
 </script>
 
 <h1>Inbox</h1>
 {#if !inbox}
   <p class="empty">Loading…</p>
-{:else if !inbox.questions.length && !inbox.changes.length && !inbox.broken.length}
+{:else if !inbox.questions.length && !inbox.changes.length && !inbox.broken.length && !unread.length}
   <div class="panel"><p class="empty" data-testid="inbox-empty">Nothing waits for you.</p></div>
 {:else}
+  {#if unread.length}
+    <h2>New in your chats</h2>
+    <ol class="feed panel" data-testid="unread">
+      {#each unread as c (c.id)}
+        <li class="g-agent">
+          <span class="mark unread"></span>
+          <div>
+            <a class="title" href={chatLink(c)}>{c.title || 'A chat'}</a>
+            <div class="meta"><span class="ag">{c.agent}</span></div>
+          </div>
+          <span class="when">{ago(now, Date.parse(c.updated))}</span>
+        </li>
+      {/each}
+    </ol>
+  {/if}
   {#if inbox.questions.length}
     <h2>Questions for you</h2>
     <ol class="feed panel" data-testid="questions">

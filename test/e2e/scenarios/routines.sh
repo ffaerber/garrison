@@ -66,7 +66,10 @@ sys.exit(0 if m and m[0]["role"] == "agent" and "Which colour" in m[0]["text"] a
   done
   return 1
 }
-check "it asks bob, in a chat of his own with it" until_true 600 question_post
+# unread: bob has a chat with the asker it wrote in, which he has not opened.
+unread() { api_send bob GET "/v1/chats?agent=todo/asker" >/dev/null && grep -q '"unread":true' "$tmp/api-bob.json"; }
+check "a chat of his with it is new to him"  until_true 600 unread
+check "it asks bob there"                  question_post
 qid=$(question_post)
 # asked_in_inbox WHO: the asker's question waits in WHO's inbox (the app's,
 # through the API).

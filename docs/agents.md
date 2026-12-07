@@ -406,7 +406,6 @@ A new unit or repo starts nothing: the agents work in it at once, and containers
 
 - Branching Pi's session when a message is edited or regenerated: today the newest message is simply sent on.
 - GPU or a local LLM for agents that run many turns.
-- An agent-started chat (a routine's question, a follow-up) is not yet marked unread in the app.
 - A background `ask_agent` acts with the person's Keycloak token, which lasts five minutes.
 - Previews' datasets and secrets stay after the preview is taken down, like a deleted branch's.
 - Whether `merge` on `main` and `dev` becomes usable once the deployer holds deploys for approval.

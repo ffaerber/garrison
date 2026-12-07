@@ -214,6 +214,12 @@ func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, v events.Visibi
 	if msgs == nil {
 		msgs = []events.ChatMessage{}
 	}
+	// Opened: what the agent wrote is read now.
+	if c.Unread {
+		if err := s.Chats.ReadChat(r.Context(), c.ID); err == nil {
+			c.Unread = false
+		}
+	}
 	writeJSON(w, map[string]any{"chat": c, "messages": msgs})
 }
 

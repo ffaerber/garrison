@@ -44,7 +44,7 @@
   <nav class="chats" aria-label="Chats">
     <button class:on={active === 0} onclick={() => (shown = active = 0)}>+ New chat</button>
     {#each chats as c (c.id)}
-      <button class:on={active === c.id} onclick={() => (shown = active = c.id)} title={c.title}>{c.title || 'A chat'}{#if c.working} <i class="busy">working</i>{/if}</button>
+      <button class:on={active === c.id} onclick={() => (shown = active = c.id)} title={c.title}>{#if c.unread && active !== c.id}<span class="dot" title="New from the agent"></span>{/if}{c.title || 'A chat'}{#if c.working} <i class="busy">working</i>{/if}</button>
     {/each}
   </nav>
   {#key shown}
