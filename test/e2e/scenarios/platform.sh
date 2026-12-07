@@ -214,22 +214,16 @@ check "alice merges it"                    test "$(gitea_api alice -o /dev/null 
 check "main marks fake-large retired"      grep -qE '"fake/fake-large": \{enabled: false, added: [0-9-]+, gone: ' <<<"$(llm_file models.yaml)"
 kill "$fake_pid" 2>/dev/null || true
 
-echo "# an LLM provider and its key, on the dashboard's Models page"
-# models_post WHO FIELD=VALUE...: the page's form, as WHO; prints the status and where it leads.
-models_post() {
-  local who=$1 a=(); shift
-  for f in "$@"; do a+=(--data-urlencode "$f"); done
-  web -b "$tmp/home-$who.jar" -o /dev/null -w '%{http_code} %{redirect_url}' -H "Origin: https://$DOMAIN" -X POST "${a[@]}" "https://$DOMAIN/models"
-}
-check "alice signs in to her dashboard"    until_true 60 home_login alice
-check "bob signs in to his"                until_true 60 home_login bob
+echo "# an LLM provider and its key, on the Models page in the app"
+check "alice signs in"                     until_true 60 home_login alice
+check "bob signs in"                       until_true 60 home_login bob
 check "the Models page is a root admin's"  test "$(api_as bob /v1/models -o /dev/null -w '%{http_code}')" = 403
-check "bob may not add a provider"         grep -q '^403' <<<"$(models_post bob action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-bob)"
-check "nor an app's page, for alice"       test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -d action=add -d name=smoke -d url=http://127.0.0.1:9/v1 -d key=tok "https://$DOMAIN/models")" = 403
-res=$(models_post alice action=add name=smoke url=http://127.0.0.1:9/v1 key=tok-smoke)
-landed() { grep -qE "^303 https://$DOMAIN/c/garrison/config/[0-9]+$" <<<"$res" || { echo "got: $res"; return 1; }; }
-check "alice adds the provider smoke with its key; she lands on its change" landed
-smoke_pr=$(grep -oE '/c/garrison/config/[0-9]+$' <<<"$res" | grep -oE '[0-9]+$')
+check "bob may not add a provider"         test "$(api_send bob POST /v1/models/providers "$(json_obj name=smoke url=http://127.0.0.1:9/v1 key=tok-bob)")" = 403
+check "nor an app's page, for alice"       test "$(api_as alice /v1/models/providers -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -H 'Content-Type: application/json' -d "$(json_obj name=smoke url=http://127.0.0.1:9/v1 key=tok)")" = 403
+# proposed WHO STATUS: WHO's last request answered STATUS with its change's number.
+proposed() { [ "$1" = 200 ] && [ -n "$(api_answer alice change)" ] || { echo "got: $1 $(cat "$tmp/api-alice.json")"; return 1; }; }
+check "alice adds the provider smoke with its key: a change" proposed "$(api_send alice POST /v1/models/providers "$(json_obj name=smoke url=http://127.0.0.1:9/v1 key=tok-smoke)")"
+smoke_pr=$(api_answer alice change)
 check "the change adds it to providers.yaml, as alice" python3 -c '
 import json,sys
 p=json.loads(sys.argv[1]); sys.exit(0 if p["user"]["login"] == "alice" else 1)' "$(gitea_api "" "$api/repos/garrison/config/pulls/${smoke_pr:-0}")"
@@ -243,7 +237,7 @@ import json,sys
 m = json.loads(sys.argv[1])
 sys.exit(0 if any(p["name"] == "smoke" and p["pending"] and p["key"] for p in m["providers"]) and "tok-smoke" not in sys.argv[1] else 1)' "$(api_as alice /v1/models)"
 gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/pulls/${smoke_pr:-0}"
-check "alice deletes the key"              grep -q '^303' <<<"$(models_post alice action=delete name=smoke)"
+check "alice deletes the key"              test "$(api_send alice DELETE /v1/models/providers/smoke/key)" = 200
 key_gone() { [ ! -e $ETC/llm-keys/smoke ]; }
 check "and the deployer removes its file"  until_true 90 key_gone
 
@@ -253,13 +247,13 @@ import json,sys
 m = json.loads(sys.argv[1]); offered = sum(m["offered"].values(), [])
 sys.exit(0 if "fake/fake-small" in offered and "fake/fake-small" not in m["enabled"] and "fake/fake-large" not in offered
          and any(a["name"] == "coder" for a in m["agents"]) else 1)' "$(api_as alice /v1/models)"
-res=$(models_post alice action=choose "default=$(llm_file providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')" agent-coder=fake/fake-small)
-check "alice puts the coder on fake-small; she lands on its change" landed
-choose_pr=$(grep -oE '/c/garrison/config/[0-9]+$' <<<"$res" | grep -oE '[0-9]+$')
+default=$(llm_file providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')
+check "alice puts the coder on fake-small: a change" proposed "$(api_send alice POST /v1/models/choice "{\"default\":\"$default\",\"agents\":{\"coder\":\"fake/fake-small\"}}")"
+choose_pr=$(api_answer alice change)
 check "one change: the coder's agent.yaml, and the model turned on" test "$(gitea_api "" "$sys/pulls/${choose_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(sorted(f["filename"] for f in json.load(sys.stdin))))')" = "agents/coder/agent.yaml llm/models.yaml"
 check "it waits for another root admin: alice wrote it" until_true 90 approval_has "${choose_pr:-0}" "^pending"
-check "a model the providers no longer offer is refused" grep -q '^400' <<<"$(models_post alice action=choose agent-coder=fake/fake-large)"
-check "bob may not choose"                 grep -q '^403' <<<"$(models_post bob action=choose agent-coder=fake/fake-small)"
+check "a model the providers no longer offer is refused" test "$(api_send alice POST /v1/models/choice '{"agents":{"coder":"fake/fake-large"}}')" = 400
+check "bob may not choose"                 test "$(api_send bob POST /v1/models/choice '{"agents":{"coder":"fake/fake-small"}}')" = 403
 gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/pulls/${choose_pr:-0}"
 
 echo "# an agent proposes a skill for the agent it asks; a root admin approves it"
@@ -401,9 +395,7 @@ kubectl --namespace garrison rollout restart deployment/agents >/dev/null && kub
 shop_allowed() { kubectl --namespace garrison logs deployment/agents --since=5m 2>&1 | grep -q "also lets through \[$shop_ip/32\]"; }
 check "the agents' proxy lets agents reach the shop" until_true 120 shop_allowed
 feed alice / >/dev/null
-check "alice adds the shop's login"        test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" \
-  --data-urlencode action=login --data-urlencode login=shop --data-urlencode "site=http://$shop_ip" \
-  --data-urlencode username=scout-e2e --data-urlencode password=pa55-e2e "https://$DOMAIN/secrets/garrison")" = 303
+check "alice adds the shop's login"        test "$(api_send alice POST /v1/secrets/garrison/logins "$(json_obj login=shop "site=http://$shop_ip" username=scout-e2e password=pa55-e2e)")" = 200
 printf -- '- login: shop\n  agent: scout\n  for: admins\n  unattended: true\n' > "$tmp/logins.yaml"
 check "logins.yaml lets the scout use it"  set_config garrison logins.yaml "$tmp/logins.yaml"
 written() { kubectl --namespace garrison exec deployment/gateway -- test -s /etc/garrison/logins/garrison/shop.json; }
@@ -420,11 +412,9 @@ unseen() { ! grep -q "pa55-e2e" "$tmp/typed" && ! grep -q "pa55-e2e" <<<"$signed
 check "and never sees the password"        unseen
 as_scout https://example.org/ >/dev/null
 check "the login goes only into its site"  grep -q "typed only on its own site" <<<"$(as_scout '{"login":"shop","type_into":1}')"
-# An API key: set on the Secrets page, written for the agent service's
+# An API key: set on the Secrets page in the app, written for the agent service's
 # proxy, which adds it to the requests apikeys.yaml allows; no agent reads it.
-check "alice adds an API key"              test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" \
-  --data-urlencode action=apikey --data-urlencode key=example --data-urlencode "site=https://api.example.org" \
-  --data-urlencode header=Authorization --data-urlencode "value=Bearer k3y-e2e" "https://$DOMAIN/secrets/garrison")" = 303
+check "alice adds an API key"              test "$(api_send alice POST /v1/secrets/garrison/apikeys "$(json_obj key=example site=https://api.example.org header=Authorization "value=Bearer k3y-e2e")")" = 200
 key_written() { kubectl --namespace garrison exec deployment/agents -- test -s /etc/garrison/apikeys/garrison/example.json; }
 check "the deployer hands it to the agent service" until_true 120 key_written
 check "and not to the gateway"             bash -c '! kubectl --namespace garrison exec deployment/gateway -- test -e /etc/garrison/apikeys/garrison/example.json'

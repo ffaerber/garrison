@@ -118,35 +118,9 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 	return out, nil
 }
 
-// appsView is the Apps page: the apps by unit, garrison's first.
-type appsView struct {
-	Units  []appUnit
-	Error  string
-	Notice string
-}
-
 // Snapshots takes a snapshot of an environment on request: the deployer's.
 type Snapshots interface {
 	Snapshot(ctx context.Context, unit, stack, by string) (string, error)
-}
-
-// snapshotPost takes a snapshot of an environment (unit, stack), for a
-// person of its unit or a root admin, and goes back to the Apps page.
-func (s *Server) snapshotPost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if r.Header.Get("Origin") != "https://"+s.Domain {
-		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
-		return
-	}
-	unit, stack := r.FormValue("unit"), r.FormValue("stack")
-	notice, err := s.takeSnapshot(r.Context(), v, unit, stack)
-	if statusOf(err) == http.StatusForbidden {
-		http.Error(w, err.Error(), http.StatusForbidden)
-		return
-	}
-	if err != nil {
-		notice = "The snapshot failed: " + err.Error()
-	}
-	http.Redirect(w, r, "/apps?notice="+url.QueryEscape(notice), http.StatusSeeOther)
 }
 
 // takeSnapshot takes a snapshot of an environment (unit, stack), for a
@@ -194,36 +168,6 @@ func (d remoteSnapshots) Snapshot(ctx context.Context, unit, stack, by string) (
 		Snapshot string `json:"snapshot"`
 	}
 	return out.Snapshot, json.Unmarshal(data, &out)
-}
-
-type appUnit struct {
-	Name string
-	Apps []appView
-}
-
-func (s *Server) appsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	p := feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), AppsPage: &appsView{Notice: r.URL.Query().Get("notice")}}
-	apps, err := s.visibleApps(r.Context(), v)
-	if err != nil {
-		log.Printf("home: apps: %v", err)
-		p.AppsPage.Error = "The list of apps cannot be read right now: " + err.Error()
-	}
-	for _, a := range apps {
-		n := len(p.AppsPage.Units)
-		if n == 0 || p.AppsPage.Units[n-1].Name != a.Unit {
-			p.AppsPage.Units = append(p.AppsPage.Units, appUnit{Name: a.Unit})
-			n++
-		}
-		p.AppsPage.Units[n-1].Apps = append(p.AppsPage.Units[n-1].Apps, a)
-	}
-	// garrison's own first, then the units by name, as the deployer sorts them.
-	for i, u := range p.AppsPage.Units {
-		if u.Name == agents.PlatformUnit && i > 0 {
-			p.AppsPage.Units = append([]appUnit{u}, append(p.AppsPage.Units[:i:i], p.AppsPage.Units[i+1:]...)...)
-			break
-		}
-	}
-	s.render(w, "page", p)
 }
 
 func (s *Server) apiApps(w http.ResponseWriter, r *http.Request, v events.Visibility) {

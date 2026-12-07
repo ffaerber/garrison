@@ -1,9 +1,8 @@
 package home
 
-// What a person does on the dashboard's forms and through the API is one
-// function each (setDecide, takeSnapshot, invite, resetLink, revoke,
-// changeSecret, changeModels): the form shows its result as a page, the
-// API as JSON, and both refuse alike.
+// What a person does through the API is one function each (setDecide,
+// takeSnapshot, invite, resetLink, revoke, changeSecret, changeModels),
+// which refuses with a refusal: its status and its words.
 
 import (
 	"errors"

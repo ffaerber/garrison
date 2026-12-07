@@ -76,42 +76,11 @@ func TestRunningAsEachMaySee(t *testing.T) {
 	}
 }
 
-func TestRunningOnTheDashboard(t *testing.T) {
-	s := runningServer()
-	body := get(s, "erin", "/").Body.String()
-	for _, want := range []string{`3 agents working`, `Working now: 3 agents in 2 units`, `data-run="lab/scout"`, "lab/coder → lab/scout", "asked by lab/coder", "and 1 more in units you are not in"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("erin's feed lacks %q", want)
-		}
-	}
-	if strings.Contains(body, "operator") && strings.Contains(body, `data-run="todo/operator"`) {
-		t.Error("erin sees what works in todo")
-	}
-	// Every page has the count in its header.
-	if body := get(s, "dave", "/apps").Body.String(); !strings.Contains(body, "3 agents working") {
-		t.Error("the Apps page has no count of agents working")
-	}
-	// The section alone, for its live updates.
-	w := get(s, "erin", "/running")
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-run="lab/coder"`) || strings.Contains(w.Body.String(), "<html") {
-		t.Errorf("/running: %d %s", w.Code, w.Body)
-	}
-	// Nothing at work: no section, and the header says so.
-	s.Running = fixedRunning{}
-	body = get(s, "erin", "/").Body.String()
-	if strings.Contains(body, "Working now") || !strings.Contains(body, "no agent working") {
-		t.Error("with nobody working, the feed still shows the section, or the header no count")
-	}
-}
-
 func TestRunningWithoutTheAgentService(t *testing.T) {
 	s := runningServer()
 	s.Running = brokenRunning{}
 	if w := get(s, "erin", "/api/running"); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("/api/running: %d", w.Code)
-	}
-	if w := get(s, "erin", "/"); w.Code != 200 || strings.Contains(w.Body.String(), "agents working") {
-		t.Errorf("the feed without the agent service: %d", w.Code)
 	}
 	s.Running = nil
 	if w := get(s, "erin", "/api/running"); w.Code != http.StatusNotFound {

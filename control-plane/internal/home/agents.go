@@ -1,15 +1,12 @@
 package home
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"garrison/control-plane/internal/events"
 )
@@ -20,51 +17,14 @@ type Traces interface {
 	Trace(ctx context.Context, id int64, v events.Visibility) (events.Trace, bool, error)
 }
 
-// agentsView is the Agents page: every agent's recent turns, or one
-// agent's.
-type agentsView struct {
-	Agent  string // unit/name, on one agent's page
-	Groups []agentGroup
-	Error  string
-	Now    time.Time
-}
-
 type agentGroup struct {
 	Agent string         `json:"agent"` // unit/name
 	Runs  []events.Trace `json:"runs"`
 	More  bool           `json:"more"` // more than shown here
 }
 
-// traceView is one turn's page.
-type traceView struct {
-	Trace events.Trace
-	Steps []stepView
-	Now   time.Time
-}
-
-type stepView struct {
-	events.Step
-	Args string // a tool call's arguments, indented
-}
-
 // perAgent is how many turns the Agents page shows of each agent.
 const perAgent = 5
-
-func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	p := feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), AgentsPage: &agentsView{Now: s.now()}}
-	q := events.TraceQuery{Visibility: v, Limit: 200}
-	if unit, name := r.PathValue("unit"), r.PathValue("name"); unit != "" {
-		p.AgentsPage.Agent = unit + "/" + name
-		q.Agent, q.Limit = p.AgentsPage.Agent, 100
-	}
-	list, err := s.Traces.Traces(r.Context(), q)
-	if err != nil {
-		log.Printf("home: traces: %v", err)
-		p.AgentsPage.Error = "What the agents did cannot be read right now: " + err.Error()
-	}
-	p.AgentsPage.Groups = groupTurns(list, q.Agent == "")
-	s.render(w, "page", p)
-}
 
 // groupTurns puts turns, newest first, by agent, in the order each agent
 // last worked; with few, at most perAgent of each.
@@ -86,27 +46,6 @@ func groupTurns(list []events.Trace, few bool) []agentGroup {
 		g.Runs = append(g.Runs, t)
 	}
 	return groups
-}
-
-func (s *Server) tracePage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	t, ok := s.trace(w, r, v)
-	if !ok {
-		return
-	}
-	view := &traceView{Trace: t, Now: s.now()}
-	for _, st := range t.Steps {
-		sv := stepView{Step: st}
-		if st.Kind == events.StepTool {
-			var b bytes.Buffer
-			if json.Indent(&b, []byte(st.Text), "", "  ") == nil {
-				sv.Args = b.String()
-			} else {
-				sv.Args = st.Text
-			}
-		}
-		view.Steps = append(view.Steps, sv)
-	}
-	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), TracePage: view})
 }
 
 func (s *Server) apiTrace(w http.ResponseWriter, r *http.Request, v events.Visibility) {
@@ -169,19 +108,4 @@ func kilo(n int) string {
 		return strconv.FormatFloat(float64(n)/1e3, 'f', 1, 64) + "k"
 	}
 	return strconv.Itoa(n)
-}
-
-func took(t events.Trace, now time.Time) string {
-	end := t.Updated
-	if t.Status == events.StatusRunning {
-		end = now
-	}
-	d := end.Sub(t.At).Round(time.Second)
-	switch {
-	case d < time.Minute:
-		return strconv.Itoa(int(d.Seconds())) + " s"
-	case d < time.Hour:
-		return strconv.Itoa(int(d.Minutes())) + " min"
-	}
-	return d.Round(time.Minute).String()
 }

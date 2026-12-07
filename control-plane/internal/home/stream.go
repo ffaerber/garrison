@@ -4,8 +4,8 @@ package home
 // feed event the person may see, as it is recorded, oldest first. It takes
 // the feed's filters (ns, view, q) and starts after the event ?after=, or
 // Last-Event-ID when the browser connects again, or else now. Sending stays
-// REST: the stream only tells. The dashboard's pages and the end-to-end
-// tests follow it instead of asking again and again. After each read it
+// REST: the stream only tells. The front end (through the API's
+// /v1/stream) and the end-to-end tests follow it instead of asking again and again. After each read it
 // sends the comment ": upto N": every event up to N that the person may see
 // has been sent, so a test can tell that someone was not told of an event
 // without waiting a while.

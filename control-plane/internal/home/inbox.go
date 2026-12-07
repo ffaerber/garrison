@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/http"
 	"strings"
 	"time"
 
@@ -95,15 +94,5 @@ func (s *Server) broken(ctx context.Context, v events.Visibility) []events.Event
 	return stillBroken(es, v.All)
 }
 
-// inbox is the page of everything waiting for the person.
-func (s *Server) inbox(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	p := feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Inbox: true}
-	s.waitingFor(r.Context(), v, &p, inboxChanges)
-	s.render(w, "page", p)
-}
-
-// How many changes the feed shows above its entries, and the inbox.
-const (
-	feedChanges  = 10
-	inboxChanges = 50
-)
+// inboxChanges is how many changes the inbox shows.
+const inboxChanges = 50

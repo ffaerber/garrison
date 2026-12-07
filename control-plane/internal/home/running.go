@@ -23,7 +23,7 @@ type Running interface {
 
 // RemoteRunning reads the agents working now from the agent service at base
 // (e.g. http://agents:8070) with the service key, at most every 3 seconds:
-// every page asks, for the count in its header.
+// the front end asks often, for the count in its header.
 func RemoteRunning(base, serviceKey string) Running {
 	return &remoteRunning{url: strings.TrimSuffix(base, "/") + "/internal/running", key: serviceKey,
 		client: &http.Client{Timeout: 5 * time.Second}}
@@ -82,14 +82,13 @@ type runView struct {
 	Since time.Time `json:"since"`
 }
 
-// runningView is what the dashboard says of the agents at work.
+// runningView is what the API says of the agents at work.
 type runningView struct {
 	Total  int       `json:"total"`  // all of them, in every unit
 	Units  int       `json:"units"`  // the units they work in
 	Shown  []runView `json:"agents"` // those this person may see
 	Hidden int       `json:"hidden"` // the rest
 	Error  string    `json:"error,omitempty"`
-	Now    time.Time `json:"-"`
 }
 
 // how says in words what started a run.
@@ -112,7 +111,7 @@ func (s *Server) runningFor(ctx context.Context, v events.Visibility) *runningVi
 	if s.Running == nil {
 		return nil
 	}
-	view := &runningView{Shown: []runView{}, Now: s.now()}
+	view := &runningView{Shown: []runView{}}
 	list, err := s.Running.Running(ctx)
 	if err != nil {
 		log.Printf("home: running agents: %v", err)
@@ -131,12 +130,6 @@ func (s *Server) runningFor(ctx context.Context, v events.Visibility) *runningVi
 	}
 	view.Units = len(units)
 	return view
-}
-
-// runningBox is the section of the feed, alone, for its live updates.
-func (s *Server) runningBox(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "running", feedPage{Now: s.now(), Fragment: true, Running: s.runningFor(r.Context(), v)})
 }
 
 func (s *Server) apiRunning(w http.ResponseWriter, r *http.Request, v events.Visibility) {

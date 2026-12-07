@@ -25,9 +25,7 @@ ui_run autonomy
 echo "# after the browser: what Git and the cluster say"
 page_up() { local a; a=$(garrison applied) && grep -q "^app deals/[a-z0-9-]*@main " <<<"$a"; }
 check "the deployer runs deals' page"      page_up
-# A member has no switch on the page, nor through the form's address.
-check "bob signs in to the dashboard"      until_true 60 home_login bob
-bob_switch() { web -b "$tmp/home-bob.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" --data-urlencode decide=people "https://$DOMAIN/u/deals/decide"; }
-check "bob, a member, cannot turn it on"   test "$(bob_switch)" = 403
+# A member has no switch on the page, nor through the API.
+check "bob, a member, cannot turn it on"   test "$(api_send bob POST /v1/units/deals/decide '{"decide":"people"}')" = 403
 check "it stays off"                       decides agents
 }

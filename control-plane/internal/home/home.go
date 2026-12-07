@@ -1,7 +1,9 @@
-// Package home serves the dashboard at the installation's domain: for now,
-// the feed of everything that happens in Garrison and how it was
-// handled. Traefik puts it behind the sign-in, which names the person in
-// a header; each person sees only what they may read.
+// Package home serves Garrison's API (api*.go, at api.<domain>) and, at the
+// installation's domain, what stays there: the setup, links to join, a
+// person's first visit, unit.md, and the feed as JSON and live (/api/...).
+// Every page there sends people to the same page of the front end at
+// app.<domain>. Traefik puts both behind the sign-in, which names the
+// person in a header; each person sees only what they may read.
 package home
 
 import (
@@ -19,7 +21,6 @@ import (
 	"sync"
 	"time"
 
-	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
 )
 
@@ -32,7 +33,8 @@ type Access interface {
 	Visibility(ctx context.Context, person string) (events.Visibility, error)
 }
 
-// Server serves the dashboard.
+// Server serves the dashboard at the domain (Handler) and the API
+// (APIHandler).
 type Server struct {
 	Events events.Store
 	// hub tells the live streams of new events (stream.go), listening to
@@ -45,13 +47,13 @@ type Server struct {
 	// Providers, if set with Secrets, backs the Models page, where root
 	// admins add LLM providers and set their keys.
 	Providers Providers
-	// Changes, if set, backs the cards of pull requests.
+	// Changes, if set, backs the inbox and the changes, in the API.
 	Changes Changes
 	// Apps, if set, backs the Apps page and /api/apps: every address of
 	// Garrison and its units' apps, as each person may see them.
 	Apps Apps
-	// Running, if set, says which agents work now: a count in every page's
-	// header, who and what on the feed, and /api/running.
+	// Running, if set, says which agents work now (/api/running and the
+	// API's /v1/running).
 	Running Running
 	// Traces, if set, backs the Agents page: each agent's turns, step by
 	// step, for those who may read their answers.
@@ -65,8 +67,9 @@ type Server struct {
 	// SetupTokenFile until a root admin and the providers are there.
 	Setup          Setup
 	SetupTokenFile string
-	// App is the front end's address, e.g. https://app.<domain>: the
-	// dashboard's pages send people there (toApp); "" shows them here.
+	// App is the front end's address, where the dashboard's pages send
+	// people (toApp); "": https://app.<domain>. Its pages are the
+	// "pages" the fields below back, through the API.
 	App string
 	// PlatformUser is the platform's own account, which is no person.
 	PlatformUser string
@@ -99,52 +102,9 @@ type cached struct {
 //go:embed page.html
 var files embed.FS
 
-var page = template.Must(template.New("page.html").Funcs(template.FuncMap{
-	"ago":    ago,
-	"stamp":  func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
-	"iso":    func(t time.Time) string { return t.UTC().Format(time.RFC3339) },
-	"short":  func(s string) string { return s[:min(7, len(s))] },
-	"group":  group,
-	"icon":   icon,
-	"svg":    svgIcon,
-	"sprite": func() template.HTML { return sprite },
-	"title":  titleHTML,
-	"agent":  agentTag,
-	"person": personTag,
-	"source": sourceName,
-	"entry":  func(e events.Event, now time.Time, this bool) entry { return entry{E: e, Now: now, This: this} },
-	"card":   func(c changes.Card) string { return changes.Path(c.Unit, c.Repo, c.Number) },
-	"join":   func(s []string) string { return strings.Join(s, ", ") },
-	// said is an event's status as the feed says it: an event never
-	// changes, so one recorded as running says that it started; how it
-	// ended is a later event.
-	"said": func(status string) string {
-		if status == events.StatusRunning {
-			return "started"
-		}
-		return status
-	},
-	"chain":  func(s []string) string { return strings.Join(s, " → ") },
-	"where":  where,
-	"took":   took,
-	"tokens": tokens,
-	"name":   func(id string) string { _, n, _ := strings.Cut(id, "/"); return n },
-	"unitOf": func(id string) string { u, _, _ := strings.Cut(id, "/"); return u },
-	"state": func(s string) string {
-		if s == "" {
-			return "pending"
-		}
-		return s
-	},
-}).ParseFS(files, "page.html"))
-
-// entry is one line of a feed: the event, the time to tell its age by, and
-// whether it is the one a page is about.
-type entry struct {
-	E    events.Event
-	Now  time.Time
-	This bool
-}
+// page holds the pages served here: the setup, a link to join and a
+// person's first visit; every other page is the front end's.
+var page = template.Must(template.ParseFS(files, "page.html"))
 
 func (s *Server) now() time.Time {
 	if s.Now != nil {
@@ -153,7 +113,8 @@ func (s *Server) now() time.Time {
 	return time.Now()
 }
 
-// Handler serves the pages.
+// Handler serves the installation's domain: the setup, /join, unit.md,
+// the feed as JSON, and every other page as a redirect to the front end.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /setup", s.setupPage)
@@ -164,47 +125,27 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle("GET /shots/{file}", s.signedIn(s.shotFile))
 	}
 	if s.Units != nil {
-		mux.Handle("GET /u", s.signedIn(s.toApp(s.unitsPage)))
-		mux.Handle("GET /u/{unit}", s.signedIn(s.toApp(s.unitsPage)))
-		mux.Handle("POST /u/{unit}/decide", s.signedIn(s.decidePost))
+		mux.Handle("GET /u/{unit}", s.signedIn(s.unitMarkdown))
 	}
-	if s.People != nil && s.Invites != nil {
-		mux.Handle("GET /people", s.signedIn(s.toApp(s.peoplePage)))
-		mux.Handle("POST /people", s.signedIn(s.peoplePost))
-	}
-	mux.Handle("GET /{$}", s.signedIn(s.toApp(s.feed)))
-	mux.Handle("GET /feed", s.signedIn(s.more))
-	mux.Handle("GET /waiting", s.signedIn(s.waiting))
-	mux.Handle("GET /inbox", s.signedIn(s.toApp(s.inbox)))
-	mux.Handle("GET /e/{id}", s.signedIn(s.toApp(s.event)))
 	mux.Handle("GET /timeline", s.signedIn(s.timeline))
 	mux.Handle("GET /api/events", s.signedIn(s.apiList))
 	mux.Handle("GET /api/events/{id}", s.signedIn(s.apiEvent))
 	mux.Handle("GET /api/stream", s.signedIn(s.stream))
 	if s.Running != nil {
-		mux.Handle("GET /running", s.signedIn(s.runningBox))
 		mux.Handle("GET /api/running", s.signedIn(s.apiRunning))
 	}
 	if s.Apps != nil {
-		mux.Handle("GET /apps", s.signedIn(s.toApp(s.appsPage)))
 		mux.Handle("GET /api/apps", s.signedIn(s.apiApps))
-		if s.Snapshots != nil {
-			mux.Handle("POST /apps/snapshot", s.signedIn(s.snapshotPost))
-		}
 	}
-	mux.Handle("GET /secrets", s.signedIn(s.toApp(s.secretsPage)))
-	mux.Handle("POST /secrets/{ns}", s.signedIn(s.secretsPost))
-	mux.Handle("GET /models", s.signedIn(s.toApp(s.modelsPage)))
-	mux.Handle("POST /models", s.signedIn(s.modelsPost))
 	if s.Traces != nil {
-		mux.Handle("GET /agents", s.signedIn(s.toApp(s.agentsPage)))
-		mux.Handle("GET /agents/{unit}/{name}", s.signedIn(s.toApp(s.agentsPage)))
-		mux.Handle("GET /runs/{id}", s.signedIn(s.toApp(s.tracePage)))
 		mux.Handle("GET /api/runs/{id}", s.signedIn(s.apiTrace))
 	}
-	mux.Handle("GET /c/{ns}/{repo}/{n}", s.signedIn(s.toApp(s.cardPage)))
-	mux.Handle("POST /c/{ns}/{repo}/{n}", s.signedIn(s.cardPost))
+	mux.HandleFunc("GET /api/", http.NotFound) // what is not served here
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	// Every other page is the front end's: the feed, a change, an event,
+	// the inbox, units, apps, agents and their runs, people, secrets and
+	// models, as links in chats and old messages still name them.
+	mux.Handle("GET /", s.signedIn(s.toApp))
 	return securityHeaders(mux)
 }
 
@@ -245,26 +186,28 @@ func (s *Server) signedInOr(h handler, first func(w http.ResponseWriter, r *http
 	})
 }
 
-// toApp sends a page to the same page in the front end, when there is
-// one (App): every page but unit.md as Markdown. Someone without an
-// account yet still gets the first visit's page here (signedIn), which
-// brings them back. The setup, links to join, the forms' posts and the
-// dashboard's own JSON stay here.
-func (s *Server) toApp(h handler) handler {
-	return func(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-		if s.App == "" || strings.HasSuffix(r.URL.Path, ".md") {
-			h(w, r, v)
-			return
-		}
-		path := r.URL.Path
-		if path == "/u" {
-			path = "/units"
-		}
-		if r.URL.RawQuery != "" {
-			path += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, s.App+path, http.StatusFound)
+// toApp sends a page to the same page in the front end (app): the
+// dashboard's pages are its now. Someone without an account yet gets the
+// first visit's page here instead (signedIn), which brings them back: the
+// front end would send them here again. The setup, links to join,
+// unit.md and the dashboard's own JSON stay here.
+func (s *Server) toApp(w http.ResponseWriter, r *http.Request, _ events.Visibility) {
+	path := r.URL.Path
+	if path == "/u" {
+		path = "/units"
 	}
+	if r.URL.RawQuery != "" {
+		path += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, s.app()+path, http.StatusFound)
+}
+
+// app is the front end's address: App, else app.<domain>.
+func (s *Server) app() string {
+	if s.App != "" {
+		return s.App
+	}
+	return "https://app." + s.Domain
 }
 
 // firstVisit is the page for someone whose Gitea account is not made yet,
@@ -301,16 +244,8 @@ func (s *Server) visibility(ctx context.Context, who string) (events.Visibility,
 	return v, nil
 }
 
-// What the feed can be narrowed to.
-var views = []struct{ Name, Label string }{
-	{"", "Everything"},
-	{"changes", "Code and reviews"},
-	{"deploys", "Deploys and alerts"},
-	{"agents", "Agents"},
-	{"lessons", "Lessons"},
-	{"problems", "Problems"},
-}
-
+// query is the feed's filters (ns, view, q, after, before) as a query of
+// what the person may see, and as the filters it took.
 func query(r *http.Request, v events.Visibility) (events.Query, url.Values) {
 	f := url.Values{}
 	q := events.Query{Visibility: v, Limit: 60}
@@ -343,170 +278,6 @@ func query(r *http.Request, v events.Visibility) (events.Query, url.Values) {
 	q.After, _ = strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	q.Before, _ = strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	return q, f
-}
-
-type feedPage struct {
-	Who        string
-	Domain     string
-	All        bool
-	Events     []events.Event
-	Waiting    []events.Event // questions agents asked this person, still open
-	Cards      []changes.Card // pull requests waiting for this person, or theirs
-	Broken     []events.Event // what failed last in their units (inbox.go)
-	Inbox      bool           // the inbox page
-	Card       *cardView      // the page of one change
-	Units      []string
-	Views      []struct{ Name, Label string }
-	Filter     url.Values
-	Query      string // the filter, encoded, for the live updates
-	More       int64  // the next page starts below this ID
-	Now        time.Time
-	Fragment   bool // only the entries, for the live updates and the next page
-	Event      *events.Event
-	Thread     []events.Event
-	Story      *story // what belongs to the event, newest first
-	Error      string
-	Notice     string       // what the person just did, e.g. a merge
-	Secrets    *secretsView // the secrets page
-	HasSecrets bool         // the dashboard has a secrets page
-	Models     *modelsView  // the Models page
-	PeoplePage *peopleView  // the People page
-	UnitsPage  *unitsView   // the Units page
-	HasUnits   bool         // the dashboard has a Units page
-	HasPeople  bool         // the dashboard has a People page
-	HasModels  bool         // the dashboard has a Models page, and this is a root admin
-	AppsPage   *appsView    // the Apps page
-	HasApps    bool         // the dashboard has an Apps page
-	Running    *runningView // the agents at work, on the feed
-	AgentsPage *agentsView  // the Agents page, or one agent's
-	TracePage  *traceView   // one turn of an agent
-	HasAgents  bool         // the dashboard has the Agents page
-	Working    int          // how many agents work now, in every unit, for the header; -1: unknown
-}
-
-func (s *Server) render(w http.ResponseWriter, name string, p feedPage) {
-	s.agentNames()
-	p.HasSecrets = s.Secrets != nil
-	p.HasPeople = s.People != nil && s.Invites != nil
-	p.HasUnits = s.Units != nil
-	p.HasModels = s.Secrets != nil && s.Providers != nil && p.All
-	p.HasApps = s.Apps != nil
-	p.HasAgents = s.Traces != nil
-	p.Working = -1
-	if s.Running != nil && !p.Fragment {
-		// The count in the header is everyone's: which units and agents
-		// stays with the feed, as each person may see them.
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		if list, err := s.Running.Running(ctx); err == nil {
-			p.Working = len(list)
-		}
-		cancel()
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := page.ExecuteTemplate(w, name, p); err != nil {
-		log.Printf("home: render %s: %v", name, err)
-	}
-}
-
-func (s *Server) feed(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	q, f := query(r, v)
-	p := feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Views: views, Filter: f, Query: f.Encode(), Now: s.now(), Notice: mergedNotice(r)}
-	es, err := s.Events.List(r.Context(), q)
-	if err != nil {
-		log.Printf("home: feed: %v", err)
-		p.Error = "The feed cannot be read right now: " + err.Error()
-	}
-	p.Events = es
-	if len(es) == q.Limit {
-		p.More = es[len(es)-1].ID
-	}
-	p.Units, _ = s.Events.Units(r.Context(), v)
-	s.waitingFor(r.Context(), v, &p, feedChanges)
-	p.Running = s.runningFor(r.Context(), v)
-	s.render(w, "page", p)
-}
-
-// waitingFor fills in what waits for the person: the questions agents asked
-// them, still open, what is broken in their units, and up to limit pull
-// requests waiting for them, or theirs.
-func (s *Server) waitingFor(ctx context.Context, v events.Visibility, p *feedPage, limit int) {
-	qs, _ := s.Events.List(ctx, events.Query{Visibility: v, Kinds: []string{events.KindQuestion},
-		Actor: v.Person, Limit: 200})
-	p.Waiting = stillWaiting(qs, 20)
-	p.Broken = s.broken(ctx, v)
-	if s.Changes != nil {
-		// The page waits for the changes a few seconds at most: what
-		// agents ask, above them, is shown either way.
-		ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-		cards, err := s.Changes.Waiting(ctx, v.Person, limit)
-		cancel()
-		if err != nil {
-			log.Printf("home: %s: waiting changes: %v", v.Person, err)
-		}
-		p.Cards = cards
-	}
-}
-
-// waiting answers the page's live updates of what waits for the person:
-// the feed's, the inbox's (?inbox=1, all of it) and the header's count.
-func (s *Server) waiting(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	p := feedPage{Now: s.now(), Fragment: true, Inbox: r.URL.Query().Get("inbox") == "1"}
-	limit := feedChanges
-	if p.Inbox {
-		limit = inboxChanges
-	}
-	s.waitingFor(r.Context(), v, &p, limit)
-	w.Header().Set("Cache-Control", "no-store")
-	s.render(w, "waiting", p)
-}
-
-// more answers the live updates (after=ID) and the next page (before=ID)
-// with the entries alone.
-func (s *Server) more(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	q, f := query(r, v)
-	es, err := s.Events.List(r.Context(), q)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	}
-	p := feedPage{Events: es, Filter: f, Query: f.Encode(), Now: s.now(), Fragment: true}
-	if q.Before > 0 && len(es) == q.Limit {
-		p.More = es[len(es)-1].ID
-	}
-	s.render(w, "entries", p)
-}
-
-func (s *Server) event(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil {
-		http.NotFound(w, r)
-		return
-	}
-	e, ok, err := s.Events.Get(r.Context(), id, v)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusServiceUnavailable)
-		return
-	}
-	if !ok {
-		http.NotFound(w, r)
-		return
-	}
-	thread, err := s.Events.Related(r.Context(), e, v)
-	if err != nil {
-		log.Printf("home: thread of %d: %v", id, err)
-	}
-	st := storyOf(e, thread)
-	p := feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Event: &e, Thread: thread, Story: &st, Now: s.now(), Views: views}
-	if r.URL.Query().Get("part") == "1" {
-		// Only the event, for the feed's window over itself.
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		s.agentNames()
-		if err := page.ExecuteTemplate(w, "eventbody", p); err != nil {
-			log.Printf("home: event %d: %v", id, err)
-		}
-		return
-	}
-	s.render(w, "page", p)
 }
 
 // mark is one event on the feed's timeline: just enough to draw it.
@@ -616,24 +387,6 @@ func group(e events.Event) string {
 		return "deploy"
 	}
 	return "agent"
-}
-
-func sourceName(s string) string {
-	switch s {
-	case events.SourceGitea:
-		return "Gitea"
-	case events.SourceDeployer:
-		return "deployer"
-	case events.SourceGateway:
-		return "gateway"
-	case events.SourceAgents:
-		return "agent service"
-	case events.SourceAlerts:
-		return "Alertmanager"
-	case events.SourceHome:
-		return "dashboard"
-	}
-	return s
 }
 
 // shotFile serves a screenshot an agent showed in a chat, to whom may see it

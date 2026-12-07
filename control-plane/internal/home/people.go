@@ -5,12 +5,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -42,9 +40,6 @@ type Person struct {
 	Username, Email string
 	Root, Enabled   bool
 }
-
-// ErrPeople: a request the People page refuses, said in its words.
-var ErrPeople = errors.New("people")
 
 type peopleView struct {
 	Root    bool // the viewer is a root admin
@@ -111,17 +106,6 @@ func (s *Server) peopleView(ctx context.Context, v events.Visibility) (*peopleVi
 	return pv, nil
 }
 
-func (s *Server) peoplePage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	pv, err := s.peopleView(r.Context(), v)
-	if err != nil {
-		log.Printf("home: people: %v", err)
-		http.Error(w, "the people cannot be listed right now; try again", http.StatusServiceUnavailable)
-		return
-	}
-	pv.Notice = r.URL.Query().Get("notice")
-	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), PeoplePage: pv})
-}
-
 // mayInvite tells whether v may make a link into unit ("" for none).
 func (s *Server) mayInvite(ctx context.Context, v events.Visibility, unit string) (bool, error) {
 	if v.All {
@@ -131,60 +115,6 @@ func (s *Server) mayInvite(ctx context.Context, v events.Visibility, unit string
 		return false, nil
 	}
 	return s.Secrets.May(ctx, unit, v.Person)
-}
-
-// peoplePost makes an invite (action=invite: unit, role, note), a reset
-// link (action=reset: username; root admins), or revokes a link
-// (action=revoke: id).
-func (s *Server) peoplePost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if r.Header.Get("Origin") != "https://"+s.Domain {
-		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "the form is too long", http.StatusRequestEntityTooLarge)
-		return
-	}
-	f := r.PostForm
-	ctx := r.Context()
-	render := func(status int, link, linkFor, msg string) {
-		pv, err := s.peopleView(ctx, v)
-		if err != nil {
-			http.Error(w, "the people cannot be listed right now; try again", http.StatusServiceUnavailable)
-			return
-		}
-		pv.Link, pv.LinkFor, pv.Error = link, linkFor, msg
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(status)
-		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), PeoplePage: pv})
-	}
-	switch f.Get("action") {
-	case "invite":
-		link, what, err := s.invite(ctx, v, strings.TrimSpace(f.Get("unit")), f.Get("role"), strings.TrimSpace(f.Get("note")))
-		if err != nil {
-			render(statusOf(err), "", "", err.Error())
-			return
-		}
-		render(http.StatusOK, link, what, "")
-	case "reset":
-		link, what, err := s.resetLink(ctx, v, strings.TrimSpace(f.Get("username")))
-		if err != nil {
-			render(statusOf(err), "", "", err.Error())
-			return
-		}
-		render(http.StatusOK, link, what, "")
-	case "revoke":
-		id, _ := strconv.ParseInt(f.Get("id"), 10, 64)
-		if err := s.revoke(ctx, v, id); err != nil {
-			render(statusOf(err), "", "", err.Error())
-			return
-		}
-		http.Redirect(w, r, "/people?notice=The+link+no+longer+works.", http.StatusSeeOther)
-	default:
-		http.Error(w, "unknown action", http.StatusBadRequest)
-	}
 }
 
 // recordPeople records what v did on the People page, for unit's people

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -80,41 +79,18 @@ func TestAppsAsEachMaySee(t *testing.T) {
 	}
 }
 
-func TestAppsPage(t *testing.T) {
+func TestAppsWithoutTheDeployer(t *testing.T) {
 	s := appsServer()
-	w := get(s, "dave", "/apps")
-	body := w.Body.String()
-	if w.Code != 200 {
-		t.Fatalf("/apps: %d %s", w.Code, body)
-	}
-	for _, want := range []string{`href="https://todo.home.test/"`, `href="https://grafana.home.test/"`, `data-app="todo/todo/dev"`, `<a href="/apps" class="on">Apps</a>`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page lacks %s", want)
-		}
-	}
-	if strings.Contains(body, "secret.home.test") {
-		t.Error("dave sees a private unit's app")
-	}
-	if strings.Index(body, "<h2>garrison</h2>") > strings.Index(body, "<h2>todo</h2>") {
-		t.Error("garrison's own should come first")
-	}
 	if w := get(s, "", "/api/apps"); w.Code != http.StatusUnauthorized {
 		t.Errorf("/api/apps without a person: %d", w.Code)
 	}
-}
-
-func TestAppsWithoutTheDeployer(t *testing.T) {
-	s := appsServer()
 	s.Apps = brokenApps{}
 	if w := get(s, "dave", "/api/apps"); w.Code != http.StatusServiceUnavailable {
 		t.Errorf("/api/apps: %d", w.Code)
 	}
-	if w := get(s, "dave", "/apps"); w.Code != 200 || !strings.Contains(w.Body.String(), "cannot be read right now") {
-		t.Errorf("/apps: %d %s", w.Code, w.Body)
-	}
 	s.Apps = nil
-	if w := get(s, "dave", "/apps"); w.Code != http.StatusNotFound {
-		t.Errorf("/apps without Apps: %d", w.Code)
+	if w := get(s, "dave", "/api/apps"); w.Code != http.StatusNotFound {
+		t.Errorf("/api/apps without Apps: %d", w.Code)
 	}
 }
 
@@ -138,23 +114,33 @@ func TestSnapshotNow(t *testing.T) {
 	s := appsServer()
 	snaps := &fakeSnapshots{}
 	s.Snapshots = snaps
-	body := get(s, "erin", "/apps").Body.String()
-	if !strings.Contains(body, `<input type="hidden" name="unit" value="lab">`) || strings.Count(body, "Snapshot now") != 1 {
-		t.Errorf("erin, in lab, sees one button, on lab's app:\n%s", body)
+	h := s.APIHandler("https://app.home.test")
+	offered := func(who string) string {
+		var apps []appView
+		json.Unmarshal(apiGet(h, who, "/v1/apps").Body.Bytes(), &apps)
+		var on []string
+		for _, a := range apps {
+			if a.Snapshot {
+				on = append(on, a.Unit+"/"+a.App)
+			}
+		}
+		return strings.Join(on, " ")
 	}
-	if body := get(s, "root", "/apps").Body.String(); strings.Contains(body, `name="unit" value="garrison"`) {
-		t.Error("a button on the platform's own app")
+	if got := offered("erin"); got != "lab/secret" {
+		t.Errorf("erin, in lab, is offered snapshots of %q", got)
 	}
-	w := post(s, "erin", "https://home.test", "/apps/snapshot", url.Values{"unit": {"lab"}, "stack": {"secret"}})
-	if w.Code != 303 || !strings.Contains(w.Header().Get("Location"), "manual-20261127-180000") || len(snaps.taken) != 1 || snaps.taken[0] != "lab/secret by erin" {
-		t.Errorf("erin's snapshot: %d %s %v", w.Code, w.Header().Get("Location"), snaps.taken)
+	if got := offered("root"); strings.Contains(got, "garrison/") {
+		t.Errorf("a snapshot of the platform's own app is offered: %q", got)
+	}
+	if w := apiSend(h, "POST", "erin", "/v1/apps/lab/secret/snapshot", ""); w.Code != 200 || len(snaps.taken) != 1 || snaps.taken[0] != "lab/secret by erin" {
+		t.Errorf("erin's snapshot: %d %s %v", w.Code, w.Body, snaps.taken)
 	}
 	for _, c := range []struct{ who, unit string }{{"frank", "lab"}, {"erin", "todo"}, {"root", "garrison"}} {
-		if w := post(s, c.who, "https://home.test", "/apps/snapshot", url.Values{"unit": {c.unit}, "stack": {"x"}}); w.Code != 403 {
+		if w := apiSend(h, "POST", c.who, "/v1/apps/"+c.unit+"/x/snapshot", ""); w.Code != 403 {
 			t.Errorf("%s on %s: %d", c.who, c.unit, w.Code)
 		}
 	}
-	if w := post(s, "erin", "https://other.test", "/apps/snapshot", url.Values{"unit": {"lab"}, "stack": {"secret"}}); w.Code != 403 {
+	if w := apiDo(h, "POST", "erin", "/v1/apps/lab/secret/snapshot", "Origin", "https://other.test"); w.Code != 403 || len(snaps.taken) != 1 {
 		t.Errorf("from another site: %d", w.Code)
 	}
 }

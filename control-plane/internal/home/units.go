@@ -43,81 +43,10 @@ var unitPath = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 // ErrUnitHidden: the person cannot see the unit.
 var ErrUnitHidden = errors.New("unit hidden")
 
-type unitsView struct {
-	Unit string // one unit's page; "" for the person's units
-	// Who decides there: agents or people; MayDecide if the person may
-	// switch it. Empty on the list of units.
-	Decide    string
-	MayDecide bool
-	Notice    string
-	Body      template.HTML // unit.md, rendered
-	Raw       string        // the link to the Markdown
-	Err       string
-}
-
-func (s *Server) unitsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	unit := r.PathValue("unit")
-	if strings.HasSuffix(unit, ".md") {
-		s.unitMarkdown(w, r, v, strings.TrimSuffix(unit, ".md"))
-		return
-	}
-	view := &unitsView{Unit: unit}
-	var md string
-	var err error
-	if unit == "" {
-		md, err = s.Units.PersonUnitsMD(r.Context(), v.Person)
-	} else {
-		view.Raw = "/u/" + url.PathEscape(unit) + ".md"
-		md, err = s.Units.UnitMD(r.Context(), unit, v.Person)
-	}
-	switch {
-	case errors.Is(err, ErrUnitHidden):
-		http.NotFound(w, r)
-		return
-	case err != nil:
-		log.Printf("home: unit.md %q for %s: %v", unit, v.Person, err)
-		view.Err = "It cannot be read right now: " + err.Error()
-	default:
-		view.Body = renderMD(md)
-		if unit != "" && s.Autonomy != nil {
-			if a, err := s.Autonomy.Autonomy(r.Context(), unit); err == nil {
-				view.Decide = a.Decide
-				view.MayDecide, _ = s.Autonomy.MayDecide(r.Context(), unit, v.Person)
-			}
-		}
-	}
-	switch r.URL.Query().Get("done") {
-	case "people":
-		view.Notice = "The human in the loop is on: from now on, every change waits for an approval."
-	}
-	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), UnitsPage: view})
-}
-
-// decidePost switches who decides in a unit, for one of its admins: back
-// to people at once, to the agents as a change to approve, which it opens.
-func (s *Server) decidePost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	unit := r.PathValue("unit")
-	if r.Header.Get("Origin") != "https://"+s.Domain {
-		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
-		return
-	}
-	decide := r.FormValue("decide")
-	n, err := s.setDecide(r.Context(), v, unit, decide, "")
-	if err != nil {
-		http.Error(w, err.Error(), statusOf(err))
-		return
-	}
-	if n > 0 {
-		http.Redirect(w, r, fmt.Sprintf("/c/%s/config/%d", unit, n), http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/u/"+url.PathEscape(unit)+"?done="+decide, http.StatusSeeOther)
-}
-
 // setDecide switches who decides in unit, for one of its admins: back to
 // people at once (0), to the agents as a change to approve, whose number
-// it gives. where says where it was done, e.g. " in the app".
-func (s *Server) setDecide(ctx context.Context, v events.Visibility, unit, decide, where string) (int, error) {
+// it gives.
+func (s *Server) setDecide(ctx context.Context, v events.Visibility, unit, decide string) (int, error) {
 	if s.Autonomy == nil || !unitPath.MatchString(unit) {
 		return 0, refusal{http.StatusNotFound, "there is no such unit"}
 	}
@@ -129,16 +58,21 @@ func (s *Server) setDecide(ctx context.Context, v events.Visibility, unit, decid
 		log.Printf("home: %s: decide %s in %s: %v", v.Person, decide, unit, err)
 		return 0, refusal{http.StatusForbidden, err.Error()}
 	}
-	title := fmt.Sprintf("%s turned the human in the loop on in %s%s", v.Person, unit, where)
+	title := fmt.Sprintf("%s turned the human in the loop on in %s%s", v.Person, unit, inApp)
 	if decide == agents.DecideAgents {
-		title = fmt.Sprintf("%s proposed to turn the human in the loop off in %s%s", v.Person, unit, where)
+		title = fmt.Sprintf("%s proposed to turn the human in the loop off in %s%s", v.Person, unit, inApp)
 	}
 	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindAutonomy, Status: events.StatusOK,
 		Unit: unit, Repo: "config", PR: n, Actor: v.Person, Title: title})
 	return n, nil
 }
 
-func (s *Server) unitMarkdown(w http.ResponseWriter, r *http.Request, v events.Visibility, unit string) {
+func (s *Server) unitMarkdown(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	unit, ok := strings.CutSuffix(r.PathValue("unit"), ".md")
+	if !ok {
+		s.toApp(w, r, v)
+		return
+	}
 	md, err := s.Units.UnitMD(r.Context(), unit, v.Person)
 	switch {
 	case errors.Is(err, ErrUnitHidden):
@@ -156,6 +90,20 @@ var (
 	mdCode = regexp.MustCompile("`([^`]+)`")
 	mdAt   = regexp.MustCompile(`(^|[\s(])@([a-z][a-z0-9-]*)`)
 )
+
+// agentTag is how an agent shows in unit.md's HTML: @name, its unit in
+// its title.
+func agentTag(id string) string {
+	unit, name, ok := strings.Cut(id, "/")
+	if !ok {
+		name = id
+	}
+	title := "an agent"
+	if unit != "" && ok {
+		title += ", working in " + unit
+	}
+	return `<span class="ag" title="` + template.HTMLEscapeString(title) + `">@` + template.HTMLEscapeString(name) + `</span>`
+}
 
 // renderMD is the HTML of unit.md's few forms: headings, lists, paragraphs,
 // addresses as links, `code`, and @agents as agents; everything escaped.
@@ -176,7 +124,7 @@ func renderMD(md string) template.HTML {
 		})
 		s = mdAt.ReplaceAllStringFunc(s, func(m string) string {
 			g := mdAt.FindStringSubmatch(m)
-			return g[1] + string(agentTag(g[2]))
+			return g[1] + agentTag(g[2])
 		})
 		return s
 	}

@@ -1,10 +1,10 @@
 package home
 
-// The API's routes for the rest of the dashboard: units and who decides in
-// them, snapshots of apps, what agents did, people and their links,
-// secrets, and the LLM providers and models. Each does what the
-// dashboard's form does (actions.go), so both refuse alike; what is done
-// through them is recorded as done "in the app".
+// The API's routes for the front end's other pages: units and who decides
+// in them, snapshots of apps, what agents did, people and their links,
+// secrets, and the LLM providers and models. Each calls its action
+// (actions.go); what is done through them is recorded as done "in the
+// app".
 
 import (
 	"encoding/json"
@@ -90,7 +90,7 @@ func (s *Server) apiDecide(w http.ResponseWriter, r *http.Request, v events.Visi
 	if !readJSON(w, r, 4<<10, &in) {
 		return
 	}
-	n, err := s.setDecide(r.Context(), v, r.PathValue("unit"), in.Decide, inApp)
+	n, err := s.setDecide(r.Context(), v, r.PathValue("unit"), in.Decide)
 	if err != nil {
 		apiFailed(w, err)
 		return
@@ -240,7 +240,7 @@ func (s *Server) apiSecret(action string) handler {
 			return
 		}
 		in.Action, in.Name = action, r.PathValue("name")
-		name, done, err := s.changeSecret(r.Context(), v, r.PathValue("ns"), in, inApp)
+		name, done, err := s.changeSecret(r.Context(), v, r.PathValue("ns"), in)
 		if err != nil {
 			apiFailed(w, err)
 			return
@@ -332,7 +332,7 @@ func (s *Server) apiModelsDo(action string) handler {
 				in.Choose = map[string]string{}
 			}
 		}
-		done, err := s.changeModels(r.Context(), v, in, inApp)
+		done, err := s.changeModels(r.Context(), v, in)
 		if err != nil {
 			apiFailed(w, err)
 			return

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/secrets"
@@ -136,89 +135,6 @@ func (s *Server) modelsView(ctx context.Context) (*modelsView, error) {
 	return v, nil
 }
 
-// modelsPage lists the LLM providers, for root admins.
-func (s *Server) modelsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if s.Providers == nil || s.Secrets == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !v.All {
-		http.Error(w, "only root admins manage the LLM providers", http.StatusForbidden)
-		return
-	}
-	view, err := s.modelsView(r.Context())
-	if err != nil {
-		log.Printf("home: models: %v", err)
-		http.Error(w, "the providers cannot be listed right now; try again", http.StatusServiceUnavailable)
-		return
-	}
-	q := r.URL.Query()
-	if name := q.Get("provider"); models.ValidNewProvider(name) {
-		view.Provider = name
-		switch q.Get("done") {
-		case "key":
-			view.Notice = fmt.Sprintf("Saved the key of %s. The agents use it within a minute.", name)
-		case "deleted":
-			view.Notice = fmt.Sprintf("Deleted the key of %s. The agents stop using it within a minute.", name)
-		}
-	}
-	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Models: view})
-}
-
-// modelsPost adds a provider (action=add: name, url, key, include), sets
-// the key of one (action=key: name, key), deletes it (action=delete: name),
-// or proposes the models agents use (action=choose: default, and
-// agent-<name> for each agent, empty for the default).
-func (s *Server) modelsPost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if s.Providers == nil || s.Secrets == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if r.Header.Get("Origin") != "https://"+s.Domain {
-		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
-		return
-	}
-	if !v.All {
-		http.Error(w, "only root admins manage the LLM providers", http.StatusForbidden)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, secrets.MaxValue+16<<10)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "the key is too long", http.StatusRequestEntityTooLarge)
-		return
-	}
-	f := r.PostForm
-	in := modelsInput{Action: f.Get("action"), Name: strings.TrimSpace(f.Get("name")), URL: strings.TrimSpace(f.Get("url")),
-		Key: strings.TrimSpace(f.Get("key")), Default: strings.TrimSpace(f.Get("default")), Choose: map[string]string{}}
-	for _, p := range strings.FieldsFunc(f.Get("include"), func(c rune) bool { return c == ',' || c == ' ' || c == '\n' }) {
-		in.Include = append(in.Include, p)
-	}
-	for k, vals := range f {
-		if a, ok := strings.CutPrefix(k, "agent-"); ok && len(vals) > 0 {
-			in.Choose[a] = strings.TrimSpace(vals[0])
-		}
-	}
-	res, err := s.changeModels(r.Context(), v, in, "")
-	if err != nil {
-		status := statusOf(err)
-		view, verr := s.modelsView(r.Context())
-		if verr != nil {
-			http.Error(w, err.Error(), status)
-			return
-		}
-		view.Error, view.Name, view.URL, view.Include, view.Provider = err.Error(), in.Name, in.URL, f.Get("include"), in.Name
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
-		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Models: view})
-		return
-	}
-	if res.Change > 0 {
-		http.Redirect(w, r, changes.Path(models.Unit, models.Repo, res.Change), http.StatusSeeOther)
-		return
-	}
-	http.Redirect(w, r, "/models?"+url.Values{"provider": {in.Name}, "done": {res.Done}}.Encode(), http.StatusSeeOther)
-}
-
 // modelsInput is what a root admin does on the Models page: action add (a
 // provider: Name, URL, Key, Include), key (a provider's new key: Name,
 // Key), delete (its key: Name) or choose (the Default model, and the model
@@ -237,9 +153,8 @@ type modelsDone struct {
 	Done   string `json:"done,omitempty"`
 }
 
-// changeModels does in, as v, a root admin. where says where it was done,
-// e.g. " in the app".
-func (s *Server) changeModels(ctx context.Context, v events.Visibility, in modelsInput, where string) (modelsDone, error) {
+// changeModels does in, as v, a root admin.
+func (s *Server) changeModels(ctx context.Context, v events.Visibility, in modelsInput) (modelsDone, error) {
 	if s.Providers == nil || s.Secrets == nil {
 		return modelsDone{}, refusal{http.StatusNotFound, "there are no models here"}
 	}
@@ -271,7 +186,7 @@ func (s *Server) changeModels(ctx context.Context, v events.Visibility, in model
 	record := func(title string) {
 		s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
 			Unit: models.Unit, Repo: models.Repo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person,
-			Title: title + where, Link: "https://" + s.Domain + "/models?provider=" + url.QueryEscape(name)})
+			Title: title + inApp, Link: "https://" + s.Domain + "/models?provider=" + url.QueryEscape(name)})
 	}
 	switch in.Action {
 	case "add":

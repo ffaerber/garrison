@@ -314,9 +314,7 @@ spec:
 YAML
 kubectl --namespace e2e-offsite rollout status deployment/backup --timeout 300s >/dev/null 2>&1
 backup_ip=$(kubectl --namespace e2e-offsite get service backup --output jsonpath='{.spec.clusterIP}')
-feed alice / >/dev/null
-check "alice sets the repository's password, a secret of garrison" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" \
-  --data-urlencode action=set --data-urlencode name=offsite-password --data-urlencode value=pw-e2e "https://$DOMAIN/secrets/garrison")" = 303
+check "alice sets the repository's password, a secret of garrison" test "$(set_secret alice garrison offsite-password pw-e2e)" = 200
 printf 'offsite:\n  - to: rest:http://%s:8000/garrison\n    password: offsite-password\n    every: 1h\n    keep: { daily: 3 }\n' "$backup_ip" > "$tmp/offsite.yaml"
 offpr=$(REPO=$gc propose_config offsite "Off-site backups" "storage/offsite.yaml=$tmp/offsite.yaml")
 check "and asks for off-site backups in garrison/config" test -n "$offpr"
@@ -336,9 +334,7 @@ echo "# a repo kept in step with a copy elsewhere"
 # mirrors.yaml in a unit's config: the deployer makes the repo's push
 # mirror in Gitea, with the token from the unit's secret, which Gitea keeps.
 # GitHub is not reached here (the token is made up): the mirror is checked.
-feed alice / >/dev/null
-check "alice sets a token for GitHub as a secret of todo" test "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" \
-  --data-urlencode action=set --data-urlencode name=github-todo --data-urlencode value=ghp_e2e_made_up "https://$DOMAIN/secrets/todo")" = 303
+check "alice sets a token for GitHub as a secret of todo" test "$(set_secret alice todo github-todo ghp_e2e_made_up)" = 200
 printf 'mirrors:\n  - repo: app\n    to: https://github.com/garrison-e2e/todo-app.git\n    token: github-todo\n' > "$tmp/mirrors.yaml"
 check "and asks for todo/app to be copied there" set_config todo mirrors.yaml "$tmp/mirrors.yaml"
 mirrored() { gitea_api "" "$hp/app/push_mirrors" | grep -q '"remote_address":"https://github.com/garrison-e2e/todo-app.git"'; }

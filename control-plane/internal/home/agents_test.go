@@ -2,6 +2,7 @@ package home
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func traceServer() *Server {
 
 func TestTracesShowLikeTheAnswer(t *testing.T) {
 	s := traceServer()
-	sees := func(who string, id string) bool { return get(s, who, "/runs/"+id).Code == 200 }
+	sees := func(who string, id string) bool { return get(s, who, "/api/runs/"+id).Code == 200 }
 	cases := []struct {
 		who  string
 		want map[string]bool
@@ -77,52 +78,43 @@ func TestTracesShowLikeTheAnswer(t *testing.T) {
 		}
 	}
 	// The list holds the same.
-	body := get(s, "dave", "/agents").Body.String()
-	if !strings.Contains(body, "make a short") || strings.Contains(body, "my private question") || strings.Contains(body, "look at the logs") {
-		t.Errorf("dave's agents page:\n%s", body)
+	h := s.APIHandler("https://app.home.test")
+	if body := apiGet(h, "dave", "/v1/agents").Body.String(); !strings.Contains(body, "make a short") || strings.Contains(body, "my private question") || strings.Contains(body, "look at the logs") {
+		t.Errorf("dave's agents:\n%s", body)
 	}
-	if get(s, "", "/agents").Code == 200 {
-		t.Error("the Agents page without a sign-in")
+	if get(s, "", "/api/runs/2").Code == 200 {
+		t.Error("a run without a sign-in")
 	}
 }
 
 func TestATraceShowsItsSteps(t *testing.T) {
 	s := traceServer()
-	body := get(s, "bob", "/runs/1").Body.String()
-	for _, want := range []string{"my private question", "reading &lt;secret&gt; repo", "read_file", `&#34;repo&#34;: &#34;secret&#34;`, "the secret", "Done.", "for bob", "in a private chat", "12.3k tokens (12.0k in, 345 out)", "on qwen3:8b"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in the trace page", want)
-		}
+	var run struct {
+		Task   string        `json:"task"`
+		Model  string        `json:"model"`
+		Tokens events.Tokens `json:"tokens"`
+		Steps  []events.Step `json:"steps"`
 	}
-	if strings.Contains(body, "<secret>") {
-		t.Error("the thinking is not escaped")
+	w := get(s, "bob", "/api/runs/1")
+	if err := json.Unmarshal(w.Body.Bytes(), &run); err != nil || run.Task != "my private question" || run.Model != "qwen3:8b" || run.Tokens.In != 12000 ||
+		len(run.Steps) != 4 || run.Steps[0].Text != "reading <secret> repo" || run.Steps[1].Tool != "read_file" {
+		t.Errorf("bob's run: %v %s", err, w.Body)
 	}
-	running := get(s, "bob", "/runs/2").Body.String()
-	if !strings.Contains(running, `http-equiv="refresh"`) || !strings.Contains(running, "in todo&#39;s channel") {
-		t.Errorf("a running turn's page:\n%s", running)
-	}
-	if strings.Contains(body, `http-equiv="refresh"`) {
-		t.Error("a finished turn's page refreshes")
-	}
-	if w := get(s, "bob", "/api/runs/1"); w.Code != 200 || !strings.Contains(w.Body.String(), `"kind":"tool"`) {
-		t.Errorf("api: %d %s", w.Code, w.Body.String())
-	}
-	if get(s, "bob", "/runs/x").Code != 404 || get(s, "bob", "/runs/99").Code != 404 {
+	if get(s, "bob", "/api/runs/x").Code != 404 || get(s, "bob", "/api/runs/99").Code != 404 {
 		t.Error("a missing run is not 404")
 	}
 }
 
-func TestOneAgentsPage(t *testing.T) {
+func TestOneAgentsTurns(t *testing.T) {
 	s := traceServer()
-	body := get(s, "bob", "/agents/todo/coder").Body.String()
-	if !strings.Contains(body, "my private question") || strings.Contains(body, "make a short") || !strings.Contains(body, `href="/runs/1"`) || !strings.Contains(body, "12.3k tokens") {
-		t.Errorf("coder's page:\n%s", body)
-	}
-	if !strings.Contains(get(s, "bob", "/").Body.String(), `href="/agents"`) {
-		t.Error("no Agents in the nav")
+	h := s.APIHandler("https://app.home.test")
+	var groups []agentGroup
+	json.Unmarshal(apiGet(h, "bob", "/v1/agents?agent=todo/coder").Body.Bytes(), &groups)
+	if len(groups) != 1 || len(groups[0].Runs) != 1 || groups[0].Runs[0].Task != "my private question" {
+		t.Errorf("coder's turns: %+v", groups)
 	}
 	s.Traces = nil
-	if get(s, "bob", "/agents").Code == 200 {
-		t.Error("an Agents page without traces")
+	if get(s, "bob", "/api/runs/1").Code != 404 {
+		t.Error("a run without traces")
 	}
 }

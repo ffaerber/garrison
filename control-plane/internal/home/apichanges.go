@@ -1,10 +1,10 @@
 package home
 
 // The inbox and the changes, for the API: what waits for the person, and
-// approving and merging a change as them (Gitea decides whether they may),
-// as the dashboard's cards do.
+// approving and merging a change as them (Gitea decides whether they may).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
@@ -75,17 +75,22 @@ func changeOf(c changes.Card) changeJSON {
 }
 
 func (s *Server) apiInbox(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	var p feedPage
-	s.waitingFor(r.Context(), v, &p, inboxChanges)
-	in := inboxJSON{Questions: p.Waiting, Broken: p.Broken, Changes: []changeJSON{}}
-	if in.Questions == nil {
-		in.Questions = []events.Event{}
-	}
-	if in.Broken == nil {
-		in.Broken = []events.Event{}
-	}
-	for _, c := range p.Cards {
-		in.Changes = append(in.Changes, changeOf(c))
+	in := inboxJSON{Questions: []events.Event{}, Broken: []events.Event{}, Changes: []changeJSON{}}
+	qs, _ := s.Events.List(r.Context(), events.Query{Visibility: v, Kinds: []string{events.KindQuestion}, Actor: v.Person, Limit: 200})
+	in.Questions = append(in.Questions, stillWaiting(qs, 20)...)
+	in.Broken = append(in.Broken, s.broken(r.Context(), v)...)
+	if s.Changes != nil {
+		// The inbox waits for the changes a few seconds at most: what
+		// agents ask is answered either way.
+		ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+		cards, err := s.Changes.Waiting(ctx, v.Person, inboxChanges)
+		cancel()
+		if err != nil {
+			log.Printf("home: %s: waiting changes: %v", v.Person, err)
+		}
+		for _, c := range cards {
+			in.Changes = append(in.Changes, changeOf(c))
+		}
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, in)

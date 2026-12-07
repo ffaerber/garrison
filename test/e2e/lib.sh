@@ -167,6 +167,20 @@ in_feed_soon() {
 # api_as WHO PATH [CURL...]: the API at api.<domain> as WHO, with the
 # dashboard's sign-in, whose cookie holds for every name under the domain.
 api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.$DOMAIN$path"; }
+# json_obj KEY=VALUE...: a JSON object of each VALUE, a string, by its KEY.
+json_obj() { python3 -c 'import json,sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@"; }
+# api_send WHO METHOD PATH [JSON]: WHO sends the API the JSON as the front
+# end does from its page; prints the status, the answer in $tmp/api-WHO.json.
+api_send() {
+  local who=$1 method=$2 path=$3 body=${4:-}
+  api_as "$who" "$path" -o "$tmp/api-$who.json" -w '%{http_code}' -X "$method" -H "Origin: https://app.$DOMAIN" \
+    -H 'Content-Type: application/json' ${body:+--data-binary "$body"}
+}
+# set_secret WHO NS NAME VALUE: WHO sets the secret NAME of the unit NS, as
+# on the Secrets page in the app; prints the status.
+set_secret() { api_send "$1" PUT "/v1/secrets/$2/$3" "$(json_obj "value=$4")"; }
+# api_answer WHO KEY: KEY of WHO's last answer (api_send).
+api_answer() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$tmp/api-$1.json" "$2"; }
 # app_as WHO PATH [CURL...]: the front end at app.<domain>, as WHO.
 app_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://app.$DOMAIN$path"; }
 # api_merged WHO UNIT REPO N: WHO merges change N through the API, as the
@@ -319,12 +333,11 @@ for e in json.load(sys.stdin)["thread"]:
 sys.exit(1)' "$3"
 }
 
-# human_on NS: alice turns the human in the loop on in the unit NS, on its
-# page on the dashboard (a new unit starts with it off), and its config
-# says so at once.
+# human_on NS: alice turns the human in the loop on in the unit NS, as on
+# its page in the app (a new unit starts with it off), and its config says
+# so at once.
 human_on() {
-  [ -s "$tmp/home-alice.jar" ] || until_true 60 home_login alice || return 1
-  [ "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" --data-urlencode decide=people "https://$DOMAIN/u/$1/decide")" = 303 ] &&
+  [ "$(api_send alice POST "/v1/units/$1/decide" '{"decide":"people"}')" = 200 ] &&
     gitea_api "" -f "$api/repos/$1/config/raw/autonomy.yaml" | grep -q '^decide: people'
 }
 # set_config NS PATH FILE|- [APPROVER]: alice proposes the file PATH of the

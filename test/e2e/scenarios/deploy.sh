@@ -221,15 +221,10 @@ check "bob opens it too"                   until_true 60 home_login bob
 check "he sees todo's deploys, as he may read its repos" in_feed bob ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed'"
 
 echo "# secrets"
-# set_secret WHO NS NAME VALUE [ORIGIN]: the dashboard's form; prints the status.
-set_secret() {
-  web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' -H "Origin: ${5:-https://$DOMAIN}" \
-    --data-urlencode action=set --data-urlencode "name=$3" --data-urlencode "value=$4" "https://$DOMAIN/secrets/$2"
-}
 token=$(openssl rand -hex 16)
-check "alice sets a secret of todo in the dashboard" test "$(set_secret alice todo smoke-token "$token")" = 303
+check "alice sets a secret of todo in the app" test "$(set_secret alice todo smoke-token "$token")" = 200
 check "bob may not: he is not in todo"     test "$(set_secret bob todo smoke-token stolen)" = 403
-check "an app's page cannot post the form" test "$(set_secret alice todo smoke-token forged "https://todo.todo.$DOMAIN")" = 403
+check "an app's page cannot set it"       test "$(api_as alice /v1/secrets/todo/smoke-token -o /dev/null -w '%{http_code}' -X PUT -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' -d '{"value":"forged"}')" = 403
 stored() { gitea_api "" -f "$api/repos/todo/config/raw/secrets/smoke-token.yaml"; }
 encrypted() { local f; f=$(stored) && grep -q 'ENC\[AES256_GCM' <<<"$f" && ! grep -q "$token" <<<"$f" && [ "$(grep -c 'recipient: age1' <<<"$f")" = 2 ]; }
 check "it is in todo's config, encrypted for todo's key and the recovery key" encrypted
@@ -246,10 +241,10 @@ check "alice adds an app that uses it"     set_stack todo keyed "$tmp/keyed.yaml
 has_value() { [ "$(in_app keyed.todo db cat /run/secrets/smoke-token 2>/dev/null)" = "$1" ]; }
 check "the app gets the value"             until_true 240 has_value "$token"
 token2=$(openssl rand -hex 16)
-check "alice replaces it"                  test "$(set_secret alice todo smoke-token "$token2")" = 303
+check "alice replaces it"                  test "$(set_secret alice todo smoke-token "$token2")" = 200
 check "the app is redeployed with the new value" until_true 240 has_value "$token2"
 check "alice removes the app"              set_stack todo keyed -
-deleted() { [ "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" --data-urlencode action=delete --data-urlencode name=smoke-token "https://$DOMAIN/secrets/todo")" = 303 ] && ! stored >/dev/null 2>&1; }
+deleted() { [ "$(api_send alice DELETE /v1/secrets/todo/smoke-token)" = 200 ] && ! stored >/dev/null 2>&1; }
 check "and deletes the secret"             deleted
 
 echo "# alerts"

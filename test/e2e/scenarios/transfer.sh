@@ -28,8 +28,7 @@ cat >> "$tmp/routines.yaml" <<'YAML'
   task: Check that todo answers.
 YAML
 check "todo has a routine for its app"     set_config todo routines.yaml "$tmp/routines.yaml"
-feed alice / >/dev/null
-secret_set() { [ "$(web -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code}' -H "Origin: https://$DOMAIN" --data-urlencode action=set --data-urlencode name=jar-token --data-urlencode "value=$1" "https://$DOMAIN/secrets/todo")" = 303 ]; }
+secret_set() { [ "$(set_secret alice todo jar-token "$1")" = 200 ]; }
 token=$(openssl rand -hex 16)
 check "and a secret"                       secret_set "$token"
 recipients() { gitea_api "" -f "$api/repos/$1/config/raw/secrets/jar-token.yaml" | grep 'recipient: age1' | sort; }

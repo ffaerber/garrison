@@ -2,7 +2,7 @@ package home
 
 import (
 	"context"
-	"strings"
+	"encoding/json"
 	"testing"
 
 	"garrison/control-plane/internal/events"
@@ -41,29 +41,31 @@ func TestOnlyWhatIsStillBroken(t *testing.T) {
 	}
 }
 
-// The inbox lists the changes and what is broken, the header links it,
-// and once the pipeline works again it is gone.
+// The inbox lists the changes and what is broken, and once the pipeline
+// works again it is gone.
 func TestTheInbox(t *testing.T) {
 	s, m := server()
 	s.Changes = newFakeChanges()
+	h := s.APIHandler("https://app.home.test")
 	ctx := context.Background()
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPipeline, Status: events.StatusFailed, Unit: "todo", Repo: "app", Commit: "c1", Title: "pipeline of todo/app failed", Key: "run:1"})
-	body := get(s, "alice", "/inbox").Body.String()
-	for _, want := range []string{"<title>Inbox · Garrison</title>", `data-key="c/c/todo/config/4"`, "pipeline of todo/app failed", "broken until it works again"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the inbox lacks %q:\n%s", want, body)
+	inbox := func(who string) inboxJSON {
+		var in inboxJSON
+		if err := json.Unmarshal(apiGet(h, who, "/v1/inbox").Body.Bytes(), &in); err != nil {
+			t.Fatalf("%s's inbox: %v", who, err)
 		}
+		return in
 	}
-	if feed := get(s, "alice", "/").Body.String(); !strings.Contains(feed, `<a class="all" href="/inbox">all</a>`) || !strings.Contains(feed, "pipeline of todo/app failed") {
-		t.Errorf("the feed's list of what waits lacks the broken pipeline or its link to the inbox")
+	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPipeline, Status: events.StatusFailed, Unit: "todo", Repo: "app", Commit: "c1", Title: "pipeline of todo/app failed", Key: "run:1"})
+	if in := inbox("alice"); len(in.Changes) != 1 || len(in.Broken) != 1 || in.Broken[0].Title != "pipeline of todo/app failed" {
+		t.Errorf("alice's inbox: %+v", in)
 	}
 	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPipeline, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "c2", Title: "pipeline of todo/app passed", Key: "run:2"})
-	if body := get(s, "alice", "/waiting?inbox=1").Body.String(); strings.Contains(body, "pipeline of todo/app failed") {
-		t.Errorf("fixed, it is still listed:\n%s", body)
+	if in := inbox("alice"); len(in.Broken) != 0 {
+		t.Errorf("fixed, it is still listed: %+v", in.Broken)
 	}
 	s.Changes = nil
-	if body := get(s, "dave", "/inbox").Body.String(); !strings.Contains(body, "Nothing waits for you") {
-		t.Errorf("nothing waiting, and no word of it:\n%s", body)
+	if in := inbox("dave"); len(in.Changes)+len(in.Broken)+len(in.Questions) != 0 {
+		t.Errorf("nothing waits for dave, but: %+v", in)
 	}
 }
 

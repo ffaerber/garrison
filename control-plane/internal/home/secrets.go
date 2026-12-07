@@ -51,69 +51,6 @@ func (s *Server) secretsView(ctx context.Context, person, ns string) (*secretsVi
 	return v, err
 }
 
-func (s *Server) secretsPage(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if s.Secrets == nil {
-		http.NotFound(w, r)
-		return
-	}
-	view, err := s.secretsView(r.Context(), v.Person, r.URL.Query().Get("ns"))
-	if err != nil {
-		log.Printf("home: secrets of %s: %v", v.Person, err)
-		http.Error(w, "the secrets cannot be listed right now; try again", http.StatusServiceUnavailable)
-		return
-	}
-	// What was just done, from the redirect after it: only names that can
-	// be secrets are shown.
-	if name := r.URL.Query().Get("name"); secrets.Name.MatchString(name) {
-		switch r.URL.Query().Get("done") {
-		case "set":
-			view.Notice = fmt.Sprintf("Saved %s. Apps that use it get the new value as they redeploy, in a minute.", name)
-		case "deleted":
-			view.Notice = fmt.Sprintf("Deleted %s.", name)
-		}
-	}
-	s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Secrets: view})
-}
-
-// secretsPost sets or deletes a secret: action=set with name and value, or
-// action=delete with name.
-func (s *Server) secretsPost(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	if s.Secrets == nil {
-		http.NotFound(w, r)
-		return
-	}
-	// Apps live on the installation's subdomains, the same site as the
-	// dashboard, so the sign-in's cookie comes along with a form any of
-	// them posts here: only the dashboard's own pages may post.
-	if r.Header.Get("Origin") != "https://"+s.Domain {
-		http.Error(w, "this form is only taken from the dashboard's own page", http.StatusForbidden)
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, secrets.MaxValue+16<<10)
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "the value is too long", http.StatusRequestEntityTooLarge)
-		return
-	}
-	ns, f := r.PathValue("ns"), r.PostForm
-	in := secretInput{Action: f.Get("action"), Name: f.Get("name"), Value: f.Get("value"), Login: f.Get("login"), Site: f.Get("site"),
-		Username: f.Get("username"), Password: f.Get("password"), Key: f.Get("key"), Header: f.Get("header")}
-	name, done, err := s.changeSecret(r.Context(), v, ns, in, "")
-	if err != nil {
-		status := statusOf(err)
-		view, verr := s.secretsView(r.Context(), v.Person, ns)
-		if verr != nil {
-			http.Error(w, err.Error(), status)
-			return
-		}
-		view.Error, view.Name = err.Error(), name
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.WriteHeader(status)
-		s.render(w, "page", feedPage{Who: v.Person, Domain: s.Domain, All: v.All, Now: s.now(), Secrets: view})
-		return
-	}
-	http.Redirect(w, r, "/secrets?"+url.Values{"ns": {ns}, "done": {done}, "name": {name}}.Encode(), http.StatusSeeOther)
-}
-
 // secretInput is what a person sets: action set (Name, Value), login (a
 // site's login: Login, Site, Username, Password), apikey (a service's
 // key: Key, Site, Header, Value) or delete (Name).
@@ -130,9 +67,8 @@ type secretInput struct {
 }
 
 // changeSecret does in to the secrets of ns, as v; it gives the secret's
-// name and what was done (set or deleted). where says where it was done,
-// e.g. " in the app".
-func (s *Server) changeSecret(ctx context.Context, v events.Visibility, ns string, in secretInput, where string) (string, string, error) {
+// name and what was done (set or deleted).
+func (s *Server) changeSecret(ctx context.Context, v events.Visibility, ns string, in secretInput) (string, string, error) {
 	if s.Secrets == nil {
 		return "", "", refusal{http.StatusNotFound, "there are no secrets here"}
 	}
@@ -178,7 +114,7 @@ func (s *Server) changeSecret(ctx context.Context, v events.Visibility, ns strin
 		return name, "", err
 	}
 	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
-		Unit: ns, Repo: secrets.ConfigRepo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title + where,
+		Unit: ns, Repo: secrets.ConfigRepo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title + inApp,
 		Link: "https://" + s.Domain + "/secrets?ns=" + url.QueryEscape(ns)})
 	return name, done, nil
 }

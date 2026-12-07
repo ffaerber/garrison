@@ -2,8 +2,8 @@ package home
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -24,26 +24,28 @@ func (f fakeUnitPages) PersonUnitsMD(_ context.Context, person string) (string, 
 	return f["todo"], nil
 }
 
-func TestTheUnitsPage(t *testing.T) {
+func TestTheUnits(t *testing.T) {
 	s, _ := server()
 	s.Units = fakeUnitPages{"todo": "# todo: Our <b>todo</b> list\n\nPeople: alice (admins); bob (members).\n\n## Apps\n\n- todo: https://todo.home.test/, at fedcba9, running\n\n## Agents' rights and routines here\n\n- @coder: merge on app into dev, for members\n"}
-	body := get(s, "bob", "/u").Body.String()
-	for _, want := range []string{`href="/u" class="on">Units</a>`, "<h1>todo: Our &lt;b&gt;todo&lt;/b&gt; list</h1>", `<a href="https://todo.home.test/">https://todo.home.test/</a>`, `@coder</span>: merge on app`, "<h2>Apps</h2>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("no %q in the page", want)
+	var u unitJSON
+	json.Unmarshal(apiGet(s.APIHandler("https://app.home.test"), "bob", "/v1/units/todo").Body.Bytes(), &u)
+	for _, want := range []string{"<h1>todo: Our &lt;b&gt;todo&lt;/b&gt; list</h1>", `<a href="https://todo.home.test/">https://todo.home.test/</a>`, `@coder</span>: merge on app`, "<h2>Apps</h2>"} {
+		if !strings.Contains(u.HTML, want) {
+			t.Errorf("no %q in %s", want, u.HTML)
 		}
 	}
-	if strings.Contains(body, "<b>todo</b>") {
+	if strings.Contains(u.HTML, "<b>todo</b>") {
 		t.Error("unit.md's HTML is not escaped")
 	}
-	if body := get(s, "bob", "/u/todo").Body.String(); !strings.Contains(body, `href="/u/todo.md"`) || !strings.Contains(body, "← Your units") {
-		t.Errorf("one unit's page:\n%s", body)
-	}
+	// unit.md as Markdown stays here; its page is the front end's.
 	w := get(s, "bob", "/u/todo.md")
 	if w.Code != 200 || w.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || !strings.HasPrefix(w.Body.String(), "# todo") {
 		t.Errorf("as Markdown: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
-	if w := get(s, "bob", "/u/secret"); w.Code != 404 {
+	if w := get(s, "bob", "/u/todo"); w.Code != http.StatusFound || w.Header().Get("Location") != "https://app.home.test/u/todo" {
+		t.Errorf("its page: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	if w := get(s, "bob", "/u/secret.md"); w.Code != 404 {
 		t.Errorf("a hidden unit: %d", w.Code)
 	}
 }
@@ -98,26 +100,21 @@ func TestWhoDecides(t *testing.T) {
 	s.Units = fakeUnitPages{"todo": "# todo\n"}
 	f := &fakeAutonomy{decide: agents.DecidePeople}
 	s.Autonomy = f
-	if body := get(s, "bob", "/u/todo").Body.String(); !strings.Contains(body, "<b>On.</b>") || strings.Contains(body, `value="agents"`) {
-		t.Errorf("bob, a member, sees:\n%s", body)
+	h := s.APIHandler("https://app.home.test")
+	var u unitJSON
+	json.Unmarshal(apiGet(h, "bob", "/v1/units/todo").Body.Bytes(), &u)
+	if u.Decide != agents.DecidePeople || u.MayDecide {
+		t.Errorf("bob, a member: %+v", u)
 	}
-	if body := get(s, "alice", "/u/todo").Body.String(); !strings.Contains(body, `<button name="decide" value="agents"`) {
-		t.Errorf("alice, its admin, sees no switch")
+	if w := apiSendFrom(h, "POST", "alice", "https://shop.home.test", "/v1/units/todo/decide", `{"decide":"agents"}`); w.Code != http.StatusForbidden {
+		t.Errorf("from an app's page: %d", w.Code)
 	}
-	if w := post(s, "alice", "https://shop.home.test", "/u/todo/decide", url.Values{"decide": {"agents"}}); w.Code != http.StatusForbidden {
-		t.Errorf("a post from an app: %d", w.Code)
-	}
-	w := post(s, "alice", "https://home.test", "/u/todo/decide", url.Values{"decide": {"agents"}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/c/todo/config/7" {
-		t.Errorf("to the agents: %d %q", w.Code, w.Header().Get("Location"))
+	if w := apiSend(h, "POST", "alice", "/v1/units/todo/decide", `{"decide":"agents"}`); w.Code != 200 || !strings.Contains(w.Body.String(), `"change":7`) {
+		t.Errorf("to the agents: %d %s", w.Code, w.Body)
 	}
 	f.decide = agents.DecideAgents
-	if body := get(s, "alice", "/u/todo").Body.String(); !strings.Contains(body, "<b>Off.</b>") || !strings.Contains(body, `value="people"`) {
-		t.Errorf("where agents decide:\n%s", body)
-	}
-	w = post(s, "alice", "https://home.test", "/u/todo/decide", url.Values{"decide": {"people"}})
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/u/todo?done=people" || f.decide != agents.DecidePeople {
-		t.Errorf("back to people: %d %q %s", w.Code, w.Header().Get("Location"), f.decide)
+	if w := apiSend(h, "POST", "alice", "/v1/units/todo/decide", `{"decide":"people"}`); w.Code != 200 || f.decide != agents.DecidePeople {
+		t.Errorf("back to people: %d %s %s", w.Code, w.Body, f.decide)
 	}
 	if strings.Join(f.set, ",") != "alice agents,alice people" {
 		t.Errorf("switched: %v", f.set)

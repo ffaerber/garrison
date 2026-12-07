@@ -2,6 +2,7 @@ package home
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -72,60 +73,55 @@ func TestInvitesAndPasswordLinks(t *testing.T) {
 	people := &fakePeople{list: []Person{{Username: "alice", Root: true, Enabled: true}, {Username: "dave", Enabled: true}}, passwords: map[string]string{}}
 	invites := &events.MemoryInvites{}
 	s.People, s.Invites, s.Secrets, s.PlatformUser = people, invites, &unitAdmins{}, "admin"
-	origin := "https://home.test"
-
-	// The page: alice may invite anyone; dave only into todo; bob not at all.
-	body := get(s, "alice", "/people").Body.String()
-	for _, want := range []string{`href="/people"`, `<option value="">none: only an account</option>`, `<option value="shop">`, "Password link", "<code>dave</code>"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("alice's page has no %q", want)
+	h := s.APIHandler("https://app.home.test")
+	link := func(w *httptest.ResponseRecorder) string {
+		t.Helper()
+		found := linkIn.FindStringSubmatch(w.Body.String())
+		if w.Code != 200 || found == nil {
+			t.Fatalf("no link: %d %s", w.Code, w.Body)
 		}
-	}
-	if strings.Contains(body, `<option value="garrison">`) {
-		t.Error("garrison is offered as a unit to join")
-	}
-	body = get(s, "dave", "/people").Body.String()
-	if !strings.Contains(body, `<option value="todo">`) || strings.Contains(body, "none: only an account") || strings.Contains(body, "Password link") {
-		t.Errorf("dave's page:\n%s", body)
-	}
-	if body := get(s, "bob", "/people").Body.String(); !strings.Contains(body, "Only root admins and a unit's admins invite people") {
-		t.Error("bob is offered to invite")
+		return found[1]
 	}
 
-	// Refused: dave into shop, or without a unit; a link from another site.
-	for _, c := range []struct {
-		who  string
-		form url.Values
-	}{
-		{"dave", url.Values{"action": {"invite"}, "unit": {"shop"}, "role": {"member"}}},
-		{"dave", url.Values{"action": {"invite"}, "unit": {""}}},
-		{"bob", url.Values{"action": {"invite"}, "unit": {"todo"}, "role": {"member"}}},
-		{"dave", url.Values{"action": {"reset"}, "username": {"alice"}}},
+	// alice may invite into any unit but garrison, or none; dave only into
+	// todo; bob not at all.
+	var p peopleJSON
+	json.Unmarshal(apiGet(h, "alice", "/v1/people").Body.Bytes(), &p)
+	if !p.Root || !slices.Contains(p.Units, "shop") || slices.Contains(p.Units, "garrison") {
+		t.Errorf("alice's people: %+v", p)
+	}
+	json.Unmarshal(apiGet(h, "bob", "/v1/people").Body.Bytes(), &p)
+	if p.Root || len(p.Units) != 0 {
+		t.Errorf("bob's people: %+v", p)
+	}
+
+	// Refused: dave into shop, or without a unit; bob; a reset by dave; a
+	// link from another site.
+	for _, c := range []struct{ who, path, body string }{
+		{"dave", "/v1/invites", `{"unit":"shop","role":"member"}`},
+		{"dave", "/v1/invites", `{"unit":""}`},
+		{"bob", "/v1/invites", `{"unit":"todo","role":"member"}`},
+		{"dave", "/v1/people/alice/reset", ""},
 	} {
-		if w := post(s, c.who, origin, "/people", c.form); w.Code != 403 {
-			t.Errorf("%s %v: %d", c.who, c.form, w.Code)
+		if w := apiSend(h, "POST", c.who, c.path, c.body); w.Code != 403 {
+			t.Errorf("%s %s %s: %d", c.who, c.path, c.body, w.Code)
 		}
 	}
-	if w := post(s, "alice", "https://todo.home.test", "/people", url.Values{"action": {"invite"}}); w.Code != 403 {
+	if w := apiSendFrom(h, "POST", "alice", "https://todo.home.test", "/v1/invites", `{}`); w.Code != 403 {
 		t.Errorf("another site: %d", w.Code)
 	}
 
-	// dave invites a member of todo; the link is shown once, its hash kept.
-	w := post(s, "dave", origin, "/people", url.Values{"action": {"invite"}, "unit": {"todo"}, "role": {"member"}, "note": {"Carla"}})
-	found := linkIn.FindStringSubmatch(w.Body.String())
-	if w.Code != 200 || found == nil {
-		t.Fatalf("invite: %d\n%s", w.Code, w.Body)
-	}
-	token := found[1]
-	if body := get(s, "dave", "/people").Body.String(); strings.Contains(body, token) || !strings.Contains(body, "as member of <code>todo</code> · Carla") {
-		t.Errorf("the open links:\n%s", body)
+	// dave invites a member of todo; the link is answered once, its hash kept.
+	token := link(apiSend(h, "POST", "dave", "/v1/invites", `{"unit":"todo","role":"member","note":"Carla"}`))
+	if body := apiGet(h, "dave", "/v1/people").Body.String(); strings.Contains(body, token) || !strings.Contains(body, `"note":"Carla"`) {
+		t.Errorf("the open links: %s", body)
 	}
 
 	// The link: a wrong token shows nothing; the right one, its form.
 	if w := join(s, "GET", "/join?token="+strings.Repeat("0", 64), nil); w.Code != 404 {
 		t.Errorf("a wrong token: %d", w.Code)
 	}
-	w = join(s, "GET", "/join?token="+token, nil)
+	w := join(s, "GET", "/join?token="+token, nil)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "dave invites you to work in todo, as member") {
 		t.Fatalf("join page: %d\n%s", w.Code, w.Body)
 	}
@@ -163,18 +159,17 @@ func TestInvitesAndPasswordLinks(t *testing.T) {
 		t.Errorf("the feed: %v", es)
 	}
 
-	// Revoking: dave revokes his own; bob cannot.
-	w = post(s, "alice", origin, "/people", url.Values{"action": {"invite"}, "unit": {""}})
-	token2 := linkIn.FindStringSubmatch(w.Body.String())[1]
+	// Revoking: dave cannot revoke alice's; she can.
+	token2 := link(apiSend(h, "POST", "alice", "/v1/invites", `{"unit":""}`))
 	open, _ := invites.OpenInvites(context.Background(), true, nil, "")
 	if len(open) != 1 {
 		t.Fatalf("open: %v", open)
 	}
 	id := fmt.Sprint(open[0].ID)
-	if w := post(s, "dave", origin, "/people", url.Values{"action": {"revoke"}, "id": {id}}); w.Code != 404 {
+	if w := apiSend(h, "DELETE", "dave", "/v1/invites/"+id, ""); w.Code != 404 {
 		t.Errorf("dave revoked alice's link: %d", w.Code)
 	}
-	if w := post(s, "alice", origin, "/people", url.Values{"action": {"revoke"}, "id": {id}}); w.Code != 303 {
+	if w := apiSend(h, "DELETE", "alice", "/v1/invites/"+id, ""); w.Code != 200 {
 		t.Errorf("revoke: %d", w.Code)
 	}
 	if w := join(s, "GET", "/join?token="+token2, nil); w.Code != 404 {
@@ -182,8 +177,7 @@ func TestInvitesAndPasswordLinks(t *testing.T) {
 	}
 
 	// A password link, from a root admin: it sets carla's password, once.
-	w = post(s, "alice", origin, "/people", url.Values{"action": {"reset"}, "username": {"carla"}})
-	token3 := linkIn.FindStringSubmatch(w.Body.String())[1]
+	token3 := link(apiSend(h, "POST", "alice", "/v1/people/carla/reset", ""))
 	if body := join(s, "GET", "/join?token="+token3, nil).Body.String(); !strings.Contains(body, "for <code>carla</code> to set a new password") || strings.Contains(body, `name="username"`) {
 		t.Errorf("reset page:\n%s", body)
 	}
@@ -203,7 +197,7 @@ func TestNoJoinWithoutPeople(t *testing.T) {
 	if w := join(s, "GET", "/join?token=x", nil); w.Code != http.StatusNotFound {
 		t.Errorf("%d", w.Code)
 	}
-	if w := get(s, "alice", "/people"); w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
-		t.Errorf("people page without people: %d", w.Code)
+	if w := apiGet(s.APIHandler("https://app.home.test"), "alice", "/v1/people"); w.Code != http.StatusNotFound {
+		t.Errorf("people without people: %d", w.Code)
 	}
 }
