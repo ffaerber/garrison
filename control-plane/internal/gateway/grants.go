@@ -592,24 +592,37 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 		}
 		problems = append(problems, more...)
 	}
+	invalid := false
 	if len(stackPaths) > 0 {
 		at := configFiles{g: t.Gitea, ns: c.Unit, ref: branch}
 		files := map[string]string{}
 		for _, p := range stackPaths {
-			if data, err := at.Read(ctx, p); err == nil {
-				files[p] = data
+			data, err := at.Read(ctx, p)
+			if err != nil {
+				continue
+			}
+			files[p] = data
+			// The deployer's own parse, as propose_change has it.
+			if name, ok := stackName(p); ok {
+				if _, err := stack.ParseIn([]byte(data), c.Unit, name); err != nil {
+					problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+					paths = append(paths, p)
+					invalid = true
+				}
 			}
 		}
-		own, more, err := migrationProblems(ctx, at, c.Unit, parsedStacks(c.Unit, files))
-		if err != nil {
-			return err
-		}
-		if len(more) == 0 {
-			more = t.Gitea.placeProblems(ctx, c.Unit, parsedStacks(c.Unit, files), own)
-		}
-		if len(more) > 0 {
+		if !invalid {
+			own, more, err := migrationProblems(ctx, at, c.Unit, parsedStacks(c.Unit, files))
+			if err != nil {
+				return err
+			}
+			if len(more) == 0 {
+				more = t.Gitea.placeProblems(ctx, c.Unit, parsedStacks(c.Unit, files), own)
+			}
 			problems = append(problems, more...)
-			paths = append(paths, stackPaths...)
+			if len(more) > 0 {
+				paths = append(paths, stackPaths...)
+			}
 		}
 	}
 	if len(problems) == 0 {
@@ -617,7 +630,9 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 	}
 	what := fmt.Sprintf("%s would be refused: %s", strings.Join(paths, " and "), strings.Join(problems, "; "))
 	hint := "put a task or any text with a colon in double quotes"
-	if len(stackPaths) > 0 && slices.Contains(paths, stackPaths[0]) {
+	if invalid {
+		hint = "write the stack as the app's README shows it, with the field the error names fixed"
+	} else if len(stackPaths) > 0 && slices.Contains(paths, stackPaths[0]) {
 		hint = "tell the person why in plain words, offer them the ways out (suggest them as next steps), and propose the one they choose"
 	}
 	if !fresh {
@@ -630,6 +645,16 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 	}
 	t.Gitea.do(ctx, as, http.MethodDelete, repo+"/branches/"+escapePath(branch), nil, nil)
 	return err
+}
+
+// stackName is the name of a stack file, stacks/<name>.yaml.
+func stackName(path string) (string, bool) {
+	name, ok := strings.CutPrefix(path, stack.Dir+"/")
+	if !ok {
+		return "", false
+	}
+	name, ok = strings.CutSuffix(name, ".yaml")
+	return name, ok && name != "" && !strings.Contains(name, "/")
 }
 
 // Release is a repo's release in Gitea.

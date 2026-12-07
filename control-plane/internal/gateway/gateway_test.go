@@ -32,6 +32,7 @@ type fakeGitea struct {
 	// routines is homepage's routines.yaml, if set; commits are the
 	// multi-file commits proposed.
 	routines string
+	stack    string // homepage's stacks/site.yaml, if set
 	commits  []map[string]any
 	closed   []string // pull requests closed and branches deleted
 }
@@ -53,6 +54,8 @@ func (f *fakeGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p == "/repos/homepage/config" && r.Method == http.MethodGet:
 		fmt.Fprintf(w, `{"permissions":{"push":%v}}`, as == "alice")
+	case p == "/repos/homepage/config/raw/stacks/site.yaml" && f.stack != "":
+		io.WriteString(w, f.stack)
 	case p == "/repos/homepage/config/raw/routines.yaml" && f.routines != "":
 		io.WriteString(w, f.routines)
 	case p == "/repos/homepage/config/contents/routines.yaml" && f.routines != "", p == "/repos/homepage/config/contents/grants.yaml":
@@ -837,6 +840,16 @@ func TestARoutineIsAddedAsItWillBeChecked(t *testing.T) {
 		if text, isErr := callText(t, m, "tok-alice", "add_routine", a); !isErr || fg.prs != 3 {
 			t.Errorf("%v: %q", bad, text)
 		}
+	}
+}
+
+func TestAPatchedStackTheDeployerWouldRefuseIsTakenBack(t *testing.T) {
+	m, fg := setup(t)
+	fg.stack = "source: homepage/site\n"
+	args := map[string]any{"unit": "homepage", "repo": "config", "patch": "diff --git a/stacks/site.yaml b/stacks/site.yaml\n", "title": "Site"}
+	text, isErr := callText(t, m, "tok-alice", "propose_patch", args)
+	if !isErr || !strings.Contains(text, "stacks/site.yaml would be refused") || !strings.Contains(text, "source") || !strings.Contains(text, "taken back") || len(fg.closed) != 2 {
+		t.Fatalf("%q, closed %v", text, fg.closed)
 	}
 }
 

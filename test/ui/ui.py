@@ -137,7 +137,7 @@ alice.snap("todo on main")
 section("dev: a branch in Gitea, a colour by the operator, a merge into main")
 check("alice makes the branch dev in Gitea", alice.create_branch, NS, REPO, "dev")
 check(f"https://dev-{HOST}.{DOMAIN} comes up", until, 600, alice.page_shows, f"dev-{HOST}", HEADING, every=10)
-colour_pr = check("the operator proposes a green background for dev", retry, alice, NS, "operator",
+colour_pr = check("the operator proposes a green background for dev", retry, alice,
                   f"Change the background colour of the todo list of {NS}/{REPO} to #2e7d32, on its branch dev: read page.html there and "
                   "propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.",
                   f"Please propose it now: page.html of {NS}/{REPO} on branch dev, with --bg: #2e7d32 instead of --bg: #f6f7f9, "
@@ -153,7 +153,7 @@ check(f"{STACK}, on main, turns green", until, 900, lambda: alice.background(HOS
 alice.snap("todo is green")
 
 section("the operator takes a screenshot of the todo list")
-shot_pr = check("it proposes the screenshot in a pull request", retry, alice, NS, "operator",
+shot_pr = check("it proposes the screenshot in a pull request", retry, alice,
                 f"Take a screenshot of https://{HOST}.{DOMAIN}/ and propose it as docs/{STACK}.png in the repo {NS}/{REPO}.",
                 f"Please call screenshot now: url https://{HOST}.{DOMAIN}/, unit {NS}, repo {REPO}, path docs/{STACK}.png.",
                 lambda: newest_pr(NS, REPO, "alice", file=f"docs/{STACK}.png"))
