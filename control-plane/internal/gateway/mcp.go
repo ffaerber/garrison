@@ -1,7 +1,6 @@
-// Package gateway is the gateway: an MCP server that gives chat
-// agents (Open WebUI, one per unit) tools to look at the system and to
-// propose changes, acting as the person who asks; and the sync that keeps
-// one such agent per unit in Open WebUI.
+// Package gateway is the gateway: an MCP server that gives the agents tools
+// to look at the system and to propose changes, acting as the person who
+// asks; and the syncs of members, build accounts and approvals.
 package gateway
 
 import (
@@ -42,8 +41,8 @@ type LateVerifier interface {
 const TokenGrace = agents.MaxTurn + 5*time.Minute
 
 // KeycloakVerifier accepts access tokens of the installation's Keycloak realm
-// that were issued to one of the allowed clients, e.g. Open WebUI, which
-// forwards each person's own token (its "OAuth" tool server auth).
+// that were issued to one of the allowed clients, e.g. the sign-in's, whose
+// token the API passes on with each person's chat message.
 type KeycloakVerifier struct {
 	verifier *oidc.IDTokenVerifier
 	late     *oidc.IDTokenVerifier // the same, without the expiry, checked in VerifyWithin
@@ -110,8 +109,8 @@ func (k *KeycloakVerifier) person(tok *oidc.IDToken) (Person, error) {
 // MCP serves the tools over MCP's Streamable HTTP transport, answering each
 // JSON-RPC request with a JSON response. It keeps no sessions.
 //
-// Each agent gets only the tools its agent.yaml lists. Open WebUI names the
-// agent in the header X-Garrison-Agent (its model id); /mcp/<unit>/<agent>
+// Each agent gets only the tools its agent.yaml lists. A client names the
+// agent in the header X-Garrison-Agent; /mcp/<unit>/<agent>
 // names it in the path. /mcp without the header serves every base tool.
 type MCP struct {
 	Tools    *Tools

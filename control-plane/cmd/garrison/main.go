@@ -464,15 +464,15 @@ func appliedCmd(args []string) error {
 	return nil
 }
 
-// gatewayCmd serves the gateway: the MCP server Open WebUI's
-// agents use, and the sync that keeps every unit's agents there.
+// gatewayCmd serves the gateway: the MCP server the agents use, and the
+// syncs of members, build accounts and approvals.
 func gatewayCmd(args []string) error {
 	fs := flag.NewFlagSet("gateway", flag.ExitOnError)
 	listen := fs.String("listen", ":8080", "address to serve MCP on (/mcp, /mcp/<unit>/<agent>)")
 	config := fs.String("config", etcDir+"/install.env", "installation settings")
 	work := fs.String("work", workDir, "the deployer's state, read-only")
 	gitea := fs.String("gitea", "http://gitea:3000", "Gitea's URL")
-	passwordFile := fs.String("password-file", etcDir+"/admin-password", "password of the Gitea and Open WebUI admin accounts")
+	passwordFile := fs.String("password-file", etcDir+"/admin-password", "password of the Gitea admin account")
 	caFile := fs.String("ca", "/run/secrets/tls.crt", "certificate the installation's TLS is verified with")
 	prometheus := fs.String("prometheus", "http://prometheus:9090", "Prometheus's URL")
 	browser := fs.String("browser", "http://browser:9222", "headless Chrome's DevTools, for screenshots; empty: none")
@@ -720,8 +720,8 @@ func keycloakVerifier(ctx context.Context, domain string, pem []byte, caFile str
 	}
 }
 
-// agentsCmd serves the agent service: the OpenAI-compatible API Open WebUI
-// talks to, whose models are the units' agents. It runs each turn of an
+// agentsCmd serves the agent service: the app's chats with the agents,
+// through the API, and an OpenAI-compatible API whose models are the agents. It runs each turn of an
 // agent: the LLM, which only it has the key of, with the agent's tools from
 // the gateway, acting as the person chatting.
 func agentsCmd(args []string) error {

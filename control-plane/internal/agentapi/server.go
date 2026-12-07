@@ -1,9 +1,9 @@
-// Package agentapi is the agent service: an OpenAI-compatible API that
-// Open WebUI talks to as if it were an LLM. Each model is an agent of a
-// unit, <unit>/<agent>, read from its config repo; a chat with it
-// runs the agent's loop here: the LLM with the agent's prompt and its tools
-// from the gateway, which act as the person chatting. Open WebUI sends that
-// person's Keycloak token, and holds no LLM key.
+// Package agentapi is the agent service: the app's chats with the agents
+// (appchat.go), which the API passes on with the person's Keycloak token,
+// and an OpenAI-compatible API whose models are the agents. Each agent is
+// <unit>/<agent>, read from its config repo; a chat with it runs the agent's
+// loop here: the LLM with the agent's prompt and its tools from the gateway,
+// which act as the person chatting. Only this service holds the LLM key.
 //
 // With sandboxes, each chat with an agent runs in a container of its own:
 // Pi, the agent harness, with a workspace kept between turns (sandbox.go).
@@ -44,7 +44,7 @@ type Server struct {
 	Models       *Models // the providers and models of garrison's config; nil: LLM and DefaultModel
 	Gateway      *Gateway
 	Domain       string
-	DefaultModel string // the LLM model of agents that name none, and of Open WebUI's own tasks
+	DefaultModel string // the LLM model of agents that name none, and of a client's own tasks
 	MaxRounds    int    // tool rounds per turn; 0: 25
 	TurnTimeout  time.Duration
 	Sandboxes    *sandbox.Manager // nil: every turn runs in this process
@@ -82,7 +82,7 @@ type Server struct {
 	stopping atomic.Bool // the service is stopping (Stop)
 }
 
-// Headers Open WebUI's connection fills in for each request.
+// Headers an OpenAI-style client fills in for each request.
 const (
 	ChatHeader = "X-Garrison-Chat" // {{CHAT_ID}}
 	TaskHeader = "X-Garrison-Task" // {{TASK}}: title, tags, follow-ups...
@@ -131,8 +131,7 @@ func (s *Server) running(w http.ResponseWriter, r *http.Request) {
 }
 
 // models lists every agent: garrison's, which work in every unit.
-// Everyone signed in may see every agent, and Open WebUI may ask without a
-// person, so this needs no token.
+// Everyone signed in may see every agent, so this needs no token.
 func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Agents.All(r.Context())
 	if err != nil {
@@ -177,7 +176,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "not a chat completion request")
 		return
 	}
-	// Open WebUI's own tasks (a chat's title, tags, follow-up suggestions)
+	// A client's own tasks (a chat's title, tags, follow-up suggestions)
 	// need no agent: they go straight to the LLM.
 	if task := r.Header.Get(TaskHeader); task != "" {
 		if s.followUps(w, r, req) {
@@ -278,8 +277,8 @@ func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incomin
 	for _, m := range incoming {
 		switch m.Role {
 		case "system", "user", "assistant":
-			// Open WebUI's own system messages, e.g. a channel thread's history,
-			// come after the agent's prompt and the platform's rules.
+			// The client's own system messages come after the agent's prompt
+			// and the platform's rules.
 			messages = append(messages, Message{Role: m.Role, Content: m.Content})
 		}
 	}
@@ -335,7 +334,7 @@ func shorten(s string, n int) string {
 	return s
 }
 
-// writer answers Open WebUI: streamed as chunks, or as one completion.
+// writer answers an OpenAI-style client: streamed as chunks, or as one completion.
 // Tool calls show as reasoning, the answer as content.
 type writer struct {
 	mu      sync.Mutex // agents asked in the run write from other goroutines

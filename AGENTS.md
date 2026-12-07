@@ -11,8 +11,8 @@ Garrison moved from Docker Swarm to k3s: the platform, the agents' sandboxes (po
 - **Units** are Gitea organisations. `garrison` is the platform's own: one repo per system stack (`garrison/<stack>` in this repo, with a `kubernetes.yaml` each: Kubernetes manifests, applied in the namespace `garrison`), plus `garrison/config`, which holds **the agents** (`agents/<name>/agent.yaml`, `prompt.md`, skills), the chains of command (`chains/`) and the LLM providers and models (`llm/`). Every other unit has a `config` repo (`members.yaml`, `stacks/<name>.yaml`, `grants.yaml`, `routines.yaml`, `secrets/`, `restores/`) and app repos holding only code.
 - **The control plane** (`control-plane/`) is one Go binary, `garrison`, with one role per subcommand (`control-plane/cmd/garrison/main.go`):
   - `deploy`: the **deployer**, which applies Git to the cluster on each webhook and every 15 s. System stacks come from `garrison/*/kubernetes.yaml` (`internal/system`: `${VAR}`s, the label `garrison.io/stack`, ConfigMaps from files, `kubectl apply --prune`); apps come from `<ns>/config/stacks/*.yaml`, rendered by `internal/render`, with environments per branch, previews, snapshots before deploys, restores and secrets.
-  - `gateway`: MCP tools for the agents (`internal/gateway/tools.go`), acting with each person's own token. It also syncs members to Gitea teams (`members.go`), and units, groups, channels and models to Open WebUI (`openwebui.go`). It runs the approval check `garrison/approval` on config pull requests.
-  - `agents`: the **agent service**. Open WebUI calls it as an OpenAI-style API. It runs each chat in a sandbox container (`internal/sandbox`, image `sandbox/`: Pi, under gVisor), holds the LLM key, proxies the internet per agent, and runs routines and `ask_agent` (`internal/agentapi`).
+  - `gateway`: MCP tools for the agents (`internal/gateway/tools.go`), acting with each person's own token. It also syncs members to Gitea teams (`members.go`). It runs the approval check `garrison/approval` on config pull requests.
+  - `agents`: the **agent service**. The API passes it each message of a person's chat in the app (`/app/chats`, `internal/agentapi/appchat.go`), with the person's own token. It runs each chat in a sandbox container (`internal/sandbox`, image `sandbox/`: Pi, under gVisor), holds the LLM key, proxies the internet per agent, and runs routines and `ask_agent` (`internal/agentapi`).
   - `home`: the dashboard at `https://<domain>/` (`internal/home`): the setup, links to join, a person's first visit and `unit.md`; every other page sends people to the front end.
   - `api`: the API at `https://api.<domain>/v1` (`internal/home/api*.go`), with its OpenAPI description and the live feed (`/v1/stream`). The front end at `https://app.<domain>/` is a Svelte app (`ui/`, its own container) with every page: feed, inbox, changes, units, agents, apps, people, secrets, models.
   - `guard`, `gate`: Docker access for pipelines, and the sign-in gate in front of apps.
@@ -34,7 +34,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | A tool agents can call | `control-plane/internal/gateway/tools.go` plus its handler | Also list it in the agent's `agent.yaml` `tools:` |
 | How a stack file becomes Kubernetes objects | `control-plane/internal/render/kubernetes.go`, `schemas/stack.schema.json` | Golden files: `make golden` |
 | Members, teams, branch protection | `control-plane/internal/gateway/members.go` | |
-| What Open WebUI shows | `control-plane/internal/gateway/openwebui.go` | Groups, channels, the pinned how-to, models |
+| The chats with the agents in the app | `control-plane/internal/agentapi/appchat.go`, `apppost.go`; `internal/home/apichat.go`; `ui/src/lib/Chat.svelte`, `Commander.svelte` | A routine's question starts a chat of the person's own (`AppPoster`); a unit's report is a post in its feed |
 | Routines, `ask_agent`, sandboxes | `control-plane/internal/agentapi`, `internal/sandbox`, `sandbox/` | |
 | A system stack | `garrison/<stack>/kubernetes.yaml` | Pushed at install; on a running machine, `test/vm/push-repos.sh`. `garrison system -render DIR` shows what is applied |
 | Who may reach which pod | `garrison/platform/kubernetes.yaml` | NetworkPolicies, deny by default; checked by the scenario `system` |
@@ -54,7 +54,7 @@ make golden   # regenerate render's golden files
 The end-to-end tests run on throwaway Multipass VMs; see [test/README.md](test/README.md).
 - `test/vm/steps.sh` runs the quick tier (install to a deployed app, no LLM, about 35 minutes); `--full` runs every scenario. Both are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
-- Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of Gitea's and Open WebUI's pages.
+- Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of Gitea's and the app's pages.
 - The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (pull requests, authors, approvals, deploys), not at wording, and retry once with a plainer request.
 - Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-k3s-<step>`: `multipass exec garrison-k3s-<step> -- sudo ...` to look around.
 
@@ -96,10 +96,4 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
   - `garrison system` re-encodes manifests as YAML 1.2, where `yes` and `no` are strings; kubectl reads YAML 1.1, where they are booleans. Such strings stay quoted (`system.plain`); OpenEBS's CRDs need it.
   - A claim can never shrink: app claims request 1Mi, and a volume's size lives on its ZFSVolume and PV (docs/kubernetes.md, "More machines").
 - **Bash:** `set -e` is ignored inside anything run after `&&`, `||` or in an `if`, subshells included. `steps.sh` runs steps as plain statements and checks `$?` after.
-- **Open WebUI:**
-  - It limits sign-ins, so the gateway keeps its token.
-  - A unit's group holds only people who have signed in to Open WebUI at least once. It finds them by the email of their Gitea account, or Keycloak's before their first Gitea sign-in (`OpenWebUI.email`); without that, someone added who had not opened Gitea did not see the channel.
-  - In a channel, Open WebUI calls an agent only for a message that mentions it, or that is a Reply to one of its messages (`reply_to_id`). A plain message in its thread goes unanswered. The pinned how-to tells people to use Reply; the browser tests' `Person.reply(..., agent)` mentions the agent, and `commander` checks a Reply. The agent service cannot answer such messages itself: it acts with the person's token, which only Open WebUI's call carries.
-  - Right after it starts, its sidebar can show no channels for a while; `Person.sidebar_has` waits for garrison's channel, which everyone has, before saying one is missing.
-  - The models are Garrison's agents, `garrison/<agent>`, for everyone. What membership changes is the unit's channel: whether it shows in the sidebar and whether its messages can be read.
 - **The LLM:** a check that needs a vague request to be clarified first depends on the prompts' rule to ask back (commander, operator, coder). Keep those rules when editing prompts.

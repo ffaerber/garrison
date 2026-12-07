@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -167,26 +166,14 @@ func (q *Questions) record(ctx context.Context, x events.Question, status, detai
 		Detail: detail, Link: s.threadLink(x), Key: x.EventKey})
 }
 
-// threadLink opens the question's thread: its chat in the app, or its
-// thread in Open WebUI, at the question.
+// threadLink opens the question's chat in the app.
 func (s *Server) threadLink(x events.Question) string {
 	if id, ok := appChannelID(x.Channel); ok {
 		ns, name, _ := strings.Cut(x.Agent, "/")
 		return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, ns, name, id)
 	}
-	root := x.Root
-	if root == "" {
-		root = x.Message
-	}
-	link := fmt.Sprintf("https://chat.%s/channels/%s", s.Domain, x.Channel)
-	if root == "" {
-		return link
-	}
-	link += "?thread=" + url.QueryEscape(root)
-	if x.Message != "" && x.Message != root {
-		link += "&message=" + url.QueryEscape(x.Message)
-	}
-	return link
+	// One asked before the app had the chats: the person's inbox lists it.
+	return fmt.Sprintf("https://app.%s/inbox", s.Domain)
 }
 
 // Run looks for answers until ctx ends.

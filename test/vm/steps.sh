@@ -383,11 +383,11 @@ step_research() {
   smoke research
 }
 
-# The browser scenarios (test/ui/NAME.py): people click and type in Gitea,
-# Open WebUI and the dashboard. ui: from the unit todo to its todo app
-# deployed, a screenshot, a scheduled job and a routine's question; people:
-# joining and leaving todo, as Open WebUI shows it; guided: vague requests,
-# and the agents asking what is meant; threads: who answers in a thread. Talk to the real LLM. The screenshots
+# The browser scenarios (test/ui/NAME.py): people click and type in Gitea
+# and the app, its chats with the agents too. ui: from the unit todo to its
+# todo app deployed, a screenshot, a scheduled job and a routine's question;
+# people: joining and leaving todo; guided: vague requests, and the agents
+# asking what is meant; threads: going on in a chat. Talk to the real LLM. The screenshots
 # of every step land in bin/ui-shots/NAME/.
 browser_scenario() {
   sync_repo

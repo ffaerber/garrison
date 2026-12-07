@@ -17,9 +17,9 @@ type Question struct {
 	Agent  string // unit/name
 	Person string // whom it asks
 	Text   string
-	// Where it was posted: an Open WebUI channel, the message, the thread it
-	// is in (itself, unless asked in an earlier question's thread), and the
-	// person's Open WebUI user, whose reply there after it is the answer.
+	// Where it was posted: the person's chat, "app:<id>", the message, the
+	// one it follows (itself, unless asked again there), and the person,
+	// whose message there after it is the answer.
 	Channel, Message, Root, User string
 	// The run to go on with: its sandbox key and chat, and the run itself.
 	Key, Chat string

@@ -14,7 +14,7 @@ import (
 // GiteaAgents reads the agents as they work in each unit: garrison's,
 // with each unit's grants and routines, on main.
 // A chat reads its agent afresh, so a merged change applies to the next
-// message; the list of all agents is kept for a few seconds, as Open WebUI
+// message; the list of all agents is kept for a few seconds, as the app
 // asks for it often.
 type GiteaAgents struct {
 	Gitea *gateway.Gitea

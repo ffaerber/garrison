@@ -524,7 +524,7 @@ func (g *Gitea) Exists(ctx context.Context, org, repo string) (bool, error) {
 // CreateUnit makes a unit, a Gitea organisation, as person. Gitea
 // lets only its admins, the root admins, make organisations. Its creator is
 // its first owner; the members sync then makes its config repo, with them as
-// its first admin, and the Open WebUI sync its channel.
+// its first admin.
 func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (string, error) {
 	if err := validOrg(name); err != nil {
 		return "", err

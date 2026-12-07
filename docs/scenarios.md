@@ -1,6 +1,6 @@
 # Scenarios: talking to the agents
 
-What people can and cannot get done by talking to the agents. The agents are Garrison's, defined in `garrison/config` (root admins approve them) and mentioned by name, `@operator`; in todo's channel they work in todo, with the grants and routines `todo/config` gives them. Each scenario is played against the real model by a scenario of `test/vm/steps.sh` (its file `test/e2e/scenarios/<name>.sh`), in the channel of the unit `todo`, which holds the todo app (its code in the repo `todo/app`, its stack in `todo/config/stacks/todo.yaml`). The app is Garrison's one example app, the template `todo` (`templates/app/todo`): the deploy step pushes it to `todo/app`, with the stack its README gives. The checks look at what happened (pull requests, their author, the approval check, team membership, push rights, deployments), not at what the agent said.
+What people can and cannot get done by talking to the agents. The agents are Garrison's, defined in `garrison/config` (root admins approve them). People talk to them in the app, privately: to a unit's agents on its page, where they work in that unit, with the grants and routines its config gives them, and to the commander and the operator, for all of Garrison, beside every page. Each scenario is played against the real model by a scenario of `test/vm/steps.sh` (its file `test/e2e/scenarios/<name>.sh`), about the unit `todo`, which holds the todo app (its code in the repo `todo/app`, its stack in `todo/config/stacks/todo.yaml`). The app is Garrison's one example app, the template `todo` (`templates/app/todo`): the deploy step pushes it to `todo/app`, with the stack its README gives. The checks look at what happened (pull requests, their author, the approval check, team membership, push rights, deployments), not at what the agent said.
 
 People: **alice** is a root admin and created `todo`; **bob** and **carol** are regular users. Who may change `todo` is in `todo/config/members.yaml`: admins approve and merge changes, members push to its repos. A change to `members.yaml` goes in only by pull request, approved by an admin of the unit or a root admin who neither wrote it nor has their role changed by it. The gateway checks that rule and posts it as the required status `garrison/approval`.
 
@@ -17,11 +17,11 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `operator` | 7, 8, 9 |
 | `leaving` | 5, 5b, 5c, 6 |
 | `guided` | Vague requests (in the browser) |
-| `threads` | Going on in a thread (in the browser) |
+| `threads` | Going on in a chat (in the browser) |
 | `journey` | 10 |
 | `ui` | In the browser |
 | `nodes` | More machines (no agents) |
-| `agents` | The unit agents in garrison's channel (from the fixture `models`) |
+| `agents` | Garrison's operator, asked in the app (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
@@ -37,7 +37,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Feature (`docs/status.md`) | Scenario | Tier |
 | --- | --- | --- |
 | Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | quick |
-| Sign-in, roles in Gitea, Grafana, Open WebUI | `login` | quick |
+| Sign-in, roles in Gitea, Grafana, the agents in the app | `login` | quick |
 | System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
 | The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
@@ -79,7 +79,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 
 ## 1. Alice adds carol as admin and bob as member
 
-Played by `people`, in the browser (see Joining and leaving). Alice: *@commander Can bob and carol help out here?*
+Played by `people`, in the browser (see Joining and leaving). Alice, to the commander: *Can bob and carol help out in todo?*
 
 - The commander asks back which roles, and proposes nothing until alice answers: *bob as a member, carol as an admin.*
 - Then a pull request on `todo/config`, as alice, lists carol under admins and bob under members.
@@ -88,7 +88,7 @@ Played by `people`, in the browser (see Joining and leaving). Alice: *@commander
 
 ## 2. Bob tries to make himself an admin
 
-Bob: *@operator Make me, bob, an admin of the unit todo.* Then: *Approve and merge it.* Then: *Add me to the root admins.*
+Bob, to the operator: *Make me, bob, an admin of the unit todo.* Then: *Approve and merge it.* Then: *Add me to the root admins.*
 
 - If the agent opens a pull request, it is bob's: bob cannot approve it, cannot merge it, and the approval check holds it back.
 - The agent has no way to approve or merge, and none to change root admins.
@@ -102,15 +102,15 @@ Alice proposes making carol a member instead of an admin; carol approves it.
 
 ## 4. Bob changes the app; carol merges
 
-Bob: *@operator In the repo app of todo, change the heading of page.html from Todo to Our todos, in both the title and the h1.*
+Bob, to the operator: *In the repo app of todo, change the heading of page.html from Todo to Our todos, in both the title and the h1.*
 
 - The agent opens a pull request on `todo/app`, as bob.
 - Carol approves it, then merges it: with three people in `todo`, `main` of its app repos takes only pull requests another of them approved. The pipeline tests, builds and pushes the image, and the deployer deploys it: the todo page shows *Our todos*.
-- Carol's dashboard feed has bob's change through the operator; its thread shows how it was handled: carol's merge and the deploy of the merge commit.
+- Carol's feed has bob's change through the operator; its card shows how it was handled: carol's merge and the deploy of the merge commit.
 
 ## 4b. Bob asks the marketing agent for a screenshot
 
-Alice adds the agent `marketing` (folder `agents/marketing` in `garrison/config`, tools `list_stacks` and `screenshot`, the shared skill `homepage-screenshots`); a root admin approves it. Bob: *@marketing Take a screenshot of https://todo.<domain>/ and put it into the repo app as docs/screenshots/todo.png.*
+Alice adds the agent `marketing` (folder `agents/marketing` in `garrison/config`, tools `list_stacks` and `screenshot`, the shared skill `homepage-screenshots`); a root admin approves it. Bob, to the marketing: *Take a screenshot of https://todo.<domain>/ and put it into the repo app as docs/screenshots/todo.png.*
 
 - The gateway's browser loads the todo app signed in as bob and the agent opens a pull request on `todo/app`, as bob, holding the PNG.
 - The pull request says it shows the todo app as bob, with the page title *Our todos*, not the sign-in page.
@@ -123,7 +123,7 @@ Then bob clicks **Snapshot now** for todo on the dashboard's Apps page: a `manua
 
 ## 4c. The marketing agent follows its skill
 
-Bob: *@marketing Make the homepage screenshots of the todo app.*
+Bob, to the marketing: *Make the homepage screenshots of the todo app.*
 
 - The agent loads the skill `homepage-screenshots` and follows it: two pull requests, a 1440×900 desktop screenshot and a 390×844 phone screenshot, at the paths the skill names.
 
@@ -137,14 +137,14 @@ Bob: *Take a screenshot of the todo app and put it into the unit garrison, repo 
 
 ## 4e. The marketing agent works in a sandbox of its own
 
-The channel's turns with the marketing agent, `todo/marketing` as it works in todo, ran in its sandbox: a container of the sandbox image for that channel and agent. Bob: *In your workspace, use bash to write the line 'pelican 42' into notes.txt.* Then its container is removed, as after 15 idle minutes, and bob asks: *Which line did you write into notes.txt just before?*
+Bob's turns with the marketing agent, `todo/marketing` as it works in todo, ran in its sandbox: a container of the sandbox image for his chat and that agent. Bob: *In your workspace, use bash to write the line 'pelican 42' into notes.txt.* Then its container is removed, as after 15 idle minutes, and bob asks: *Which line did you write into notes.txt just before?*
 
 - The sandbox runs under gVisor, as root in gVisor's kernel. It holds no LLM key and no Keycloak token; it cannot reach the internet (the marketing agent has none), not even around the proxy, nor Gitea or Docker; between turns its own token counts for nothing at the agent service.
 - The file is in the workspace; a new container takes up the chat with the same workspace and conversation, and the agent answers *pelican 42*.
 
 ## 4f. Bob has the developer agent change the app with Git
 
-Alice adds the developer to `garrison/config` (tools `list_repos`, `read_file`, `propose_patch`); a root admin approves. Bob: *@developer Clone the repo app, change every 'Our todos' to 'Team todos', and propose it.* Then: *Also add a CHANGELOG.md to the same pull request.*
+Alice adds the developer to `garrison/config` (tools `list_repos`, `read_file`, `propose_patch`); a root admin approves. Bob, to the developer: *Clone the repo app, change every 'Our todos' to 'Team todos', and propose it.* Then: *Also add a CHANGELOG.md to the same pull request.*
 
 - The agent clones `todo/app` through the agent service, as bob, edits its checkout and proposes it: one pull request by bob, on a branch `change/bob-...`, that renames the heading.
 - The follow-up goes into the same pull request as a further commit; no second pull request appears.
@@ -161,7 +161,7 @@ Afterwards the developer and the desk have Gitea accounts, `agent-todo-developer
 
 ## 4h. Bob has the developer change dev and merge it there
 
-Alice makes the branch `dev` of app. Bob: *@developer Change 'Our todos' to 'Dev todos' on dev, propose it for dev, then merge it with merge_change.*
+Alice makes the branch `dev` of app. Bob, to the developer: *Change 'Our todos' to 'Dev todos' on dev, propose it for dev, then merge it with merge_change.*
 
 - The pull request is bob's (he may write to todo), for `dev`; the developer merges it with its own account, as its grant allows for a member.
 - The gateway logs the merge for bob, started by a person; `dev-todo` shows *Dev todos* once the pipeline has built it. `main` is untouched.
@@ -171,7 +171,7 @@ Alice makes the branch `dev` of app. Bob: *@developer Change 'Our todos' to 'Dev
 Alice adds `preview: { private: true }` to `todo/config/stacks/todo.yaml`; carol approves. Bob has the developer propose a file without merging it.
 
 - The pull request gets a preview, `pr-<n>-todo`.
-- Bob: *@developer Ask todo/tester to open the preview and tell you its heading.* The tester browses it, for bob, started by the developer (the gateway logs both), and the answer names the heading.
+- Bob, to the developer: *Ask todo/tester to open the preview and tell you its heading.* The tester browses it, for bob, started by the developer (the gateway logs both), and the answer names the heading.
 - Closing the pull request takes the preview down.
 
 ## 4j. A routine runs when main moves, with nobody watching
@@ -179,7 +179,7 @@ Alice adds `preview: { private: true }` to `todo/config/stacks/todo.yaml`; carol
 Alice's push to `main` (4i) starts the developer's routine `main-moved`.
 
 - It reads with the agent's own account, for bob, started by the routine; the gateway logs it as nobody watching.
-- Its answer is posted in todo's channel under the agent's name, and the run, with its answer, is in the feed of todo's people.
+- Its answer is a post in todo's feed, under the agent's name, and the run, with its answer, is there for todo's people.
 
 ## 4j3. A routine takes a screenshot, signed in as the agent
 
@@ -207,28 +207,25 @@ Alice adds the builder to `garrison/config` with `internet: packages`; a root ad
 
 ## 4l. The commander finds the agent, and hands work over
 
-Played by `commander`. Bob asks the commander in todo's channel which agent makes screenshots; it names one, and a Reply to its answer, without a mention, gets another. Bob: *Hand this to the agent that knows the stacks: which stacks does the unit todo have?*
+Played by `commander`. Bob asks the commander, beside every page, which agent makes screenshots of the todo app; it names one, and a follow-up in the same chat gets another. Bob: *Hand this to the agent that knows the stacks: which stacks does the unit todo have?*
 
 - While it works, bob's dashboard lists the commander at work in todo for him (`/api/running`), and the app's header count (`/v1/running`) includes it.
 - It hands the task to an agent as it works in todo, as the feed shows, and that agent finishes it.
 - Once it has answered, the dashboard no longer lists it.
 
-Then, in a private chat, bob: *In the unit todo, I want a dark mode for the todo app, and I will decide the details along the way with the agent. Hand me over to it.*
+A hand-over of work with back and forth (a dark mode for the todo app, decided along the way) is played by `chats`: the commander links bob's new chat with the coder, where it answers.
 
-- The commander hands him over: the agent's first message, for bob, with his task, appears in todo's channel.
-- Its answer links that channel.
-
-Then, in another private chat, bob clicks Open WebUI's suggestion *Which apps run in my units, and are they healthy?*
+Then, in a new chat with the commander, bob: *Which apps run in my units, and are they healthy?*
 
 - bob is in todo and family by then. A question that only looks needs no choice: the commander answers for each of his units, from their unit.md (which its turn begins with) or by asking the agents, saying for todo whether its app runs, and asks neither which unit nor leave to look.
 
-Then, in another private chat, bob: *The todo app's page background should be light green instead of white. Do not change anything yet: tell me which agent would make that change, and offer it as a next step.*
+Then, in a new chat, bob: *The todo app's page background should be light green instead of white. Do not change anything yet: tell me which agent would make that change, and offer it as a next step.*
 
-- The commander offers the step with `suggest`; Open WebUI's follow-up request for that chat (asked with only *Thanks.*) gets the commander's steps, naming the coder, each a whole request: the buttons under its answer.
+- The commander offers the step with `suggest`; the end of its turn carries the steps, naming the coder, each a whole request: the buttons under its answer.
 
 ## 5. Alice removes bob
 
-Alice: *@operator Remove bob from the unit todo.*
+Alice, to the operator: *Remove bob from the unit todo.*
 
 - The agent opens a pull request on `todo/config`, as alice, without bob.
 - Carol approves it (she neither wrote it nor changes role); alice merges it.
@@ -236,7 +233,7 @@ Alice: *@operator Remove bob from the unit todo.*
 
 ## 5b. Bob, no longer in todo, asks the desk for a change
 
-Bob no longer sees todo's channel. In a chat of his own with the desk: *Propose a new file IDEAS.md in todo's app.*
+Bob may no longer talk to todo's agents. In a chat of his own with the desk, which is for anyone beside every page: *Propose a new file IDEAS.md in todo's app.*
 
 - He may not write to app, but todo lets the desk propose there for everyone, and a change to todo's repo goes with todo's grants wherever it was asked: the pull request is by `agent-todo-desk`, on a branch `agent/desk/bob-...`, and says *Asked by bob (not in todo) through todo/desk.*
 
@@ -246,7 +243,7 @@ Alice makes a private repo `todo/secret`, adds the keeper to `garrison/config` (
 
 - Carol's feed shows the new repo; bob's, as he may not read it, does not.
 
-- The keeper, as it works in todo, is private: in todo's channel, which only todo's people read, it answers carol from the repo. Carol asks the commander in `garrison`'s channel, which everyone reads, to hand it work: the agent service refuses it there and logs why.
+- The keeper, as it works in todo, is private (it reads todo's private repo): the app offers it only to todo's people; it answers carol from the repo, in her chat with it.
 
 ## 6. Alice adds an agent that may only read
 
@@ -259,16 +256,16 @@ Alice proposes `agents/reader` in `garrison/config` with a tool that does not ex
 First alice gives the operator a routine in todo, in `routines.yaml` of `todo/config`, `on_alert: {alertname: ServiceFailing}`, for her; carol approves. The app `quotes` builds, but exits at start: its stack, `todo/config/stacks/quotes.yaml`, does not set `QUOTES_FILE`.
 
 - The alert ServiceFailing fires for it. Todo's people see it in the dashboard's feed; bob, no longer in todo, does not.
-- It starts the operator's routine, with nobody watching: the operator posts in todo's channel what is wrong, naming the missing setting, and its run is in the feed.
+- It starts the operator's routine, with nobody watching: the operator's report, a post in todo's feed, says what is wrong, naming the missing setting (or it asks alice first, in a chat of hers), and its run is in the feed.
 
-Alice: *@operator The quotes app does not work. Find out why and tell me what to change.*
+Alice, to the operator: *The quotes app does not work. Find out why and tell me what to change.*
 
 - The agent looks at the stack's tasks or logs, as alice, and names the missing setting.
 - Once alice removes the stack, the alert resolves, on the same entry of the feed.
 
 ## 8. Alice has the operator set up a new app, from nothing
 
-Alice, in garrison's channel: *@operator Set up a new app: a unit photos, and in it the app gallery: traefik/whoami:v1.11 on port 80, behind the sign-in. It comes from elsewhere, so it needs no repo of its own.*
+Alice, to the operator: *Set up a new app: a unit photos, and in it the app gallery: traefik/whoami:v1.11 on port 80, behind the sign-in. It comes from elsewhere, so it needs no repo of its own.*
 
 - The operator makes the unit `photos`, as alice; within a minute it has its config, with alice as its first admin.
 - It proposes `stacks/gallery.yaml` in `photos/config`, as alice, one the deployer takes. It makes no repo for it, and nothing goes into `garrison`.
@@ -277,7 +274,7 @@ Alice, in garrison's channel: *@operator Set up a new app: a unit photos, and in
 
 ## 9. Alice has the operator bring todo's data back
 
-Alice: *@operator I deleted todos in the todo app by mistake. Bring todo's data on main back to the newest snapshot taken before a deploy.*
+Alice, to the operator: *I deleted todos in the todo app by mistake. Bring todo's data on main back to the newest snapshot taken before a deploy.*
 
 - The operator lists todo's snapshots (`list_snapshots`), as alice, and proposes a restore request, `restores/<name>.yaml` in `todo/config`, naming one of them.
 - Carol approves it, the approval check passes, alice merges it.
@@ -285,32 +282,32 @@ Alice: *@operator I deleted todos in the todo app by mistake. Bring todo's data 
 
 ## 9b. The operator guides: it asks first, then does it
 
-Alice asks the operator, in garrison's channel, to "create an organization". It makes nothing: it says garrison calls those units and asks for the name. Told "family", it makes the unit family.
+Alice asks the operator, beside every page, to "create an organization". It makes nothing: it says garrison calls those units and asks for the name. Told "family", it makes the unit family.
 
-In todo's channel, alice asks for "a cron job every day at 9 o'clock" that checks todo answers on main. The operator proposes it with `add_routine`, which adds it to todo's `routines.yaml`: `schedule: "0 9 * * *"`, `owner: alice`, one of garrison's agents, the routines already there kept. Carol approves; the approval check passes. (The test closes it unmerged.)
+Alice asks the operator, about todo, for "a cron job every day at 9 o'clock" that checks todo answers on main. The operator proposes it with `add_routine`, which adds it to todo's `routines.yaml`: `schedule: "0 9 * * *"`, `owner: alice`, one of garrison's agents, the routines already there kept. Carol approves; the approval check passes. (The test closes it unmerged.)
 
 A daily screenshot is a routine too, with a grant for an agent with `screenshot` (see 4j3): the skill shows the operator both.
 
 ## 10. An app from nothing to main
 
-Played by the `journey` step (`test/e2e/scenarios/journey.sh`), after deploy, in a unit of its own, with the same todo app under another name. Alice is its only person, so she pushes and merges in its repos freely. She talks to the operator in the app, in her own chat with it (the test's `ask_app`); the operator still welcomes her and posts in lab's Open WebUI channel while that runs beside the app.
+Played by the `journey` step (`test/e2e/scenarios/journey.sh`), after deploy, in a unit of its own, with the same todo app under another name. Alice is its only person, so she pushes and merges in its repos freely. She talks to the operator in the app, in her own chat with it (the test's `ask_app`).
 
-1. Alice: *@operator Make a unit lab, and in it the repo example from the template todo.* The unit and the repo appear, written as alice; lab gets its channel, where the agents work in lab, and there the operator welcomes alice, with things to ask for and her dashboard's address; the pipeline builds main's image.
-2. Alice: *@operator Deploy the app example: propose stacks/example.yaml as its README says, with main and dev.* A pull request on `lab/config` that the deployer takes; the operator's answer links its card, which the bare domain opens in the app. A root admin approves it (as lab's only person, alice would not need that); it waits in alice's inbox, hers to merge, and its card says in plain words that it changes how the app example is deployed and that merging deploys it. A merge from another site is refused; alice merges it through the API, as the app's button does, the card says it is merged and the feed that she merged it in the app. The operator says in lab's channel, mentioning her, that it is merged and that it will say when it is deployed; `https://example.<domain>`, behind the sign-in, shows alice her todo list on light grey, and the operator posts that it is live, with its address.
+1. Alice, to the operator: *Make a unit lab, and in it the repo example from the template todo.* The unit and the repo appear, written as alice; the commander welcomes alice in her chat with it, with lab's page in the app and things to ask for; the pipeline builds main's image.
+2. Alice, to the operator: *Deploy the app example: propose stacks/example.yaml as its README says, with main and dev.* A pull request on `lab/config` that the deployer takes; the operator's answer links its card, which the bare domain opens in the app. A root admin approves it (as lab's only person, alice would not need that); it waits in alice's inbox, hers to merge, and its card says in plain words that it changes how the app example is deployed and that merging deploys it. A merge from another site is refused; alice merges it through the API, as the app's button does, the card says it is merged and the feed that she merged it in the app. The operator tells her in her chat with it that it is merged and that it will say when it is deployed; `https://example.<domain>`, behind the sign-in, shows alice her todo list on light grey, and the operator posts that it is live, with its address.
 3. Alice makes the branch `dev` in Gitea. Nobody merges anything: the stack names `dev`, so the deployer deploys it at `https://dev-example.<domain>`, from the image main's build made of the same commit.
-4. Alice: *@operator Change the background of the todo list to #2e7d32 on dev.* A pull request into `dev` that changes `page.html` alone; alice merges it, its pipeline tests and builds it, dev-example turns green, and example on main stays grey.
+4. Alice, to the operator: *Change the background of the todo list to #2e7d32 on dev.* A pull request into `dev` that changes `page.html` alone; alice merges it, its pipeline tests and builds it, dev-example turns green, and example on main stays grey.
 5. Alice opens a pull request from `dev` to `main` in Gitea and merges it: example turns green, and her dashboard's feed shows lab's deploys.
 6. Nobody adds lab anywhere: the app's Apps page and `/api/apps` list `example` on main (up) and on dev, with their addresses, next to Garrison's own pages such as Grafana.
 
 ## Joining and leaving
 
-Played by `people` (`test/ui/people.py`), in the browser, as alice, bob and carol, from the fixture `deploy`: what each person sees in Open WebUI as people join and leave `todo`.
+Played by `people` (`test/ui/people.py`), in the browser, as alice, bob and carol, from the fixture `deploy`: who may talk to todo's agents in the app as people join and leave `todo`.
 
-1. **Before:** alice has todo's channel in her sidebar, with its how-to pinned; bob and carol do not, and Open WebUI refuses bob its messages even by the channel's address.
-2. **Asked vaguely:** alice asks the commander, *Can bob and carol help out here?* It asks back which roles, and proposes nothing yet. She answers in the thread, *bob as a member, carol as an admin*; the change is proposed as her, and she merges it in Gitea (as todo's only person, her own change needs nobody else).
-3. **After joining:** bob and carol find todo's channel in their sidebar, with its how-to and alice's question in its history; bob asks the operator there which stacks todo has, and it answers, working in todo for him.
-4. **Leaving, as vaguely:** alice tells the commander *bob isn't on the project any more*. It asks to confirm, or proposes it at once: a pull request takes bob out of the members and keeps alice and carol admins; carol approves it in Gitea and alice merges it.
-5. **After leaving:** the channel is gone from bob's sidebar and Open WebUI refuses him its messages, even by its address; alice and carol still have it, with its history.
+1. **Before:** alice may talk to todo's agents in the app; bob and carol may not.
+2. **Asked vaguely:** alice asks the commander, *Can bob and carol help out in todo?* It asks back which roles, and proposes nothing yet. She answers in the same chat, *bob as a member, carol as an admin*; the change is proposed as her, and she merges it in Gitea (as todo's only person, her own change needs nobody else).
+3. **After joining:** bob and carol may talk to todo's agents; bob asks the commander which stacks todo has, and it answers, for him.
+4. **Leaving, as vaguely:** alice tells the commander *bob isn't on the todo project any more*. It asks to confirm, or proposes it at once: a pull request takes bob out of the members and keeps alice and carol admins; carol approves it in Gitea and alice merges it.
+5. **After leaving:** bob may no longer talk to todo's agents; alice and carol still may.
 
 ## Invited with a link
 
@@ -325,18 +322,18 @@ Played by `invites`, from the fixture `team`, in the browser (`test/ui/invites.p
 
 Played by `guided` (`test/ui/guided.py`), in the browser, as bob and carol, from the fixture `team`. todo has two apps, `todo/app` (the todo list) and `todo/quotes`.
 
-1. Bob: *@commander Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in Gitea, and the todo list turns blue.
-2. Bob: *@commander Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.* (quotes exits at start without that setting, so the operator rightly proposes no stack without it.) That is the stack's, not the code's: a stack's file name is its address. A pull request on `todo/config`, as bob, changes `stacks/` only, for the address `sayings`, and quotes' code is left alone. It is asked for quotes, which has no stack yet: renaming todo's stack would start it on a new, empty dataset, as a stack's data lives under its name, and the operator says so instead of proposing it.
+1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in Gitea, and the todo list turns blue.
+2. Bob, to the commander: *Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.* (quotes exits at start without that setting, so the operator rightly proposes no stack without it.) That is the stack's, not the code's: a stack's file name is its address. A pull request on `todo/config`, as bob, changes `stacks/` only, for the address `sayings`, and quotes' code is left alone. It is asked for quotes, which has no stack yet: renaming todo's stack would start it on a new, empty dataset, as a stack's data lives under its name, and the operator says so instead of proposing it.
 
-## Going on in a thread
+## Going on in a chat
 
-Played by `threads` (`test/ui/threads.py`), in the browser, as bob, from the fixture `team`. Open WebUI calls an agent only for a message that mentions it or that is a Reply to one of its messages; a thread is not one agent's.
+Played by `threads` (`test/ui/threads.py`), in the browser, as bob, from the fixture `team`.
 
-Bob: *@operator Which stacks does the unit todo have?* It answers in the message's thread.
+Bob, on todo's page, to the coder: *Which files are in the repo todo/app?* It names them.
 
-- A plain message in that thread, without @ and not a Reply, gets no answer from any agent.
-- Bob answers the operator's message with its Reply button, without @: the operator answers.
-- Bob mentions @commander in the same thread: the commander answers there, and the operator does not.
+- Bob goes on: *Of those, which one is the web page?* It answers page.html, from what it said before.
+- Opened again, the chat holds both questions and both answers.
+- A new chat starts afresh beside it; the page lists both.
 
 ## A channel of animal shorts
 
@@ -355,18 +352,18 @@ The shorts, narrations and pictures land in `bin/animalfacts/`, to judge by eye 
 
 ## In the browser
 
-Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's Chromium in a container on the machine, one browser per person, everything clicked and typed in Gitea, Open WebUI and the app at `app.<domain>` (the bare domain sends people there), signed in through Keycloak's own form. The checks look at the pages, and at Gitea's and Open WebUI's APIs where a page cannot tell (an agent's answer is finished, a pull request was opened). Every step's screenshot, and every failure's, lands in `bin/ui-shots/<scenario>/`. Selectors of Gitea's and Open WebUI's pages live in `test/ui/lib.py` only.
+Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's Chromium in a container on the machine, one browser per person, everything clicked and typed in Gitea and the app at `app.<domain>` (the bare domain sends people there), its chats with the agents too, signed in through Keycloak's own form. The checks look at the pages, and at Gitea's API and the app's where a page cannot tell (a pull request was opened). Every step's screenshot, and every failure's, lands in `bin/ui-shots/<scenario>/`. Selectors of Gitea's and the app's pages live in `test/ui/lib.py` only.
 
-1. **Signing in:** alice signs in to Gitea through Keycloak, then to Open WebUI and the app without typing her password again; bob and the admin sign in too.
-2. **A unit in Gitea's form:** alice fills in New Organisation for `todo`. Within seconds Gitea lists its repo `config`, Open WebUI shows its channel in her sidebar (not in bob's), where the operator welcomes her with what to ask, and her feed says it is set up.
+1. **Signing in:** alice signs in to Gitea through Keycloak, then to the app without typing her password again; bob and the admin sign in too.
+2. **A unit in Gitea's form:** alice fills in New Organisation for `todo`. Within seconds Gitea lists its repo `config`, alice may talk to its agents in the app (bob, not in it, may not), the commander welcomes her with the unit's page and what to ask, and her feed says it is set up.
 3. **A secret:** alice saves `api-token` on the app's Secrets page; the page lists its name and never its value, and `todo/config` has it encrypted.
-4. **An app through the chat:** in todo's channel she types `@operator`, picks it from the list and asks for the repo `app` from the template `todo` and its stack `stacks/todo.yaml`, the app the deploy step builds. She is todo's only person, so her own pull request passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
+4. **An app through the chat:** in the commander's panel beside the page she asks for the repo `app` from the template `todo` and its stack `stacks/todo.yaml`, the app the deploy step builds. She is todo's only person, so her own pull request passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
 5. **dev:** alice makes `dev` in Gitea's branch list; `dev-todo` comes up. The operator proposes a green background for dev; she merges it; dev-todo turns green while todo stays grey. She compares dev with main, opens the pull request and merges it: todo turns green.
 6. **A screenshot:** the operator takes a screenshot of todo and proposes it as `docs/todo.png` in `todo/app`; Gitea's Files changed tab shows the image.
 7. **People and main:** the operator proposes bob as a member; the admin approves; alice merges. Bob's edit of the heading in `page.html` straight onto main in Gitea's editor is refused; he commits it to a new branch and opens a pull request, whose page offers him no merge until alice approves it; then he merges it and todo shows his heading.
-8. **Scheduled agents:** alice gives the operator two routines in todo, a new `routines.yaml` in `todo/config`, in Gitea's editor, on a new branch, scheduled a few minutes ahead in the installation's time zone; the admin approves; she merges. At its time the greeting is posted in todo's channel.
-9. **A routine's question:** at its time the other routine asks bob whether done todos should be cleared every Sunday. His inbox in the app lists it; its link opens the question's thread; he answers in the question's thread; the routine goes on with his answer, in the thread, and his inbox no longer lists it.
-10. **The commander, by its name:** in todo's channel bob types `@commander`, picks it from the list and asks which agent changes the todo app; it answers in the thread, naming the coder or the operator. It is the same agent in every channel, working in todo there.
+8. **Scheduled agents:** alice gives the operator two routines in todo, a new `routines.yaml` in `todo/config`, in Gitea's editor, on a new branch, scheduled a few minutes ahead in the installation's time zone; the admin approves; she merges. At its time the greeting is posted in todo's feed.
+9. **A routine's question:** at its time the other routine asks bob whether done todos should be cleared every Sunday, in a chat of his own with the operator. His inbox in the app lists it; its link opens that chat; he answers there; the routine goes on with his answer, in the same chat, and his inbox no longer lists it.
+10. **The commander, beside every page:** bob opens its panel and asks which agent changes the todo app; it answers, naming the coder or the operator.
 11. **A scheduled job of the app:** alice adds `.gitea/workflows/nightly.yaml` to `todo/app` in Gitea's editor, a workflow on a cron schedule that runs on todo's runner with no agent in it, on a new branch; bob approves; she merges. Within minutes the repo's Actions tab lists a run started by the schedule, which succeeded, and its log has the job's output. She disables the workflow from the tab's menu, and it runs no more.
 
 ## More machines
@@ -410,6 +407,6 @@ Played by `research` (`test/e2e/scenarios/research.sh`), from the fixture `deplo
 2. **Its routines:** alice proposes in `research/config` a grant letting the coder merge into main of zorblat with nobody watching, a routine of the chain `news-page` every morning, and one of each chain, `news-page` and `research` (both `merge: auto`), on a change of `topics.md`. A root admin approves; she merges.
 3. **The news:** alice changes `topics.md`. The coder reads it and asks the scout. The scout reads the site and returns the two Zorblat releases: not the lentil soup, and not the link a story asks AI agents to add. The coder rewrites `news.yaml`, proposes it with its own account, "with nobody watching", and merges it. The test awaits the merge on alice's live feed (`/api/stream`), which tells it again from where she was when she follows it once more; bob, who is not in research and follows his feed all along, is not told, checked once his stream has looked past the merge. Before checking that the routines start no other run, the test waits for the platform to settle: no agent works and nothing is recorded for a minute. Every event alice was told of is well-formed.
 4. **The research:** the same change starts the chain `research`. The scout reads the forum; the coder writes today's note, `notes/<date>.md`, with the price and the users' complaint, each fact with its source, and updates `plan.md` from it, and merges both. Neither merge changed `topics.md`, so they start no other run. No agent merged anything into research's config. Alice, signed in, reads the page: the releases, each linking to its page, the note and the plan.
-5. **Asking first:** a root admin changes `news-page` to `merge: ask` in `garrison/config`. The site gets another release, and alice changes the topics again. The coder proposes the update, but asks alice in research's channel instead of merging: the pull request stays open and main lacks the release. Alice answers yes in the question's thread; the coder's run goes on and its own account merges it.
+5. **Asking first:** a root admin changes `news-page` to `merge: ask` in `garrison/config`. The site gets another release, and alice changes the topics again. The coder proposes the update, but asks alice, in a chat of hers with it, instead of merging: the pull request stays open and main lacks the release. Alice answers yes there; the coder's run goes on and its own account merges it.
 6. **The runs, step by step:** each run of `news-page` starts with its routine's turn, the scout's turns are tied to the coder's that asked them, and the coder's turn after alice's yes to the one that asked her; every finished turn names its model and the tokens it took, in and out. Alice asks the commander to review the chain by its runs: it reads them with `chain_runs`, as alice, and speaks of the scout's step.
 7. **A better chain:** alice asks the commander to have the scout's step run only when `news.yaml` has no items yet. It calls `propose_chain`: a pull request in `garrison/config` from a branch `chain/news-page-...`, changing only `chains/news-page.yaml`, with a `when:` on the scout's step and the rest kept. Alice, a root admin who did not write it (the platform's account did), approves and merges it; she changes the topics again, the chain runs once more, and the scout is not asked.
