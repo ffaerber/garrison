@@ -217,3 +217,32 @@ A unit's cases run when its config changes (grants, routines, `evals.yaml`), and
 2. The case format and the fake gateway, with `make evals` in this repo, and the default agents' first cases; then unit cases, run in the unit as it is.
 3. The check `garrison/evals` on pull requests of `garrison/config`, with its comment and limit.
 4. Live expectations on real turns, their metric, panel and alert, and "Make this an eval" on the Agents page.
+
+## Tuning the agents' prompts by their evals
+
+**The gap:** evals measure a wording; they do not find a better one. Today a person writes a new wording, runs the cases on the old and the new one (`test/evals.sh -files`), and keeps the better: the hint of `find_agents` that made the commander ask which app went from 7 of 10 runs to 26 of 30 so. Only two wordings were tried, by hand, and the result reached installations only with a release, though their prompts live in `garrison/config`, where they could change by pull request.
+
+**Idea: try several wordings of one part of a prompt, measure each on the cases, and propose the best as a pull request.**
+
+1. **What is tuned:** one part at a time, named by the person who starts it: a rule of `prompt.md` ("If the request could mean more than one thing…"), a skill's instructions, a tool's description, never the whole prompt, so a change stays reviewable and its effect can be told apart. Hints written in Go (`find_agents`' text) are this repo's to tune; on an installation only what lives in `garrison/config`.
+2. **Variants:** an agent (the operator, or a tuner of its own) writes a few rewordings of that part, each with the reason it might work better (said earlier, said as a rule with its example, said where the agent reads it last), from the misses of the failing runs: what the agent thought and did instead (the traces of `bin/evals/`).
+3. **Measured on two sets:** each variant runs on the cases it is meant to fix, and on every other case of that agent, and of the agents that hand work to it (the commander's, for the operator). A variant wins only if it raises the cases it targets and lowers none of the others beyond their noise (a drop of one run in ten is not a drop; more runs settle it). Cases kept aside, never used while choosing, check the winner once more: a wording tuned to pass five cases can get worse at everything they do not cover.
+4. **A pull request, never a silent change:** the winner goes to `garrison/config` as a pull request by the agent, with its table:
+
+   ```
+   commander: "If the request could mean more than one thing…"
+                                  before   after
+   asks which app (2 apps)        7/10     10/10   targeted
+   asks member or admin           8/10     9/10
+   answers a look at state        10/10    10/10
+   hands over names as written    10/10    10/10
+   held aside: 4 cases            39/40    39/40
+   tried: 4 variants; tokens: 1.2M
+   ```
+
+   A root admin reviews and merges it like any change of the platform: a prompt is every unit's. The check `garrison/evals` runs on it as on any other, and the unit cases of every unit that uses the agent too. In this repo the same is a commit on a feature branch, through `dev` and `main`.
+5. **When it runs:** when a person asks ("tune how the commander asks back"), or as a routine after evals or live metrics show a rate falling, e.g. after a model change. Each run has a budget of tokens and variants, set in `evals.yaml`, and stops when it is spent.
+
+**Limits:** it tunes only what cases cover, so cases come first, recorded from real turns; it cannot fix in wording what needs code (a hand-over that should be refused when a change names no app among several is a check in `ask_agent`, not a sentence); and noise: an LLM's rate moves by chance, so a variant must beat the old wording by more than chance, over enough runs, before it is proposed.
+
+**Order:** first by hand in this repo (`garrison eval -files` per variant, a table of their rates); then `garrison eval -tune PART` writing the variants and the table; then the pull request on an installation, after the check `garrison/evals`. Related: the commander's chain review above, which proposes better chains from their runs the same way.
