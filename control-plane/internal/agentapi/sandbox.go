@@ -13,8 +13,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/sandbox"
 )
 
@@ -120,10 +122,16 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 			return err
 		}
 		text, images := msg(st.MessageCount == 0)
-		text = s.unitContext(ctx, chat, a, person, st.MessageCount == 0) + text
+		told := s.unitContext(ctx, chat, a, person, st.MessageCount == 0)
+		text = told + text
 		tr := s.startTrace(ctx, a, a.Unit, person, chat, model, run, text)
 		if tr != nil {
 			sb.SetTrace(tr.id)
+			// What it was told of its units, as a step: the Agents page
+			// shows it, and an eval recorded from the trace starts from it.
+			if t := strings.TrimSpace(told); t != "" {
+				tr.send(events.Step{At: time.Now().UTC(), Kind: "context", Text: t})
+			}
 		}
 		turn, cancel := context.WithCancel(ctx)
 		defer cancel()

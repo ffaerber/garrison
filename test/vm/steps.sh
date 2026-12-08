@@ -952,7 +952,7 @@ scenario_job() {
     daemon=$(pidof multipassd || true)
     {
       fresh "$s"; rc=$?
-      if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
+      if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
       [ $rc = 0 ] || service_logs "$s"
       multipass stop "$VM" >/dev/null 2>&1
     } >> "$log" 2>&1
@@ -982,6 +982,17 @@ service_logs() {
     in_vm sudo timeout 60 kubectl --namespace garrison logs "$w" --all-containers --timestamps --tail 5000 > "$dir/${w#*/}.log" 2>&1
   done
   echo "==> the services' logs are in ${dir#"$ROOT/"}/"
+}
+
+# agent_traces STEP: the agents' turns in the job's VM (agent_traces: what
+# each was told, every tool call with its arguments and real answer), to
+# bin/traces/STEP.jsonl, one JSON object per line, passed or failed:
+# garrison eval -record makes an eval of one (test/README.md).
+agent_traces() {
+  mkdir -p "$ROOT/bin/traces"
+  in_vm sudo timeout 120 kubectl --namespace garrison exec deploy/postgres -c postgres -- \
+    psql -U garrison -d garrison -At -c 'SELECT row_to_json(t) FROM agent_traces t ORDER BY id' \
+    > "$ROOT/bin/traces/$1.jsonl" 2>/dev/null || rm -f "$ROOT/bin/traces/$1.jsonl"
 }
 
 # report LOG: the failures in a job's log.

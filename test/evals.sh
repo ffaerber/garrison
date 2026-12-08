@@ -32,9 +32,12 @@ if [ -z "$llm" ] || [ -z "$model" ]; then
 fi
 # GATEWAY is this computer as a test VM reaches it; here it is the loopback.
 llm=${llm//GATEWAY/127.0.0.1}
-echo "==> the sandbox image"
-docker build -q -t garrison-sandbox:eval sandbox >/dev/null
-echo "==> garrison eval on $model at $llm"
+# -record only reads recorded turns: no sandbox, no LLM.
+if [[ " $* " != *" -record "* ]]; then
+  echo "==> the sandbox image"
+  docker build -q -t garrison-sandbox:eval sandbox >/dev/null
+  echo "==> garrison eval on $model at $llm"
+fi
 docker volume create garrison-gocache >/dev/null
 # The key goes to the container as an environment variable, never on its
 # command line.

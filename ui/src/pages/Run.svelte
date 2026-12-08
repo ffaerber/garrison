@@ -36,6 +36,8 @@
           <div class="label">{s.tool} {s.error ? 'failed' : 'answered'}</div><pre>{s.text}</pre>
         {:else if s.kind === 'thinking'}
           <div class="label">thinks</div><p>{s.text}</p>
+        {:else if s.kind === 'context'}
+          <div class="label">was told</div><pre>{s.text}</pre>
         {:else if s.kind === 'error'}
           <div class="label">the turn failed</div><p>{s.text}</p>
         {:else}

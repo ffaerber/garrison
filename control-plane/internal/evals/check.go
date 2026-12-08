@@ -75,6 +75,19 @@ func (e Expect) Check(r Run) []string {
 	return out
 }
 
+// Unanswered are the tools it called that the case has no answer for, each
+// once: a note, not a miss, as the run may have gone where the case did
+// not foresee.
+func (r Run) Unanswered() []string {
+	var out []string
+	for _, c := range r.Calls {
+		if c.Unanswered && !slices.Contains(out, c.Tool) {
+			out = append(out, c.Tool)
+		}
+	}
+	return out
+}
+
 func list(s []string) string {
 	if len(s) == 0 {
 		return "none"

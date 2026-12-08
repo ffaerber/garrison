@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"text/tabwriter"
 	"time"
 
 	"garrison/control-plane/internal/agentapi"
@@ -38,7 +39,12 @@ func evalCmd(args []string) error {
 	socket := fl.String("docker", "/var/run/docker.sock", "the Docker daemon's socket, where the sandboxes run")
 	image := fl.String("image", "garrison-sandbox:eval", "the sandbox image (docker build -t garrison-sandbox:eval sandbox)")
 	out := fl.String("out", "", "write each case's runs, with their calls and answers, as JSON into this folder")
+	record := fl.String("record", "", "recorded turns (bin/traces/STEP.jsonl): list them, or with -turn make a case of one")
+	turn := fl.Int64("turn", 0, "with -record: the turn to make a case of")
 	fl.Parse(args)
+	if *record != "" {
+		return recordCmd(*record, *turn)
+	}
 	if *llmURL == "" || *model == "" {
 		return fmt.Errorf("eval: -llm and -model (or EVAL_LLM, EVAL_MODEL) are required")
 	}
@@ -117,6 +123,9 @@ func evalCmd(args []string) error {
 		for _, why := range misses(res) {
 			fmt.Printf("      %s\n", why)
 		}
+		for _, n := range unanswered(res) {
+			fmt.Printf("      note: %s\n", n)
+		}
 		if *out != "" {
 			data, _ := json.MarshalIndent(res, "", "  ")
 			name := strings.NewReplacer("/", "-", " ", "-").Replace(evals.AgentID(c.Agent) + "-" + c.Name)
@@ -155,6 +164,60 @@ func misses(res evals.Result) []string {
 		out = append(out, fmt.Sprintf("%d× %s", count[m], m))
 	}
 	return out
+}
+
+// unanswered note the tools called without an answer in the case, with
+// how many runs called them.
+func unanswered(res evals.Result) []string {
+	count := map[string]int{}
+	var order []string
+	for _, run := range res.Runs {
+		for _, t := range run.Unanswered() {
+			if count[t] == 0 {
+				order = append(order, t)
+			}
+			count[t]++
+		}
+	}
+	var out []string
+	for _, t := range order {
+		out = append(out, fmt.Sprintf("%d× called %s, which the case has no answer for (told: not available here)", count[t], t))
+	}
+	return out
+}
+
+// recordCmd lists the recorded turns of file, or prints turn as a case.
+func recordCmd(file string, turn int64) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	turns, err := evals.ReadTurns(f)
+	if err != nil {
+		return err
+	}
+	if turn != 0 {
+		out, err := evals.Record(turns, turn)
+		if err != nil {
+			return err
+		}
+		os.Stdout.Write(out)
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "TURN\tAGENT\tPERSON\tSTATUS\tSAID")
+	for _, t := range turns {
+		if t.Parent != 0 {
+			continue // asked by another agent: its answer is in that one's turn
+		}
+		said := strings.Join(strings.Fields(t.Task), " ")
+		if len(said) > 70 {
+			said = said[:70] + "…"
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Agent, t.Person, t.Status, said)
+	}
+	return w.Flush()
 }
 
 // readTree reads every file under dir, by its path from dir.

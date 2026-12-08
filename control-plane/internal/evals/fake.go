@@ -21,6 +21,9 @@ type Call struct {
 	Args   json.RawMessage `json:"args"`
 	Answer string          `json:"answer"`
 	Error  bool            `json:"error,omitempty"`
+	// Unanswered: the case has no answer for it, so the agent was told
+	// the tool is not available, and may have gone where it would not.
+	Unanswered bool `json:"unanswered,omitempty"`
 }
 
 // fake answers the tool calls of the case running now and records them
@@ -52,18 +55,20 @@ func (f *fake) Call(ctx context.Context, agent, name string, raw json.RawMessage
 	f.mu.Lock()
 	c := f.c
 	f.mu.Unlock()
-	text, isErr := f.answer(c, agent, name, raw)
+	text, isErr, ok := f.answer(c, agent, name, raw)
 	f.mu.Lock()
-	f.calls = append(f.calls, Call{Agent: agent, Tool: name, Args: raw, Answer: text, Error: isErr})
+	f.calls = append(f.calls, Call{Agent: agent, Tool: name, Args: raw, Answer: text, Error: isErr, Unanswered: !ok})
 	f.mu.Unlock()
 	return text, isErr
 }
 
-func (f *fake) answer(c Case, agent, name string, raw json.RawMessage) (string, bool) {
+// answer is what tool name answers; ok is false for a call the case has no
+// answer for.
+func (f *fake) answer(c Case, agent, name string, raw json.RawMessage) (text string, isErr, ok bool) {
 	args := flat(raw)
 	for _, a := range c.Tools[name] {
 		if matches(a.When, args) {
-			return a.Text, a.Error
+			return a.Text, a.Error, true
 		}
 	}
 	switch name {
@@ -74,17 +79,18 @@ func (f *fake) answer(c Case, agent, name string, raw json.RawMessage) (string, 
 		json.Unmarshal(raw, &in)
 		out, err := gateway.Suggest(in.Next)
 		if err != nil {
-			return "error: " + err.Error(), true
+			return "error: " + err.Error(), true, true
 		}
-		return out, false
+		return out, false, true
 	case "load_skill", "read_skill_file":
-		return f.skill(agent, name, args)
+		text, isErr := f.skill(agent, name, args)
+		return text, isErr, true
 	case "read_unit":
 		if c.UnitMD != "" {
-			return c.UnitMD, false
+			return c.UnitMD, false, true
 		}
 	}
-	return fmt.Sprintf("error: %s is not available here", name), true
+	return fmt.Sprintf("error: %s is not available here", name), true, false
 }
 
 // skill answers load_skill and read_skill_file from garrison/config's

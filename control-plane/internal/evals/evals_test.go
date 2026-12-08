@@ -114,3 +114,56 @@ func TestFakeAnswers(t *testing.T) {
 		t.Errorf("recorded %+v", calls)
 	}
 }
+
+// TestRecord: a recorded turn becomes a case that parses back, with the
+// tools' real answers, one per call's keys, the chat before it, what the
+// agent was told, and the calls that changed something as expected.
+func TestRecord(t *testing.T) {
+	lines := `{"id":1,"agent":"garrison/commander","person":"alice","chat":"app:2","status":"done","task":"Can bob and carol help out in todo?","parent":0,"steps":[{"kind":"context","text":"# todo\n\nPeople: alice (admins)."},{"kind":"says","text":"Members or admins?"}]}
+{"id":2,"agent":"garrison/commander","person":"alice","chat":"app:2","status":"done","task":"bob as a member, carol as an admin.","parent":0,"steps":[{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"members.yaml\"}"},{"kind":"result","tool":"read_file","text":"admins: [alice]"},{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"README.md\"}"},{"kind":"result","tool":"read_file","text":"# config"},{"kind":"tool","tool":"ask_agent","text":"{\"agent\":\"garrison/operator\",\"task\":\"add them\"}"},{"kind":"result","tool":"ask_agent","text":"Proposed: https://garrison.test/c/todo/config/9"},{"kind":"says","text":"Proposed it: https://garrison.test/c/todo/config/9"}]}
+{"id":3,"agent":"garrison/operator","person":"alice","chat":"app:2","status":"done","task":"add them","parent":2,"steps":[]}
+`
+	turns, err := ReadTurns(strings.NewReader(lines))
+	if err != nil || len(turns) != 3 {
+		t.Fatalf("%d turns, %v", len(turns), err)
+	}
+	out, err := Record(turns, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases, err := Parse(out, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	c := cases[0]
+	if c.Agent != "commander" || c.Person != "alice" || c.Say != "bob as a member, carol as an admin." || !strings.Contains(c.UnitMD, "People: alice") {
+		t.Errorf("case %+v", c)
+	}
+	if len(c.History) != 1 || c.History[0].Person != "Can bob and carol help out in todo?" || c.History[0].Agent != "Members or admins?" {
+		t.Errorf("history %+v", c.History)
+	}
+	if len(c.Expect.Calls) != 1 || c.Expect.Calls[0] != "ask_agent" || c.Expect.Answer.Min == 0 {
+		t.Errorf("expect %+v", c.Expect)
+	}
+	f := &fake{}
+	f.start(c)
+	ask := func(tool, args string) string {
+		text, _ := f.Call(context.Background(), "garrison/commander", tool, json.RawMessage(args))
+		return text
+	}
+	if got := ask("read_file", `{"unit":"todo","repo":"config","path":"members.yaml"}`); got != "admins: [alice]" {
+		t.Errorf("members.yaml: %q", got)
+	}
+	if got := ask("read_file", `{"unit":"todo","repo":"config","path":"README.md"}`); got != "# config" {
+		t.Errorf("README.md: %q", got)
+	}
+	if got := ask("ask_agent", `{"agent":"garrison/operator","task":"other words"}`); !strings.Contains(got, "config/9") {
+		t.Errorf("ask_agent: %q", got)
+	}
+	if got := ask("read_file", `{"unit":"todo","repo":"app","path":"main.go"}`); !strings.Contains(got, "not available") {
+		t.Errorf("an unrecorded call: %q", got)
+	}
+	if u := (Run{Calls: f.recorded()}).Unanswered(); len(u) != 1 || u[0] != "read_file" {
+		t.Errorf("unanswered %v", u)
+	}
+}

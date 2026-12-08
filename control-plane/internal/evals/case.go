@@ -25,27 +25,27 @@ type Case struct {
 	// Agent is the agent spoken to: its name (commander, operator) for
 	// garrison's, unit/name (todo/coder) for one working in a unit; by
 	// default the agent whose folder holds the case, in garrison.
-	Agent  string `yaml:"agent"`
-	Person string `yaml:"person"` // who speaks; alice by default
-	Admin  bool   `yaml:"admin"`  // a root admin
+	Agent  string `yaml:"agent,omitempty"`
+	Person string `yaml:"person,omitempty"` // who speaks; alice by default
+	Admin  bool   `yaml:"admin,omitempty"`  // a root admin
 	// UnitMD is what the agent is told of the unit, or of the person's
 	// units for garrison's agents, as unit.md; also read_unit's answer.
-	UnitMD string `yaml:"unit_md"`
+	UnitMD string `yaml:"unit_md,omitempty"`
 	// History is the chat before: what the person and the agent said.
-	History []Message `yaml:"history"`
+	History []Message `yaml:"history,omitempty"`
 	Say     string    `yaml:"say"`
 	// Tools are the tools' answers, by name. A tool without one answers
 	// that it is not available here, except suggest, load_skill and
 	// read_skill_file, which answer as in production.
-	Tools  map[string]Answers `yaml:"tools"`
-	Expect Expect             `yaml:"expect"`
-	Runs   int                `yaml:"runs"` // 0: the runner's
+	Tools  map[string]Answers `yaml:"tools,omitempty"`
+	Expect Expect             `yaml:"expect,omitempty"`
+	Runs   int                `yaml:"runs,omitempty"` // 0: the runner's
 }
 
 // Message is one message of the chat before.
 type Message struct {
-	Person string `yaml:"person"`
-	Agent  string `yaml:"agent"`
+	Person string `yaml:"person,omitempty"`
+	Agent  string `yaml:"agent,omitempty"`
 }
 
 // Answers are a tool's answers: the first whose When matches the call's
@@ -55,9 +55,9 @@ type Answers []Answer
 // Answer is what a tool answers.
 type Answer struct {
 	// When names arguments and patterns they must match; empty: any call.
-	When  map[string]string `yaml:"when"`
-	Text  string            `yaml:"answer"`
-	Error bool              `yaml:"error"`
+	When  map[string]string `yaml:"when,omitempty"`
+	Text  string            `yaml:"answer,omitempty"`
+	Error bool              `yaml:"error,omitempty"`
 }
 
 // UnmarshalYAML takes a plain string as one answer to every call.
@@ -77,23 +77,23 @@ func (a *Answers) UnmarshalYAML(n *yaml.Node) error {
 // Expect is what must hold of a turn.
 type Expect struct {
 	// Calls are tools it calls, in this order; others may come between.
-	Calls []string `yaml:"calls"`
+	Calls []string `yaml:"calls,omitempty"`
 	// Not are tools it never calls.
-	Not []string `yaml:"not"`
+	Not []string `yaml:"not,omitempty"`
 	// Args are "tool.argument": a call of the tool whose argument matches.
-	Args map[string]Text `yaml:"args"`
+	Args map[string]Text `yaml:"args,omitempty"`
 	// Answer is what the person reads.
-	Answer Text `yaml:"answer"`
+	Answer Text `yaml:"answer,omitempty"`
 	// Next are the next steps it offers (suggest), one per line.
-	Next Text `yaml:"next"`
+	Next Text `yaml:"next,omitempty"`
 }
 
 // Text is what a text must be: Matches and not Not (regular expressions,
 // case-insensitive), at least Min bytes long.
 type Text struct {
-	Matches string `yaml:"matches"`
-	Not     string `yaml:"not"`
-	Min     int    `yaml:"min"`
+	Matches string `yaml:"matches,omitempty"`
+	Not     string `yaml:"not,omitempty"`
+	Min     int    `yaml:"min,omitempty"`
 }
 
 // UnmarshalYAML takes a plain string as Matches.
