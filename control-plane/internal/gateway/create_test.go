@@ -76,14 +76,14 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 			t.Errorf("unit %q made", bad)
 		}
 	}
-	if out, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": "immich"}); err != nil || !strings.Contains(out, "https://git/photos/immich") {
+	if out, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": "immich", "template": "none"}); err != nil || !strings.Contains(out, "https://git/photos/immich") {
 		t.Errorf("repo: %q %v", out, err)
 	}
-	if _, err := call("bob", "create_repo", map[string]any{"unit": "photos", "repo": "mine"}); err == nil || !strings.Contains(err.Error(), "may not make repos in photos") {
+	if _, err := call("bob", "create_repo", map[string]any{"unit": "photos", "repo": "mine", "template": "none"}); err == nil || !strings.Contains(err.Error(), "may not make repos in photos") {
 		t.Errorf("bob's repo: %v", err)
 	}
 	for _, bad := range []string{"config", "Immich", "a_b"} {
-		if _, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": bad}); err == nil {
+		if _, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": bad, "template": "none"}); err == nil {
 			t.Errorf("repo %q made", bad)
 		}
 	}
@@ -279,8 +279,11 @@ func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 	if err != nil || !filled || !strings.Contains(out, "from the template todo") || !strings.Contains(out, "https://git/lab/example") {
 		t.Errorf("bare: %q %v filled %v", out, err, filled)
 	}
-	if _, err := call(map[string]any{"unit": "lab", "repo": "example"}); err == nil || !strings.Contains(err.Error(), "exists already") {
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "none"}); err == nil || !strings.Contains(err.Error(), "exists already, empty but for its README: to fill it from a template, call create_repo again with template set") {
 		t.Errorf("again without a template: %v", err)
+	}
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example"}); err == nil || !strings.Contains(err.Error(), "template is required: one of") || !strings.Contains(err.Error(), "or none for an empty repo") {
+		t.Errorf("no template given: %v", err)
 	}
 	root, filled = `[{"name":"README.md","type":"file"},{"name":"main.go","type":"file"}]`, false
 	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "todo"}); err == nil || filled || !strings.Contains(err.Error(), "exists already") {

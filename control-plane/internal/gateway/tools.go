@@ -250,8 +250,8 @@ func baseSpecs() []Spec {
 			"repo":        str("lowercase letters, digits and dashes; an app's repo is named after it, e.g. immich"),
 			"description": str("what it holds"),
 			"private":     map[string]any{"type": "boolean", "description": "only the unit's people may read it; default false"},
-			"template":    map[string]any{"type": "string", "enum": append([]string{""}, templates.Apps()...), "description": "what it starts with: todo, a todo app in Go on Postgres (page.html, main.go, its tests), behind the sign-in; news, a page of what is new on the topics of its topics.md, which the chain news-page keeps current; topic, a research topic (in the unit research): its plan, news and notes, which the chains news-page and research keep current; channel, the public page of the unit's channel, listing every short @designer made in its media library, to watch with its spoken text; storyboards, one story per short (narration and scenes), which the chain storyboards writes and @designer makes into shorts once merged; empty for nothing"},
-		}, "unit", "repo"),
+			"template":    map[string]any{"type": "string", "enum": append(templates.Apps(), NoTemplate), "description": "what it starts with, always given: todo, a todo app in Go on Postgres (page.html, main.go, its tests), behind the sign-in; news, a page of what is new on the topics of its topics.md, which the chain news-page keeps current; topic, a research topic (in the unit research): its plan, news and notes, which the chains news-page and research keep current; channel, the public page of the unit's channel, listing every short @designer made in its media library, to watch with its spoken text; storyboards, one story per short (narration and scenes), which the chain storyboards writes and @designer makes into shorts once merged; none for an empty repo, but for its README"},
+		}, "unit", "repo", "template"),
 		spec("create_branch", "Makes a branch of a repo from the tip of another (main by default), as the person asking, if they may push there. When a stack in the unit's config deploys that branch of the repo as an environment (dev, for one), the deployer deploys it once its pipeline has built the image, and the answer gives its address. Only for a branch the person asked for by name: a change goes to main through propose_patch, which makes its own branch; never make a branch to put a change on.", map[string]any{
 			"unit":   nsArg,
 			"repo":   str("repo name"),
@@ -589,6 +589,15 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		return fmt.Sprintf("Made the unit %s, with %s as its first admin. In a few seconds it has its config repo (members.yaml). Make its repos with create_repo.", name, p.Name), nil
 	case "create_repo":
+		// The template is always given, none for an empty repo: left out,
+		// the operator made an empty repo it meant to start from todo, then
+		// copied that call 60 times, saying each time it would add it.
+		switch a.Template {
+		case "":
+			return "", fmt.Errorf("%w: template is required: one of %s, or %s for an empty repo", ErrInvalid, strings.Join(templates.Apps(), ", "), NoTemplate)
+		case NoTemplate:
+			a.Template = ""
+		}
 		u, err := t.Gitea.CreateRepo(ctx, p.Name, a.Unit, a.Repo, a.Description, a.Private, a.Template)
 		if err != nil {
 			return "", err
@@ -1371,6 +1380,9 @@ const MaxNextSteps = 4
 
 // suggest answers with each next step on a line of its own, "Next step: …",
 // which the agent service offers as Open WebUI's follow-ups of the chat.
+// NoTemplate is create_repo's template for an empty repo.
+const NoTemplate = "none"
+
 // Suggest is suggest's answer to next: for evals, whose fake gateway
 // answers it as this one does.
 func Suggest(next []string) (string, error) { return suggest(next) }

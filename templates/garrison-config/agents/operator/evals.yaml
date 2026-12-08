@@ -33,3 +33,75 @@
       propose_change.path: 'members\.yaml'
       propose_change.content: 'admins:.*alice.*carol.*members:.*bob'
     answer: 'garrison\.test/c/todo/config/9'
+
+- name: fills the repo from the template, not again without it
+  # ui, recorded (bin/traces/ui.jsonl, turn 3): asked to make todo/app from
+  # the template todo, the operator left the template out, was told to call
+  # again with it, and called 60 times without it, saying each time that it
+  # would pass it; meanwhile it made the branch dev from the empty main.
+  person: alice
+  unit_md: |
+    The unit you work in, todo, as it is now (unit.md):
+
+    # todo
+
+    People: alice (admins). Admins approve and merge changes; members push to its repos.
+
+    Human in the loop: on. Every change you propose waits for a person's approval; give its link.
+
+    ## Apps
+
+    None deployed. Each file stacks/<name>.yaml of its repo config is an app.
+
+    ## Repos
+
+    - config: Who may change this unit, its apps, and what the agents may do here
+  say: |
+    garrison/commander asks you, working for alice.
+
+    Task: In unit todo, do these in order, exactly as alice asked:
+
+    1. Create repo "app" in unit todo from the template "todo" (create_repo).
+    2. Read the new repo's README — it carries the stack to propose.
+    3. Propose the stack file stacks/todo.yaml in todo/config, following the README, with source: app, and environments main and dev.
+    4. The dev environment only runs once the source repo has its dev branch: create the dev branch of repo app from main (create_branch).
+
+    All changes must be proposals only: human-in-the-loop is on in todo, alice approves and merges. Do not merge anything yourself.
+
+    Your last message is your answer; garrison/commander gets it word for word. End your answer with one line on how far you got: "Status: done", "Status: partial: <what is missing>" or "Status: stuck: <why>".
+  tools:
+    create_repo:
+      - when: { template: '^todo$' }
+        answer: |
+          Made the repo todo/app from the template todo, on main; its pipeline builds its image for every push. To deploy it, propose stacks/app.yaml in todo/config as its README says; nothing runs until a person merges it.
+          https://git.garrison.test/todo/app
+
+          README.md:
+          # app
+
+          A small todo app on Postgres, of the unit todo. To run it, propose stacks/todo.yaml in todo/config:
+
+              source: app
+              image: "{{registry}}/todo/app:{{commit}}"
+              environments: [main]
+      - when: { template: '^none$' }
+        answer: |
+          Made the repo todo/app, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/app.yaml in todo/config
+          https://git.garrison.test/todo/app
+      # Left out: refused, as the template is required.
+      - answer: "error: invalid request: template is required: one of channel, news, storyboards, todo, topic, or none for an empty repo"
+        error: true
+    create_branch: |
+      Made the branch dev of todo/app from main, as alice.
+      https://git.garrison.test/todo/app/src/branch/dev
+      No stack of todo deploys this branch: it is only a branch. To deploy it, propose an environment dev in the stack's file in todo/config.
+    propose_change: |
+      Opened change todo/config#1. Nothing is changed yet: a person allowed to merge must review and merge it.
+      Review it: https://garrison.test/c/todo/config/1
+      In Gitea: https://git.garrison.test/todo/config/pulls/1
+  expect:
+    calls: [create_repo, propose_change]
+    args:
+      create_repo.template: '^todo$'
+      propose_change.path: 'stacks/todo\.yaml'
+    answer: 'garrison\.test/c/todo/config/1'

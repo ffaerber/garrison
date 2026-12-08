@@ -159,7 +159,10 @@ type Run struct {
 	// call runs now: a hand-over right after a question to the person
 	// is refused (agentapi's ask_agent).
 	Before *Text `json:"-"`
-	Parent int64
+	// Repeats counts the same tool call failing again and again in this
+	// turn: a model that loops on one is told, then stopped.
+	Repeats *Repeats `json:"-"`
+	Parent  int64
 }
 
 // Asks counts how often a turn asked each agent, so that a lead asks one
@@ -744,4 +747,52 @@ func (t *Text) Get() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.s
+}
+
+// Repeats counts how often in a row the same tool call (its name and
+// arguments) failed in a turn. The operator called create_repo the same
+// failing way 60 times, until the turn's tool calls ran out, saying each
+// time that it would call it differently.
+type Repeats struct {
+	mu    sync.Mutex
+	last  string
+	n     int
+	stuck bool
+}
+
+// StopAfter is how many times in a row the same call may fail before the
+// turn is stopped.
+const StopAfter = 5
+
+// Failed notes a call, by key, and whether it failed; it returns how many
+// times in a row this same call has failed, 0 if it did not.
+func (r *Repeats) Failed(key string, failed bool) int {
+	if r == nil {
+		return 0
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !failed {
+		r.last, r.n = "", 0
+		return 0
+	}
+	if key == r.last {
+		r.n++
+	} else {
+		r.last, r.n = key, 1
+	}
+	if r.n >= StopAfter {
+		r.stuck = true
+	}
+	return r.n
+}
+
+// Stuck tells whether the same call failed StopAfter times in a row.
+func (r *Repeats) Stuck() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.stuck
 }

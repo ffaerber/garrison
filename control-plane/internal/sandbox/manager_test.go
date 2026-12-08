@@ -234,3 +234,29 @@ func TestTheContextWindowReachesPi(t *testing.T) {
 		}
 	}
 }
+
+// TestRepeats: the same call failing again and again is counted, any other
+// call or a success starts afresh, and StopAfter in a row is stuck.
+func TestRepeats(t *testing.T) {
+	StopAfter := sandbox.StopAfter
+	r := &sandbox.Repeats{}
+	if n := r.Failed("create_repo {a}", true); n != 1 {
+		t.Errorf("first: %d", n)
+	}
+	r.Failed("create_repo {a}", true)
+	if n := r.Failed("create_repo {b}", true); n != 1 {
+		t.Errorf("other arguments: %d", n)
+	}
+	if n := r.Failed("create_repo {b}", false); n != 0 {
+		t.Errorf("a success: %d", n)
+	}
+	for i := 1; i <= StopAfter; i++ {
+		if n := r.Failed("create_repo {a}", true); n != i || r.Stuck() != (i >= StopAfter) {
+			t.Errorf("%d: %d stuck %v", i, n, r.Stuck())
+		}
+	}
+	var none *sandbox.Repeats
+	if none.Failed("x", true) != 0 || none.Stuck() {
+		t.Error("a nil Repeats counts")
+	}
+}

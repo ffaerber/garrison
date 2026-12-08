@@ -167,3 +167,45 @@ func TestRecord(t *testing.T) {
 		t.Errorf("unanswered %v", u)
 	}
 }
+
+// TestRecordedAnswersInOrder: the same call answered otherwise later is
+// answered so again, in order; a loop is one expected call.
+func TestRecordedAnswersInOrder(t *testing.T) {
+	step := func(kind, tool, text string) string {
+		b, _ := json.Marshal(map[string]any{"kind": kind, "tool": tool, "text": text})
+		return string(b)
+	}
+	call := `{"unit":"todo","repo":"app"}`
+	steps := []string{step("context", "", "The unit you work in, todo.")}
+	for i, answer := range []string{"Made the repo todo/app, empty.", "error: exists already", "error: exists already"} {
+		_ = i
+		steps = append(steps, step("tool", "create_repo", call), step("result", "create_repo", answer))
+	}
+	line := `{"id":3,"agent":"todo/operator","person":"alice","chat":"app:2","parent":2,"task":"The unit you work in, todo.\n\nMake the repo app.","steps":[` + strings.Join(steps, ",") + `]}`
+	turns, err := ReadTurns(strings.NewReader(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Record(turns, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases, err := Parse(out, "")
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	c := cases[0]
+	if c.Say != "Make the repo app." || c.Agent != "todo/operator" || len(c.Expect.Calls) != 1 {
+		t.Errorf("say %q, agent %q, calls %v", c.Say, c.Agent, c.Expect.Calls)
+	}
+	f := &fake{}
+	f.start(c)
+	var got []string
+	for i := 0; i < 3; i++ {
+		text, _ := f.Call(context.Background(), "todo/operator", "create_repo", json.RawMessage(call))
+		got = append(got, text)
+	}
+	if got[0] != "Made the repo todo/app, empty." || got[1] != "error: exists already" || got[2] != "error: exists already" {
+		t.Errorf("answers %q", got)
+	}
+}

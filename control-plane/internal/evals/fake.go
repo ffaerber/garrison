@@ -32,16 +32,17 @@ type fake struct {
 	files  map[string]string // garrison/config, for the skills
 	agents func(id string) (agents.Agent, bool)
 
-	mu    sync.Mutex
-	c     Case
-	calls []Call
+	mu     sync.Mutex
+	c      Case
+	calls  []Call
+	served map[string]int // how often each group of answers was given, this run
 }
 
 // start begins a run of c.
 func (f *fake) start(c Case) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.c, f.calls = c, nil
+	f.c, f.calls, f.served = c, nil, map[string]int{}
 }
 
 // recorded are the run's calls.
@@ -66,10 +67,23 @@ func (f *fake) Call(ctx context.Context, agent, name string, raw json.RawMessage
 // answer for.
 func (f *fake) answer(c Case, agent, name string, raw json.RawMessage) (text string, isErr, ok bool) {
 	args := flat(raw)
+	// The answers with the When of the first that matches, in order: the
+	// first call gets the first, the next the next, and so on, the last
+	// one again after that.
+	var group Answers
 	for _, a := range c.Tools[name] {
-		if matches(a.When, args) {
-			return a.Text, a.Error, true
+		if matches(a.When, args) && (group == nil || fmt.Sprint(a.When) == fmt.Sprint(group[0].When)) {
+			group = append(group, a)
 		}
+	}
+	if len(group) > 0 {
+		key := name + "\x00" + fmt.Sprint(group[0].When)
+		f.mu.Lock()
+		n := f.served[key]
+		f.served[key] = n + 1
+		f.mu.Unlock()
+		a := group[min(n, len(group)-1)]
+		return a.Text, a.Error, true
 	}
 	switch name {
 	case "suggest":

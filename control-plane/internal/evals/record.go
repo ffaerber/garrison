@@ -87,7 +87,7 @@ func Changing(tool string) bool {
 // keys are the arguments that tell one call of a tool from another (which
 // unit, repo, file, service): a recorded answer is for calls with the same
 // ones. Free text (a task, a file's content) varies from run to run.
-var keys = []string{"unit", "in_unit", "repo", "path", "stack", "service", "agent", "name", "skill", "branch", "url", "query"}
+var keys = []string{"unit", "in_unit", "repo", "path", "stack", "service", "agent", "name", "skill", "branch", "base", "template", "url", "query"}
 
 // Record makes a case of turn id: what the person said, what the agent was
 // told and the chat before (earlier turns of the chat), each tool's real
@@ -100,7 +100,14 @@ func Record(turns []Turn, id int64) ([]byte, error) {
 		return nil, fmt.Errorf("no turn %d", id)
 	}
 	t := turns[i]
-	c := Case{Name: name(t.Task), Agent: t.Agent, Person: t.Person, Say: t.Task, UnitMD: t.told(), Tools: map[string]Answers{}}
+	say := t.Task
+	// A turn handed over starts with what it was told: that is unit_md.
+	if told := t.told(); told != "" {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(say), told); ok {
+			say = strings.TrimSpace(rest)
+		}
+	}
+	c := Case{Name: name(say), Agent: t.Agent, Person: t.Person, Say: say, UnitMD: t.told(), Tools: map[string]Answers{}}
 	if unit, n, ok := strings.Cut(t.Agent, "/"); ok && unit == agents.PlatformUnit {
 		c.Agent = n
 	}
@@ -119,7 +126,8 @@ func Record(turns []Turn, id int64) ([]byte, error) {
 		switch s.Kind {
 		case "tool":
 			pending = append(pending, call{s.Tool, s.Text})
-			if Changing(s.Tool) {
+			// The same call again and again (a loop) is one expectation.
+			if n := len(c.Expect.Calls); Changing(s.Tool) && (n == 0 || c.Expect.Calls[n-1] != s.Tool) {
 				c.Expect.Calls = append(c.Expect.Calls, s.Tool)
 			}
 		case "result":
@@ -141,8 +149,9 @@ func Record(turns []Turn, id int64) ([]byte, error) {
 	return append([]byte(head), out...), nil
 }
 
-// add records a call's answer: one per tool, or one per set of keys when
-// it was called with different ones.
+// add records a call's answer, by the keys it was called with. The same
+// call answered otherwise later (made, then "exists already") adds that
+// answer after it: the fake gives them in order, the last one again.
 func add(tools map[string]Answers, tool, args, text string, isErr bool) {
 	when := map[string]string{}
 	for k, v := range flat(json.RawMessage(args)) {
@@ -151,9 +160,12 @@ func add(tools map[string]Answers, tool, args, text string, isErr bool) {
 		}
 	}
 	list := tools[tool]
-	for _, a := range list {
-		if fmt.Sprint(a.When) == fmt.Sprint(when) {
-			return // the first answer to the same call stands
+	for i := len(list) - 1; i >= 0; i-- {
+		if fmt.Sprint(list[i].When) == fmt.Sprint(when) {
+			if list[i].Text == text && list[i].Error == isErr {
+				return // as the one before
+			}
+			break
 		}
 	}
 	tools[tool] = append(list, Answer{When: when, Text: text, Error: isErr})

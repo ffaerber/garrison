@@ -583,6 +583,11 @@ func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description strin
 		if _, err := g.do(ctx, as, http.MethodGet, "/repos/"+org+"/"+repo, nil, &r); err != nil {
 			return "", err
 		}
+	case (status == http.StatusConflict || status == http.StatusUnprocessableEntity) && files == nil && g.bare(ctx, as, org, repo):
+		// The operator forgot the template, was told to call again with
+		// it, and called 60 times without it: the way out goes with the
+		// refusal.
+		return "", fmt.Errorf("%w: %s/%s exists already, empty but for its README: to fill it from a template, call create_repo again with template set to one of %s; else propose its files", ErrInvalid, org, repo, strings.Join(templates.Apps(), ", "))
 	case status == http.StatusConflict || status == http.StatusUnprocessableEntity:
 		return "", fmt.Errorf("%w: %s/%s exists already", ErrInvalid, org, repo)
 	case status == http.StatusNotFound:

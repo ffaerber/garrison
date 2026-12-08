@@ -183,3 +183,9 @@ func TestTextBeforeSuggestIsTheAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestCanonical(t *testing.T) {
+	if canonical(json.RawMessage(`{"unit":"todo","repo":"app"}`)) != canonical(json.RawMessage(`{ "repo": "app", "unit": "todo" }`)) {
+		t.Error("the same arguments in another order differ")
+	}
+}

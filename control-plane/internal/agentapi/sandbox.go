@@ -117,6 +117,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	calls := 0
 	run.Key = key
 	run.Before = &sandbox.Text{}
+	run.Repeats = &sandbox.Repeats{}
 	err := s.Sandboxes.Turn(ctx, want, run, func(sb *sandbox.Session) error {
 		pi := sb.Pi()
 		st, err := pi.State(ctx)
@@ -137,7 +138,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		}
 		turn, cancel := context.WithCancel(ctx)
 		defer cancel()
-		capped := false
+		capped, looped := false, false
 		var failure string
 		// Text goes out as Pi writes it. Whether a message is the answer or
 		// a step before a tool call shows only at its end, so a step's text
@@ -207,6 +208,10 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 					cancel()
 				}
 			case "tool_execution_end":
+				if run.Repeats.Stuck() && !looped {
+					looped = true
+					cancel()
+				}
 				if !ev.IsError && ev.Result != nil {
 					for _, c := range ev.Result.Content {
 						cards = append(cards, reviewLine.FindAllString(c.Text, -1)...)
@@ -230,6 +235,11 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 				log.Printf("agents: %s: chat %s: extension error: %s", a.ID(), chat, ev.Error)
 			}
 		})
+		if looped && ctx.Err() == nil {
+			err = fmt.Errorf("it called the same tool the same failing way %d times in a row; ask it again, saying what to change", sandbox.StopAfter)
+			tr.end(err, calls)
+			return err
+		}
 		if capped && ctx.Err() == nil {
 			err = fmt.Errorf("it used all %d tool calls of a turn; ask it to go on", max)
 			tr.end(err, calls)
@@ -453,44 +463,55 @@ func (s *Server) sandboxCall(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadRequest, "not a tool call")
 		return
 	}
+	text, isErr := s.callTool(r.Context(), c, req.Name, req.Arguments)
+	if n := c.Run.Repeats.Failed(req.Name+"\x00"+canonical(req.Arguments), isErr); n >= 3 {
+		text += fmt.Sprintf("\n\nThis is the %d. time in a row that %s failed with these same arguments, and calling it so again fails again. Change the arguments (read the error and the tool's description: an argument left out?), use another tool, or end your turn and tell the person what failed.", n, req.Name)
+		if n >= sandbox.StopAfter {
+			text += " Your turn ends now."
+		}
+	}
+	writeJSON(w, map[string]any{"text": text, "is_error": isErr})
+}
+
+// canonical is a call's arguments with their keys in order, so the same
+// call is known again.
+func canonical(raw json.RawMessage) string {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return string(raw)
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
+// callTool answers a sandbox's tool call: this service's own tools, else
+// the gateway's; an eval's fake instead of both.
+func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, args json.RawMessage) (string, bool) {
 	// Before anything answers it, an eval's fake too: a hand-over right
 	// after a question to the person waits for the answer.
-	if req.Name == "ask_agent" {
+	if name == "ask_agent" {
 		if no := notHandedOver(c); no != "" {
-			writeJSON(w, map[string]any{"text": no, "is_error": true})
-			return
+			return no, true
 		}
 	}
 	if s.Fake != nil {
-		text, isErr := s.Fake.Call(r.Context(), c.Agent, req.Name, req.Arguments)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.Fake.Call(ctx, c.Agent, name, args)
 	}
-	switch req.Name {
+	switch name {
 	case "ask_agent":
-		text, isErr := s.askAgent(r.Context(), c, req.Arguments)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.askAgent(ctx, c, args)
 	case "find_agents":
-		text, isErr := s.findAgents(r.Context(), c, req.Arguments)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.findAgents(ctx, c, args)
 	case MediaModels:
-		text, isErr := s.mediaModels(r.Context(), c)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.mediaModels(ctx, c)
 	case WebSearch:
-		text, isErr := s.webSearch(r.Context(), c, req.Arguments)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.webSearch(ctx, c, args)
 	case askPersonSpec.Name:
-		text, isErr := s.askPerson(r.Context(), c, req.Arguments)
-		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
-		return
+		return s.askPerson(ctx, c, args)
 	}
-	text, isErr, err := s.Gateway.Call(r.Context(), AsOf(c), c.Agent, req.Name, string(req.Arguments))
+	text, isErr, err := s.Gateway.Call(ctx, AsOf(c), c.Agent, name, string(args))
 	if err != nil {
 		text, isErr = "error: "+err.Error(), true
 	}
-	writeJSON(w, map[string]any{"text": text, "is_error": isErr})
+	return text, isErr
 }
