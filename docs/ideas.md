@@ -179,6 +179,13 @@ The idea follows "loop engineering": a decent model in a good harness beats a be
     answer: { matches: "todo.*(running|healthy)", min: 80 }
 ```
 
+**Two layers, as for agents and grants:** an agent is Garrison's, one prompt for every unit, but what it must get right depends on the unit it works in (the blue background is a question only because todo has two app repos).
+
+- **Agent cases**, in `garrison/config/agents/<name>/evals.yaml`, written by Garrison's defaults and root admins: what holds in any unit (asks back when vague, keeps names as written, its answer survives `suggest`). The unit they run in is made up, given in the case.
+- **Unit cases**, in `<unit>/config/evals.yaml`, written by the unit's people: what their agents must get right there ("the site" is the repo shop, never blog; the sentry checks the database too; the herald never posts unreviewed). They run in the unit as it is, read-only: its unit.md, repos, grants, routines and chains, with the tools' answers given in the case or read from the unit. Only the unit's people see them and their results, as they may name private repos or data.
+
+A unit's cases run when its config changes (grants, routines, `evals.yaml`), and when an agent it uses changes in `garrison/config`: a prompt change for everyone is checked against what each unit needs. The comment on that pull request shows each unit's counts only ("todo 12/12, family 7/9 ← worse"); the details go to the unit's people, in its feed. Each unit's runs count against a limit in its own `evals.yaml`.
+
 **Three ways to run them, from cheapest:**
 
 1. **Replay, no LLM.** A trace from `agent_traces` (or the events Pi sent, kept with it) is fed back through the agent service's harness code: what becomes the answer, the steps, the next steps, the feed's entries. Deterministic and free, so it runs in `make check`. It catches the harness's bugs, as the answer lost to `suggest`; each such bug adds its trace as a case.
@@ -205,6 +212,6 @@ The idea follows "loop engineering": a decent model in a good harness beats a be
 
 **Order:**
 1. Replay: Pi's events kept with each trace, a Go test feeding them through the harness, and the two cases above.
-2. The case format and the fake gateway, with `make evals` in this repo, and the default agents' first cases.
+2. The case format and the fake gateway, with `make evals` in this repo, and the default agents' first cases; then unit cases, run in the unit as it is.
 3. The check `garrison/evals` on pull requests of `garrison/config`, with its comment and limit.
 4. Live expectations on real turns, their metric, panel and alert, and "Make this an eval" on the Agents page.
