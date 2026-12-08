@@ -556,6 +556,8 @@ func gatewayCmd(args []string) error {
 	}
 	go (&gateway.Builders{Gitea: g, Domain: domain, CA: ca, Wake: wake.Subscribe()}).Run(ctx, time.Minute)
 	go (&gateway.Members{Gitea: g, Wake: wake.Subscribe(), Events: recorder(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
+	catalog.Wake = wake.Subscribe()
+	go catalog.Run(ctx, 20*time.Second)
 	// A unit's page in the app, where its people talk to its agents.
 	unitPage := func(ctx context.Context, ns string) (string, error) {
 		return fmt.Sprintf("https://app.%s/u/%s", domain, ns), nil

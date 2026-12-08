@@ -9,8 +9,10 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/hooks"
 )
 
 // ToolNames are the tools an agent's agent.yaml may list. load_skill and
@@ -29,15 +31,58 @@ func ToolNames() []string {
 // web_search, which asks the installation's SearXNG.
 var AgentServiceTools = []string{"generate_media", "generate_speech", "web_search"}
 
-// Catalog holds the agents as they work in every unit, as the Open
-// WebUI sync last read them, for the MCP endpoints to look up. An agent it
-// does not know yet, e.g. before the first sync, is read from Gitea when it
-// is asked for.
+// Catalog holds the agents as they work in every unit, as Run last read
+// them, for the MCP endpoints to look up: a merged grant or routine counts
+// from the next read. An agent it does not know yet, e.g. before the first
+// read, is read from Gitea when it is asked for.
 type Catalog struct {
 	Gitea *Gitea
+	Wake  <-chan struct{} // Gitea's webhook: read again at once
 
-	mu     sync.RWMutex
-	agents map[string]agents.Agent // by ID
+	mu       sync.RWMutex
+	agents   map[string]agents.Agent // by ID
+	problems map[string]bool         // logged already
+}
+
+// Run reads the agents of every unit now, then every interval or when
+// woken, until ctx ends.
+func (c *Catalog) Run(ctx context.Context, interval time.Duration) {
+	for {
+		if err := c.Refresh(ctx); err != nil {
+			log.Printf("agents: %v", err)
+		}
+		if !hooks.Sleep(ctx, interval, c.Wake) {
+			return
+		}
+	}
+}
+
+// Refresh reads the agents of every unit, with their grants and routines
+// on main, and logs what a unit's config leaves out, once.
+func (c *Catalog) Refresh(ctx context.Context) error {
+	units, err := c.Gitea.Units(ctx, "")
+	if err != nil {
+		return err
+	}
+	var list []agents.Agent
+	seen := map[string]bool{}
+	for _, u := range units {
+		found, problems, err := c.Gitea.Agents(ctx, u.Name, "main")
+		if err != nil {
+			return fmt.Errorf("agents of %s: %w", u.Name, err)
+		}
+		for _, p := range problems {
+			key := u.Name + "/config: " + p
+			if !c.problems[key] {
+				log.Printf("agents: left out: %s", key)
+			}
+			seen[key] = true
+		}
+		list = append(list, found...)
+	}
+	c.problems = seen
+	c.Set(list)
+	return nil
 }
 
 // Set replaces the catalog.

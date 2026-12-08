@@ -557,6 +557,25 @@ func TestCatalogReadsUnknownAgentsFromGitea(t *testing.T) {
 	}
 }
 
+// A grant merged after the catalog first read an agent counts once it
+// reads the units again: before, the agent stayed as first read.
+func TestCatalogReadsTheUnitsAgain(t *testing.T) {
+	fg := &fakeGitea{}
+	gsrv := httptest.NewServer(fg)
+	defer gsrv.Close()
+	c := &Catalog{Gitea: &Gitea{URL: gsrv.URL, User: "admin", Password: "pw"}}
+	c.Set([]agents.Agent{{Unit: "homepage", Name: "marketing", Description: "as first read"}})
+	if err := c.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if a, ok := c.Lookup(context.Background(), "homepage/marketing"); !ok || a.Description != "Media" {
+		t.Errorf("homepage/marketing after a refresh: %+v %v", a, ok)
+	}
+	if _, ok := c.Get("garrison/operator"); !ok {
+		t.Error("garrison's agents are not read")
+	}
+}
+
 func TestTheBrowserStaysAtHome(t *testing.T) {
 	b := &Browser{Domain: "example.com"}
 	for u, want := range map[string]bool{
