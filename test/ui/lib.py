@@ -181,7 +181,21 @@ class Person:
         self.ctx.set_default_timeout(30_000)
         self.page: Page = self.ctx.new_page()
         self.page.goto = _steady(self.page.goto)
+        # What failed in the person's browser goes into the log: the app said
+        # only "Garrison cannot be reached", and no request had reached it.
+        self.page.on("requestfailed", self._request_failed)
+        self.page.on("console", self._console)
         Person.all.append(self)
+
+    def _request_failed(self, request):
+        """A request of the app or its API that failed in the browser."""
+        if APP in request.url or API in request.url:
+            print(f"browser {self.name}: {request.method} {request.url} failed: {request.failure}", flush=True)
+
+    def _console(self, msg):
+        """An error the app's page wrote to its console."""
+        if msg.type == "error" and APP in (self.page.url or ""):
+            print(f"browser {self.name}: console: {msg.text[:300]}", flush=True)
 
     def snap(self, what: str):
         """A screenshot of what the person sees now, into out/."""
