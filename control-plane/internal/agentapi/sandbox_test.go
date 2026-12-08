@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -155,5 +156,30 @@ func TestTheAnswerStreamsAsItIsWritten(t *testing.T) {
 	}
 	if _, content, _ := streamed(t, w.Body.String()); content != "echo: hello there" || chunks < 2 {
 		t.Errorf("content %q in %d chunks; want it in pieces as Pi writes it", content, chunks)
+	}
+}
+
+// TestTextBeforeSuggestIsTheAnswer: what an agent writes before it offers
+// next steps is its answer, not a step: the commander answered, called
+// suggest, and only the line it wrote after was kept.
+func TestTextBeforeSuggestIsTheAnswer(t *testing.T) {
+	msg := func(parts string) *sandbox.Message {
+		return &sandbox.Message{Role: "assistant", StopReason: "toolUse", Content: json.RawMessage(parts)}
+	}
+	cases := []struct {
+		parts string
+		want  bool
+	}{
+		{`[{"type":"text","text":"todo runs."},{"type":"toolCall","id":"1","name":"suggest","arguments":{}}]`, true},
+		{`[{"type":"toolCall","id":"1","name":"garrison_suggest"}]`, true},
+		{`[{"type":"text","text":"Checking."},{"type":"toolCall","id":"1","name":"ask_agent"}]`, false},
+		{`[{"type":"toolCall","id":"1","name":"suggest"},{"type":"toolCall","id":"2","name":"read_file"}]`, false},
+		{`[{"type":"text","text":"Done."}]`, false},
+		{`"Done."`, false},
+	}
+	for _, c := range cases {
+		if got := onlySuggest(msg(c.parts).Tools()); got != c.want {
+			t.Errorf("%s: only suggest %v, want %v", c.parts, got, c.want)
+		}
 	}
 }

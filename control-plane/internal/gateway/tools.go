@@ -1390,5 +1390,5 @@ func suggest(next []string) (string, error) {
 	if n == 0 {
 		return "", fmt.Errorf("%w: no next step given", ErrInvalid)
 	}
-	return b.String() + "These show as buttons under your answer in a private chat; do not repeat them in it.", nil
+	return b.String() + "These show as buttons under your answer in a private chat; do not repeat them in it. Your answer before this call stands: end your turn now, adding nothing.", nil
 }

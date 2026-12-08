@@ -79,6 +79,22 @@ type Usage struct {
 type Content struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	Name string `json:"name"` // a toolCall's tool
+}
+
+// Tools are the names of the tools a message calls.
+func (m *Message) Tools() []string {
+	var parts []Content
+	if json.Unmarshal(m.Content, &parts) != nil {
+		return nil
+	}
+	var out []string
+	for _, p := range parts {
+		if p.Type == "toolCall" {
+			out = append(out, p.Name)
+		}
+	}
+	return out
 }
 
 // Text is the text of a message, without thinking and tool calls.

@@ -19,9 +19,9 @@ none_stuck() { [ -z "$(stuck)" ]; }
 until_true "$(left)" none_stuck
 check "no pod is left Unknown"             none_stuck
 stuck | sed 's/^/      /'
-for host in git app; do
-  check "$host answers"                    status_is 200 "$host" / "$(left)"
-done
+check "git answers"                      status_is 200 git / "$(left)"
+# The app is behind the sign-in: it sends a stranger there.
+check "app answers"                      status_is 302 app / "$(left)"
 check "keycloak answers"                   status_is 200 keycloak /realms/garrison "$(left)"
 dashboard() { [ "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/")" = 302 ]; }
 check "the dashboard answers"              until_true "$(left)" dashboard

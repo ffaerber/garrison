@@ -58,6 +58,16 @@ type output interface {
 	content(string)
 }
 
+// onlySuggest tells whether tools, a message's calls, are suggest alone.
+func onlySuggest(tools []string) bool {
+	for _, t := range tools {
+		if !strings.HasSuffix(t, "suggest") {
+			return false
+		}
+	}
+	return len(tools) > 0
+}
+
 // stepper is an output told when text it got as content was a step before
 // a tool call, not the answer.
 type stepper interface{ step() }
@@ -157,6 +167,11 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 				streamed = false
 				switch m.StopReason {
 				case "toolUse":
+					// Text before suggest alone is the answer the steps
+					// follow: it stays, and what comes after is added.
+					if was && onlySuggest(m.Tools()) {
+						break
+					}
 					if was {
 						if st, ok := out.(stepper); ok {
 							st.step()
