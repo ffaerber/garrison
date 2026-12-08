@@ -19,7 +19,7 @@ none_stuck() { [ -z "$(stuck)" ]; }
 until_true "$(left)" none_stuck
 check "no pod is left Unknown"             none_stuck
 stuck | sed 's/^/      /'
-for host in git chat; do
+for host in git app; do
   check "$host answers"                    status_is 200 "$host" / "$(left)"
 done
 check "keycloak answers"                   status_is 200 keycloak /realms/garrison "$(left)"

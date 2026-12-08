@@ -104,7 +104,7 @@ def in_inbox(person, repo, n):
 
 def nothing_waits(person):
     p = person.app("/inbox")
-    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
+    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=unread], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
     return p.locator(f"[data-change^='{NS}/']").count() == 0
 
 

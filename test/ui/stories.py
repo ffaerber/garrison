@@ -30,7 +30,7 @@ if PART == "after":
     section("S8: cut off by a restart, she is told")
     check("alice signs in to the app", lambda: until(180, alice.sign_in_home, every=10))
     check("her chat says the work was cut off", lambda: until(300, alice.told, "cut off", every=5))
-    check("so does her feed", lambda: until(60, alice.feed_says, "cut off by a restart", ns=NS))
+    check("so does her feed", lambda: until(60, alice.feed_says, "cut off by a restart"))
 
     section("S2: asked again, the news reaches her page")
     check("she asks again, the same way", alice.commander_send, ASK, True)

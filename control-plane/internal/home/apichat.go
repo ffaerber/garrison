@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -190,6 +191,7 @@ func (s *Server) chatOf(w http.ResponseWriter, r *http.Request, v events.Visibil
 	}
 	c, found, err := s.Chats.ChatOf(r.Context(), id, v.Person)
 	if err != nil {
+		log.Printf("api: %s: chat %d: %v", v.Person, id, err)
 		apiError(w, http.StatusBadGateway, "cannot read the chat")
 		return events.Chat{}, false
 	}
@@ -208,6 +210,7 @@ func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, v events.Visibi
 	}
 	msgs, err := s.Chats.ChatMessages(r.Context(), c.ID)
 	if err != nil {
+		log.Printf("api: %s: chat %d: messages: %v", v.Person, c.ID, err)
 		apiError(w, http.StatusBadGateway, "cannot read the chat")
 		return
 	}

@@ -36,8 +36,13 @@ check("a new chat answers", bob.talk, NS, "coder", "Say hello in one word.", Tru
 
 
 def two_chats():
+    """The page lists "+ New chat" and two chats, once it has loaded them."""
     bob.page.reload()
-    return bob.page.locator("nav.chats button").count() >= 3  # "+ New chat" and two chats
+    try:
+        bob.page.locator("nav.chats button").nth(2).wait_for(timeout=15_000)
+    except Exception:
+        return False
+    return True
 
 
 check("the page lists both chats", until, 60, two_chats)

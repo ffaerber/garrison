@@ -53,17 +53,39 @@
       if (had && live && !live.done) {
         // The stream broke off; the turn goes on: follow it again.
         live = null;
-        await load();
-        return;
+        return recover();
       }
       if (live?.error) error = live.error;
       next = live?.next || [];
     } catch (e) {
-      error = e.message;
       if (e.status === 409) { live = null; return follow(); }
+      // Not reached (a network that changed, a proxy that dropped a long
+      // stream): the turn may run on in the agent service; find it again.
+      if (!e.status) { live = null; return recover(); }
+      error = e.message;
     }
     live = null;
     await load();
+  }
+
+  // recover reads the chat again after the connection was lost, a few
+  // times with a pause, and follows its turn if one still runs; only then
+  // does it say Garrison cannot be reached.
+  async function recover() {
+    for (let i = 1; i <= 5; i++) {
+      await new Promise((ok) => setTimeout(ok, 1500 * i));
+      try {
+        const c = await get(`/v1/chats/${chatId}`);
+        messages = c.messages;
+        error = '';
+        scroll();
+        if (c.chat.working) return follow();
+        return;
+      } catch (e) {
+        if (e.status) { error = e.message; return; }
+      }
+    }
+    error = 'Garrison cannot be reached, or your sign-in lapsed. Reload the page.';
   }
 
   function follow() {

@@ -267,7 +267,7 @@ bob.snap("the routine went on")
 # The question's link is gone; changes waiting for him may still be listed.
 def question_gone():
     p = bob.app("/inbox")
-    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
+    p.wait_for_selector("[data-testid=inbox-empty], [data-testid=unread], [data-testid=changes], [data-testid=questions], [data-testid=broken]", timeout=30_000)
     return p.locator("[data-testid=questions] a.answer").count() == 0
 
 

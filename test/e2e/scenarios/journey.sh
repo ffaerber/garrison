@@ -69,7 +69,8 @@ if [ -z "$spr" ]; then
   spr=$(lab_pr config alice main stacks/example.yaml)
 fi
 check "it proposes stacks/example.yaml, as alice" test -n "$spr"
-check "the answer links its card on the dashboard" grep -q "https://$DOMAIN/c/lab/config/${spr:-0}" <<<"$answer"
+# Through the commander, which passes the operator's answer on: its card, or the pull request in Gitea.
+check "the answer links the pull request"  grep -qE "https://($DOMAIN/c/lab/config/|git\.$DOMAIN/lab/config/pulls/)${spr:-0}\b" <<<"$answer"
 gitea_api "" "$lab/config/raw/stacks/example.yaml?ref=$(gitea_api "" "$lab/config/pulls/${spr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)" > "$tmp/example.yaml"
 check "one the deployer takes"             garrison validate --in lab "$tmp/example.yaml"
 check "with main and dev, both behind the sign-in" python3 -c 'import sys,yaml; e=yaml.safe_load(open(sys.argv[1]))["environments"]; sys.exit(0 if set(e) >= {"main","dev"} and all((v or {}).get("private") for v in e.values()) else 1)' "$tmp/example.yaml"

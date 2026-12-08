@@ -78,9 +78,12 @@ export async function stream(method, path, body, onEvent) {
   const reader = r.body.getReader();
   const decoder = new TextDecoder();
   for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    read(decoder.decode(value, { stream: true }));
+    let chunk;
+    // A connection lost mid-stream ends it: the caller sees no done event
+    // and follows the turn again.
+    try { chunk = await reader.read(); } catch { break; }
+    if (chunk.done) break;
+    read(decoder.decode(chunk.value, { stream: true }));
   }
   return true;
 }

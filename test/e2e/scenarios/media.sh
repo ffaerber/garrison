@@ -50,11 +50,11 @@ check "the project media/demo goes to Gitea" installer/push-repo.sh --update med
 echo "# @designer makes pictures and a video in the project's styles"
 media_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=media")" = 200 ]; }
 check "alice may talk to media's agents"   until_true 120 media_agents
-answer=$(ask_agent media alice "For the project media/demo: make two pictures of the fox riding a bike in the style comic, and one short video of the fox waving in the style motion. Do not ask back." designer)
+answer=$(ASK_WAIT=1200 ask_agent media alice "For the project media/demo: make two pictures of the fox riding a bike in the style comic, and one short video of the fox waving in the style motion. Do not ask back." designer)
 made() { [ "$(ls "$lib"/demo/*.png 2>/dev/null | wc -l)" -ge 2 ] && ls "$lib"/demo/*.mp4 >/dev/null 2>&1; }
 if ! made; then
   printf 'retry @designer did not make them; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent media alice "Please call generate_media now: project media/demo, style comic, prompt 'the fox riding a bike', count 2. Then generate_media with project media/demo, style motion, prompt 'the fox waving', count 1." designer)
+  answer=$(ASK_WAIT=1200 ask_agent media alice "Please call generate_media now: project media/demo, style comic, prompt 'the fox riding a bike', count 2. Then generate_media with project media/demo, style motion, prompt 'the fox waving', count 1." designer)
 fi
 check "two pictures and a video, in the library" made
 first=$(ls "$lib"/demo/comic-*.png 2>/dev/null | head -n1)

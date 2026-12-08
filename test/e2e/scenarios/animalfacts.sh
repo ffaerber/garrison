@@ -426,7 +426,7 @@ af_links() {
 import re, sys
 text, domain = open(sys.argv[1]).read(), sys.argv[2]
 hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+)", text)}
-known = {domain, "git." + domain, "chat." + domain, "filebrowser.animalfacts." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
+known = {domain, "git." + domain, "filebrowser.animalfacts." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
 bad = hosts - known
 if bad: print("      made up:", sorted(bad))
 sys.exit(1 if bad else 0)

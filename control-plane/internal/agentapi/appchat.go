@@ -373,6 +373,7 @@ func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.
 	}
 	chat, found, err := s.Chats.ChatOf(ctx, id, person.Name)
 	if err != nil {
+		log.Printf("agents: %s: chat %d: %v", person.Name, id, err)
 		return nil, http.StatusBadGateway, errors.New("cannot read the chat")
 	}
 	if !found {

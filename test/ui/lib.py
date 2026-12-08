@@ -219,14 +219,9 @@ class Person:
 
     def sign_in_home(self):
         """Signs in to Garrison: the bare domain sends the person to the
-        app at app.<domain>, which names them."""
-        p = self.page
-        p.goto(f"{HOME}/")
-        if p.locator("#username").count():
-            self.keycloak()
-        p.wait_for_selector("[data-testid=who]", timeout=60_000)
-        self.snap("the app")
-        return self.name in p.locator("[data-testid=who]").inner_text()
+        app at app.<domain>, which names them; on their first visit, through
+        Gitea once (first_visit)."""
+        return self.first_visit()
 
     def app(self, path: str = "/"):
         """Opens the app at path, signing in first if needed."""
