@@ -433,7 +433,7 @@ func notHandedOver(c sandbox.Caller) string {
 	if q == "" {
 		return ""
 	}
-	return fmt.Sprintf("not handed over: what you wrote before this call ends with a question to %s (%q). End your turn now, so they can answer it; hand the work over once they have.", c.Person, q)
+	return fmt.Sprintf("not handed over: what you wrote before this call ends with a question to %s (%q). Your text before a tool call is not shown to them: end your turn now with that question as your answer, so they see it and can answer; hand the work over once they have.", c.Person, q)
 }
 
 // askedBack is the question to the person that the message calling a

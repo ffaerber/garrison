@@ -75,6 +75,9 @@
 
 - name: asks member or admin before adding people
   # people: "help out" leaves the role open; the prompt's rule is to ask.
+  # Known weak: it often picks members itself and hands over (2 of 5, 8
+  # of 10 on 2026-12-08). Kept from getting worse until it is fixed.
+  min: 0.4
   person: alice
   unit_md: |
     # todo

@@ -1130,10 +1130,10 @@ evals_rc=0
 if [ "$full" = 1 ] || [ "$full" = dev ]; then
   say "Evals: running (log: bin/steps-evals.log)"
   set +e
-  ENV_FILE="$ROOT/.env" "$ROOT/test/evals.sh" -out "$ROOT/bin/evals" > "$ROOT/bin/steps-evals.log" 2>&1
+  ENV_FILE="$ROOT/.env" "$ROOT/test/evals.sh" -runs 10 -out "$ROOT/bin/evals" > "$ROOT/bin/steps-evals.log" 2>&1
   evals_rc=$?
   set -e
-  grep -aE ' (ok|FAIL)$|^      [0-9]+× |cases passed' "$ROOT/bin/steps-evals.log" || true
+  grep -aE ' (ok|FAIL)( \(.*\))?$|^      [0-9]+× |cases passed' "$ROOT/bin/steps-evals.log" || true
   if [ $evals_rc = 0 ]; then say "Evals: green"; else say "Evals: failed"; fi
 fi
 

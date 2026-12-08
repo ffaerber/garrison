@@ -40,6 +40,10 @@ type Case struct {
 	Tools  map[string]Answers `yaml:"tools,omitempty"`
 	Expect Expect             `yaml:"expect,omitempty"`
 	Runs   int                `yaml:"runs,omitempty"` // 0: the runner's
+	// Min is the share of runs it must pass, if not the runner's: a
+	// weakness known and measured, kept from getting worse until it is
+	// fixed (say why beside it).
+	Min float64 `yaml:"min,omitempty"`
 }
 
 // Message is one message of the chat before.

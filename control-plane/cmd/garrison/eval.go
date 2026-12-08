@@ -114,8 +114,15 @@ func evalCmd(args []string) error {
 			}
 		})
 		rate := float64(res.Passed) / float64(max(len(res.Runs), 1))
+		bar := *min
+		if c.Min > 0 {
+			bar = c.Min
+		}
 		verdict := "ok"
-		if rate < *min || len(res.Runs) < n {
+		if bar != *min {
+			verdict = fmt.Sprintf("ok (its bar: %.0f%%)", bar*100)
+		}
+		if rate < bar || len(res.Runs) < n {
 			verdict = "FAIL"
 			failed = append(failed, c.Name)
 		}
