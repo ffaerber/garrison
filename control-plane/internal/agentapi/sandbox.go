@@ -115,6 +115,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	}
 	calls := 0
 	run.Key = key
+	run.Before = &sandbox.Text{}
 	err := s.Sandboxes.Turn(ctx, want, run, func(sb *sandbox.Session) error {
 		pi := sb.Pi()
 		st, err := pi.State(ctx)
@@ -175,6 +176,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 				streamed = false
 				switch m.StopReason {
 				case "toolUse":
+					run.Before.Set(m.Text())
 					// Text before suggest alone is the answer the steps
 					// follow: it stays, and what comes after is added.
 					if was && onlySuggest(m.Tools()) {
@@ -446,6 +448,14 @@ func (s *Server) sandboxCall(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil || req.Name == "" {
 		apiError(w, http.StatusBadRequest, "not a tool call")
 		return
+	}
+	// Before anything answers it, an eval's fake too: a hand-over right
+	// after a question to the person waits for the answer.
+	if req.Name == "ask_agent" {
+		if no := notHandedOver(c); no != "" {
+			writeJSON(w, map[string]any{"text": no, "is_error": true})
+			return
+		}
 	}
 	if s.Fake != nil {
 		text, isErr := s.Fake.Call(r.Context(), c.Agent, req.Name, req.Arguments)

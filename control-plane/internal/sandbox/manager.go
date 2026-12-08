@@ -152,7 +152,11 @@ type Run struct {
 	// from. They tie the run's turns together (events.Runs).
 	Follows string
 	Trace   int64
-	Parent  int64
+	// Before, if set, is what the agent wrote in the message whose tool
+	// call runs now: a hand-over right after a question to the person
+	// is refused (agentapi's ask_agent).
+	Before *Text `json:"-"`
+	Parent int64
 }
 
 // Asks counts how often a turn asked each agent, so that a lead asks one
@@ -713,4 +717,27 @@ func (t *tail) String() string {
 		return ""
 	}
 	return "(stderr: " + string(t.buf) + ")"
+}
+
+// Text is a text one goroutine sets and another reads.
+type Text struct {
+	mu sync.Mutex
+	s  string
+}
+
+// Set sets it.
+func (t *Text) Set(s string) {
+	t.mu.Lock()
+	t.s = s
+	t.mu.Unlock()
+}
+
+// Get reads it; "" for a nil Text.
+func (t *Text) Get() string {
+	if t == nil {
+		return ""
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.s
 }

@@ -425,3 +425,37 @@ func (s *Server) mayAnswer(ctx context.Context, c sandbox.Caller, target agents.
 	}
 	return "", nil
 }
+
+// notHandedOver is ask_agent's answer when the message calling it ends
+// with a question to the person (askedBack); "" when it does not.
+func notHandedOver(c sandbox.Caller) string {
+	q := askedBack(c)
+	if q == "" {
+		return ""
+	}
+	return fmt.Sprintf("not handed over: what you wrote before this call ends with a question to %s (%q). End your turn now, so they can answer it; hand the work over once they have.", c.Person, q)
+}
+
+// askedBack is the question to the person that the message calling a
+// tool ends with, in a person's chat in the app; "" if it ends otherwise.
+// The commander asked which app was meant and handed the work over in the
+// same breath, before the person could say: told only by its prompt to
+// wait, it did not always. A question in passing ("What failed? Let me
+// ask the sentry.") does not end the message, and goes on.
+func askedBack(c sandbox.Caller) string {
+	if c.Run.Unattended || !strings.HasPrefix(c.Chat, AppChatPrefix) {
+		return ""
+	}
+	text := strings.TrimSpace(c.Run.Before.Get())
+	text = strings.TrimRight(text, " *_)\"'\n")
+	if !strings.HasSuffix(text, "?") {
+		return ""
+	}
+	// The last sentence, for the refusal to quote.
+	start := strings.LastIndexAny(strings.TrimSuffix(text, "?"), ".!?:\n") + 1
+	q := strings.TrimSpace(text[start:])
+	if len(q) > 200 {
+		q = "…" + q[len(q)-200:]
+	}
+	return q
+}

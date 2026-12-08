@@ -1146,3 +1146,29 @@ func TestAHandOverNamesAChainsConditions(t *testing.T) {
 		t.Errorf("a task naming no chain has it:\n%s", got)
 	}
 }
+
+// TestNoHandOverRightAfterAQuestion: in a person's chat, a hand-over from a
+// message that ends with a question to them waits for their answer; one
+// asked in passing, or in a routine, goes on.
+func TestNoHandOverRightAfterAQuestion(t *testing.T) {
+	caller := func(chat, before string, unattended bool) sandbox.Caller {
+		b := &sandbox.Text{}
+		b.Set(before)
+		return sandbox.Caller{Chat: chat, Person: "bob", Run: sandbox.Run{Before: b, Unattended: unattended}}
+	}
+	asked := "One question first: todo has two repos, app and quotes. Which background should turn **blue**?\n"
+	if got := notHandedOver(caller("app:3", asked, false)); !strings.Contains(got, "not handed over") || !strings.Contains(got, `"Which background should turn **blue**?"`) {
+		t.Errorf("after a question: %q", got)
+	}
+	for _, c := range []sandbox.Caller{
+		caller("app:3", "What failed? Let me ask the sentry.", false),
+		caller("app:3", "", false),
+		caller("routine:x", asked, true),
+		caller("channel:abc", asked, false),
+		{Chat: "app:3"},
+	} {
+		if got := notHandedOver(c); got != "" {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}
