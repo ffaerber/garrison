@@ -115,7 +115,7 @@ func (s *Server) writeRepos(ctx context.Context, b *strings.Builder, person, ns 
 	case 1:
 		fmt.Fprintf(b, "Its one app repo is %s/%s; its stacks are in %s/config.\n", ns, apps[0], ns)
 	default:
-		fmt.Fprintf(b, "Its app repos are %s; its stacks are in %s/config. A request about \"the app\" that names none of them could mean any.\n", strings.Join(apps, ", "), ns)
+		fmt.Fprintf(b, "Its app repos are %s; its stacks are in %s/config. For a change whose words name none of them (\"the app\", \"the page\", \"the background\"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.\n", strings.Join(apps, ", "), ns)
 	}
 }
 

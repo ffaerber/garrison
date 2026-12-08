@@ -779,7 +779,7 @@ func TestFindAgentsNamesTheApps(t *testing.T) {
 		return b.String()
 	}
 	got := write("bob", "todo")
-	if !strings.Contains(got, "app (Todo list), quotes") || !strings.Contains(got, "could mean any") || strings.Contains(got, "old") {
+	if !strings.Contains(got, "app (Todo list), quotes") || !strings.Contains(got, "ask the person which one") || strings.Contains(got, "old") {
 		t.Errorf("two apps: %q", got)
 	}
 	if got := write("bob", "lab"); !strings.Contains(got, "one app repo is lab/example") {
