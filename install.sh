@@ -214,7 +214,10 @@ install -m 644 "$ROOT/garrison/platform/reserved-hostnames.yaml" "$ETC/reserved-
 mkdir -p "$ETC/sops"
 chmod 700 "$ETC/sops"
 if [ ! -s "$ETC/sops/recovery.pub" ]; then
-  (umask 077; age-keygen -o "$ETC/sops/recovery-key.txt" 2>/dev/null)
+  # A classic X25519 key, as the units' are: age 1.4 makes post-quantum
+  # ones by default; age before 1.3 knows no -pq flag.
+  (umask 077; age-keygen -pq=false -o "$ETC/sops/recovery-key.txt" 2>/dev/null ||
+    age-keygen -o "$ETC/sops/recovery-key.txt" 2>/dev/null)
   age-keygen -y "$ETC/sops/recovery-key.txt" > "$ETC/sops/recovery.pub"
 fi
 

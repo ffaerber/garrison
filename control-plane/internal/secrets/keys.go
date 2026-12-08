@@ -50,7 +50,9 @@ func (k *Keys) Recipients(ctx context.Context, ns string) ([]string, error) {
 			return nil, err
 		}
 		// age-keygen writes the key to a new file, readable by root only.
-		if _, err := k.Run(ctx, nil, nil, "age-keygen", "-o", file); err != nil {
+		// A classic X25519 key: age 1.4 makes post-quantum ones by
+		// default, age1pq1..., which recipient and sops here do not take.
+		if _, err := k.Run(ctx, nil, nil, "age-keygen", "-pq=false", "-o", file); err != nil {
 			return nil, fmt.Errorf("make %s's key: %w", ns, err)
 		}
 		log.Printf("secrets: made the key of %s", ns)
