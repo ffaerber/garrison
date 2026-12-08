@@ -77,7 +77,10 @@ type Server struct {
 	Questions *Questions      // what routines asked people (ask_person); nil: they cannot ask
 	// Chats are the app's chats, whose turns run here (appchat.go); nil:
 	// none.
-	Chats    events.Chats
+	Chats events.Chats
+	// Fake, if set, answers every tool call of the sandboxes: an eval's
+	// (fake.go). Never set in a running Garrison.
+	Fake     FakeTools
 	appRuns  appTurns
 	stopping atomic.Bool // the service is stopping (Stop)
 }

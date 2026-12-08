@@ -23,7 +23,28 @@ import (
 // Docker is a client of the Docker API at a TCP address, e.g. the guard's.
 type Docker struct {
 	Addr string // host:port
-	HTTP *http.Client
+	// Socket, if set, is the daemon's Unix socket, e.g.
+	// /var/run/docker.sock, dialled instead of Addr: an eval on a
+	// developer's machine (garrison eval) reaches its Docker so.
+	Socket string
+	HTTP   *http.Client
+}
+
+// dial connects to the daemon.
+func (d *Docker) dial(ctx context.Context) (net.Conn, error) {
+	var dialer net.Dialer
+	if d.Socket != "" {
+		return dialer.DialContext(ctx, "unix", d.Socket)
+	}
+	return dialer.DialContext(ctx, "tcp", d.Addr)
+}
+
+// host is the daemon's address in a request's URL.
+func (d *Docker) host() string {
+	if d.Socket != "" {
+		return "docker"
+	}
+	return d.Addr
 }
 
 // ErrNotFound is Docker's 404.
@@ -32,6 +53,10 @@ var ErrNotFound = errors.New("not found")
 func (d *Docker) client() *http.Client {
 	if d.HTTP != nil {
 		return d.HTTP
+	}
+	if d.Socket != "" {
+		dial := func(ctx context.Context, _, _ string) (net.Conn, error) { return d.dial(ctx) }
+		return &http.Client{Timeout: 5 * time.Minute, Transport: &http.Transport{DialContext: dial}}
 	}
 	return &http.Client{Timeout: 5 * time.Minute}
 }
@@ -46,7 +71,7 @@ func (d *Docker) do(ctx context.Context, method, path string, query url.Values, 
 		}
 		r = bytes.NewReader(b)
 	}
-	u := "http://" + d.Addr + path
+	u := "http://" + d.host() + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
 	}
@@ -184,7 +209,7 @@ func (d *Docker) Pull(ctx context.Context, image, auth string) error {
 	if i := strings.LastIndex(image, ":"); i > strings.LastIndex(image, "/") {
 		name, tag = image[:i], image[i+1:]
 	}
-	u := "http://" + d.Addr + "/images/create?" + url.Values{"fromImage": {name}, "tag": {tag}}.Encode()
+	u := "http://" + d.host() + "/images/create?" + url.Values{"fromImage": {name}, "tag": {tag}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, nil)
 	if err != nil {
 		return err
@@ -230,7 +255,7 @@ func (d *Docker) Remove(ctx context.Context, id string) error {
 
 // Logs is the end of a container's stderr: why Pi stopped, if it did.
 func (d *Docker) Logs(ctx context.Context, id string, tail int) (string, error) {
-	u := "http://" + d.Addr + "/containers/" + id + "/logs?" + url.Values{"stdout": {"0"}, "stderr": {"1"}, "tail": {fmt.Sprint(tail)}}.Encode()
+	u := "http://" + d.host() + "/containers/" + id + "/logs?" + url.Values{"stdout": {"0"}, "stderr": {"1"}, "tail": {fmt.Sprint(tail)}}.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return "", err
@@ -249,13 +274,12 @@ func (d *Docker) Logs(ctx context.Context, id string, tail int) (string, error) 
 // before the container starts, so nothing it writes is missed. Stdout comes
 // out of the returned reader; stderr goes to errs.
 func (d *Docker) Attach(ctx context.Context, id string, errs io.Writer) (io.WriteCloser, io.ReadCloser, error) {
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", d.Addr)
+	conn, err := d.dial(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("docker: attach: %w", err)
 	}
 	q := url.Values{"stream": {"1"}, "stdin": {"1"}, "stdout": {"1"}, "stderr": {"1"}}
-	req, _ := http.NewRequest(http.MethodPost, "http://"+d.Addr+"/containers/"+id+"/attach?"+q.Encode(), nil)
+	req, _ := http.NewRequest(http.MethodPost, "http://"+d.host()+"/containers/"+id+"/attach?"+q.Encode(), nil)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "tcp")
 	if err := req.Write(conn); err != nil {
@@ -317,4 +341,20 @@ func demux(r io.Reader, stdout, stderr io.Writer) error {
 			return err
 		}
 	}
+}
+
+// RemoveVolumes removes the volumes that carry label, with what they keep
+// (workspaces, Pi's sessions): an eval starts every run afresh.
+func (d *Docker) RemoveVolumes(ctx context.Context, label string) error {
+	var out struct{ Volumes []struct{ Name string } }
+	filters, _ := json.Marshal(map[string][]string{"label": {label}})
+	if err := d.do(ctx, http.MethodGet, "/volumes", url.Values{"filters": {string(filters)}}, nil, nil, &out); err != nil {
+		return err
+	}
+	for _, v := range out.Volumes {
+		if err := d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(v.Name), url.Values{"force": {"1"}}, nil, nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }

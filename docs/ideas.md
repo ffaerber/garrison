@@ -210,6 +210,8 @@ A unit's cases run when its config changes (grants, routines, `evals.yaml`), and
 
 **Not in scope:** whether the tools themselves work (Gitea, deploys, the cluster): the VM scenarios test those. Nor judging style: an expectation is a tool call, an argument, a pattern or a length, never another LLM's opinion, so a rate moves only when behaviour does.
 
+**Built:** live evals in this repo: `garrison eval` (`control-plane/internal/evals`), `make evals` and `test/evals.sh`, with the case format above (agent cases only), the fake gateway (it also answers `find_agents`, `ask_agent` and the agent service's other tools from the case; `suggest`, `load_skill` and `read_skill_file` as in production), and the first cases of the commander and the operator, from what the scenarios found. The dev tier (`steps.sh --dev`) runs them with the quick tier, the full tier before every scenario. Measured: with `find_agents`' old wording the commander asked which app in 7 of 10 runs, with the new one in 10 of 10. Not yet: replay, unit cases, comparing with `main` by itself, the pull-request check and the live metrics.
+
 **Order:**
 1. Replay: Pi's events kept with each trace, a Go test feeding them through the harness, and the two cases above.
 2. The case format and the fake gateway, with `make evals` in this repo, and the default agents' first cases; then unit cases, run in the unit as it is.

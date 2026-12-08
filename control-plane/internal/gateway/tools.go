@@ -1371,6 +1371,10 @@ const MaxNextSteps = 4
 
 // suggest answers with each next step on a line of its own, "Next step: …",
 // which the agent service offers as Open WebUI's follow-ups of the chat.
+// Suggest is suggest's answer to next: for evals, whose fake gateway
+// answers it as this one does.
+func Suggest(next []string) (string, error) { return suggest(next) }
+
 func suggest(next []string) (string, error) {
 	var b strings.Builder
 	n := 0

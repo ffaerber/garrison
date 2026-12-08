@@ -70,6 +70,7 @@ const usage = `usage:
   garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
                   [-image REPOSITORY -label LABEL -max-memory BYTES]
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
+  garrison eval -llm URL -model MODEL [-agent NAME] [-case REGEXP] [-runs N]   (the agents' evals, on this machine's Docker)
 `
 
 func main() {
@@ -81,6 +82,8 @@ func main() {
 	switch cmd, args := os.Args[1], os.Args[2:]; cmd {
 	case "validate":
 		err = validate(args)
+	case "eval":
+		err = evalCmd(args)
 	case "claims":
 		err = claims(args)
 	case "render":

@@ -1,0 +1,176 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"garrison/control-plane/internal/agentapi"
+	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/evals"
+	"garrison/control-plane/internal/sandbox"
+)
+
+// evalCmd runs the agents' evals (internal/evals): each case several
+// times, on the real LLM, in sandboxes on this machine's Docker, with a
+// fake for every tool. It fails if a case passed less often than -min.
+func evalCmd(args []string) error {
+	fl := flag.NewFlagSet("eval", flag.ExitOnError)
+	agent := fl.String("agent", "", "only this agent's cases (commander, todo/coder)")
+	only := fl.String("case", "", "only the cases whose name matches this regular expression")
+	runs := fl.Int("runs", 5, "runs of each case that sets none")
+	min := fl.Float64("min", 0.8, "the share of runs a case must pass")
+	files := fl.String("files", "", "garrison/config's files from this folder (e.g. a checkout's templates/garrison-config); default: the ones built in")
+	llmURL := fl.String("llm", os.Getenv("EVAL_LLM"), "the LLM's OpenAI-compatible API, e.g. http://localhost:11434/v1")
+	keyFile := fl.String("llm-key-file", "", "a file holding the LLM's API key; else $EVAL_LLM_KEY")
+	model := fl.String("model", os.Getenv("EVAL_MODEL"), "the model every agent runs on")
+	socket := fl.String("docker", "/var/run/docker.sock", "the Docker daemon's socket, where the sandboxes run")
+	image := fl.String("image", "garrison-sandbox:eval", "the sandbox image (docker build -t garrison-sandbox:eval sandbox)")
+	out := fl.String("out", "", "write each case's runs, with their calls and answers, as JSON into this folder")
+	fl.Parse(args)
+	if *llmURL == "" || *model == "" {
+		return fmt.Errorf("eval: -llm and -model (or EVAL_LLM, EVAL_MODEL) are required")
+	}
+	all := agents.PlatformFiles()
+	if *files != "" {
+		var err error
+		if all, err = readTree(*files); err != nil {
+			return err
+		}
+	}
+	cases, err := evals.Cases(all, *agent)
+	if err != nil {
+		return err
+	}
+	if *only != "" {
+		re, err := regexp.Compile(*only)
+		if err != nil {
+			return err
+		}
+		kept := cases[:0]
+		for _, c := range cases {
+			if re.MatchString(c.Name) {
+				kept = append(kept, c)
+			}
+		}
+		cases = kept
+	}
+	if len(cases) == 0 {
+		return fmt.Errorf("eval: no cases")
+	}
+	// The agent service's log (sandboxes started, turns ended) goes into a
+	// file beside the results, else nowhere: the output is the table.
+	log.SetOutput(io.Discard)
+	if *out != "" {
+		if err := os.MkdirAll(*out, 0o755); err != nil {
+			return err
+		}
+		f, err := os.Create(filepath.Join(*out, "eval.log"))
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		log.SetOutput(f)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	llm := &agentapi.LLM{URL: *llmURL, Key: os.Getenv("EVAL_LLM_KEY"), KeyFile: *keyFile}
+	r, err := evals.New(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image})
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	fmt.Printf("%d cases on %s, %d runs each unless set\n\n", len(cases), *model, *runs)
+	var failed []string
+	start := time.Now()
+	for _, c := range cases {
+		n := c.Runs
+		if n <= 0 {
+			n = *runs
+		}
+		fmt.Printf("%-14s %-44s ", evals.AgentID(c.Agent), c.Name)
+		res := r.Run(ctx, c, n, func(run evals.Run) {
+			if len(run.Misses) == 0 {
+				fmt.Print("✓")
+			} else {
+				fmt.Print("✗")
+			}
+		})
+		rate := float64(res.Passed) / float64(max(len(res.Runs), 1))
+		verdict := "ok"
+		if rate < *min || len(res.Runs) < n {
+			verdict = "FAIL"
+			failed = append(failed, c.Name)
+		}
+		fmt.Printf(" %d/%d %s\n", res.Passed, len(res.Runs), verdict)
+		for _, why := range misses(res) {
+			fmt.Printf("      %s\n", why)
+		}
+		if *out != "" {
+			data, _ := json.MarshalIndent(res, "", "  ")
+			name := strings.NewReplacer("/", "-", " ", "-").Replace(evals.AgentID(c.Agent) + "-" + c.Name)
+			os.WriteFile(filepath.Join(*out, name+".json"), data, 0o644)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	fmt.Printf("\n%d of %d cases passed, in %s\n", len(cases)-len(failed), len(cases), time.Since(start).Round(time.Second))
+	if len(failed) > 0 {
+		return fmt.Errorf("eval: failed: %s", strings.Join(failed, ", "))
+	}
+	return nil
+}
+
+// misses are what did not hold, each once, with how often.
+func misses(res evals.Result) []string {
+	count := map[string]int{}
+	var order []string
+	for _, run := range res.Runs {
+		for _, m := range run.Misses {
+			if count[m] == 0 {
+				order = append(order, m)
+			}
+			count[m]++
+		}
+	}
+	var out []string
+	for _, m := range order {
+		if len(m) > 300 {
+			m2 := m[:300] + "…"
+			out = append(out, fmt.Sprintf("%d× %s", count[m], m2))
+			continue
+		}
+		out = append(out, fmt.Sprintf("%d× %s", count[m], m))
+	}
+	return out
+}
+
+// readTree reads every file under dir, by its path from dir.
+func readTree(dir string) (map[string]string, error) {
+	out := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, p)
+		out[filepath.ToSlash(rel)] = string(data)
+		return nil
+	})
+	return out, err
+}

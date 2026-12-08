@@ -390,6 +390,15 @@ func (s *Server) sandboxTools(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.Fake != nil {
+		a, _, err := s.Agents.Get(r.Context(), c.Agent)
+		if err != nil {
+			apiError(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		writeJSON(w, fakeSpecs(a))
+		return
+	}
 	tools, err := s.Gateway.Tools(r.Context(), AsOf(c), c.Agent)
 	if err != nil {
 		apiError(w, http.StatusBadGateway, err.Error())
@@ -428,6 +437,11 @@ func (s *Server) sandboxCall(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16<<20)).Decode(&req); err != nil || req.Name == "" {
 		apiError(w, http.StatusBadRequest, "not a tool call")
+		return
+	}
+	if s.Fake != nil {
+		text, isErr := s.Fake.Call(r.Context(), c.Agent, req.Name, req.Arguments)
+		writeJSON(w, map[string]any{"text": text, "is_error": isErr})
 		return
 	}
 	switch req.Name {

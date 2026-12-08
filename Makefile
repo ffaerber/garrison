@@ -7,7 +7,7 @@ GO ?= docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/src -w /src
 # container runs as them. Skipped with a local toolchain.
 GO_CACHE_OWNER = docker run --rm -v garrison-gocache:/cache $(GO_IMAGE) chown $(shell id -u):$(shell id -g) /cache
 
-.PHONY: test check build tidy golden cache
+.PHONY: test check build tidy golden cache evals
 cache:
 ifneq ($(GO),go)
 	@$(GO_CACHE_OWNER)
@@ -21,6 +21,12 @@ test: cache
 # machines is test/vm/steps.sh: its quick tier, or --full.
 check: cache
 	@test/check.sh
+
+# evals: what the agents decide, each case several times on the real LLM,
+# in sandboxes on this machine's Docker; a few minutes, no VM
+# (test/evals.sh). make evals AGENT=commander, CASE=regexp, RUNS=10.
+evals: cache
+	@test/evals.sh -out bin/evals $(if $(AGENT),-agent $(AGENT)) $(if $(CASE),-case '$(CASE)') $(if $(RUNS),-runs $(RUNS))
 
 build: cache
 	$(GO) build -o bin/garrison ./control-plane/cmd/garrison

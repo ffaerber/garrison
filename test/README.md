@@ -1,13 +1,14 @@
 # Tests
 
-End-to-end tests on throwaway Multipass VMs, in two tiers, and the checks that need no VM.
+End-to-end tests on throwaway Multipass VMs, in tiers, the agents' evals, and the checks that need no VM.
 
 | Run | Takes | Covers |
 | --- | --- | --- |
 | `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
 | `test/vm/steps.sh` | about 35 minutes | the **quick** tier: install with its setup, sign-in, the platform (`platform`), every kind of thing a unit holds (`crud`), an app built and deployed with its dev environment, snapshots, restore, secrets and alerts (`deploy`). No LLM: the same answer every time |
-| `test/vm/steps.sh --dev` | 1.5 to 2 hours | the **dev** tier, for the branch `dev`: the quick tier, the app in the browser (`ui`), a unit's journey, invites, the human in the loop, the commander and chats in the app; not media, animalfacts, research, nodes, reboot, transfer |
-| `test/vm/steps.sh --full` | 3 to 4 hours | every scenario: the agents on the real LLM, the browser, more machines, media; for `main` |
+| `make evals` | a few minutes | what the agents decide: each case of `agents/<name>/evals.yaml` (in `templates/garrison-config`) several times on the real LLM, in the agent's real sandbox, with a fake answering every tool (`test/evals.sh`, see below). No VM |
+| `test/vm/steps.sh --dev` | about 40 minutes | the **dev** tier, for the branch `dev`: the evals and the quick tier |
+| `test/vm/steps.sh --full` | 3 to 4 hours | the evals and every scenario: the agents on the real LLM, the browser, more machines, media; for `main` |
 
 Branches: work goes on `feature/<name>` branches from `dev`, checked with `make check`; a feature passing it is merged into `dev` once `dev`'s last run is green, and `dev` runs the dev tier; `dev` green is merged into `main`, which runs the full tier. VM runs go from a worktree of their own (`git worktree add ../garrison-ci dev`, with `.env` and `bin/green`, `bin/times` copied), never from a checkout being edited: bash reads `steps.sh` while it runs it, and only one run may use the VMs at a time (each checkout has its own `bin/lock-run`).
 
@@ -15,6 +16,8 @@ What each scenario plays, and which feature it covers, is in `docs/scenarios.md`
 
 ```
 make check                       # without a VM: Go, scripts, the tree's files
+make evals                       # the agents' evals, 5 runs of each case
+make evals AGENT=commander CASE='which app' RUNS=10   # some of them, more often
 test/vm/steps.sh                 # the quick tier, what of it is not green yet
 test/vm/steps.sh --dev           # the dev tier, what of it is not green yet
 test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
@@ -36,6 +39,12 @@ test/vm/ask-bank.sh garrison-k3s-commander   # ask the agents the questions of t
 ```
 
 This computer's settings come from this checkout's `.env`, which git ignores, so addresses on your network and keys stay out of the repo; `.env.example` lists them all. `PROVIDERS` are the AI providers the setup adds after the install, `name=url` each (OpenAI-style APIs; `GATEWAY` in a URL is this computer as a VM reaches it), with their keys as `<NAME>_API_KEY` (`OLLAMA_CLOUD_API_KEY` for `ollama-cloud`), which go into the VM as files; `DEFAULT_MODEL` is the default model, and `AGENT_MODELS` puts agents on models of their own. Without `PROVIDERS`, the agents run on Ollama on this computer (`LOCAL_MODEL`, default `qwen3.8-64k`), which must listen on more than localhost (`OLLAMA_HOST=0.0.0.0`). `COMFYUI_URL` and `TTS_URL` are the real ComfyUI and text-to-speech service for `media` and `animalfacts`; without them, the ones on this computer when they answer. The providers are set in the setup, at install, so changing them reruns everything from install.
+
+## The agents' evals
+
+An eval is a case next to an agent, in `templates/garrison-config/agents/<name>/evals.yaml`: what a person says (`say`, and the chat before in `history`), what the agent is told of the unit (`unit_md`), what its tools answer (`tools`, by name, a text or a list with `when:` patterns on the arguments), and what must hold of the turn (`expect`: `calls` in order, tools it must `not` call, `args` as `tool.argument` patterns, the `answer` and the `next` steps it offers). `garrison eval` (`control-plane/internal/evals`) runs each case several times: the agent service's real path of an app chat, the agent's real prompt in its real sandbox image on this machine's Docker, the LLM of `.env` (`DEFAULT_MODEL`, or `EVAL_LLM` and `EVAL_MODEL`), and a fake answering every tool and recording the calls, so nothing real exists or changes. A case passes when at least 80% of its runs did (`-min`); the runs, with their calls and answers, are in `bin/evals/`.
+
+To see what a prompt change does, run the same cases on the prompt before it: `test/evals.sh -files DIR` reads garrison/config from DIR, e.g. another checkout's `templates/garrison-config`. A failure found by a scenario, in what an agent decided, becomes a case, so it stays fixed. Design: `docs/ideas.md`, "Evals".
 
 ## Looking at the app too
 

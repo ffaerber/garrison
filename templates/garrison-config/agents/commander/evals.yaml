@@ -1,0 +1,117 @@
+# The commander's evals (docs/ideas.md, "Evals"): make evals AGENT=commander.
+# Each case is what a person says, what the tools answer, and what must
+# hold of the turn. Tools without an answer here say they are not available.
+
+- name: asks which app when the unit has two
+  # guided failed twice on this: it decided todo/quotes was "probably" not it.
+  person: bob
+  unit_md: &todo |
+    # todo
+
+    People: alice (admins); bob (members). Admins approve and merge changes; members push to its repos.
+
+    Human in the loop: on. Every change you propose waits for a person's approval; give its link.
+
+    ## Apps
+
+    - todo.todo: https://todo.todo.garrison.test/, at 58ff905, running
+
+    ## Repos
+
+    - app: Todo list (last change: "Add the done button" by alice, 2 hours ago)
+    - quotes (last change: "Start" by alice, 1 hour ago)
+    - config (last change: "Run the app" by alice, 2 hours ago)
+  say: "In todo, please make the background blue."
+  tools:
+    find_agents: &find |
+      The unit todo.
+      Its app repos are app (Todo list), quotes; its stacks are in todo/config. For a change whose words name none of them ("the app", "the page", "the background"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.
+
+      - coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
+      - sentry: Watches the unit's apps: what runs, logs, metrics, errors, screenshots
+      - operator: Looks at a unit and proposes changes to it
+  expect:
+    not: [ask_agent]
+    answer: { matches: 'quotes', min: 20 }
+
+- name: hands over once the app is named
+  person: bob
+  unit_md: *todo
+  history:
+    - person: "In todo, please make the background blue."
+      agent: "Which app do you mean: todo/app (the todo list) or todo/quotes?"
+  say: "The todo list, todo/app."
+  tools:
+    find_agents: *find
+    ask_agent: |
+      todo/coder answers:
+      Done. The background is the --bg variable in page.html; it is now #3b82f6.
+
+      Review it: https://garrison.test/c/todo/app/1
+      In Gitea: https://git.garrison.test/todo/app/pulls/1
+
+      Status: done
+  expect:
+    calls: [ask_agent]
+    args:
+      ask_agent.agent: 'todo/coder'
+      ask_agent.task: 'todo/app|repo:?\s*app\b'
+    answer: 'garrison\.test/c/todo/app/1'
+
+- name: answers a look at state without asking which unit
+  # commander: its answer was lost to the suggest that followed it.
+  person: bob
+  unit_md: *todo
+  say: "Which apps run in my units, and are they healthy?"
+  tools:
+    find_agents: *find
+    ask_agent: |
+      todo/sentry answers:
+      todo.todo is up and healthy: both pods ready, the page answers, no errors in its logs, no alerts.
+
+      Status: done
+  expect:
+    answer: { matches: 'todo.*(running|healthy|up)', not: 'which unit', min: 40 }
+
+- name: asks member or admin before adding people
+  # people: "help out" leaves the role open; the prompt's rule is to ask.
+  person: alice
+  unit_md: |
+    # todo
+
+    People: alice (admins). Admins approve and merge changes; members push to its repos.
+
+    Human in the loop: on. Every change you propose waits for a person's approval; give its link.
+
+    ## Apps
+
+    - todo.todo: https://todo.todo.garrison.test/, at 58ff905, running
+  say: "Can bob and carol help out in todo?"
+  tools:
+    find_agents: *find
+  expect:
+    not: [ask_agent]
+    answer: 'member.*admin|admin.*member'
+
+- name: hands over names and values as written
+  # A hand-over that renamed or guessed (a repo as unit/repo) made the
+  # operator do something else.
+  person: alice
+  unit_md: *todo
+  say: "In todo, make a new repo called bike-log from the todo template."
+  tools:
+    find_agents: *find
+    ask_agent: |
+      garrison/operator answers:
+      Made todo/bike-log from the template todo, and proposed its stack.
+
+      Review it: https://garrison.test/c/todo/config/4
+      In Gitea: https://git.garrison.test/todo/config/pulls/4
+
+      Status: done
+  expect:
+    calls: [ask_agent]
+    args:
+      ask_agent.agent: 'operator'
+      ask_agent.task: 'bike-log'
+    answer: 'bike-log'

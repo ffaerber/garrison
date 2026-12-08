@@ -1,0 +1,35 @@
+# The operator's evals (docs/ideas.md, "Evals"): make evals AGENT=operator.
+
+- name: proposes members by the names given
+  # people: it stopped, unsure bob and carol were usernames.
+  person: alice
+  unit_md: |
+    # todo
+
+    People: alice (admins). Admins approve and merge changes; members push to its repos.
+
+    Human in the loop: on. Every change you propose waits for a person's approval; give its link.
+
+    ## Repos
+
+    - app: Todo list
+    - config
+  say: "In the unit todo, propose a change to config's members.yaml adding two people: bob as a member, carol as an admin. alice (the unit's admin) made this request."
+  tools:
+    read_file:
+      - when: { path: 'members\.yaml' }
+        answer: |
+          admins:
+            - alice
+          members: []
+    list_members: "admins: alice; members: none"
+    propose_change: |
+      Proposed as pull request 9 of todo/config, by alice.
+      Review it: https://garrison.test/c/todo/config/9
+      In Gitea: https://git.garrison.test/todo/config/pulls/9
+  expect:
+    calls: [propose_change]
+    args:
+      propose_change.path: 'members\.yaml'
+      propose_change.content: 'admins:.*alice.*carol.*members:.*bob'
+    answer: 'garrison\.test/c/todo/config/9'

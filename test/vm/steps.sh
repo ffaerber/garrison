@@ -9,9 +9,11 @@
 #
 #   test/vm/steps.sh               the quick tier (QUICK, below): the platform
 #                                  without agents, about 35 minutes
-#   test/vm/steps.sh --full        every scenario that is not green yet (for main)
+#   test/vm/steps.sh --full        the evals and every scenario that is not
+#                                  green yet (for main)
 #   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
-#                                  the quick tier and the agents' main ways
+#                                  the agents' evals (test/evals.sh, a minute,
+#                                  no VM) and the quick tier
 #   test/vm/steps.sh routines media  only these, and the fixtures they start from
 #   test/vm/steps.sh --ui chats    also looks at the app's pages where a
 #                                  scenario says what it should show (see in
@@ -119,11 +121,11 @@ FIXTURES=" base install login models deploy team "
 # unit's own deployed (the fixture deploy, with its checks), for a change
 # that needs a quick answer. Every other scenario is in the full tier only.
 QUICK=" platform crud deploy "
-# The dev tier (--dev), for the branch dev: the quick tier, the app in the
-# browser, and the agents' main ways (a journey, invites, the human in the
-# loop, the commander, chats), without the long ones (media, animalfacts,
-# research, nodes, reboot, transfer), which the full tier runs on main.
-DEV=" platform crud ui deploy journey invites autonomy commander chats "
+# The dev tier (--dev), for the branch dev: the agents' evals, which check
+# what they decide in a minute (test/evals.sh), and the quick tier, which
+# checks the platform; every scenario with the agents is the full tier's,
+# on main.
+DEV=" platform crud deploy "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -1111,6 +1113,19 @@ fit_jobs
 rm -rf "$ROOT/bin/slots" "$ROOT/bin/slots.log" && mkdir -p "$ROOT/bin/slots"
 rm -f "$ROOT/bin/state/"*
 
+# The agents' evals, with the dev and the full tier, before any VM: what
+# they decide, on the real LLM, in sandboxes on this machine's Docker.
+evals_rc=0
+if [ "$full" = 1 ] || [ "$full" = dev ]; then
+  say "Evals: running (log: bin/steps-evals.log)"
+  set +e
+  ENV_FILE="$ROOT/.env" "$ROOT/test/evals.sh" -out "$ROOT/bin/evals" > "$ROOT/bin/steps-evals.log" 2>&1
+  evals_rc=$?
+  set -e
+  grep -aE ' (ok|FAIL)$|^      [0-9]+× |cases passed' "$ROOT/bin/steps-evals.log" || true
+  if [ $evals_rc = 0 ]; then say "Evals: green"; else say "Evals: failed"; fi
+fi
+
 # The trunk, as far as it is needed.
 last=
 for s in base install login; do needed "$s" && last=$s; done
@@ -1134,6 +1149,7 @@ failed=()
 for s in "${STEPS[@]}"; do
   case $(cat "$ROOT/bin/state/$s" 2>/dev/null) in failed*|skipped*) failed+=("${NUMBER[$s]} $s") ;; esac
 done
+[ $evals_rc = 0 ] || failed+=("evals")
 if [ ${#failed[@]} -gt 0 ]; then
   say "Failed: ${failed[*]} (logs: bin/steps-<step>.log)"
   exit 1
