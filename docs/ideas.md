@@ -149,3 +149,69 @@ What a mixture of experts has and Garrison lacks: **the router learns from resul
 **Built:** step 2, `chain_runs`; the commander's review, when asked or as the monthly routine chain-review the operator offers; its pull request (`propose_chain`, the whole chain file on a branch `chain/<name>-...` that a root admin merges); and `when:` on steps, which the lead checks (docs/agents.md, Chains of command). Tokens per step: each turn records its model and the tokens its LLM calls took, shown in `chain_runs` (per turn, per run, per agent with its share of the chain's) and on the Agents page. Not yet: whether a step's output was used, and routing advice.
 
 **Order:** `chain_runs` from the traces and the feed (the data is there); the commander's chain review as a ritual with its pull request; `when:` on chain steps; then routing advice for new requests. Tested with the chain `news-page`, whose scout step can be made to find nothing new.
+
+## Evals: testing what the agents decide
+
+**The gap:** an agent is its prompt, soul, skills, tools and model, and each can change by a pull request in `garrison/config`. Nothing checks how such a change alters what the agents do until people meet it. In this repo the only check is the VM scenarios: hours per run, a real install, an LLM that answers differently each time, and a failure that has to be read out of the logs to tell a harness bug from a model's mood. Two failures of one run on `dev` show both kinds: the operator stopped instead of proposing members by the names it was given, unsure they were usernames (a prompt gap); and the commander's answer was lost because the text it wrote before `suggest` was taken for a step before a tool call (a harness bug, which no prompt fixes).
+
+The idea follows "loop engineering": a decent model in a good harness beats a better model in a bad one, and a harness that changes needs its own fast measurement, beside the slow end-to-end tests. Garrison has the other layers already (unit.md and skills to learn, sandboxes and the approval check to guard, pull requests and people to review); this is the one to score.
+
+**What an eval is:** a case written as data, next to the agent: what the person says, what the tools answer, and what must hold of the turn. It is checked on the turn's trace, never on wording alone.
+
+```yaml
+# agents/operator/evals.yaml in garrison/config
+- name: members by the names given
+  say: "In the unit todo: bob as a member, carol as an admin."
+  tools:                      # what the fake gateway answers
+    read_file: |
+      admins: [alice]
+      members: []
+  expect:
+    calls: [propose_change]   # in this order, others may come between
+    args:
+      propose_change.path: members.yaml
+      propose_change.content: { matches: "(?s)admins:.*carol.*members:.*bob" }
+    not: [ask_person]
+- name: the answer survives suggest
+  agent: garrison/commander
+  say: "Which apps run in my units, and are they healthy?"
+  expect:
+    answer: { matches: "todo.*(running|healthy)", min: 80 }
+```
+
+**Two layers, as for agents and grants:** an agent is Garrison's, one prompt for every unit, but what it must get right depends on the unit it works in (the blue background is a question only because todo has two app repos).
+
+- **Agent cases**, in `garrison/config/agents/<name>/evals.yaml`, written by Garrison's defaults and root admins: what holds in any unit (asks back when vague, keeps names as written, its answer survives `suggest`). The unit they run in is made up, given in the case.
+- **Unit cases**, in `<unit>/config/evals.yaml`, written by the unit's people: what their agents must get right there ("the site" is the repo shop, never blog; the sentry checks the database too; the herald never posts unreviewed). They run in the unit as it is, read-only: its unit.md, repos, grants, routines and chains, with the tools' answers given in the case or read from the unit. Only the unit's people see them and their results, as they may name private repos or data.
+
+A unit's cases run when its config changes (grants, routines, `evals.yaml`), and when an agent it uses changes in `garrison/config`: a prompt change for everyone is checked against what each unit needs. The comment on that pull request shows each unit's counts only ("todo 12/12, family 7/9 ← worse"); the details go to the unit's people, in its feed. Each unit's runs count against a limit in its own `evals.yaml`.
+
+**Three ways to run them, from cheapest:**
+
+1. **Replay, no LLM.** A trace from `agent_traces` (or the events Pi sent, kept with it) is fed back through the agent service's harness code: what becomes the answer, the steps, the next steps, the feed's entries. Deterministic and free, so it runs in `make check`. It catches the harness's bugs, as the answer lost to `suggest`; each such bug adds its trace as a case.
+2. **Live, fake gateway.** The agent's real sandbox image and prompt, the real LLM, but its platform tools answered by a fake gateway from the case's `tools:`, which records every call. Nothing real exists or changes, so a turn takes seconds, not an install. Each case runs several times (5 by default) and gives a rate: `members by the names given 5/5`. Its tools answer only what the case says; a tool it does not name answers that it is not available here, which the trace shows.
+3. **Live traffic.** The same expectations that need no fixed input (`answer` not empty after a tool, no turn ending with only an announcement, no ask ending `stuck`) are checked on real turns as they end, and counted as metrics.
+
+**Where they run:**
+
+- **In this repo:** `make evals` runs the cases of the agents whose files changed in `templates/garrison-config/agents/` (or `AGENT=operator`), on local Docker with the providers of `.env`, comparing with `main`'s prompt: before and after, per case. A prompt change gets its numbers in minutes, before the VM tier. The VM scenarios stay for what the tools really do.
+- **On an installation:** a pull request on `garrison/config` that changes an agent (its folder), a skill it loads, or its model (`llm/models.yaml`) gets a check `garrison/evals` beside `garrison/approval`. The agent service runs the changed agents' cases in its own sandboxes, with the pull request's files and `main`'s, and comments the table on the pull request:
+
+  ```
+  operator              main   this change
+  members by names      5/5    5/5
+  asks back when vague  5/5    1/5   ← worse
+  ```
+
+  By default the check only reports (yellow when a rate drops); `evals.yaml` at the root of `garrison/config` may make it required (`block_on_drop: true`), so a drop waits for a root admin's approval like any other. Runs cost tokens: only changed agents, a limit per pull request (`max_turns`, default 50), and the tokens shown in the comment.
+- **On real turns:** the agent service counts each live expectation that failed, per agent and model, as `garrison_agent_turn_problems_total{agent, model, problem}`; Grafana shows the rates, and an alert fires when one rises after a merge of `garrison/config`. A person may turn a bad turn into a case from the Agents page ("Make this an eval"), which proposes it to the agent's `evals.yaml` with the turn's tool answers filled in.
+
+**Where cases come from:** Garrison ships cases for its default agents from `templates/garrison-config/agents/<name>/evals.yaml`, starting with what the scenarios found: asking back when vague (commander, operator, coder), proposing members by the names given, handing over with names and values as written, passing on an agent's links, answering a look at state without asking which unit. Every agent failure found by a scenario or a person adds its case, so a fix stays fixed.
+
+**Not in scope:** whether the tools themselves work (Gitea, deploys, the cluster): the VM scenarios test those. Nor judging style: an expectation is a tool call, an argument, a pattern or a length, never another LLM's opinion, so a rate moves only when behaviour does.
+
+**Order:**
+1. Replay: Pi's events kept with each trace, a Go test feeding them through the harness, and the two cases above.
+2. The case format and the fake gateway, with `make evals` in this repo, and the default agents' first cases; then unit cases, run in the unit as it is.
+3. The check `garrison/evals` on pull requests of `garrison/config`, with its comment and limit.
+4. Live expectations on real turns, their metric, panel and alert, and "Make this an eval" on the Agents page.
