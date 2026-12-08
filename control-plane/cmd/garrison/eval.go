@@ -39,6 +39,22 @@ func evalCmd(args []string) error {
 	socket := fl.String("docker", "/var/run/docker.sock", "the Docker daemon's socket, where the sandboxes run")
 	image := fl.String("image", "garrison-sandbox:eval", "the sandbox image (docker build -t garrison-sandbox:eval sandbox)")
 	out := fl.String("out", "", "write each case's runs, with their calls and answers, as JSON into this folder")
+	var sampling agents.Sampling
+	fl.Func("temperature", "over every agent's own sampling (agent.yaml): the temperature, 0 to 2", floatFlag(&sampling.Temperature))
+	fl.Func("top-p", "over every agent's own: top_p", floatFlag(&sampling.TopP))
+	fl.Func("min-p", "over every agent's own: min_p", floatFlag(&sampling.MinP))
+	fl.Func("top-k", "over every agent's own: top_k", func(v string) error {
+		var k int
+		_, err := fmt.Sscanf(v, "%d", &k)
+		sampling.TopK = &k
+		return err
+	})
+	fl.Func("seed", "every run's seed; default: run i has seed i, so runs differ but repeat", func(v string) error {
+		var n int64
+		_, err := fmt.Sscanf(v, "%d", &n)
+		sampling.Seed = &n
+		return err
+	})
 	record := fl.String("record", "", "recorded turns (bin/traces/STEP.jsonl): list them, or with -turn make a case of one")
 	turn := fl.Int64("turn", 0, "with -record: the turn to make a case of")
 	fl.Parse(args)
@@ -75,6 +91,9 @@ func evalCmd(args []string) error {
 	if len(cases) == 0 {
 		return fmt.Errorf("eval: no cases")
 	}
+	if why := sampling.Check(); len(why) > 0 {
+		return fmt.Errorf("eval: %s", strings.Join(why, "; "))
+	}
 	// The agent service's log (sandboxes started, turns ended) goes into a
 	// file beside the results, else nowhere: the output is the table.
 	log.SetOutput(io.Discard)
@@ -92,12 +111,16 @@ func evalCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	llm := &agentapi.LLM{URL: *llmURL, Key: os.Getenv("EVAL_LLM_KEY"), KeyFile: *keyFile}
-	r, err := evals.New(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image})
+	r, err := evals.New(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image, Sampling: sampling})
 	if err != nil {
 		return err
 	}
 	defer r.Close()
-	fmt.Printf("%d cases on %s, %d runs each unless set\n\n", len(cases), *model, *runs)
+	over := ""
+	if f := sampling.Fields(); len(f) > 0 {
+		over = fmt.Sprintf(", sampling %v over the agents' own", f)
+	}
+	fmt.Printf("%d cases on %s%s, %d runs each unless set\n\n", len(cases), *model, over, *runs)
 	var failed []string
 	start := time.Now()
 	for _, c := range cases {
@@ -132,6 +155,15 @@ func evalCmd(args []string) error {
 		}
 		for _, n := range unanswered(res) {
 			fmt.Printf("      note: %s\n", n)
+		}
+		var seeds []string
+		for _, run := range res.Runs {
+			if len(run.Misses) > 0 {
+				seeds = append(seeds, fmt.Sprint(run.Seed))
+			}
+		}
+		if len(seeds) > 0 {
+			fmt.Printf("      missed with seeds %s (again: -case %q -seed N -runs 1)\n", strings.Join(seeds, ", "), c.Name)
 		}
 		if *out != "" {
 			data, _ := json.MarshalIndent(res, "", "  ")
@@ -225,6 +257,18 @@ func recordCmd(file string, turn int64) error {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Agent, t.Person, t.Status, said)
 	}
 	return w.Flush()
+}
+
+// floatFlag sets *p from a flag's value.
+func floatFlag(p **float64) func(string) error {
+	return func(v string) error {
+		var f float64
+		if _, err := fmt.Sscanf(v, "%g", &f); err != nil {
+			return err
+		}
+		*p = &f
+		return nil
+	}
 }
 
 // readTree reads every file under dir, by its path from dir.

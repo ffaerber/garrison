@@ -13,6 +13,7 @@ type Run struct {
 	Next   []string `json:"next,omitempty"`
 	Steps  string   `json:"steps,omitempty"`
 	Err    string   `json:"error,omitempty"` // the turn failed
+	Seed   int64    `json:"seed"`            // its LLM's: -seed SEED -runs 1 runs it again
 	// Misses say what did not hold; none: it passed.
 	Misses []string `json:"misses,omitempty"`
 }

@@ -107,7 +107,8 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	want := sandbox.Want{
 		Key: key, Chat: chat, Agent: a.ID(), Person: person,
 		Model: model, Prompt: system, Definition: definition(model, system, a), Media: media, Memory: a.Memory,
-		Context: llm.Context(ctx, upstream),
+		Sampling: a.Sampling.Over(s.Sampling).Fields(),
+		Context:  llm.Context(ctx, upstream),
 	}
 	max := s.MaxToolCalls
 	if max <= 0 {
@@ -384,6 +385,9 @@ func (s *Server) sandboxLLM(w http.ResponseWriter, r *http.Request) {
 	}
 	llm, model, _ := s.route(r.Context(), c.Agent, c.Model)
 	body["model"] = model
+	for k, v := range c.Sampling {
+		body[k] = v
+	}
 	if err := llm.Proxy(r.Context(), w, body); err != nil {
 		apiError(w, http.StatusBadGateway, err.Error())
 	}

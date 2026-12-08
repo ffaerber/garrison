@@ -29,11 +29,14 @@ type Config struct {
 	Docker *sandbox.Docker
 	Image  string // the sandbox image
 	Domain string // garrison.test by default
+	// Sampling, if set, is over every agent's own: to compare settings.
+	Sampling agents.Sampling
 }
 
 // Runner runs cases: the agent service with its sandboxes on Docker, the
 // LLM, and the fake for every tool.
 type Runner struct {
+	base   agents.Sampling // the Config's
 	server *agentapi.Server
 	fake   *fake
 	chats  *events.MemoryChats
@@ -64,8 +67,8 @@ func New(ctx context.Context, cfg Config) (*Runner, error) {
 		Memory: 2 << 30, CPUs: 2, Pids: 1024, Ready: 2 * time.Minute, PerPerson: 4}
 	chats := &events.MemoryChats{}
 	s := &agentapi.Server{Agents: set, LLM: cfg.LLM, DefaultModel: cfg.Model, Domain: cfg.Domain, Sandboxes: mgr,
-		Chats: chats, Units: units{f}, Fake: f, MaxToolCalls: 40}
-	r := &Runner{server: s, fake: f, chats: chats, docker: cfg.Docker, http: &http.Server{Handler: s.SandboxHandler()}}
+		Chats: chats, Units: units{f}, Fake: f, MaxToolCalls: 40, Sampling: cfg.Sampling}
+	r := &Runner{base: cfg.Sampling, server: s, fake: f, chats: chats, docker: cfg.Docker, http: &http.Server{Handler: s.SandboxHandler()}}
 	go r.http.Serve(ln)
 	r.clean(ctx)
 	return r, nil
@@ -95,11 +98,21 @@ type Result struct {
 }
 
 // Run runs c n times, one after the other; each in a new chat, in a new
-// sandbox. done, if set, hears of each run as it ends.
+// sandbox. Run i has seed i (from 1), unless the Config sets one: on a
+// model server that takes seeds, the runs differ from one another, as an
+// LLM's answers do, but the same run of the same prompt is the same again,
+// so a comparison of two prompts compares like with like, and a failed
+// run is seen again with -seed. done, if set, hears of each run as it ends.
 func (r *Runner) Run(ctx context.Context, c Case, n int, done func(Run)) Result {
 	res := Result{Case: c}
 	for i := 0; i < n; i++ {
+		seed := int64(i + 1)
+		if r.base.Seed != nil {
+			seed = *r.base.Seed
+		}
+		r.server.Sampling = r.base.Over(agents.Sampling{Seed: &seed})
 		run := r.once(ctx, c)
+		run.Seed = seed
 		if len(run.Misses) == 0 {
 			res.Passed++
 		}

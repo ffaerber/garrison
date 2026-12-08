@@ -86,6 +86,82 @@ type Agent struct {
 	// Memory is its sandbox's memory in bytes; 0: the agent service's
 	// default (1 GiB). For agents whose tools need more, e.g. designer's ffmpeg.
 	Memory int64
+	// Sampling is how its LLM picks each next token, where agent.yaml says
+	// (sampling: temperature, top_p, top_k, min_p, seed); the rest is the
+	// model server's default.
+	Sampling Sampling
+}
+
+// Sampling are the settings of an LLM request that say how the next token
+// is picked; nil: the model server's default. Lower temperature and top_p
+// make an agent decide alike from one run to the next; a seed, on servers
+// that take one, the same. top_k and min_p are not OpenAI's own: llama.cpp,
+// vLLM and Ollama take them, other providers may refuse the request.
+type Sampling struct {
+	Temperature *float64 `yaml:"temperature,omitempty" json:"temperature,omitempty"`
+	TopP        *float64 `yaml:"top_p,omitempty" json:"top_p,omitempty"`
+	TopK        *int     `yaml:"top_k,omitempty" json:"top_k,omitempty"`
+	MinP        *float64 `yaml:"min_p,omitempty" json:"min_p,omitempty"`
+	Seed        *int64   `yaml:"seed,omitempty" json:"seed,omitempty"`
+}
+
+// Check says what is out of range.
+func (s Sampling) Check() []string {
+	var why []string
+	if t := s.Temperature; t != nil && (*t < 0 || *t > 2) {
+		why = append(why, fmt.Sprintf("sampling: temperature %g: from 0 to 2", *t))
+	}
+	if p := s.TopP; p != nil && (*p <= 0 || *p > 1) {
+		why = append(why, fmt.Sprintf("sampling: top_p %g: above 0, at most 1", *p))
+	}
+	if k := s.TopK; k != nil && (*k < 1 || *k > 1000) {
+		why = append(why, fmt.Sprintf("sampling: top_k %d: from 1 to 1000", *k))
+	}
+	if p := s.MinP; p != nil && (*p < 0 || *p > 1) {
+		why = append(why, fmt.Sprintf("sampling: min_p %g: from 0 to 1", *p))
+	}
+	return why
+}
+
+// Over is s with what o sets instead.
+func (s Sampling) Over(o Sampling) Sampling {
+	if o.Temperature != nil {
+		s.Temperature = o.Temperature
+	}
+	if o.TopP != nil {
+		s.TopP = o.TopP
+	}
+	if o.TopK != nil {
+		s.TopK = o.TopK
+	}
+	if o.MinP != nil {
+		s.MinP = o.MinP
+	}
+	if o.Seed != nil {
+		s.Seed = o.Seed
+	}
+	return s
+}
+
+// Fields are s as fields of an OpenAI-style chat request, only those set.
+func (s Sampling) Fields() map[string]any {
+	out := map[string]any{}
+	if s.Temperature != nil {
+		out["temperature"] = *s.Temperature
+	}
+	if s.TopP != nil {
+		out["top_p"] = *s.TopP
+	}
+	if s.TopK != nil {
+		out["top_k"] = *s.TopK
+	}
+	if s.MinP != nil {
+		out["min_p"] = *s.MinP
+	}
+	if s.Seed != nil {
+		out["seed"] = *s.Seed
+	}
+	return out
 }
 
 // MaxMemory is the most memory an agent.yaml may give its sandbox: the
@@ -164,10 +240,11 @@ type config struct {
 	Agents      askList  `yaml:"agents,omitempty"`
 	Internet    Internet `yaml:"internet,omitempty"`
 	Enabled     *bool    `yaml:"enabled,omitempty"`
-	Turn        string   `yaml:"turn,omitempty"`   // e.g. 30m: how long a turn may take, at most MaxTurn
-	Memory      string   `yaml:"memory,omitempty"` // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
-	Public      bool     `yaml:"public,omitempty"` // it speaks for units in public: a person merges what it writes
-	Wide        bool     `yaml:"wide,omitempty"`   // it serves all of Garrison: the app offers it beside every page, not in a unit
+	Turn        string   `yaml:"turn,omitempty"`     // e.g. 30m: how long a turn may take, at most MaxTurn
+	Memory      string   `yaml:"memory,omitempty"`   // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
+	Sampling    Sampling `yaml:"sampling,omitempty"` // how its LLM picks tokens: temperature, top_p, top_k, min_p, seed
+	Public      bool     `yaml:"public,omitempty"`   // it speaks for units in public: a person merges what it writes
+	Wide        bool     `yaml:"wide,omitempty"`     // it serves all of Garrison: the app offers it beside every page, not in a unit
 	// Not here any more: each unit gives the agent these in its own
 	// config repo, or none.
 	Repos    any `yaml:"repos,omitempty"`
@@ -579,6 +656,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 			why = append(why, fmt.Sprintf("memory %q: from 256Mi to %dGi, e.g. 4Gi", c.Memory, MaxMemory>>30))
 		}
 	}
+	why = append(why, c.Sampling.Check()...)
 	if len(why) > 0 {
 		return Agent{}, why, nil
 	}
@@ -588,7 +666,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	return Agent{
 		Unit: unit, Name: name, Description: c.Description, Model: c.Model,
 		Tools: []string(c.Tools), Prompt: prompt, Soul: strings.TrimSpace(soul), Skills: skills, Public: c.Public, Wide: c.Wide,
-		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory,
+		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory, Sampling: c.Sampling,
 	}, nil, nil
 }
 

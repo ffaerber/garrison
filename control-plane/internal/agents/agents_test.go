@@ -394,3 +394,42 @@ func TestMaxMemoryIsTheClustersLimit(t *testing.T) {
 		t.Errorf("the cluster allows %sGi, MaxMemory is %sGi", m[1], want)
 	}
 }
+
+// TestSampling: agent.yaml's sampling reaches the agent and its requests,
+// only what it sets; out of range, the agent is left out and says why.
+func TestSampling(t *testing.T) {
+	got, problems := platformOnly(t, mapFiles{
+		"agents/coder/agent.yaml": "description: Code\ntools: [read_file]\nsampling:\n  temperature: 0.2\n  top_k: 20\n  seed: 7\n",
+		"agents/coder/prompt.md":  "You change code.",
+		"agents/wild/agent.yaml":  "description: Wild\ntools: [read_file]\nsampling:\n  temperature: 3\n  top_p: 0\n",
+		"agents/wild/prompt.md":   "You guess.",
+	})
+	var coder *Agent
+	for i := range got {
+		if got[i].Name == "coder" {
+			coder = &got[i]
+		}
+		if got[i].Name == "wild" {
+			t.Errorf("wild loaded with %+v", got[i].Sampling)
+		}
+	}
+	if coder == nil {
+		t.Fatalf("no coder: %v", problems)
+	}
+	f := coder.Sampling.Fields()
+	if len(f) != 3 || f["temperature"] != 0.2 || f["top_k"] != 20 || f["seed"] != int64(7) {
+		t.Errorf("coder's fields %v", f)
+	}
+	all := strings.Join(problems, "\n")
+	if !strings.Contains(all, "temperature 3: from 0 to 2") || !strings.Contains(all, "top_p 0: above 0") {
+		t.Errorf("problems %v", problems)
+	}
+	// An eval's settings go over the agent's own, the rest stays.
+	low := 0.0
+	if f := coder.Sampling.Over(Sampling{Temperature: &low}).Fields(); f["temperature"] != 0.0 || f["top_k"] != 20 {
+		t.Errorf("over: %v", f)
+	}
+	if f := (Sampling{}).Fields(); len(f) != 0 {
+		t.Errorf("none set: %v", f)
+	}
+}

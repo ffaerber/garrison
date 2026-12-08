@@ -113,11 +113,17 @@ func (l *LLM) post(ctx context.Context, body any) (*http.Response, error) {
 	return resp, nil
 }
 
-// Chat asks for one answer, which may call tools.
-func (l *LLM) Chat(ctx context.Context, model string, messages []Message, tools []Tool) (Message, error) {
+// Chat asks for one answer, which may call tools; extra are more fields of
+// the request, e.g. the agent's sampling.
+func (l *LLM) Chat(ctx context.Context, model string, messages []Message, tools []Tool, extra ...map[string]any) (Message, error) {
 	body := map[string]any{"model": model, "messages": messages, "stream": false}
 	if len(tools) > 0 {
 		body["tools"] = tools
+	}
+	for _, e := range extra {
+		for k, v := range e {
+			body[k] = v
+		}
 	}
 	resp, err := l.post(ctx, body)
 	if err != nil {

@@ -15,7 +15,7 @@ An installation starts with these, each with only the tools its role needs:
 
 Change them, switch one off (`enabled: false`) or add your own.
 
-- `agent.yaml`: `description`, `model`, `tools` (the gateway tools it may use; `all` for every one, now and later), `skills` (shared skills from `skills/` at the top of this repo), `agents` (the agents it may ask, by name, or `any`), `visible: members` (only for the people of the unit it works in) and `internet` (what its sandbox reaches: `packages`, the package registries; `all`; or a list of `packages` and domains; none without it).
+- `agent.yaml`: `description`, `model`, `tools` (the gateway tools it may use; `all` for every one, now and later), `skills` (shared skills from `skills/` at the top of this repo), `agents` (the agents it may ask, by name, or `any`), `visible: members` (only for the people of the unit it works in), `sampling` (how its LLM picks tokens: `temperature`, `top_p`, `top_k`, `min_p`, `seed`; the model server's default without it) and `internet` (what its sandbox reaches: `packages`, the package registries; `all`; or a list of `packages` and domains; none without it).
 - `model`: empty for Garrison's default, or one of the enabled models in `llm/models.yaml` of this repo, as `<provider>/<model>`, e.g. `openrouter/anthropic/claude-sonnet-5.5`. The agent tool `list_models` lists them too. A model that is retired or turned off later falls back to the default, and the feed says so.
 - `prompt.md`: its instructions. The platform adds its own rules after them.
 - `skills/<name>/SKILL.md`: skills of this agent only, in the Agent Skills format.

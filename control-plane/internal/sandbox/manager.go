@@ -43,6 +43,9 @@ type Want struct {
 	// Context, if set, is the model's context window in tokens, which Pi
 	// keeps its conversation within (compacting it) and its answers to.
 	Context int
+	// Sampling are fields the agent service adds to each of the sandbox's
+	// LLM requests (temperature, top_p...): its agent's sampling.
+	Sampling map[string]any
 	// Memory, if set, is the sandbox's memory in bytes instead of the
 	// Manager's: an agent's agent.yaml may ask for more, e.g. designer, whose
 	// ffmpeg cuts videos.
@@ -514,12 +517,13 @@ func (m *Manager) stop(ctx context.Context, s *Session) {
 
 // Caller is who a sandbox acts for.
 type Caller struct {
-	Agent  string // <unit>/<agent>
-	Model  string
-	Chat   string
-	Person string // whose turn runs: the person, or a routine's owner
-	Token  string // their Keycloak token; empty without a person
-	Run    Run
+	Agent    string // <unit>/<agent>
+	Model    string
+	Sampling map[string]any // added to each LLM request
+	Chat     string
+	Person   string // whose turn runs: the person, or a routine's owner
+	Token    string // their Keycloak token; empty without a person
+	Run      Run
 }
 
 // Caller is who the sandbox with token acts for. ok is false for an unknown
@@ -539,7 +543,7 @@ func (m *Manager) Caller(token string) (Caller, bool) {
 	if s.run == nil {
 		return Caller{}, false
 	}
-	return Caller{Agent: s.want.Agent, Model: s.want.Model, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run}, true
+	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run}, true
 }
 
 // SetTrace says which trace records the session's turn now, for the
