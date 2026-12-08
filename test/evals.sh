@@ -30,6 +30,12 @@ if [ -z "$llm" ] || [ -z "$model" ]; then
   var=$(tr 'a-z-' 'A-Z_' <<<"$provider")_API_KEY
   key=$(setting "$var")
 fi
+# Paths in this checkout, as the container sees it: it is at /src there.
+args=()
+for a in "$@"; do
+  case $a in "$PWD"/*) args+=("/src/${a#"$PWD"/}") ;; *) args+=("$a") ;; esac
+done
+set -- "${args[@]}"
 # GATEWAY is this computer as a test VM reaches it; here it is the loopback.
 llm=${llm//GATEWAY/127.0.0.1}
 # -record only reads recorded turns: no sandbox, no LLM.
