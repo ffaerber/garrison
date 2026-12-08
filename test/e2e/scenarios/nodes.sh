@@ -117,8 +117,10 @@ check "and its snapshots"                  bash -c "zfs list -H -t snapshot -o n
 check "her page came along"                until_true 180 says_notes 'kept on the second machine'
 old_kept() { on_node zfs list -H -o name | grep -q "^$ds\.moved-[0-9-]*/notes.todo.html$"; }
 check "the old copy stays there, renamed"  old_kept
-check "alice writes to it there"           write 'moved to the main machine'
-check "and reads it back"                  until_true 60 says_notes 'moved to the main machine'
+# written_back TEXT: TEXT written and served. exec on the deployment may
+# reach the old pod while it still stops; then it is written again.
+written_back() { write "$1" && until_true 10 says_notes "$1"; }
+check "alice writes to it there, and reads it back" until_true 120 written_back 'moved to the main machine'
 printf 'stack: notes\nenvironment: main\nto: %s\n' "$node" > "$tmp/move.yaml"
 check "she moves it back"                  set_config todo moves/notes.yaml "$tmp/move.yaml"
 check "the feed says it moved back"        until_true 300 moved_ok notes.todo "$node"
