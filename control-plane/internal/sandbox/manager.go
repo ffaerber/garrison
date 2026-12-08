@@ -159,6 +159,9 @@ type Run struct {
 	// call runs now: a hand-over right after a question to the person
 	// is refused (agentapi's ask_agent).
 	Before *Text `json:"-"`
+	// Question is the first question to the person a message of this
+	// turn ended with, kept for the rest of the turn.
+	Question *Text `json:"-"`
 	// Repeats counts the same tool call failing again and again in this
 	// turn: a model that loops on one is told, then stopped.
 	Repeats *Repeats `json:"-"`

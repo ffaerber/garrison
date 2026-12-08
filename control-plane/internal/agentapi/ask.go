@@ -436,22 +436,42 @@ func notHandedOver(c sandbox.Caller) string {
 	return fmt.Sprintf("not handed over: what you wrote before this call ends with a question to %s (%q). Your text before a tool call is not shown to them: end your turn now with that question as your answer, so they see it and can answer; hand the work over once they have.", c.Person, q)
 }
 
-// askedBack is the question to the person that the message calling a
-// tool ends with, in a person's chat in the app; "" if it ends otherwise.
-// The commander asked which app was meant and handed the work over in the
-// same breath, before the person could say: told only by its prompt to
-// wait, it did not always. A question in passing ("What failed? Let me
-// ask the sentry.") does not end the message, and goes on.
+// askedBack is the question to the person that the message calling a tool
+// ends with, or an earlier message of the turn ended with, in a person's
+// chat in the app; "" if none did. The commander asked which app was meant
+// and handed the work over in the same breath, before the person could
+// say, also from a message of its own after the question (with suggest
+// between): told only by its prompt to wait, it did not always. A question
+// in passing ("What failed? Let me ask the sentry.") does not end the
+// message, and goes on.
 func askedBack(c sandbox.Caller) string {
 	if c.Run.Unattended || !strings.HasPrefix(c.Chat, AppChatPrefix) {
 		return ""
 	}
-	text := strings.TrimSpace(c.Run.Before.Get())
+	if q := question(c.Run.Before.Get()); q != "" {
+		return q
+	}
+	return c.Run.Question.Get()
+}
+
+// anyQuestion is the last question in text, a sentence ending with "?";
+// "" if there is none.
+func anyQuestion(text string) string {
+	i := strings.LastIndex(text, "?")
+	if i < 0 {
+		return ""
+	}
+	return question(text[:i+1])
+}
+
+// question is the question text ends with, its last sentence; "" if it
+// ends otherwise.
+func question(text string) string {
+	text = strings.TrimSpace(text)
 	text = strings.TrimRight(text, " *_)\"'\n")
 	if !strings.HasSuffix(text, "?") {
 		return ""
 	}
-	// The last sentence, for the refusal to quote.
 	start := strings.LastIndexAny(strings.TrimSuffix(text, "?"), ".!?:\n") + 1
 	q := strings.TrimSpace(text[start:])
 	if len(q) > 200 {

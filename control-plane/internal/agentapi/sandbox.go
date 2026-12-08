@@ -116,7 +116,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	}
 	calls := 0
 	run.Key = key
-	run.Before = &sandbox.Text{}
+	run.Before, run.Question = &sandbox.Text{}, &sandbox.Text{}
 	run.Repeats = &sandbox.Repeats{}
 	err := s.Sandboxes.Turn(ctx, want, run, func(sb *sandbox.Session) error {
 		pi := sb.Pi()
@@ -179,6 +179,16 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 				switch m.StopReason {
 				case "toolUse":
 					run.Before.Set(m.Text())
+					// A question ending the message, or anywhere in one
+					// that offers the person next steps (suggest): it is
+					// theirs to answer, in this turn's answer.
+					q := question(m.Text())
+					if q == "" && onlySuggest(m.Tools()) {
+						q = anyQuestion(m.Text())
+					}
+					if q != "" && run.Question.Get() == "" {
+						run.Question.Set(q)
+					}
 					// Text before suggest alone is the answer the steps
 					// follow: it stays, and what comes after is added.
 					if was && onlySuggest(m.Tools()) {

@@ -1160,6 +1160,14 @@ func TestNoHandOverRightAfterAQuestion(t *testing.T) {
 	if got := notHandedOver(caller("app:3", asked, false)); !strings.Contains(got, "not handed over") || !strings.Contains(got, `"Which background should turn **blue**?"`) {
 		t.Errorf("after a question: %q", got)
 	}
+	// Asked earlier in the turn, then handed over from a message without
+	// text (suggest between): it waits too.
+	later := caller("app:3", "", false)
+	later.Run.Question = &sandbox.Text{}
+	later.Run.Question.Set("Which one: app or quotes?")
+	if got := notHandedOver(later); !strings.Contains(got, "Which one: app or quotes?") {
+		t.Errorf("after an earlier question: %q", got)
+	}
 	for _, c := range []sandbox.Caller{
 		caller("app:3", "What failed? Let me ask the sentry.", false),
 		caller("app:3", "", false),
@@ -1170,5 +1178,14 @@ func TestNoHandOverRightAfterAQuestion(t *testing.T) {
 		if got := notHandedOver(c); got != "" {
 			t.Errorf("%+v: %q", c, got)
 		}
+	}
+}
+
+func TestAnyQuestion(t *testing.T) {
+	if got := anyQuestion("Which repo should turn blue: app or quotes? Both have code; config has none."); got != "Which repo should turn blue: app or quotes?" && got != "app or quotes?" {
+		t.Errorf("got %q", got)
+	}
+	if got := anyQuestion("Done. It is blue."); got != "" {
+		t.Errorf("no question: %q", got)
 	}
 }
