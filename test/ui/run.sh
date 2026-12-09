@@ -3,7 +3,11 @@
 # with UI_PART and UI_SITE passed on to it when set (a scenario in parts),
 # and SEE_WHO, SEE_PAGE and SEE_TEXT (see.py, a look of an API scenario),
 # in a container on this machine, which reaches every name of the
-# installation at 127.0.0.1. Runs on the machine, as root. Prints ok/FAIL
+# installation at the machine's own address. The container has a network
+# of its own: on the host's, Chromium saw every sandbox's pod come and go as
+# a change of the network and dropped what it was loading
+# (ERR_NETWORK_CHANGED), so the app said Garrison could not be reached.
+# Runs on the machine, as root. Prints ok/FAIL
 # lines; screenshots of each step, and of every failure, go to $OUT
 # (/var/tmp/garrison-ui).
 set -euo pipefail
@@ -22,7 +26,7 @@ for try in 1 2 3; do
   echo "building the browser's image failed; trying again" >&2
   sleep 10
 done
-docker run --rm --network host -v "$PWD:/ui:ro" -v "$out:/out" -w /ui \
+docker run --rm -e GARRISON_IP="$(hostname -I | cut -d' ' -f1)" -v "$PWD:/ui:ro" -v "$out:/out" -w /ui \
   -e OUT=/out -e DOMAIN="$DOMAIN" -e TIMEZONE="${TIMEZONE:-UTC}" -e ADMIN_USER="$ADMIN_USER" \
   -e ADMIN_PASSWORD="$(cat /etc/garrison/admin-password)" -e PASSWORD="${TEST_PASSWORD:-12345678}" \
   -e UI_PART -e UI_SITE -e SEE_WHO -e SEE_PAGE -e SEE_TEXT \

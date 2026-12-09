@@ -11,6 +11,7 @@ import base64
 import json
 import os
 import re
+import socket
 import ssl
 import sys
 import time
@@ -21,6 +22,20 @@ import urllib.request
 from playwright.sync_api import Page, sync_playwright
 
 DOMAIN = os.environ["DOMAIN"]
+# The machine's address, where every name of the installation answers
+# (test/ui/run.sh); 127.0.0.1 on the machine's own network.
+GARRISON_IP = os.environ.get("GARRISON_IP") or "127.0.0.1"
+_getaddrinfo = socket.getaddrinfo
+
+
+def _resolve(host, *args, **kwargs):
+    """Every name of the installation is the machine."""
+    if isinstance(host, str) and (host == DOMAIN or host.endswith("." + DOMAIN)):
+        host = GARRISON_IP
+    return _getaddrinfo(host, *args, **kwargs)
+
+
+socket.getaddrinfo = _resolve
 PASSWORD = os.environ.get("PASSWORD", "12345678")  # the test people's
 ADMIN_USER = os.environ["ADMIN_USER"]
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
@@ -637,4 +652,4 @@ class Person:
 def browser():
     """Chromium, with every name of the installation on this machine."""
     pw = sync_playwright().start()
-    return pw.chromium.launch(args=[f"--host-resolver-rules=MAP *.{DOMAIN} 127.0.0.1, MAP {DOMAIN} 127.0.0.1"])
+    return pw.chromium.launch(args=[f"--host-resolver-rules=MAP *.{DOMAIN} {GARRISON_IP}, MAP {DOMAIN} {GARRISON_IP}"])
