@@ -15,7 +15,7 @@ import (
 // right after a restart was otherwise missing from the feed.
 type Lazy struct {
 	URL   string
-	Retry time.Duration // 0: 30 seconds
+	Retry time.Duration // 0: 3 seconds
 
 	mu       sync.Mutex
 	pg       *Postgres
@@ -39,9 +39,12 @@ func (l *Lazy) get(ctx context.Context) (*Postgres, error) {
 	if l.pg != nil {
 		return l.pg, nil
 	}
+	// Connecting is cheap, and a refusal is often a moment's: the agent
+	// service, restarted beside a running Postgres, was refused once and
+	// then turned every chat away for 30 seconds ("cannot read the chat").
 	retry := l.Retry
 	if retry == 0 {
-		retry = 30 * time.Second
+		retry = 3 * time.Second
 	}
 	if time.Since(l.tried) < retry {
 		return nil, errNotConnected
