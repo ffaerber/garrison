@@ -14,7 +14,6 @@ import (
 
 	"garrison/control-plane/internal/agentapi"
 	"garrison/control-plane/internal/agents"
-	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
 )
@@ -33,30 +32,36 @@ type Config struct {
 	Sampling agents.Sampling
 }
 
-// Runner runs cases: the agent service with its sandboxes on Docker, the
-// LLM, and the fake for every tool.
-type Runner struct {
-	base   agents.Sampling // the Config's
-	server *agentapi.Server
-	fake   *fake
-	chats  *events.MemoryChats
-	docker *sandbox.Docker
-	http   *http.Server
+// Turner runs one eval turn: agentapi.Server.EvalTurn, of the agent
+// service in Garrison (the check garrison/evals) or of Local's.
+type Turner interface {
+	EvalTurn(ctx context.Context, e agentapi.EvalRun, person gateway.Person, history []agentapi.Message, say string) (agentapi.SaidInApp, error)
 }
 
-// New starts a Runner; Close stops it.
-func New(ctx context.Context, cfg Config) (*Runner, error) {
+// Runner runs cases with a Turner, the agents read from files.
+type Runner struct {
+	turns Turner
+	set   *agentSet
+	base  agents.Sampling // over every agent's own
+	close func()
+}
+
+// For is a Runner of the agents of files (garrison/config's), whose turns
+// run with turns; sampling goes over every agent's own.
+func For(turns Turner, files map[string]string, sampling agents.Sampling) *Runner {
+	return &Runner{turns: turns, set: &agentSet{files: files, units: map[string][]agents.Agent{}}, base: sampling, close: func() {}}
+}
+
+// Local starts a Runner on this machine: the agent service in this
+// process, its sandboxes on Docker; Close stops it.
+func Local(ctx context.Context, cfg Config) (*Runner, error) {
 	if cfg.Domain == "" {
 		cfg.Domain = "garrison.test"
 	}
-	set := &agentSet{files: cfg.Files, units: map[string][]agents.Agent{}}
-	if _, err := set.unit(ctx, agents.PlatformUnit); err != nil {
+	r := For(nil, cfg.Files, cfg.Sampling)
+	if _, err := r.set.unit(ctx, agents.PlatformUnit); err != nil {
 		return nil, err
 	}
-	f := &fake{files: cfg.Files, agents: func(id string) (agents.Agent, bool) {
-		a, ok, _ := set.Get(context.Background(), id)
-		return a, ok
-	}}
 	// The sandboxes run on the host's network: they reach this process's
 	// sandbox API on the loopback.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -65,30 +70,25 @@ func New(ctx context.Context, cfg Config) (*Runner, error) {
 	}
 	mgr := &sandbox.Manager{Engine: cfg.Docker, Image: cfg.Image, Network: "host", API: "http://" + ln.Addr().String(),
 		Memory: 2 << 30, CPUs: 2, Pids: 1024, Ready: 2 * time.Minute, PerPerson: 4}
-	chats := &events.MemoryChats{}
-	s := &agentapi.Server{Agents: set, LLM: cfg.LLM, DefaultModel: cfg.Model, Domain: cfg.Domain, Sandboxes: mgr,
-		Chats: chats, Units: units{f}, Fake: f, MaxToolCalls: 40, Sampling: cfg.Sampling}
-	r := &Runner{base: cfg.Sampling, server: s, fake: f, chats: chats, docker: cfg.Docker, http: &http.Server{Handler: s.SandboxHandler()}}
-	go r.http.Serve(ln)
-	r.clean(ctx)
+	s := &agentapi.Server{Agents: r.set, LLM: cfg.LLM, DefaultModel: cfg.Model, Domain: cfg.Domain, Sandboxes: mgr, MaxToolCalls: 40}
+	srv := &http.Server{Handler: s.SandboxHandler()}
+	go srv.Serve(ln)
+	clean := func() {
+		if err := mgr.Clean(context.Background()); err != nil {
+			log.Printf("evals: %v", err)
+		}
+		if err := cfg.Docker.RemoveVolumes(context.Background(), sandbox.Label); err != nil {
+			log.Printf("evals: %v", err)
+		}
+	}
+	clean()
+	r.turns = s
+	r.close = func() { clean(); srv.Close() }
 	return r, nil
 }
 
-// Close stops the Runner and removes its sandboxes.
-func (r *Runner) Close() {
-	r.clean(context.Background())
-	r.http.Close()
-}
-
-// clean removes the sandboxes and their volumes: every run starts afresh.
-func (r *Runner) clean(ctx context.Context) {
-	if err := r.server.Sandboxes.Clean(ctx); err != nil {
-		log.Printf("evals: %v", err)
-	}
-	if err := r.docker.RemoveVolumes(ctx, sandbox.Label); err != nil {
-		log.Printf("evals: %v", err)
-	}
-}
+// Close stops the Runner.
+func (r *Runner) Close() { r.close() }
 
 // Result is a case's runs.
 type Result struct {
@@ -97,8 +97,11 @@ type Result struct {
 	Passed int   `json:"passed"`
 }
 
+// Rate is the share of its runs a result passed.
+func (r Result) Rate() float64 { return float64(r.Passed) / float64(max(len(r.Runs), 1)) }
+
 // Run runs c n times, one after the other; each in a new chat, in a new
-// sandbox. Run i has seed i (from 1), unless the Config sets one: on a
+// sandbox. Run i has seed i (from 1), unless the sampling sets one: on a
 // model server that takes seeds, the runs differ from one another, as an
 // LLM's answers do, but the same run of the same prompt is the same again,
 // so a comparison of two prompts compares like with like, and a failed
@@ -110,8 +113,7 @@ func (r *Runner) Run(ctx context.Context, c Case, n int, done func(Run)) Result 
 		if r.base.Seed != nil {
 			seed = *r.base.Seed
 		}
-		r.server.Sampling = r.base.Over(agents.Sampling{Seed: &seed})
-		run := r.once(ctx, c)
+		run := r.once(ctx, c, seed)
 		run.Seed = seed
 		if len(run.Misses) == 0 {
 			res.Passed++
@@ -127,24 +129,32 @@ func (r *Runner) Run(ctx context.Context, c Case, n int, done func(Run)) Result 
 	return res
 }
 
-func (r *Runner) once(ctx context.Context, c Case) Run {
-	defer r.clean(ctx)
-	r.fake.start(c)
-	id := AgentID(c.Agent)
-	chat, err := r.chats.MakeChat(ctx, events.Chat{Person: c.Person, Agent: id, Title: c.Name})
-	if err != nil {
-		return Run{Err: err.Error(), Misses: []string{"the chat: " + err.Error()}}
+func (r *Runner) once(ctx context.Context, c Case, seed int64) Run {
+	a, ok, err := r.set.Get(ctx, AgentID(c.Agent))
+	if err != nil || !ok {
+		why := fmt.Sprintf("no agent %s", c.Agent)
+		if err != nil {
+			why += ": " + err.Error()
+		}
+		return Run{Err: why, Misses: []string{why}}
 	}
+	f := &fake{files: r.set.files, agents: func(id string) (agents.Agent, bool) {
+		a, ok, _ := r.set.Get(context.Background(), id)
+		return a, ok
+	}}
+	f.start(c)
+	var history []agentapi.Message
 	for _, m := range c.History {
 		if m.Person != "" {
-			r.chats.AddChatMessage(ctx, events.ChatMessage{Chat: chat, Role: events.ChatPerson, Text: m.Person})
+			history = append(history, agentapi.Message{Role: "user", Content: m.Person})
 		}
 		if m.Agent != "" {
-			r.chats.AddChatMessage(ctx, events.ChatMessage{Chat: chat, Role: events.ChatAgent, Text: m.Agent})
+			history = append(history, agentapi.Message{Role: "assistant", Content: m.Agent})
 		}
 	}
-	said, err := r.server.SayInApp(ctx, gateway.Person{Name: c.Person, Admin: c.Admin}, "eval", chat, c.Say)
-	run := Run{Calls: r.fake.recorded(), Answer: said.Answer, Next: said.Next, Steps: said.Steps}
+	e := agentapi.EvalRun{Agent: a, UnitMD: c.UnitMD, Fake: f, Sampling: r.base.Over(agents.Sampling{Seed: &seed})}
+	said, err := r.turns.EvalTurn(ctx, e, gateway.Person{Name: c.Person, Admin: c.Admin}, history, c.Say)
+	run := Run{Calls: f.recorded(), Answer: said.Answer, Next: said.Next, Steps: said.Steps}
 	if err != nil {
 		run.Err = err.Error()
 		run.Misses = []string{"the turn: " + err.Error()}
@@ -186,17 +196,6 @@ func Cases(files map[string]string, agent string) ([]Case, error) {
 		}
 	}
 	return out, nil
-}
-
-// units tell the agent about the unit: the running case's unit.md.
-type units struct{ f *fake }
-
-func (u units) UnitMD(context.Context, string, string) (string, error) { return u.md(), nil }
-func (u units) PersonUnitsMD(context.Context, string) (string, error)  { return u.md(), nil }
-func (u units) md() string {
-	u.f.mu.Lock()
-	defer u.f.mu.Unlock()
-	return u.f.c.UnitMD
 }
 
 // agentSet are garrison's agents, read from Files, as they work in each
@@ -253,16 +252,8 @@ func (s *agentSet) Get(ctx context.Context, id string) (agents.Agent, bool, erro
 	return agents.Agent{}, false, nil
 }
 
-// toolNames are every tool an agent may list: the gateway's and the agent
-// service's own.
-func toolNames() []string {
-	var out []string
-	for _, sp := range gateway.SpecsFor(nil) {
-		out = append(out, sp.Name)
-	}
-	return append(out, "merge_change", "propose_skill", "propose_chain",
-		agentapi.WebSearch, agentapi.GenerateMedia, agentapi.GenerateSpeech)
-}
+// toolNames are every tool an agent may list, as the gateway knows them.
+func toolNames() []string { return gateway.ToolNames() }
 
 // mapFiles are a config repo's files by path (agents.Files).
 type mapFiles map[string]string

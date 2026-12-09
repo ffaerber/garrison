@@ -167,7 +167,10 @@ type Run struct {
 	Repeats *Repeats `json:"-"`
 	// Ends is when the turn runs out of time; zero: no limit known. An
 	// agent it asks to answer works on past it, its answer posted later.
-	Ends   time.Time `json:"-"`
+	Ends time.Time `json:"-"`
+	// Eval, if set, makes the turn an eval's (agentapi.EvalRun): its tools
+	// are answered by the eval's fake, and it is not traced.
+	Eval   any `json:"-"`
 	Parent int64
 }
 
@@ -505,6 +508,22 @@ func OwnAddress(addrs []net.Addr, subnets []*net.IPNet) string {
 }
 
 // stop removes the session's container; its volume stays.
+// Drop removes the sandbox of key altogether, its workspace too: an eval's,
+// whose turn is over. It waits for a turn still running there.
+func (m *Manager) Drop(ctx context.Context, key string) error {
+	m.mu.Lock()
+	s := m.sessions[key]
+	delete(m.sessions, key)
+	m.mu.Unlock()
+	if s == nil {
+		return m.Engine.RemoveVolume(ctx, Name(key))
+	}
+	s.turn.Lock()
+	defer s.turn.Unlock()
+	m.stop(ctx, s)
+	return m.Engine.RemoveVolume(ctx, s.name)
+}
+
 func (m *Manager) stop(ctx context.Context, s *Session) {
 	s.mu.Lock()
 	pi, id, token := s.pi, s.container, s.token

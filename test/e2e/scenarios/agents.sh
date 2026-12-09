@@ -56,6 +56,45 @@ models_link() { grep -q "https://$DOMAIN/models?provider=smoke-chat" <<<"$1" || 
 check "the answer sends the key to the Models page" models_link "$answer"
 [ -n "$provider_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/pulls/$provider_pr"
 
+echo "# the check garrison/evals on garrison/config"
+# A pull request that adds an agent with one case: the agent service runs
+# the case in its sandboxes on the real LLM, with a fake for every tool,
+# and says on the pull request how often it passed (internal/evalcheck).
+# A new agent has one case to run, so the check takes a few turns, not the
+# commander's dozens.
+gc=$api/repos/garrison/config
+printf 'description: Says hello\ntools: [suggest]\n' > "$tmp/smoke-agent.yaml"
+printf 'You greet people. Answer in one short sentence.\n' > "$tmp/smoke-prompt.md"
+cat > "$tmp/smoke-evals.yaml" <<'CASES'
+- name: greets
+  say: "Say hello to alice."
+  expect:
+    not: [ask_agent]
+    answer: { matches: 'hello|hi', min: 2 }
+CASES
+evals_pr=$(REPO=$gc propose_config evals-smoke "A smoke agent, with its evals" \
+  agents/smoke/agent.yaml="$tmp/smoke-agent.yaml" agents/smoke/prompt.md="$tmp/smoke-prompt.md" agents/smoke/evals.yaml="$tmp/smoke-evals.yaml")
+evals_head=$(gitea_api "" "$gc/pulls/$evals_pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)
+# evals_state: the state of the pull request's status garrison/evals.
+evals_state() {
+  gitea_api "" "$gc/commits/$evals_head/status" | python3 -c '
+import json,sys
+print(next((s["status"] for s in json.load(sys.stdin).get("statuses") or [] if s["context"] == "garrison/evals"), ""))'
+}
+evals_ran() { [ -n "$(evals_state)" ]; }
+evals_ended() { case $(evals_state) in success|warning|failure) return 0 ;; esac; return 1; }
+check "the check garrison/evals takes it up"  until_true 180 evals_ran
+check "and ends"                              until_true 900 evals_ended
+evals_comment() {
+  gitea_api "" "$gc/issues/$evals_pr/comments" | python3 -c '
+import json,sys
+print("\n".join(c["body"] for c in json.load(sys.stdin) if "garrison/evals" in c["body"]))'
+}
+check "its comment has the case, new, and how often it passed" \
+  bash -c 'grep -qE "^\| smoke \| greets \| new \| [0-9]/3" <<<"$0" || { echo "$0" | head -8; exit 1; }' "$(evals_comment)"
+[ $failed -eq 0 ] || echo "      state: $(evals_state)"
+[ -n "$evals_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/pulls/$evals_pr"
+
 echo "# the scout's browser, under gVisor"
 # The command web of the sandbox image, as the scout runs it: Chromium
 # under gVisor reads a page built by JavaScript and takes a picture of it.

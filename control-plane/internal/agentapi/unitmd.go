@@ -52,9 +52,10 @@ func (u *sentUnits) changed(chat string, md string) bool {
 }
 
 // unitContext is what goes before the turn's message: where the agent
-// works, as unit.md. fresh: the session is new, so it gets it in full.
-func (s *Server) unitContext(ctx context.Context, chat string, a agents.Agent, person string, fresh bool) string {
-	if s.Units == nil || person == "" {
+// works, as unit.md, from units (the Server's, or an eval's). fresh: the
+// session is new, so it gets it in full.
+func (s *Server) unitContext(ctx context.Context, units UnitDescriber, chat string, a agents.Agent, person string, fresh bool) string {
+	if units == nil || person == "" {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -65,10 +66,10 @@ func (s *Server) unitContext(ctx context.Context, chat string, a agents.Agent, p
 	var md, what string
 	var err error
 	if private {
-		md, err = s.Units.PersonUnitsMD(ctx, person)
+		md, err = units.PersonUnitsMD(ctx, person)
 		what = fmt.Sprintf("This chat belongs to no unit. The units %s is in, as they are now (unit.md); \"my unit\" means one of these", person)
 	} else {
-		md, err = s.Units.UnitMD(ctx, a.Unit, person)
+		md, err = units.UnitMD(ctx, a.Unit, person)
 		what = fmt.Sprintf("The unit you work in, %s, as it is now (unit.md)", a.Unit)
 	}
 	if err != nil {

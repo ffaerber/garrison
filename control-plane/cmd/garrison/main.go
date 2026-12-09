@@ -36,6 +36,7 @@ import (
 	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/certs"
 	"garrison/control-plane/internal/dashboards"
+	"garrison/control-plane/internal/evalcheck"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gate"
 	"garrison/control-plane/internal/gateway"
@@ -742,6 +743,7 @@ func agentsCmd(args []string) error {
 	modelsCheck := fs.Duration("models-check", time.Minute, "how often to look for a changed llm/providers.yaml in garrison's config")
 	modelsEvery := fs.Duration("models-every", 24*time.Hour, "how often to ask the providers for their models")
 	caFile := fs.String("ca", "/run/secrets/tls.crt", "certificate the installation's TLS is verified with")
+	evalsEvery := fs.Duration("evals-every", time.Minute, "how often to look for pull requests of garrison/config that change an agent, for the check garrison/evals (0: never)")
 	clients := fs.String("clients", "sso", "Keycloak clients whose access tokens are accepted, comma-separated: the sign-in's, which the API passes on for the app's chats")
 	image := fs.String("sandbox-image", "", "the sandbox image; if empty, turns run in this process")
 	namespace := fs.String("sandbox-namespace", "", "run the sandboxes as pods in this Kubernetes namespace; empty: as Docker containers through -sandbox-docker")
@@ -896,6 +898,12 @@ func agentsCmd(args []string) error {
 				log.Fatalf("agents: sandboxes: %v", err)
 			}
 		}()
+		// The check garrison/evals: a pull request of garrison/config that
+		// changes an agent has its cases run before and after, in these
+		// sandboxes.
+		if *evalsEvery > 0 {
+			go (&evalcheck.Checker{Gitea: g, Turns: srv}).Run(ctx, *evalsEvery)
+		}
 		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
 			// Agents say in the person's chat when their changes are merged and live.

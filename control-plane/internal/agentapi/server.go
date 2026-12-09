@@ -77,13 +77,7 @@ type Server struct {
 	Questions *Questions      // what routines asked people (ask_person); nil: they cannot ask
 	// Chats are the app's chats, whose turns run here (appchat.go); nil:
 	// none.
-	Chats events.Chats
-	// Fake, if set, answers every tool call of the sandboxes: an eval's
-	// (fake.go). Never set in a running Garrison.
-	Fake FakeTools
-	// Sampling, if set, is over every agent's own (agent.yaml): an eval's,
-	// to compare settings. Never set in a running Garrison.
-	Sampling agents.Sampling
+	Chats    events.Chats
 	appRuns  appTurns
 	stopping atomic.Bool // the service is stopping (Stop)
 }
@@ -305,7 +299,7 @@ func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incomin
 			offer = nil // the last round must answer
 			messages = append(messages, Message{Role: "system", Content: "You have used all your tool calls for this turn. Answer now with what you found."})
 		}
-		msg, err := llm.Chat(ctx, model, messages, offer, a.Sampling.Over(s.Sampling).Fields())
+		msg, err := llm.Chat(ctx, model, messages, offer, a.Sampling.Fields())
 		if err != nil {
 			return calls, err
 		}

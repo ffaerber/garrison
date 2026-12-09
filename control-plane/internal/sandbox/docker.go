@@ -235,9 +235,13 @@ func (d *Docker) CreateVolume(ctx context.Context, name string, labels map[strin
 	return d.do(ctx, http.MethodPost, "/volumes/create", nil, nil, map[string]any{"Name": name, "Labels": labels}, nil)
 }
 
-// RemoveVolume removes a volume.
+// RemoveVolume removes a volume; a missing one is no error.
 func (d *Docker) RemoveVolume(ctx context.Context, name string) error {
-	return d.do(ctx, http.MethodDelete, "/volumes/"+name, nil, nil, nil, nil)
+	err := d.do(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), url.Values{"force": {"1"}}, nil, nil, nil)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	return err
 }
 
 func (d *Docker) Start(ctx context.Context, id string) error {

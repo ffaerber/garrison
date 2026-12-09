@@ -104,10 +104,16 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	if len(run.Chain) == 0 {
 		run.Chain = []string{a.ID()}
 	}
+	// An eval's sandboxes count apart from the person's own, whom the
+	// case names: a real alice's sandbox is never stopped to make room.
+	owner := person
+	if evalOf(run) != nil {
+		owner = "eval-" + person
+	}
 	want := sandbox.Want{
-		Key: key, Chat: chat, Agent: a.ID(), Person: person,
+		Key: key, Chat: chat, Agent: a.ID(), Person: owner,
 		Model: model, Prompt: system, Definition: definition(model, system, a), Media: media, Memory: a.Memory,
-		Sampling: a.Sampling.Over(s.Sampling).Fields(),
+		Sampling: a.Sampling.Over(evalSampling(run)).Fields(),
 		Context:  llm.Context(ctx, upstream),
 	}
 	max := s.MaxToolCalls
@@ -128,9 +134,16 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 			return err
 		}
 		text, images := msg(st.MessageCount == 0)
-		told := s.unitContext(ctx, chat, a, person, st.MessageCount == 0)
+		units := s.Units
+		if e := evalOf(run); e != nil {
+			units = staticUnits(e.UnitMD)
+		}
+		told := s.unitContext(ctx, units, chat, a, person, st.MessageCount == 0)
 		text = told + text
-		tr := s.startTrace(ctx, a, a.Unit, person, chat, model, run, text)
+		var tr *tracing
+		if evalOf(run) == nil { // an eval's turn is no one's work
+			tr = s.startTrace(ctx, a, a.Unit, person, chat, model, run, text)
+		}
 		if tr != nil {
 			sb.SetTrace(tr.id)
 			// What it was told of its units, as a step: the Agents page
@@ -427,13 +440,8 @@ func (s *Server) sandboxTools(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.Fake != nil {
-		a, _, err := s.Agents.Get(r.Context(), c.Agent)
-		if err != nil {
-			apiError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		writeJSON(w, fakeSpecs(a))
+	if e := evalOf(c.Run); e != nil {
+		writeJSON(w, fakeSpecs(e.Agent))
 		return
 	}
 	tools, err := s.Gateway.Tools(r.Context(), AsOf(c), c.Agent)
@@ -507,8 +515,8 @@ func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, ar
 			return no, true
 		}
 	}
-	if s.Fake != nil {
-		return s.Fake.Call(ctx, c.Agent, name, args)
+	if e := evalOf(c.Run); e != nil {
+		return e.Fake.Call(ctx, c.Agent, name, args)
 	}
 	switch name {
 	case "ask_agent":

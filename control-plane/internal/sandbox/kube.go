@@ -19,6 +19,8 @@ type Engine interface {
 	Remove(ctx context.Context, name string) error
 	// CreateVolume makes the sandbox's workspace, kept between sandboxes.
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
+	// RemoveVolume removes it, if it is there: an eval's, once it ran.
+	RemoveVolume(ctx context.Context, name string) error
 	// Create creates the sandbox and returns what names it.
 	Create(ctx context.Context, s Spec) (string, error)
 	// Pull fetches the image, after Create found none.
@@ -100,6 +102,11 @@ func (k *Kubernetes) apply(ctx context.Context, obj map[string]any) error {
 // Remove deletes the pod; its claim stays.
 func (k *Kubernetes) Remove(ctx context.Context, name string) error {
 	_, err := k.run(ctx, nil, "delete", "pod", name, "--ignore-not-found", "--grace-period", "2", "--wait")
+	return err
+}
+
+func (k *Kubernetes) RemoveVolume(ctx context.Context, name string) error {
+	_, err := k.run(ctx, nil, "delete", "persistentvolumeclaim", name, "--ignore-not-found", "--wait=false")
 	return err
 }
 

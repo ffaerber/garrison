@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/sandbox"
 )
 
 // FakeTools answer an eval's tool calls (garrison eval, internal/evals)
@@ -47,36 +50,63 @@ type SaidInApp struct {
 	Next   []string
 }
 
-// SayInApp says text in chat id as person, runs the agent's turn as the app
-// does, and waits for its end: for evals, which drive the real path of a
-// chat without the API.
-func (s *Server) SayInApp(ctx context.Context, person gateway.Person, token string, id int64, text string) (SaidInApp, error) {
-	turn, _, err := s.startAppTurn(ctx, token, person, id, text, "")
-	if err != nil {
-		return SaidInApp{}, err
+// EvalRun is an eval's turn (internal/evals): the agent as the case's files
+// define it, what it is told of its units, the fake that answers its tools,
+// and sampling over the agent's own (a run's seed). It runs as a person's
+// turn in the app does, in a sandbox of its own that is removed after, but
+// touches nothing real and is not traced.
+type EvalRun struct {
+	Agent    agents.Agent
+	UnitMD   string
+	Fake     FakeTools
+	Sampling agents.Sampling
+}
+
+// evalOf is the eval a run is, if it is one.
+func evalOf(r sandbox.Run) *EvalRun {
+	e, _ := r.Eval.(*EvalRun)
+	return e
+}
+
+// evalSampling is an eval run's sampling over the agent's; none otherwise.
+func evalSampling(r sandbox.Run) agents.Sampling {
+	if e := evalOf(r); e != nil {
+		return e.Sampling
 	}
-	_, _, ch, stop := turn.listen()
-	defer stop()
-	for ch != nil {
-		select {
-		case <-ctx.Done():
-			return SaidInApp{}, ctx.Err()
-		case _, open := <-ch:
-			if !open {
-				ch = nil
-			}
-		}
+	return agents.Sampling{}
+}
+
+// staticUnits tell an eval's agent the case's unit.md.
+type staticUnits string
+
+func (u staticUnits) UnitMD(context.Context, string, string) (string, error) { return string(u), nil }
+func (u staticUnits) PersonUnitsMD(context.Context, string) (string, error)  { return string(u), nil }
+
+// evalTurns numbers eval turns, each a chat and a sandbox of its own.
+var evalTurns atomic.Int64
+
+// EvalTurn runs e: person says say in a new chat of the app, after history
+// (the chat before), and the agent answers as it would there. Its sandbox
+// is removed once it is done.
+func (s *Server) EvalTurn(ctx context.Context, e EvalRun, person gateway.Person, history []Message, say string) (SaidInApp, error) {
+	if s.Sandboxes == nil {
+		return SaidInApp{}, errors.New("evals need sandboxes")
 	}
+	// An app chat, as hand-overs are held back in one (askedBack).
+	key := fmt.Sprintf("%seval-%d", AppChatPrefix, evalTurns.Add(1))
+	box := key + "\x00" + e.Agent.ID()
+	defer s.Sandboxes.Drop(context.WithoutCancel(ctx), box)
+	ctx, cancel := context.WithTimeout(ctx, s.turnTimeout(e.Agent))
+	defer cancel()
+	messages := append(slices.Clone(history), Message{Role: "user", Content: say})
+	turn := &appTurn{}
+	out := &appOut{turn: turn}
+	run := sandbox.Run{StartedBy: "eval", Chain: []string{e.Agent.ID()}, Admin: person.Admin, Task: say, Eval: &e}
+	msg := func(fresh bool) (string, []sandbox.Image) { return promptFrom(messages, fresh) }
+	_, err := s.sandboxTurn(ctx, run, person.Name, key, box, e.Agent, msg, out)
+	said := SaidInApp{Answer: out.answer(), Next: s.next.get(key)}
 	turn.mu.Lock()
-	final := turn.final
+	said.Steps = turn.steps.String()
 	turn.mu.Unlock()
-	if final.Kind != "done" {
-		why, _ := final.Data["error"].(string)
-		return SaidInApp{}, errors.New("the turn failed: " + why)
-	}
-	out := SaidInApp{}
-	out.Answer, _ = final.Data["text"].(string)
-	out.Steps, _ = final.Data["steps"].(string)
-	out.Next, _ = final.Data["next"].([]string)
-	return out, nil
+	return said, err
 }

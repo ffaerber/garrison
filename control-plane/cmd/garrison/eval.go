@@ -111,7 +111,7 @@ func evalCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	llm := &agentapi.LLM{URL: *llmURL, Key: os.Getenv("EVAL_LLM_KEY"), KeyFile: *keyFile}
-	r, err := evals.New(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image, Sampling: sampling})
+	r, err := evals.Local(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image, Sampling: sampling})
 	if err != nil {
 		return err
 	}
