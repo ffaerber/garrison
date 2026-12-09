@@ -395,7 +395,7 @@ class Person:
             p.get_by_test_id("commander-toggle").click()
             panel.wait_for()
         if new:
-            panel.get_by_role("button", name="New").click()
+            panel.get_by_role("button", name="New", exact=True).click()
         return panel
 
     def commander(self, text: str, new: bool = False, seconds: float = 600) -> str:
@@ -430,7 +430,7 @@ class Person:
         if f"/u/{unit}/{agent}" not in p.url:
             self.app(f"/u/{unit}/{agent}")
         if new:
-            p.get_by_role("button", name="+ New chat").click()
+            p.get_by_role("button", name="+ New chat", exact=True).click()
         chat = p.locator("main [data-testid=chat], .talk [data-testid=chat]").first
         return self._chat_say(chat, text, seconds)
 
