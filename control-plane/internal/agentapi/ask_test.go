@@ -1189,3 +1189,28 @@ func TestAnyQuestion(t *testing.T) {
 		t.Errorf("no question: %q", got)
 	}
 }
+
+// TestAnAnswerComesLaterWhenTheAskerRunsOut: an asker whose turn is about
+// to run out does not wait for the agent it asked; it is told so, and the
+// answer is posted once the asked agent is done.
+func TestAnAnswerComesLaterWhenTheAskerRunsOut(t *testing.T) {
+	s, _, _ := setup(t)
+	withTeam(s)
+	withSandboxes(t, s)
+	poster := &fakePoster{}
+	s.Poster = poster
+	s.TurnTimeout = AnswerMargin // no time left to wait in
+	_, content := chatIn(t, s, "chat-late", "homepage/lead", Message{Role: "user",
+		Content: `call ask_agent {"agent":"homepage/tester","task":"Check the login page.","done_when":"It says whether it works.","mode":"answer"}`})
+	if !strings.Contains(content, "homepage/tester is still working on it") || !strings.Contains(content, "its answer comes into this chat once it is done") {
+		t.Fatalf("the asker was not told: %s", content)
+	}
+	var got []gateway.Post
+	for i := 0; i < 100 && len(got) == 0; i++ {
+		time.Sleep(50 * time.Millisecond)
+		got = poster.all()
+	}
+	if len(got) != 1 || got[0].Agent != "homepage/tester" || !strings.Contains(got[0].Text, "which homepage/lead asked for alice, is done") || !strings.Contains(got[0].Text, "Task: Check the login page.") {
+		t.Errorf("posted %+v", got)
+	}
+}

@@ -165,7 +165,10 @@ type Run struct {
 	// Repeats counts the same tool call failing again and again in this
 	// turn: a model that loops on one is told, then stopped.
 	Repeats *Repeats `json:"-"`
-	Parent  int64
+	// Ends is when the turn runs out of time; zero: no limit known. An
+	// agent it asks to answer works on past it, its answer posted later.
+	Ends   time.Time `json:"-"`
+	Parent int64
 }
 
 // Asks counts how often a turn asked each agent, so that a lead asks one

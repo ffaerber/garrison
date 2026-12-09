@@ -117,6 +117,9 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	calls := 0
 	run.Key = key
 	run.Before, run.Question = &sandbox.Text{}, &sandbox.Text{}
+	if end, ok := ctx.Deadline(); ok {
+		run.Ends = end
+	}
 	run.Repeats = &sandbox.Repeats{}
 	err := s.Sandboxes.Turn(ctx, want, run, func(sb *sandbox.Session) error {
 		pi := sb.Pi()

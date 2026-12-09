@@ -368,8 +368,36 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	if out.show != nil {
 		out.show("\n")
 	}
-	_, err = s.sandboxTurn(ctx, run, c.Person, c.Chat, key, target, msg, out)
-	answer := out.answer()
+	// The asked agent works on its own time. The asker waits for it until
+	// shortly before its own turn runs out: the commander waited on a
+	// chain past its ten minutes, and the person read only that it had
+	// stopped. Then the answer comes into the asker's chat once it is done.
+	done := make(chan askEnded, 1)
+	go func() {
+		tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.turnTimeout(target))
+		defer cancel()
+		_, err := s.sandboxTurn(tctx, run, c.Person, c.Chat, key, target, msg, out)
+		done <- askEnded{out.answer(), err}
+	}()
+	later := func() (string, bool) {
+		go s.answerLater(c, target, who, done, record)
+		return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done. Tell %s so, with what you know so far, and end your turn; do not wait for it.", target.ID(), c.Person), false
+	}
+	var wait <-chan time.Time
+	if !c.Run.Ends.IsZero() {
+		left := time.Until(c.Run.Ends) - AnswerMargin
+		if left <= 0 {
+			return later()
+		}
+		wait = time.After(left)
+	}
+	var r askEnded
+	select {
+	case r = <-done:
+	case <-wait:
+		return later()
+	}
+	answer, err := r.answer, r.err
 	learnt := record(context.WithoutCancel(ctx), answer, err)
 	if err != nil {
 		return fmt.Sprintf("%s stopped: %v\nWhat it said before: %s", target.ID(), err, answer), true
@@ -382,6 +410,39 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		hint = fmt.Sprintf("\n\nAsking again with a sharper task helped. Once you have answered, propose_skill for %s (or yourself) with what the better task said, so that the next run does not hit the same gap.", agents.NameOf(target.ID()))
 	}
 	return target.ID() + " answers:\n" + answer + hint, false
+}
+
+// AnswerMargin is how long before its own turn runs out an asker stops
+// waiting for the agent it asked, to tell the person.
+const AnswerMargin = 2 * time.Minute
+
+// askEnded is how an asked agent's turn ended.
+type askEnded struct {
+	answer string
+	err    error
+}
+
+// answerLater posts the answer of an agent that worked on after its asker
+// stopped waiting: into the asker's chat in the app, else the unit's feed.
+func (s *Server) answerLater(c sandbox.Caller, target agents.Agent, who string, done <-chan askEnded, record func(context.Context, string, error) bool) {
+	r := <-done
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	record(ctx, r.answer, r.err)
+	if s.Poster == nil {
+		return
+	}
+	answer := strings.TrimSpace(r.answer)
+	if r.err != nil {
+		answer = strings.TrimSpace(answer + "\n\nIt stopped: " + r.err.Error())
+	}
+	post := gateway.Post{Agent: target.ID(), Text: fmt.Sprintf("%s, which %s asked for %s, is done:\n\n%s", target.ID(), c.Agent, who, answer)}
+	if strings.HasPrefix(c.Chat, AppChatPrefix) {
+		post.Channel = c.Chat
+	}
+	if _, err := s.Poster.Post(ctx, post); err != nil {
+		log.Printf("agents: %s: %s's answer for %s, after it stopped waiting: %v", who, target.ID(), c.Agent, err)
+	}
 }
 
 // lesson is what the feed keeps of an ask that helped: asker asked target
