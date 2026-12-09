@@ -17,8 +17,8 @@ var files embed.FS
 // Unit and Platform name the template folders: every unit's
 // config, and garrison's on top of it.
 const (
-	Unit = "unit-config"
-	Platform  = "garrison-config"
+	Unit     = "unit-config"
+	Platform = "garrison-config"
 )
 
 // App is the folder of the app templates.

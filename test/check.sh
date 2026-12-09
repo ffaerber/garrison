@@ -32,8 +32,8 @@ if command -v node >/dev/null; then node --test ui/test/*.test.js >/dev/null 2>&
 else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:22-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi
 
 echo "# Go: gofmt, vet, tests"
-if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane); else
-  gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.26-alpine gofmt -l control-plane)
+if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane templates schemas); else
+  gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.26-alpine gofmt -l control-plane templates schemas)
 fi
 [ -z "$gofmt_out" ] || fail "gofmt: $gofmt_out"
 make --no-print-directory test >/dev/null 2>"$(mktemp)" || fail "go vet or go test (make test)"

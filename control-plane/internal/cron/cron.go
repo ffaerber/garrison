@@ -2,7 +2,8 @@
 // day-of-month month day-of-week, e.g. "30 6 * * mon-fri", or one of
 // @hourly, @daily (@midnight), @weekly, @monthly, @yearly (@annually).
 // A field takes *, a number or name, a range a-b, a step */n or a-b/n, and
-// lists of these. As in cron, when both day fields are restricted, a day
+// lists of these. A range of days of the week may end on Sunday: sat-sun,
+// fri-sun. As in cron, when both day fields are restricted, a day
 // matching either counts. Times are read in the schedule's location.
 package cron
 
@@ -108,6 +109,11 @@ func parseField(p string, f field) (uint64, error) {
 			if hi, err = value(b, f); err != nil {
 				return 0, err
 			}
+			// Sunday is 0 and 7: a week's range that ends on it (sat-sun,
+			// fri-sun, 5-0) ends on 7, as people write weekends.
+			if f.name == "day of week" && hi == 0 && lo > 0 {
+				hi = 7
+			}
 			if lo > hi {
 				return 0, fmt.Errorf("%q: the range runs backwards", part)
 			}
@@ -117,7 +123,9 @@ func parseField(p string, f field) (uint64, error) {
 				return 0, err
 			}
 			lo = v
-			if !hasStep {
+			// v/n runs from v to the field's end; Sunday as 7 is past the
+			// week's (6) and stands alone, or 7/2 would be no day at all.
+			if !hasStep || hi < v {
 				hi = v
 			}
 		}

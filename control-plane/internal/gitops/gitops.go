@@ -64,6 +64,15 @@ type Config struct {
 	password string
 	home     string            // HOME for git, holding the .netrc
 	waiting  map[string]string // app environment -> commit whose image is awaited, to log it once
+	// redo is what is deployed again whatever the state says, by system
+	// stack or app environment: everything recorded, from a forced sync on,
+	// each until it deployed. So the sync after a start deploys everything
+	// once, and later ones only what that one could not.
+	redo map[string]bool
+	// snapped is the deploy (commit:spec) an app environment's data was
+	// snapshotted for, while that deploy has not succeeded: its next tries
+	// take no further snapshot.
+	snapped map[string]string
 
 	snapsChanged  bool              // the deployer took or restored a snapshot since snapshots.json was written
 	snapsListed   time.Time         // when snapshots.json was last written
@@ -340,27 +349,53 @@ func (c *Config) fetch(ctx context.Context, r repo) (string, error) {
 // Sync deploys every stack whose repo moved since it was last applied, or
 // every stack if force is set, and takes down stacks whose repo is gone or no
 // longer holds a kubernetes.yaml. What succeeded is recorded; what failed is
-// retried on the next sync.
+// retried on the next sync, also what a forced sync could not deploy again
+// at the commit it is recorded at.
 func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
+	s, _, err := c.sync(ctx, force)
+	return s, err
+}
+
+// again marks a system stack or app environment to be deployed whatever
+// the state says, until it deployed (Config.redo).
+func (c *Config) again(name string) {
+	if c.redo == nil {
+		c.redo = map[string]bool{}
+	}
+	c.redo[name] = true
+}
+
+// sync is Sync. tried is false when it ended before it could deploy
+// anything (the lock, the state, the Kubernetes API, the list of repos):
+// then a forced sync has marked nothing, and is to be forced again.
+func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ error) {
 	unlock, err := c.lock()
 	if err != nil {
-		return State{}, err
+		return State{}, false, err
 	}
 	defer unlock()
 	prev, err := ReadState(c.WorkDir)
 	if err != nil {
-		return prev, err
+		return prev, false, err
 	}
 	// Right after a restart the Kubernetes API answers a while later than
 	// the deployer: everything would fail, and the feed fill with failed
 	// deploys and restores that were never tried. It waits for the next
 	// sync instead, with nothing recorded.
 	if err := c.apiReady(ctx); err != nil {
-		return prev, fmt.Errorf("the Kubernetes API is not ready yet, so nothing is applied: %w", err)
+		return prev, false, fmt.Errorf("the Kubernetes API is not ready yet, so nothing is applied: %w", err)
 	}
 	repos, err := c.repos(ctx)
 	if err != nil {
-		return prev, err
+		return prev, false, err
+	}
+	// Forced: every stack recorded is deployed again, in this sync or, if
+	// it cannot be now (its repo is not fetched, its deploy fails), in a
+	// later one. The apps are marked by syncApps.
+	if force {
+		for name := range prev.Stacks {
+			c.again(name)
+		}
 	}
 
 	next := State{Stacks: map[string]string{}, Apps: prev.Apps}
@@ -386,7 +421,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 			continue // not a stack
 		}
 		present[r.Name] = true
-		if !force && prev.Stacks[r.Name] == commit {
+		if !c.redo[r.Name] && prev.Stacks[r.Name] == commit {
 			next.Stacks[r.Name] = commit
 			continue
 		}
@@ -412,7 +447,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 			}
 			pending.Stacks[r.Name] = commit
 			if err := c.writeState(pending); err != nil {
-				return prev, err
+				return prev, true, err
 			}
 		}
 		if err := system.Deploy(ctx, c.Run, system.Stack{Name: r.Name, Dir: dir}, c.Env); err != nil {
@@ -423,8 +458,12 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 			if old, ok := prev.Stacks[r.Name]; ok {
 				next.Stacks[r.Name] = old // still running, at the old commit
 			}
+			// Tried again even if that is this commit, as when a forced
+			// deploy of an unchanged stack fails.
+			c.again(r.Name)
 			continue
 		}
+		delete(c.redo, r.Name)
 		next.Stacks[r.Name] = commit
 		log.Printf("deployed %s at %.12s", r.Name, commit)
 		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Repo: r.Name, Commit: commit,
@@ -447,6 +486,14 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 		apps, appErrs := c.syncApps(ctx, force, prev.Apps)
 		next.Apps = apps
 		errs = append(errs, appErrs...)
+	}
+	// What is gone needs no deploy any more.
+	for name := range c.redo {
+		_, stack := next.Stacks[name]
+		_, app := next.Apps[name]
+		if !stack && !app {
+			delete(c.redo, name)
+		}
 	}
 	next.Applied = time.Now().UTC()
 	if err := c.writeState(next); err != nil {
@@ -498,7 +545,7 @@ func (c *Config) Sync(ctx context.Context, force bool) (State, error) {
 			log.Printf("dashboards: %v", err)
 		}
 	}
-	return next, errors.Join(errs...)
+	return next, true, errors.Join(errs...)
 }
 
 // Serve applies the unit now and then follows it, checking every interval.
@@ -506,11 +553,19 @@ func (c *Config) Serve(ctx context.Context, interval time.Duration) error {
 	if err := c.prepare(); err != nil {
 		return err
 	}
-	force := true // deploy everything once on start, whatever the state says
+	// Everything is deployed once on start, whatever the state says. Once,
+	// also when something fails: a sync that failed used to be forced
+	// again, so one app that stayed broken had every other app redeployed
+	// at every sync, each with a snapshot before it, until the snapshots
+	// of real deploys were pruned away. What the forced sync could not
+	// deploy stays marked (Config.redo) and is tried again alone.
+	force := true
 	for {
-		if _, err := c.Sync(ctx, force); err != nil {
+		_, tried, err := c.sync(ctx, force)
+		if err != nil {
 			log.Printf("sync: %v", err)
-		} else {
+		}
+		if tried {
 			force = false
 		}
 		c.upkeepDue(ctx, time.Now())

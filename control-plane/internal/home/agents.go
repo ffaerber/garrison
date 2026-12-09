@@ -2,11 +2,9 @@ package home
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 
 	"garrison/control-plane/internal/events"
 )
@@ -73,39 +71,4 @@ func (s *Server) trace(w http.ResponseWriter, r *http.Request, v events.Visibili
 		return t, false
 	}
 	return t, true
-}
-
-// where says in words where a turn ran.
-func where(t events.Trace) string {
-	switch {
-	case strings.HasPrefix(t.Chat, "channel:"):
-		return "in " + t.Unit + "'s channel"
-	case strings.HasPrefix(t.Chat, "routine:"):
-		return how(t.StartedBy)
-	case strings.HasPrefix(t.StartedBy, "agent "):
-		return how(t.StartedBy) + ", in a private chat"
-	}
-	return "in a private chat"
-}
-
-// took is how long a turn ran, or has run so far.
-// tokens says what a turn's LLM calls took, e.g. "12.3k tokens (12k in,
-// 300 out)"; "" while none are known (running, or a provider that reports
-// none).
-func tokens(t events.Trace) string {
-	if t.Tokens == (events.Tokens{}) {
-		return ""
-	}
-	return fmt.Sprintf("%s tokens (%s in, %s out)", kilo(t.Tokens.In+t.Tokens.Out), kilo(t.Tokens.In), kilo(t.Tokens.Out))
-}
-
-// kilo writes n short: 950, 12.3k, 1.2M.
-func kilo(n int) string {
-	switch {
-	case n >= 1e6:
-		return strconv.FormatFloat(float64(n)/1e6, 'f', 1, 64) + "M"
-	case n >= 1e3:
-		return strconv.FormatFloat(float64(n)/1e3, 'f', 1, 64) + "k"
-	}
-	return strconv.Itoa(n)
 }

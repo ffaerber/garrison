@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -80,5 +81,35 @@ func TestTheGate(t *testing.T) {
 	g.Key = ""
 	if got := do("GET", "/", as("alice")); got != 403 {
 		t.Errorf("no key: %d", got)
+	}
+}
+
+// The first requests come several at a time, e.g. a page and its
+// pictures: each is answered (under go test -race, the gate's proxy is
+// made once).
+func TestTheGatesFirstRequestsAtOnce(t *testing.T) {
+	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") }))
+	defer app.Close()
+	up, _ := url.Parse(app.URL)
+	g := &Gate{Upstream: up, Key: "k3y", Header: "X-Garrison-Ingress", UserHeader: "X-Garrison-User"}
+	var wg sync.WaitGroup
+	codes := make([]int, 8)
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Header.Set("X-Garrison-Ingress", "k3y")
+			r.Header.Set("X-Auth-Request-User", "bob")
+			w := httptest.NewRecorder()
+			g.ServeHTTP(w, r)
+			codes[i] = w.Code
+		}()
+	}
+	wg.Wait()
+	for i, c := range codes {
+		if c != 200 {
+			t.Errorf("request %d: %d", i, c)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeGitea serves the organisation's repo list and plays git and kubectl.
@@ -23,6 +24,8 @@ type fakeGitea struct {
 	// notReady: the Kubernetes API does not answer yet, as right after a
 	// restart.
 	notReady bool
+	// onSync, if set, is called as each sync asks whether it is.
+	onSync func()
 }
 
 func newFake(t *testing.T) *fakeGitea {
@@ -60,6 +63,9 @@ func (f *fakeGitea) api(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeGitea) run(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 	if name == "kubectl" && strings.Join(args, " ") == "get --raw /readyz" {
+		if f.onSync != nil {
+			f.onSync()
+		}
 		if f.notReady {
 			return nil, errors.New("couldn't get current server API group list: connection refused")
 		}
@@ -249,5 +255,61 @@ func TestNothingIsAppliedBeforeTheAPIIsReady(t *testing.T) {
 	}
 	if got := strings.Join(f.deploys(), " "); got != "grafana traefik control-plane" {
 		t.Errorf("deploys once ready: %q", got)
+	}
+}
+
+// The deployer deploys everything once as it starts, whatever the state
+// says: once, also when a stack fails. Only that stack is tried again by
+// the syncs after, with the control plane, held back, after it.
+func TestServeDeploysEverythingOnceAlsoWhenAStackFails(t *testing.T) {
+	c, f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := c.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// It starts again; grafana fails for three syncs, and the fifth ends it.
+	f.failOn, f.calls = "grafana", nil
+	syncs := 0
+	f.onSync = func() {
+		switch syncs++; syncs {
+		case 4:
+			f.failOn = ""
+		case 6:
+			cancel()
+		}
+	}
+	if err := c.Serve(ctx, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.deploys(), " "); got != "grafana traefik grafana grafana grafana control-plane" {
+		t.Errorf("deployed %q: everything once, then only what had failed", got)
+	}
+}
+
+// A sync that ends before it can deploy anything has forced nothing: the
+// next one is forced again.
+func TestAForcedSyncThatCouldNotStartIsForcedAgain(t *testing.T) {
+	c, f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if _, err := c.Once(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.notReady, f.calls = true, nil
+	syncs := 0
+	f.onSync = func() {
+		switch syncs++; syncs {
+		case 2:
+			f.notReady = false
+		case 4:
+			cancel()
+		}
+	}
+	if err := c.Serve(ctx, time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(f.deploys(), " "); got != "grafana traefik control-plane" {
+		t.Errorf("deployed %q, want everything once, when the API was ready", got)
 	}
 }

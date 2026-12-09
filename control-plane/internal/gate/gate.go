@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 )
 
 // The sign-in's headers, as Traefik passes them from oauth2-proxy; the
@@ -36,13 +37,14 @@ type Gate struct {
 	// which would open files to people not signed in.
 	Closed []string
 
+	// proxy is made at the first request, once: requests come several at
+	// a time.
+	once  sync.Once
 	proxy *httputil.ReverseProxy
 }
 
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if g.proxy == nil {
-		g.proxy = httputil.NewSingleHostReverseProxy(g.Upstream)
-	}
+	g.once.Do(func() { g.proxy = httputil.NewSingleHostReverseProxy(g.Upstream) })
 	if g.Key == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get(g.Header)), []byte(g.Key)) != 1 {
 		http.Error(w, "only through the installation's sign-in", http.StatusForbidden)
 		return
