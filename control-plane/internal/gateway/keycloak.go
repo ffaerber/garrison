@@ -34,7 +34,7 @@ type Keycloak struct {
 	URL      string // e.g. http://keycloak:8080, on the system network
 	User     string // the master realm's admin
 	Password string
-	HTTP     *http.Client // nil: http.DefaultClient
+	HTTP     *http.Client // nil: one that gives Keycloak half a minute
 
 	mu     sync.Mutex
 	client bool               // the client agents is set up
@@ -62,11 +62,16 @@ func (k *Keycloak) derive(what string) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// kcHTTP gives Keycloak half a minute to answer. Without a limit, a
+// Keycloak that takes a connection and says nothing held whoever asked for
+// as long as their own context let it: the members sync, forever.
+var kcHTTP = &http.Client{Timeout: 30 * time.Second}
+
 func (k *Keycloak) http() *http.Client {
 	if k.HTTP != nil {
 		return k.HTTP
 	}
-	return http.DefaultClient
+	return kcHTTP
 }
 
 // form posts a form to a token endpoint and decodes the answer.
