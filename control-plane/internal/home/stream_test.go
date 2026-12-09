@@ -114,7 +114,8 @@ func TestTheLiveStream(t *testing.T) {
 	streamPoll = time.Hour // only notifications wake it here
 	s, m := server()
 	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(func() { streamPoll = was; srv.CloseClientConnections(); srv.Close() })
+	// Closed first: Close waits for the streams, which read streamPoll.
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); streamPoll = was })
 	ctx := context.Background()
 
 	dave := follow(t, srv, "dave", "/api/stream", "")
@@ -192,7 +193,8 @@ func TestAStreamFollowsRights(t *testing.T) {
 	at := time.Now()
 	s.Now = func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
 	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(func() { streamPoll = was; srv.CloseClientConnections(); srv.Close() })
+	// Closed first: Close waits for the streams, which read streamPoll.
+	t.Cleanup(func() { srv.CloseClientConnections(); srv.Close(); streamPoll = was })
 	ctx := context.Background()
 
 	dave := follow(t, srv, "dave", "/api/stream", "")

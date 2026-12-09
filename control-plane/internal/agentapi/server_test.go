@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -157,8 +156,17 @@ func setup(t *testing.T, answers ...Message) (*Server, *fakeLLM, *fakeMCP) {
 }
 
 // appChats are the tests' chats in the app, by server, chat, agent and
-// person: a test names a chat, and says in it again to go on.
+// person: a test names a chat, and says in it again to go on. The key
+// holds the server itself, not its address as text: a
+// server no test held any more was collected, the next test's server got
+// its address, and found the old one's chat, which its own store did not
+// have ("no such chat", now and then).
 var appChats sync.Map
+
+type appChatKey struct {
+	s                   *Server
+	chat, agent, person string
+}
 
 // sayIn says text, as the person of token, in the test's chat named chat with
 // agent (unit/name), as the app does, and waits for the turn's end: the
@@ -174,7 +182,7 @@ func sayIn(t *testing.T, s *Server, token, chat, agent, text string) (status int
 	if err != nil {
 		return http.StatusUnauthorized, "", err.Error()
 	}
-	key := fmt.Sprintf("%p\x00%s\x00%s\x00%s", s, chat, agent, person.Name)
+	key := appChatKey{s, chat, agent, person.Name}
 	v, ok := appChats.Load(key)
 	if !ok {
 		id, err := s.Chats.MakeChat(ctx, events.Chat{Person: person.Name, Agent: agent})
@@ -287,7 +295,7 @@ func TestATurnEnds(t *testing.T) {
 		t.Errorf("answer: %q", answer)
 	}
 	if len(llm.requests) != 3 || llm.requests[2]["tools"] != nil {
-		t.Errorf("%d requests, the last with tools %v", len(llm.requests), llm.requests[len(llm.requests)-1]["tools"])
+		t.Fatalf("%d requests, want 3, the last without tools: %v", len(llm.requests), llm.requests)
 	}
 }
 
