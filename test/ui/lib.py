@@ -204,7 +204,8 @@ class Person:
 
     def _request_failed(self, request):
         """A request of the app or its API that failed in the browser."""
-        if APP in request.url or API in request.url:
+        # A page that moves on cancels its own streams: ERR_ABORTED says nothing.
+        if (APP in request.url or API in request.url) and "ERR_ABORTED" not in (request.failure or ""):
             print(f"browser {self.name}: {request.method} {request.url} failed: {request.failure}", flush=True)
 
     def _console(self, msg):
