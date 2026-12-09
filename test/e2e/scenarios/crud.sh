@@ -264,7 +264,9 @@ closed() { [ "$(pr_state "$1")" = "closed False" ]; }
 check "the copy of it is closed"           until_true 180 closed "$pc"
 says_already() { gitea_api "" "$cfg/issues/$pc/comments" | grep -q "already on main"; }
 check "saying its change is already on main" says_already
-check "the other is closed too"            until_true 180 closed "$pb"
+# Gitea works out a pull request's new base after a merge in a queue of its
+# own: on a busy machine that took four minutes before the gateway saw it.
+check "the other is closed too"            until_true 300 closed "$pb"
 newer=$(gitea_api "" "$cfg/issues/$pb/comments" | python3 -c 'import json,re,sys
 for c in json.load(sys.stdin):
     m=re.search(r"Replaced by Garrison with [^#]+#(\d+)", c["body"])
