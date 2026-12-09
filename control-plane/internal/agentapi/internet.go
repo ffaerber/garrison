@@ -150,7 +150,9 @@ func (p *InternetProxy) refuse(ctx context.Context, c sandbox.Caller, target str
 }
 
 // Public is whether an address is on the internet: not loopback, private,
-// link-local, shared (CGNAT), multicast or otherwise reserved.
+// link-local, shared (CGNAT), multicast or otherwise reserved. An IPv6
+// address that stands for an IPv4 one (NAT64, 6to4) is as public as that
+// one: on a network that translates them, 64:ff9b::10.0.0.1 is 10.0.0.1.
 func Public(a netip.Addr) bool {
 	a = a.Unmap()
 	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
@@ -161,7 +163,29 @@ func Public(a netip.Addr) bool {
 			return false
 		}
 	}
+	if v4, ok := carried(a); ok {
+		return Public(v4)
+	}
 	return true
+}
+
+// IPv6 ranges whose addresses carry the IPv4 address they reach.
+var (
+	nat64     = netip.MustParsePrefix("64:ff9b::/96") // RFC 6052: in the last 32 bits
+	sixToFour = netip.MustParsePrefix("2002::/16")    // RFC 3056: in the 32 bits after the prefix
+)
+
+// carried is the IPv4 address an IPv6 address stands for, if it does.
+func carried(a netip.Addr) (netip.Addr, bool) {
+	b := a.As16()
+	switch {
+	case !a.Is6():
+	case nat64.Contains(a):
+		return netip.AddrFrom4([4]byte(b[12:16])), true
+	case sixToFour.Contains(a):
+		return netip.AddrFrom4([4]byte(b[2:6])), true
+	}
+	return netip.Addr{}, false
 }
 
 var reserved = []netip.Prefix{
@@ -173,7 +197,9 @@ var reserved = []netip.Prefix{
 	netip.MustParsePrefix("198.51.100.0/24"),
 	netip.MustParsePrefix("203.0.113.0/24"),
 	netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("::/96"), // IPv4-compatible, long deprecated: ::10.0.0.1
 	netip.MustParsePrefix("64:ff9b:1::/48"),
+	netip.MustParsePrefix("2001::/32"), // Teredo, which tunnels to IPv4 addresses
 	netip.MustParsePrefix("2001:db8::/32"),
 }
 
