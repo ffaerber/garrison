@@ -334,6 +334,13 @@ func (c *Config) reserved() []string {
 // apps now deployed. An app that cannot be read or deployed keeps running
 // at its previous commit, if it had one, and its error is reported.
 func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) (map[string]App, []error) {
+	// Forced: every environment deployed is deployed again, now or, if it
+	// cannot be now, in a later sync (Config.redo).
+	if force {
+		for key := range prev {
+			c.again(key)
+		}
+	}
 	next := map[string]App{}
 	keep := func(key string) {
 		if a, ok := prev[key]; ok {
@@ -506,7 +513,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					keep(key)
 					continue
 				}
-				if old, ok := prev[key]; ok && !force && old.Spec == spec && (s.Source == "" || old.Commit == commit) {
+				if old, ok := prev[key]; ok && !c.redo[key] && old.Spec == spec && (s.Source == "" || old.Commit == commit) {
 					// State written before these were kept gets them here.
 					old.Private, old.Hosts = app.Private, app.Hosts
 					next[key] = old
@@ -525,9 +532,27 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					keep(key)
 					continue
 				}
+				// What it deploys with, first: an environment that is not
+				// deployed needs no snapshot.
+				o, err := c.options(ctx, s, env, commit, cfgDir)
+				if errors.Is(err, errNoKeys) {
+					log.Printf("apps: %s left to the deployer in Swarm: %v", key, err)
+					delete(c.redo, key) // trying again changes nothing
+					keep(key)
+					continue
+				}
+				if err != nil {
+					fail(ns, s.Source, commit, "deploy %s: %v", key, err)
+					keep(key)
+					continue
+				}
 				// A redeploy may migrate or break the data: the deployer
 				// snapshots it first, and does not deploy if it cannot.
-				if _, ok := prev[key]; ok && !stack.IsPreview(env) {
+				// Once per deploy, not per try: a deploy that keeps failing
+				// is tried at every sync, and a snapshot before each try
+				// pruned every earlier deploy's away within minutes, the
+				// one from before its first try too.
+				if _, ok := prev[key]; ok && !stack.IsPreview(env) && c.snapped[key] != commit+":"+spec {
 					snap := apply.DeploySnapshot + apply.SnapshotStamp(time.Now()) + "-" + commit[:min(7, len(commit))]
 					took, err := apply.SnapshotEnv(ctx, c.Run, "", s, env, snap)
 					if err != nil {
@@ -536,21 +561,18 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 						continue
 					}
 					c.snapsChanged = c.snapsChanged || took
+					if c.snapped == nil {
+						c.snapped = map[string]string{}
+					}
+					c.snapped[key] = commit + ":" + spec
 				}
-				o, err := c.options(ctx, s, env, commit, cfgDir)
-				if errors.Is(err, errNoKeys) {
-					log.Printf("apps: %s left to the deployer in Swarm: %v", key, err)
-					keep(key)
-					continue
-				}
-				if err == nil {
-					err = apply.Stack(ctx, c.Run, s, o)
-				}
-				if err != nil {
+				if err := apply.Stack(ctx, c.Run, s, o); err != nil {
 					fail(ns, s.Source, commit, "deploy %s: %v", key, err)
 					keep(key)
 					continue
 				}
+				delete(c.redo, key)
+				delete(c.snapped, key)
 				next[key] = app
 				log.Printf("apps: deployed %s at %.12s as %s", key, commit, app.Stack)
 				how := "deployed"

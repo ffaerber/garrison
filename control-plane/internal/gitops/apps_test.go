@@ -46,6 +46,8 @@ type fakeApps struct {
 	composes map[string]string            // Swarm stack -> the compose file it was last deployed with
 	calls    []string
 	missing  map[string]bool // org/repo Gitea does not have (yet)
+	// failDeploy is the stack whose deploy fails.
+	failDeploy string
 }
 
 func (f *fakeApps) api(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +136,9 @@ func (f *fakeApps) run(_ context.Context, _ []string, stdin []byte, name string,
 	defer f.mu.Unlock()
 	call := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, call)
+	if st := deployOf(call); st != "" && st == f.failDeploy {
+		return nil, errors.New("the deploy failed")
+	}
 	if deployOf(call) != "" {
 		if f.composes == nil {
 			f.composes = map[string]string{}
@@ -485,6 +490,87 @@ func TestRedeploysSnapshotFirstAndRestoresRunOnce(t *testing.T) {
 	_, errs = c.syncApps(ctx, false, apps)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "restores/todo.yaml: todo is not deployed in dev") {
 		t.Errorf("errs = %v", errs)
+	}
+}
+
+// A deploy that keeps failing is tried at every sync. Its data is
+// snapshotted before the first try only: a snapshot before each one would
+// prune every earlier deploy's away, the one from before this deploy too.
+func TestAFailingRedeployIsSnapshottedOnce(t *testing.T) {
+	c, f := setupApps(t)
+	ctx := context.Background()
+	apps, errs := c.syncApps(ctx, false, map[string]App{})
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	f.commits["homepage/todo@main"] = "eeeeeeeeeeee5555"
+	f.packages["homepage/todo/eeeeeeeeeeee"] = true
+	f.failDeploy, f.calls = "todo.homepage", nil
+	for range 3 {
+		if apps, errs = c.syncApps(ctx, false, apps); len(errs) != 1 {
+			t.Fatalf("errs of a failing deploy = %v", errs)
+		}
+	}
+	const snapshot = "zfs snapshot -r garrison/ns/homepage/stacks/todo@deploy-"
+	if got := f.called(snapshot); len(got) != 1 || !strings.HasSuffix(got[0], "-eeeeeee") {
+		t.Errorf("snapshots before 3 tries of one deploy: %v", got)
+	}
+	if a := apps["homepage/todo@main"]; a.Commit != "aaaaaaaaaaaa1111" {
+		t.Errorf("recorded at %s, though the deploy failed", a.Commit)
+	}
+	// It deploys at last, from the snapshot taken before its first try.
+	f.failDeploy, f.calls = "", nil
+	if apps, errs = c.syncApps(ctx, false, apps); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage" || len(f.called(snapshot)) != 0 {
+		t.Errorf("deployed %q, snapshots %v", got, f.called(snapshot))
+	}
+	// The next deploy is another one: snapshotted again.
+	f.commits["homepage/todo@main"] = "ffffffffffff6666"
+	f.packages["homepage/todo/ffffffffffff"] = true
+	f.calls = nil
+	if _, errs = c.syncApps(ctx, false, apps); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if got := f.called(snapshot); len(got) != 1 || !strings.HasSuffix(got[0], "-fffffff") {
+		t.Errorf("snapshots before the next deploy: %v", got)
+	}
+}
+
+// A forced sync deploys every environment again, once. What it could not
+// deploy is tried again by the syncs after it, which leave the rest alone.
+func TestAForcedSyncOfAppsIsNotRepeatedForWhatDeployed(t *testing.T) {
+	c, f := setupApps(t)
+	ctx := context.Background()
+	f.packages["homepage/todo/bbbbbbbbbbbb"] = true
+	apps, errs := c.syncApps(ctx, false, map[string]App{})
+	if len(errs) != 0 || len(apps) != 2 {
+		t.Fatalf("apps = %v, errs = %v", apps, errs)
+	}
+	dev := apps["homepage/todo@dev"].Stack
+	// The deployer starts again, and dev does not deploy.
+	f.failDeploy, f.calls = dev, nil
+	apps, errs = c.syncApps(ctx, true, apps)
+	if got := f.deployed(); len(errs) != 1 || !slices.Equal(slices.Sorted(slices.Values(got)), []string{dev, "todo.homepage"}) {
+		t.Fatalf("the forced sync tried %v, errs = %v", got, errs)
+	}
+	// The syncs after it try dev alone, and take no snapshot of anything.
+	for range 2 {
+		f.calls = nil
+		apps, errs = c.syncApps(ctx, false, apps)
+		if got := f.deployed(); len(errs) != 1 || !slices.Equal(got, []string{dev}) || len(f.called("zfs snapshot")) != 0 {
+			t.Errorf("the sync after it tried %v and took %v, errs = %v", got, f.called("zfs snapshot"), errs)
+		}
+	}
+	// Once it can, dev is deployed again although it is at its commit.
+	f.failDeploy, f.calls = "", nil
+	if apps, errs = c.syncApps(ctx, false, apps); len(errs) != 0 || !slices.Equal(f.deployed(), []string{dev}) {
+		t.Errorf("deployed %v once dev could, errs = %v", f.deployed(), errs)
+	}
+	f.calls = nil
+	if _, errs = c.syncApps(ctx, false, apps); len(errs) != 0 || len(f.deployed()) != 0 {
+		t.Errorf("deployed %v with nothing left to do, errs = %v", f.deployed(), errs)
 	}
 }
 
