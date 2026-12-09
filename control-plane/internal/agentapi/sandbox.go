@@ -319,10 +319,10 @@ func missingCards(answer string, cards []string) []string {
 // screenshot to show.
 var reviewLine = regexp.MustCompile(`(?m)^(Review it: https://\S+/c/[a-z0-9-]+/[A-Za-z0-9._-]+/[0-9]+|Set its API key: https://\S+/models\?provider=\S+|Screenshot: https://\S+/shots/[0-9a-f]{32}\.png)$`)
 
-// promptFrom is what Pi gets of Open WebUI's request: the newest message
-// with its images, and Open WebUI's own system messages (a channel thread's
-// history). Pi keeps the conversation itself; only a fresh session, e.g.
-// of a chat begun before sandboxes, gets the earlier messages as context.
+// promptFrom is what Pi gets of a chat's messages: the newest one with its
+// images, and any system messages as context. Pi keeps the conversation
+// itself; only a fresh session (a sandbox started again, its session lost)
+// gets the earlier messages as context.
 func promptFrom(msgs []Message, fresh bool) (string, []sandbox.Image) {
 	last := -1
 	for i, m := range msgs {

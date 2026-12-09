@@ -1,10 +1,10 @@
 package agentapi
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 )
 
@@ -155,64 +156,65 @@ func setup(t *testing.T, answers ...Message) (*Server, *fakeLLM, *fakeMCP) {
 	return s, llm, mcp
 }
 
-func post(t *testing.T, s *Server, token string, headers map[string]string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	b, _ := json.Marshal(body)
-	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(string(b)))
-	if token != "" {
-		r.Header.Set("Authorization", "Bearer "+token)
-	}
-	for k, v := range headers {
-		r.Header.Set(k, v)
-	}
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, r)
-	return w
-}
+// appChats are the tests' chats in the app, by server, chat, agent and
+// person: a test names a chat, and says in it again to go on.
+var appChats sync.Map
 
-// streamed reads a streamed answer: its reasoning and its content.
-func streamed(t *testing.T, body string) (reasoning, content string, done bool) {
+// sayIn says text, as the person of token, in the test's chat named chat with
+// agent (unit/name), as the app does, and waits for the turn's end: the
+// status of starting it, its steps and its answer (the error, if it did
+// not start).
+func sayIn(t *testing.T, s *Server, token, chat, agent, text string) (status int, steps, answer string) {
 	t.Helper()
-	sc := bufio.NewScanner(strings.NewReader(body))
-	for sc.Scan() {
-		line, ok := strings.CutPrefix(sc.Text(), "data: ")
-		if !ok {
-			continue
-		}
-		if line == "[DONE]" {
-			done = true
-			continue
-		}
-		var c struct {
-			Choices []struct {
-				Delta map[string]any `json:"delta"`
-			} `json:"choices"`
-		}
-		if err := json.Unmarshal([]byte(line), &c); err != nil {
-			t.Fatalf("chunk %q: %v", line, err)
-		}
-		r, _ := c.Choices[0].Delta["reasoning_content"].(string)
-		x, _ := c.Choices[0].Delta["content"].(string)
-		reasoning += r
-		content += x
+	ctx := context.Background()
+	if s.Chats == nil {
+		s.Chats = &events.MemoryChats{}
 	}
-	return
-}
-
-func TestModelsAreTheAgents(t *testing.T) {
-	s, _, _ := setup(t)
-	w := httptest.NewRecorder()
-	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/models", nil))
-	// garrison's agents; the instances in units are not models.
-	if w.Code != 200 || strings.Contains(w.Body.String(), `"id":"homepage/reader"`) || !strings.Contains(w.Body.String(), `"id":"garrison/operator"`) || !strings.Contains(w.Body.String(), `"name":"operator"`) {
-		t.Errorf("models: %d %s", w.Code, w.Body)
+	person, err := s.Verifier.Verify(ctx, token)
+	if err != nil {
+		return http.StatusUnauthorized, "", err.Error()
 	}
+	key := fmt.Sprintf("%p\x00%s\x00%s\x00%s", s, chat, agent, person.Name)
+	v, ok := appChats.Load(key)
+	if !ok {
+		id, err := s.Chats.MakeChat(ctx, events.Chat{Person: person.Name, Agent: agent})
+		if err != nil {
+			t.Fatal(err)
+		}
+		appChats.Store(key, id)
+		v = id
+	}
+	turn, status, err := s.startAppTurn(ctx, token, person, v.(int64), text, "")
+	if err != nil {
+		return status, "", err.Error()
+	}
+	_, _, ch, stop := turn.listen()
+	defer stop()
+	for range ch {
+	}
+	turn.mu.Lock()
+	final := turn.final
+	turn.mu.Unlock()
+	if final.Kind != "done" {
+		e, _ := final.Data["error"].(string)
+		return http.StatusOK, "", e
+	}
+	steps, _ = final.Data["steps"].(string)
+	answer, _ = final.Data["text"].(string)
+	return http.StatusOK, steps, answer
 }
 
 func TestAChatNeedsAToken(t *testing.T) {
 	s, llm, _ := setup(t)
+	s.Chats = &events.MemoryChats{}
 	for _, tok := range []string{"", "forged"} {
-		if w := post(t, s, tok, nil, map[string]any{"model": "homepage/reader", "messages": []any{}}); w.Code != http.StatusUnauthorized {
+		r := httptest.NewRequest(http.MethodPost, "/app/chats/1/messages", strings.NewReader(`{"text":"hi"}`))
+		if tok != "" {
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
+		w := httptest.NewRecorder()
+		s.Handler().ServeHTTP(w, r)
+		if w.Code != http.StatusUnauthorized {
 			t.Errorf("token %q: %d", tok, w.Code)
 		}
 	}
@@ -220,22 +222,14 @@ func TestAChatNeedsAToken(t *testing.T) {
 		t.Error("the LLM was asked without a person")
 	}
 }
-
 func TestATurnUsesTheAgentsToolsAsThePerson(t *testing.T) {
 	s, llm, mcp := setup(t,
 		Message{Role: "assistant", ToolCalls: []ToolCall{toolCall("c1", "read_file", `{"repo":"todo","path":"compose.yaml"}`), toolCall("c2", "propose_change", `{}`)}},
 		Message{Role: "assistant", Content: "It has no services."},
 	)
-	w := post(t, s, "tok-alice", map[string]string{ChatHeader: "chat-1"}, map[string]any{
-		"model": "homepage/reader", "stream": true,
-		"messages": []any{
-			map[string]any{"role": "system", "content": "Here's the thread history: bob: hi"},
-			map[string]any{"role": "user", "content": "What is in todo's compose.yaml?"},
-		},
-	})
-	reasoning, content, done := streamed(t, w.Body.String())
-	if w.Code != 200 || content != "It has no services." || !done {
-		t.Fatalf("answer: %d %q done=%v\n%s", w.Code, content, done, w.Body)
+	status, reasoning, content := sayIn(t, s, "tok-alice", "chat-1", "homepage/reader", "What is in todo's compose.yaml?")
+	if status != 200 || content != "It has no services." {
+		t.Fatalf("answer: %d %q", status, content)
 	}
 	if !strings.Contains(reasoning, "read_file(") || !strings.Contains(reasoning, "unknown tool propose_change") {
 		t.Errorf("reasoning = %q", reasoning)
@@ -251,7 +245,7 @@ func TestATurnUsesTheAgentsToolsAsThePerson(t *testing.T) {
 	if first["model"] != "small-model" || !strings.Contains(sys, `You are reader, an agent of Garrison at example.com, here working in the unit "homepage"`) || !strings.Contains(sys, "Rules of the platform") {
 		t.Errorf("first request: model %v, system %q", first["model"], sys)
 	}
-	if msgs[1].(map[string]any)["content"] != "Here's the thread history: bob: hi" || msgs[2].(map[string]any)["role"] != "user" {
+	if last := msgs[len(msgs)-1].(map[string]any); last["role"] != "user" || last["content"] != "What is in todo's compose.yaml?" {
 		t.Errorf("messages = %v", msgs)
 	}
 	if tools := first["tools"].([]any); len(tools) != 1 {
@@ -266,78 +260,34 @@ func TestATurnUsesTheAgentsToolsAsThePerson(t *testing.T) {
 		t.Errorf("read_file's result missing: %v", second)
 	}
 }
-
 func TestAnAgentsOwnModel(t *testing.T) {
 	s, llm, _ := setup(t, Message{Role: "assistant", Content: "Fine."})
-	w := post(t, s, "tok-alice", nil, map[string]any{"model": "garrison/operator", "messages": []any{map[string]any{"role": "user", "content": "Hi"}}})
-	var out struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	json.Unmarshal(w.Body.Bytes(), &out)
-	if w.Code != 200 || len(out.Choices) != 1 || out.Choices[0].Message.Content != "Fine." {
-		t.Errorf("answer: %d %s", w.Code, w.Body)
+	if status, _, answer := sayIn(t, s, "tok-alice", "chat-1", "garrison/operator", "Hi"); status != 200 || answer != "Fine." {
+		t.Errorf("answer: %d %q", status, answer)
 	}
 	if llm.requests[0]["model"] != "big-model" {
 		t.Errorf("model = %v", llm.requests[0]["model"])
 	}
 }
-
 func TestUnknownAgent(t *testing.T) {
 	s, llm, _ := setup(t)
-	if w := post(t, s, "tok-alice", nil, map[string]any{"model": "homepage/nobody", "messages": []any{}}); w.Code != http.StatusNotFound {
-		t.Errorf("unknown agent: %d", w.Code)
+	if status, _, _ := sayIn(t, s, "tok-alice", "chat-1", "homepage/nobody", "Hi"); status != http.StatusNotFound {
+		t.Errorf("unknown agent: %d", status)
 	}
 	if len(llm.requests) != 0 {
 		t.Error("the LLM was asked")
 	}
 }
-
-func TestTasksGoStraightToTheLLM(t *testing.T) {
-	s, llm, mcp := setup(t)
-	w := post(t, s, "tok-alice", map[string]string{TaskHeader: "title_generation"}, map[string]any{
-		"model": "homepage/reader", "stream": true, "tools": []any{map[string]any{"type": "function"}},
-		"messages": []any{map[string]any{"role": "user", "content": "Make a title"}},
-	})
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "A title") {
-		t.Errorf("task: %d %s", w.Code, w.Body)
-	}
-	if len(llm.requests) != 1 || llm.requests[0]["model"] != "small-model" || llm.requests[0]["tools"] != nil {
-		t.Errorf("requests = %v", llm.requests)
-	}
-	if len(mcp.calls) != 0 {
-		t.Error("a task used tools")
-	}
-}
-
 func TestATurnEnds(t *testing.T) {
 	loop := Message{Role: "assistant", ToolCalls: []ToolCall{toolCall("c", "read_file", `{}`)}}
 	s, llm, _ := setup(t, loop, loop, loop, Message{Role: "assistant", Content: "Done looking."})
 	s.MaxRounds = 2
-	w := post(t, s, "tok-alice", nil, map[string]any{"model": "homepage/reader", "messages": []any{map[string]any{"role": "user", "content": "Look forever"}}})
-	if !strings.Contains(w.Body.String(), "Done looking.") && !strings.Contains(w.Body.String(), "read_file") {
-		t.Errorf("answer: %s", w.Body)
+	_, steps, answer := sayIn(t, s, "tok-alice", "chat-1", "homepage/reader", "Look forever")
+	if !strings.Contains(answer, "Done looking.") && !strings.Contains(steps, "read_file") {
+		t.Errorf("answer: %q", answer)
 	}
 	if len(llm.requests) != 3 || llm.requests[2]["tools"] != nil {
 		t.Errorf("%d requests, the last with tools %v", len(llm.requests), llm.requests[len(llm.requests)-1]["tools"])
-	}
-}
-
-// A model is an agent as it works: garrison's by its name, an instance as
-// it is named.
-func TestAChatRunsTheAgentItNames(t *testing.T) {
-	s := &Server{}
-	for _, c := range []struct{ model, want string }{
-		{"garrison/operator", "garrison/operator"},
-		{"operator", "garrison/operator"},
-		{"todo/operator", "todo/operator"},
-	} {
-		if got, err := s.placed(context.Background(), c.model, "chat-1"); err != nil || got != c.want {
-			t.Errorf("%s: %q %v, want %q", c.model, got, err, c.want)
-		}
 	}
 }
 

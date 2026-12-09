@@ -1,21 +1,15 @@
 package agentapi
 
 import (
-	"encoding/json"
-	"net/http"
 	"regexp"
 	"sync"
 	"time"
 )
 
 // An agent offers next steps with the gateway's tool suggest, which answers
-// "Next step: …" lines. They are kept per chat until its next turn, and are
-// what Open WebUI gets when it asks for the chat's follow-ups (the buttons
-// under an answer, whose click sends the step as the next message); a chat
-// without them gets the LLM's, as before. Channels have no follow-ups.
-
-// FollowUpTask is the X-Garrison-Task of Open WebUI's follow-up request.
-const FollowUpTask = "follow_up_generation"
+// "Next step: …" lines. They are kept per chat until its next turn, and go
+// with the end of the turn to the app (done's next), which shows them as
+// buttons under the answer; a click sends the step as the next message.
 
 var nextStep = regexp.MustCompile(`(?m)^Next step: (.+)$`)
 
@@ -60,19 +54,4 @@ func (n *nextSteps) get(chat string) []string {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.steps[chat].steps
-}
-
-// followUps answers Open WebUI's follow-up request of a chat whose agent
-// offered next steps with those, not the LLM's guesses; false: it has none,
-// or the request is another task.
-func (s *Server) followUps(w http.ResponseWriter, r *http.Request, req chatRequest) bool {
-	steps := s.next.get(r.Header.Get(ChatHeader))
-	if r.Header.Get(TaskHeader) != FollowUpTask || len(steps) == 0 {
-		return false
-	}
-	b, _ := json.Marshal(map[string]any{"follow_ups": steps})
-	out := newWriter(w, req.Model, req.Stream)
-	out.content(string(b))
-	out.finish()
-	return true
 }

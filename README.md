@@ -28,7 +28,7 @@ Your apps, your data, your conversations stay on your machines. You choose which
 
 ## What it feels like
 
-- Alice writes *"@commander I want a dark mode for our todo app."* The commander hands her to the coder in the todo unit's chat. The coder asks two questions, makes the change, and sends a link. Carol, an admin of the unit, approves it. A minute later the app is dark.
+- Alice asks the commander, beside every page of the app, *"I want a dark mode for our todo app."* The commander hands the work to the coder of the todo unit, in her own chat with it. The coder asks two questions, makes the change, and sends a link. Carol, an admin of the unit, approves it. A minute later the app is dark.
 - Bob asks *"Is everything running?"* and gets an answer for every unit he is in, from what each one looks like right now.
 - At night, the sentry checks for software updates, the scout reads what changed in each new version, and the coder prepares the updates. In the morning they wait, one click each, for a person to approve.
 - The shop publishes a new release. The website unit's agent writes the news item from its release notes and proposes it to the website's people.

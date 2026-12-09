@@ -1,6 +1,6 @@
 # User stories: how Garrison is used
 
-What people want from Garrison, told as they would tell it, and how they get it: in the chat (Open WebUI, talking to the agents in plain words) and on the dashboard (Waiting for you, Approve and Merge). Each story lists its steps as the person takes them, what they should see, and the edge cases where it breaks. They are the source of the browser tests (`test/ui/stories.py`, the step `stories`): a story is tested when a test plays it as a person would, typing and clicking, and checks what they see, not the API underneath.
+What people want from Garrison, told as they would tell it, and how they get it: in the app's chats (talking to the agents in plain words: the commander beside every page, a unit's agents on its page) and on the dashboard (Waiting for you, Approve and Merge). Each story lists its steps as the person takes them, what they should see, and the edge cases where it breaks. They are the source of the browser tests (`test/ui/stories.py`, the step `stories`): a story is tested when a test plays it as a person would, typing and clicking, and checks what they see, not the API underneath.
 
 [scenarios.md](scenarios.md) is what the other tests play, closer to the parts; this is the whole way, as people live it.
 
@@ -10,7 +10,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 
 | # | Story | Tested |
 | --- | --- | --- |
-| S1 | I want an app running | partly (`journey`, `ui`: by API or by `@operator`, not through Approve on the dashboard) |
+| S1 | I want an app running | partly (`journey`, `ui`: through the commander, merged by API or in Gitea, not through Approve in the app) |
 | S2 | Agents keep my news page current | partly (`stories`: asked in plain words; `research`: by routines) |
 | S3 | I follow a topic, and it grows into a business | partly (`research`, `transfer`, separately) |
 | S4 | Make my blog SEO friendly | partly (`autonomy`: a member's change approved and merged in the dashboard's window; no preview or sentry yet) |
@@ -24,9 +24,9 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 
 *alice: "I want a small app for our team's todos, at its own address, with our data kept safe."*
 
-1. In the chat, a private chat with the commander: *"I want a todo app for my team."*
-2. The commander asks where it belongs (one of her units, or a new one, naming them) and hands her to the operator in that unit's channel, with a link.
-3. In the channel, the operator asks what it needs (the name; anything it would otherwise guess), makes the repo from the template and proposes its stack.
+1. To the commander, in its panel beside every page of the app: *"I want a todo app for my team."*
+2. The commander asks where it belongs (one of her units, or a new one, naming them) and hands the work to the operator, in her own chat with it, with a link.
+3. There, the operator asks what it needs (the name; anything it would otherwise guess), makes the repo from the template and proposes its stack.
 4. On the dashboard, Waiting for you shows the change, in plain words ("an app todo at todo.<unit>.<domain>, with a database"). She opens it (the window), approves (if someone else wrote it) and merges.
 5. The feed shows the build, then the deploy. The app answers at its address, behind the sign-in; she adds a todo.
 
@@ -36,11 +36,11 @@ Edge cases: a unit of one person (her own change passes without a second person)
 
 *alice: "Every morning I want what's new about freeze dryers: new machines, deals, what people say."*
 
-1. In her unit's channel: *"@commander I'd like a news page about freeze dryers, every morning."*
+1. To the commander: *"I'd like a news page about freeze dryers, every morning."*
 2. If the unit is not about freeze dryers, the commander asks where it belongs (research, a new unit, or here all the same).
 3. The operator makes the page (template news or topic), proposes its topics, its stack and its routines (every morning, and when the topics change), and says plainly that updates will merge without a review.
 4. On the dashboard, she merges the routines and the stack, in the window.
-5. Right away, and every morning: *"@commander What's new about freeze dryers?"* starts an update; the page shows new items a few minutes later, each linking to its source.
+5. Right away, and every morning: *"What's new about freeze dryers?"*, to the commander, starts an update; the page shows new items a few minutes later, each linking to its source.
 6. She edits `topics.md` in Gitea (a topic more); an update starts by itself.
 
 Edge cases: the request names no agent, chain or repo (it must still find the page); a site blocks the scout (429, a cookie wall: it goes on without it); the agent service restarts during an update (she is told, and asks again); two updates at once (both land, one after the other); a page asking agents to add a link (it is never added).
@@ -49,9 +49,9 @@ Edge cases: the request names no agent, chain or repo (it must still find the pa
 
 *alice: "I'm interested in freeze dryers. Maybe one day I'll sell them."*
 
-1. *"@commander Research freeze dryers for me: makers, prices, what people complain about."* The operator offers the unit research and makes the topic there.
+1. To the commander: *"Research freeze dryers for me: makers, prices, what people complain about."* The operator offers the unit research and makes the topic there.
 2. Each week, the research writes a note with every fact's source and keeps the plan (market, costs, risks, open questions) current. She reads the page: the plan, the news, the notes.
-3. Months later: *"@operator We're starting a freeze dryer business."* The operator proposes a new unit with its purpose, and the topic's transfer to it.
+3. Months later, to the commander: *"We're starting a freeze dryer business."* The operator proposes a new unit with its purpose, and the topic's transfer to it.
 4. On the dashboard she merges the unit's first change, and approves the transfer (as an admin of both). The topic, its data and routines move; its page answers at its new address.
 
 Edge cases: the transfer while an update runs; a topic whose routines name it (they must move with it); the old address (it does not redirect yet).
@@ -60,7 +60,7 @@ Edge cases: the transfer while an update runs; a topic whose routines name it (t
 
 *bob: "Our blog doesn't show up on Google. Make it SEO friendly."*
 
-1. In the blog's unit channel: *"@commander Make our blog SEO friendly."*
+1. On the blog's unit page, to its coder: *"Make our blog SEO friendly."*
 2. The coder reads the blog's code, proposes a change (titles, descriptions, a sitemap, Open Graph tags), and says what it changed and why, in plain words.
 3. The change gets a preview at its own address; the sentry checks it in the browser (the page still renders, the tags are there) and says so in the pull request.
 4. carol, an admin, sees it under Waiting for you, opens it in the window, approves and merges; the feed shows the deploy, and the live blog has the tags.
@@ -71,9 +71,9 @@ Edge cases: bob is a member, not an admin (he cannot merge his own, carol must);
 
 *alice: "When our app has a new release, the website team should announce it."*
 
-1. In the app's unit: *"@operator Tell the website unit about each new release of our app."* It proposes `publishes.yaml` (releases of the app, to the website unit).
-2. In the website unit's channel, carol: *"@operator When the todo app has a new release, write a news post about it."* It proposes a routine `on_release` of that repo.
-3. Both merged on the dashboard, alice makes a release in Gitea. The website unit's routine starts, its agent writes the post as a pull request, and says so in the website's channel.
+1. To the commander: *"Tell the website unit about each new release of our todo app."* The operator proposes `publishes.yaml` (releases of the app, to the website unit).
+2. carol, to the commander: *"In the website unit, when the todo app has a new release, write a news post about it."* The operator proposes a routine `on_release` of that repo.
+3. Both merged on the dashboard, alice makes a release in Gitea. The website unit's routine starts, its agent writes the post as a pull request, and says so in the website unit's feed.
 
 Edge cases: the website unit is not allowed to hear of it (no publish: the routine never starts, and the operator says why when asked); a release without notes; two releases in a row.
 
@@ -81,7 +81,7 @@ Edge cases: the website unit is not allowed to hear of it (no publish: the routi
 
 *bob: "The app is down. What happened?"*
 
-1. *"@commander Why is our app down?"* The sentry looks at its pods, logs and metrics and answers in plain words, with what to do.
+1. To the commander: *"Why is our app down?"* The sentry looks at its pods, logs and metrics and answers in plain words, with what to do.
 2. If it needs a change, the coder proposes it; an admin merges it on the dashboard; the feed shows it come back.
 3. The dashboard's feed shows the failure, its alert, the fix and the deploy as one story.
 
@@ -95,7 +95,7 @@ Tested in `people` and `invites`.
 
 What people see when Garrison itself is in the way: none of these may end in silence.
 
-- The agent service restarts while an agent works: the channel says the work was cut off, naming the person, and the feed says so; asking again works.
+- The agent service restarts while an agent works: the chat says the work was cut off, naming the person, and the feed says so; asking again works.
 - A site the scout needs blocks it: the answer says so and gives what the other sources had.
 - A change cannot be merged: the card says why, in plain words, and what to do (an approval missing, a check failing, a conflict); one whose change is on main already is closed, saying so.
 - The model is slow or down: the chat says so, and nothing half-done is merged.
@@ -104,8 +104,8 @@ What people see when Garrison itself is in the way: none of these may end in sil
 
 *alice: "Let the agents build the thing without asking me, so I see quickly whether it works. Once people use it, I want to approve every change."*
 
-1. alice makes a unit. Its channel welcomes her: the human in the loop is off, as in every new unit; the agents build, merge and deploy by themselves.
-2. *"@commander Build me a page that lists Frostmore deals."* The operator and the coder make the repo, its stack and its routines, and merge each themselves once their checks pass; the channel says what they merged. Nothing waits on the dashboard. The page answers.
+1. alice makes a unit. The commander welcomes her, with its page: the human in the loop is off, as in every new unit; the agents build, merge and deploy by themselves.
+2. To the commander: *"Build me a page that lists Frostmore deals."* The operator and the coder make the repo, its stack and its routines, and merge each themselves once their checks pass; the feed says what they merged. Nothing waits on the dashboard. The page answers.
 3. The coder is asked to add bob to the unit: it proposes `members.yaml`, but leaves it open for an admin, saying why. Members always wait for a person.
 4. The page has users now. On the unit's page on the dashboard, alice turns the human in the loop **on**: at once, without a review. bob's next change waits under Waiting for you; carol approves and merges it in the window.
 5. To build something big again, alice turns it **off**: a change carol approves.
@@ -114,4 +114,4 @@ Edge cases: turning it on while an agent is about to merge (refused from then on
 
 ## Testing them
 
-Each story becomes a browser test in `test/ui/stories.py`, from the fixture `team` (alice, bob and carol, the unit todo with its app, the agents with a real LLM): it types into Open WebUI as the person, clicks on the dashboard, and checks what the person sees (the answer, the card, the feed, the app). As the agents use a real model, a test checks what happened (pull requests, merges, the page), never the wording, and retries once with a plainer request. The order to build them in: S2 and S8, S9 and S4 (built: `stories`, `autonomy`), S4's preview and sentry, S5, S1 by the commander, S3.
+Each story becomes a browser test in `test/ui/stories.py`, from the fixture `team` (alice, bob and carol, the unit todo with its app, the agents with a real LLM): it types into the app's chats as the person, clicks on the dashboard, and checks what the person sees (the answer, the card, the feed, the app). As the agents use a real model, a test checks what happened (pull requests, merges, the page), never the wording, and retries once with a plainer request. The order to build them in: S2 and S8, S9 and S4 (built: `stories`, `autonomy`), S4's preview and sentry, S5, S1 by the commander, S3.

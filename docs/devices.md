@@ -51,7 +51,7 @@ A small discovery service runs on every machine (a DaemonSet) and only listens:
 - **On the network:** devices that announce themselves: mDNS (`.local`: ESPHome, Shelly, Tasmota, Matter, printers), SSDP/UPnP (TVs, routers), and announcements on the MQTT broker.
 - **On USB:** a blank ESP32 has no network yet; plugged into a machine, its serial port appears and its USB chip names it (CP210x, CH340, or the ESP32-S3's own). The service reads the chip (model, MAC address, whether it is blank) and writes nothing.
 
-No port scans, no password guessing, no exploits. Every find shows on the dashboard under **Found**, with what it seems to be, where it was seen and what it offers, and in the unit's channel; three buttons, **Take over**, **Work with** and **Leave alone**, each propose the entry in `devices.yaml`.
+No port scans, no password guessing, no exploits. Every find shows on the dashboard under **Found**, with what it seems to be, where it was seen and what it offers, and in the unit's feed; three buttons, **Take over**, **Work with** and **Leave alone**, each propose the entry in `devices.yaml`.
 
 ## Taking over an ESP32, with ESPHome
 
@@ -60,7 +60,7 @@ ESPHome describes a device in YAML (board, Wi-Fi, which sensor on which pin, how
 In Garrison, a blank ESP32:
 
 1. **Plugged in** at any machine (a Pi in the kitchen). Discovery sees the new serial port and reads the chip.
-2. **Found** on the dashboard: "ESP32-S3 (3c:71:bf:…), blank, USB on pi-kitchen", and in the unit's channel.
+2. **Found** on the dashboard: "ESP32-S3 (3c:71:bf:…), blank, USB on pi-kitchen", and in the unit's feed.
 3. **Take over**, decided by a person. The operator asks what the chip cannot tell (which sensor on which pin, e.g. a DS18B20 on GPIO4) and proposes one pull request: a repo from a template `esphome` with the device's YAML, and its entry in `devices.yaml` (`status: owned`). Wi-Fi comes from the unit's secrets (`wifi-ssid`, `wifi-password`, set once on the Secrets page); the API key and the OTA password the platform generates and keeps encrypted, as it does databases' passwords.
 4. **Merged: built and installed.** The pipeline compiles the firmware. The deployer sees an owned device plugged in by USB and not yet installed, and starts a short job on that machine, which gets only that serial port, to write it with `esptool`.
 5. **On Wi-Fi.** The ESP32 restarts, joins the Wi-Fi and announces `kitchen-sensors.local`; Garrison connects with its key, and its values go to Prometheus, the dashboard and the agents. The cable comes out; the dashboard says "online over Wi-Fi".

@@ -22,7 +22,7 @@ func TestOnlyWhatIsStillBroken(t *testing.T) {
 		{ID: 12, Kind: events.KindDeploy, Unit: "news", Repo: "site", Status: events.StatusOK},
 		{ID: 11, Kind: events.KindDeploy, Unit: "news", Status: events.StatusFailed}, // its config, before it was there
 		{ID: 10, Kind: events.KindDeploy, Status: events.StatusOK, Repo: "grafana"},
-		{ID: 3, Kind: events.KindDeploy, Repo: "openwebui", Status: events.StatusFailed},
+		{ID: 3, Kind: events.KindDeploy, Repo: "searxng", Status: events.StatusFailed},
 		{ID: 0, Kind: events.KindDeploy, Status: events.StatusFailed}, // a system stack, unnamed
 		{ID: 2, Kind: events.KindPipeline, Unit: "lab", Repo: "site", Status: events.StatusRunning},
 		{ID: 1, Kind: events.KindPipeline, Unit: "lab", Repo: "site", Status: events.StatusFailed},

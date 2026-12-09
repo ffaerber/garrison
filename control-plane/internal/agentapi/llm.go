@@ -14,7 +14,7 @@ import (
 )
 
 // LLM is an OpenAI-compatible chat completions API. Only the agent service
-// holds its key; Open WebUI and the agents' sandboxes never see it.
+// holds its key; the app and the agents' sandboxes never see it.
 type LLM struct {
 	URL     string // e.g. https://ollama.com/v1
 	Key     string
@@ -142,14 +142,6 @@ func (l *LLM) Chat(ctx context.Context, model string, messages []Message, tools 
 		return Message{}, fmt.Errorf("llm: no answer")
 	}
 	return out.Choices[0].Message, nil
-}
-
-// Forward sends Open WebUI's own request (a title, tags, follow-ups) to the
-// LLM on model and copies the answer back as it comes.
-func (l *LLM) Forward(ctx context.Context, w http.ResponseWriter, body map[string]any, model string) error {
-	body["model"] = model
-	delete(body, "tools")
-	return l.Proxy(ctx, w, body)
 }
 
 // Proxy sends a request as it is, with the key, and copies the answer back

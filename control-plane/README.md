@@ -24,7 +24,9 @@ The same binary is installed on the host as `garrison`: the installer uses it to
 | `internal/gitops` | Follows an organisation in Gitea and deploys every repo with a `compose.yaml`, the deployer itself last; and every other unit's apps, `config/stacks/<name>.yaml`, from their source repos' branches and pull requests |
 | `internal/hooks` | Gitea's webhooks: puts one on every organisation, its secret derived from the admin password, checks the signature of each call, and wakes the sync loops |
 | `internal/dashboards` | Keeps `dashboards/*.json` of every repo in Grafana |
-| `internal/agentapi` | The agent service: models, chat completions (streamed), turns in sandboxes and the API they use (LLM, tools, read-only Git), `ask_agent`, routines, the in-process loop for requests without a chat, Open WebUI's tasks |
+| `internal/agentapi` | The agent service: the app's chats (turns streamed as Server-Sent Events), turns in sandboxes and the API they use (LLM, tools, read-only Git), `ask_agent`, routines, eval turns (`EvalTurn`), the in-process loop without sandboxes |
+| `internal/evals` | The agents' evals: cases (`agents/<name>/evals.yaml`), the fake that answers their tools, checks of a turn, recording cases from traces; `garrison eval` and `make evals` |
+| `internal/evalcheck` | The check `garrison/evals` on garrison/config's pull requests, run by the agent service |
 | `internal/sandbox` | The sandboxes: Docker through the guard (attached to stdin and stdout), Pi's RPC protocol, one container per chat started, restarted and stopped when idle |
 | `internal/agents` | Agent folders: reads and checks `agents/` and `skills/` of a config repo, with grants and routines; the operator; the system prompt |
 | `internal/gateway` | The gateway: MCP tools, members and approvals, agents' accounts and grants, private repos, keeping proposals current, build accounts |

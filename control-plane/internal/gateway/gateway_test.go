@@ -462,7 +462,7 @@ func TestAgentEndpointsServeOnlyTheirTools(t *testing.T) {
 	if out["error"] == nil || fg.prs != 0 {
 		t.Errorf("reader proposed a change: %v, %d pull requests", out, fg.prs)
 	}
-	// Open WebUI names the agent in a header, on the one /mcp connection.
+	// The agent service names the agent in a header, on the one /mcp connection.
 	viaHeader := func(agent string) (int, []string) {
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))

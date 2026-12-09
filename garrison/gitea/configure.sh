@@ -127,6 +127,17 @@ for dir in "$ROOT"/garrison/*/; do
   fi
   printf '  garrison/%s: %s\n' "$name" "$("$ROOT/installer/push-repo.sh" "garrison/$name" "$src")"
 done
+# Repos of system stacks Garrison no longer has, on an installation from
+# before: once its repo is gone, the deployer takes the stack off the
+# cluster (it removes a stack whose repo is gone). Its data under
+# /garrison/system stays, for an admin to delete. openwebui: the chat before
+# the app's.
+for name in openwebui; do
+  if [ "$(gitea_api GET "/repos/garrison/$name")" = 200 ]; then
+    [ "$(gitea_api DELETE "/repos/garrison/$name")" = 204 ] || { echo "could not remove garrison/$name: $(cat "$work/body")" >&2; exit 1; }
+    printf '  garrison/%s: removed, Garrison no longer has it (its data, /garrison/system/%s, stays)\n' "$name" "$name"
+  fi
+done
 [ "$(gitea_api PATCH /repos/garrison/control-plane '{"has_actions":true}')" = 200 ] || { echo "could not enable Actions on garrison/control-plane" >&2; exit 1; }
 
 if [ "$auth" = updated ]; then

@@ -31,7 +31,7 @@ func (f *fakePoster) UnitChannel(_ context.Context, unit string) (string, error)
 }
 
 // Post keeps p; its message is m<n>, in the channel named or ch-<unit>,
-// and a person mentioned is the Open WebUI user u-<name>.
+// and a person mentioned is the user u-<name>.
 func (f *fakePoster) Post(_ context.Context, p gateway.Post) (gateway.Posted, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -217,7 +217,10 @@ func TestBackgroundAnswersArePosted(t *testing.T) {
 	withSandboxes(t, s)
 	poster := &fakePoster{}
 	s.Poster = poster
-	_, content := chatIn(t, s, "chat-1", "homepage/lead", Message{Role: "user", Content: `call ask_agent {"agent":"homepage/tester","task":"Check it.","done_when":"y","background":true}`})
+	// Asked outside a person's chat in the app (a routine's run), the answer
+	// goes into the unit's feed.
+	c := sandbox.Caller{Agent: "homepage/lead", Chat: "routine:homepage/lead/check", Person: "alice", Run: sandbox.Run{Chain: []string{"homepage/lead"}}}
+	content, _ := s.askAgent(context.Background(), c, json.RawMessage(`{"agent":"homepage/tester","task":"Check it.","done_when":"y","background":true}`))
 	if !strings.Contains(content, "will post its answer in the feed of homepage") {
 		t.Fatalf("content %q", content)
 	}

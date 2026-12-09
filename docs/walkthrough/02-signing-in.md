@@ -1,28 +1,25 @@
 # 2. Signing in
 
 Everyone has one account, in Keycloak. It signs them in to every part of
-Garrison: the dashboard, Gitea and the chat. After signing in once, the
-other apps don't ask for the password again.
+Garrison: the app, Gitea and Grafana. After signing in once, the other
+parts don't ask for the password again.
 
 | Address | What it is |
 | --- | --- |
-| `https://garrison.test` | The dashboard: what waits for you, what happened, secrets |
-| `https://chat.garrison.test` | Open WebUI: a channel per unit, where you talk to the agents |
+| `https://app.garrison.test` | The app: the feed, what waits for you, the units and their agents, secrets; the commander beside every page |
 | `https://git.garrison.test` | Gitea: the repos, and every change as a pull request |
+| `https://garrison.test` | The setup and the links to join; it sends you on to the app |
 
-alice opens Gitea and picks "Sign in with Keycloak". Keycloak's form asks for
-her name and password:
+alice opens the app. Keycloak's form asks for her name and password:
 
 ![Keycloak's sign-in form](img/sign-in-keycloak.png)
 
-The chat then opens without asking again. Its sidebar lists the channels of
-the units she belongs to; `garrison` is everyone's:
+The app opens on the feed: what waits for her, such as changes to approve
+and questions from the agents, and what happened lately. The commander,
+which knows all of Garrison, is a click away beside every page:
 
-![Open WebUI, signed in](img/sign-in-chat.png)
+![The app](img/sign-in-app.png)
 
-So does the dashboard. Its page shows what waits for her, such as changes
-to approve and questions from the agents, and what happened lately:
-
-![The dashboard](img/sign-in-dashboard.png)
+Gitea then signs her in without asking again ("Sign in with Keycloak").
 
 Next: [3. A unit](03-unit.md)

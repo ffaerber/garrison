@@ -56,7 +56,7 @@ people of the unit (members.yaml) ─ approve grants and routines once
         └── sentry  reports
 ```
 
-Departments are units: a unit has its own people, repos, channel, grants and routines, and every agent works in every unit with that unit's rights. New agents and chains come by pull request to `garrison/config`, approved by a root admin; an agent cannot create another. A helper for a single task is an `ask_agent` call, which adds no rights.
+Departments are units: a unit has its own people, repos, feed, grants and routines, and every agent works in every unit with that unit's rights. New agents and chains come by pull request to `garrison/config`, approved by a root admin; an agent cannot create another. A helper for a single task is an `ask_agent` call, which adds no rights.
 
 ## Authority
 
@@ -86,7 +86,7 @@ Design: rules by path in a grant, e.g. `paths: [news.yaml]` to allow merging onl
 
 - **To a person:** a run that needs a choice, a fact or an approval calls `ask_person`, ends its turn, and goes on when the routine's owner answers in the question's thread. Without an answer in 24 hours, it stops and says so in the thread. Under `merge: ask` it merges only after that answer. *Built.*
 - **To the lead first:** an agent that another one asked may not call `ask_person`; it puts its question in its answer to the asker, which asks the person if it cannot decide. *Built.* Design: the lead decides itself what is within its authority (an R1 or R2 matter), and asks the person only for R3.
-- **Straight to a person:** an agent that finds a critical problem (a failing deploy, a secret in a diff) tells the unit's channel at once, past its lead. *Design;* `sentry` reports in the channel today.
+- **Straight to a person:** an agent that finds a critical problem (a failing deploy, a secret in a diff) tells the unit's feed at once, past its lead. *Design;* `sentry` reports in the feed today.
 
 A question says what is wrong, what the agent proposes, why, what it risks, the alternatives and how to undo it. The affected work waits; other work goes on.
 
@@ -94,7 +94,7 @@ A question says what is wrong, what the agent proposes, why, what it risks, the 
 
 - **A command** is an `ask_agent` call: `task`, `limits` and `done_when` as fields, not a paragraph to guess from; or a chain's step, its `does`. The run's chain of agents is kept by the agent service, not by anything a model writes. *Built.*
 - **A report** is the tool result the asked agent returns: data for the asker. *Built.*
-- **Waiting:** `background: true` lets the asker go on while the asked agent works; its answer is posted in the channel. *Built.*
+- **Waiting:** `background: true` lets the asker go on while the asked agent works; its answer goes into the person's own chat with that agent in the app, or, from a routine, into the unit's feed. *Built.*
 - **Tracing:** the feed has each hand-off and its answer, the asked agent's calls threaded under it. Design: an id per command and its parent's, so the dashboard shows a run as a tree.
 
 ## Oversight

@@ -2,17 +2,17 @@
 
 Who belongs to a unit is in `members.yaml` of its config: its admins
 and its members. A change to it is a pull request like any other. alice asks
-the operator to add bob.
+the commander, which hands it to the operator.
 
 ## Adding bob
 
-> @operator Add bob as a member of the unit todo; alice stays its admin.
+> Add bob as a member of the unit todo; alice stays its admin.
 
 ![alice asks the operator to add bob](img/members-ask.png)
 
 alice is still todo's only person, so her own change needs nobody else's
 approval; here a root admin approves it too. Then alice merges it, and
-within a minute bob sees todo's channel.
+within a minute bob may talk to todo's agents on its page.
 
 ![The admin approves](img/members-approved.png)
 

@@ -1,13 +1,13 @@
 # 3. A unit
 
-A unit is a group of apps, with its own people, its own chat channel
+A unit is a group of apps, with its own people, its own page in the app
 and its own settings. In Gitea it is an organisation. alice makes one
 called `todo`, for the team's todo app.
 
 ## Making it
 
-alice can make it in Gitea's New Organisation form, or ask in the chat
-(`@operator make a unit todo`). Here she uses the form:
+alice can make it in Gitea's New Organisation form, or ask the commander
+("make a unit todo"). Here she uses the form:
 
 ![New Organisation in Gitea](img/unit-form.png)
 
@@ -18,25 +18,25 @@ Within seconds, Garrison sets it up:
   do (`grants.yaml`) and do by themselves (`routines.yaml`), and its
   secrets, encrypted;
 - alice as its first admin;
-- a channel `todo` in the chat, which only todo's people see.
+- its page in the app, where todo's people talk to its agents.
 
 ![todo in Gitea, with its config](img/unit-created.png)
 
-## Its channel
+## Its welcome
 
-In the new channel the operator welcomes alice. It gives examples of what to
-ask, and says where its proposals wait for her:
+The commander welcomes alice in her chat with it, with the unit's page. It
+gives examples of what to ask, and says where its proposals wait for her:
 
-![The operator's welcome in todo's channel](img/unit-welcome.png)
+![The commander's welcome](img/unit-welcome.png)
 
-Her dashboard says the unit is set up:
+Her feed says the unit is set up:
 
-![The dashboard's feed](img/unit-feed.png)
+![The feed](img/unit-feed.png)
 
 ## A secret
 
 Apps often need a password or a token. alice saves `api-token` on the
-dashboard's Secrets page. The page lists its name and never shows its value
+app's Secrets page. The page lists its name and never shows its value
 again. In `todo/config` it is stored encrypted, so it can be in Git; only
 the machine can read it.
 

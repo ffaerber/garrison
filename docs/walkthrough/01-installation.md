@@ -1,16 +1,16 @@
 # 1. Installation
 
 Garrison installs on a fresh Ubuntu machine with one command. It sets up
-Docker Swarm, a ZFS pool, and the platform: Keycloak for signing in, Gitea
-for code and config, Open WebUI for the chat with the agents, Grafana, and
-Garrison's control plane. After that the control plane deploys everything
+Kubernetes (k3s), a ZFS pool, and the platform: Keycloak for signing in,
+Gitea for code and config, the app (the feed, the units, and the chats with
+the agents), Grafana, and Garrison's control plane. After that the control plane deploys everything
 from Git, the platform included.
 
 ## What you need
 
 - A machine with Ubuntu, and root on it.
 - A domain whose names all point at the machine: `garrison.test`,
-  `git.garrison.test`, `chat.garrison.test`, … (a wildcard DNS entry).
+  `git.garrison.test`, `app.garrison.test`, … (a wildcard DNS entry).
 - An LLM the agents use: any OpenAI-compatible API, such as Ollama on your
   own computer or Ollama's cloud with an API key.
 
@@ -73,7 +73,7 @@ applied 11 stacks
 ==> [4m56s] Done
   Keycloak  https://keycloak.garrison.test  (people sign in to the realm "garrison")
   Gitea     https://git.garrison.test
-  Chat      https://chat.garrison.test  (one agent per unit)
+  App       https://app.garrison.test  (the feed, units, and chats with the agents)
   Grafana   https://grafana.garrison.test
   Admin     admin (password in /etc/garrison/admin-password)
   TLS       self-signed; certificate in /etc/garrison/tls.crt

@@ -1378,10 +1378,12 @@ func (t *Tools) showShot(ctx context.Context, p Person, agent *agents.Agent, a a
 // MaxNextSteps is how many next steps suggest offers.
 const MaxNextSteps = 4
 
-// suggest answers with each next step on a line of its own, "Next step: …",
-// which the agent service offers as Open WebUI's follow-ups of the chat.
 // NoTemplate is create_repo's template for an empty repo.
 const NoTemplate = "none"
+
+// suggest answers with each next step on a line of its own, "Next step: …",
+// which the agent service sends the app with the end of the turn, as
+// buttons under the answer.
 
 // Suggest is suggest's answer to next: for evals, whose fake gateway
 // answers it as this one does.

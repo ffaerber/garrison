@@ -127,7 +127,7 @@ An environment's data and the shares it mounts must be on one machine (built: th
 
 **Who hears of it:**
 - An agent that proposes it (`propose_change`, `propose_patch` on a config repo): the gateway checks placement before it opens the pull request (a patch's is closed again), as it checks stack files, and answers with the refusal and the ways out. The agent explains them to the person and asks which; nothing broken is opened. Built.
-- A person's pull request: the approval check comments in it what it refuses, in full, with the ways out (built). A routine with `on_check: {repo: config}` starts when the check starts failing, with what it refuses, and its agent (the operator) explains it in the unit's channel and offers the ways out with `suggest` ("Move todo to node2 first, then mount media"); built, as a routine a unit adds.
+- A person's pull request: the approval check comments in it what it refuses, in full, with the ways out (built). A routine with `on_check: {repo: config}` starts when the check starts failing, with what it refuses, and its agent (the operator) explains it in the unit's feed and offers the ways out with `suggest` ("Move todo to node2 first, then mount media"); built, as a routine a unit adds.
 - A stack that reaches `main` without the check (nobody merges past it, admins included; but a share can move after a stack that mounts it was merged): the deployer's failed deploy in the feed starts the same.
 
 **Migrations.** Way a) is two steps in order, as a move refuses an environment that mounts a share. A migration is one file of steps the deployer runs in order, stopping at the first that fails, the feed recording each:

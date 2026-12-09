@@ -4,13 +4,13 @@ A routine is work an agent does by itself, on a schedule, such as "every
 Monday at 8, check the website answers and tell us". Routines are listed in
 `routines.yaml` of the unit's config. Like everything there, a new
 routine is a pull request, and nothing runs until it is merged. What a
-routine finds is posted in the unit's channel.
+routine finds is posted in the unit's feed.
 
 ## Asking for one
 
-The simplest way is to ask in the channel:
+The simplest way is to ask the commander:
 
-> @operator every day at 9, check that todo answers and tell us here
+> In todo, every day at 9, check that todo answers and tell us
 
 The operator writes the routine into `routines.yaml` and opens a pull
 request, owned by you. If the routine changes a repo, the same pull request
@@ -44,23 +44,20 @@ She opens the pull request. Once it is approved, she merges it:
 
 ![The pull request with the routines](img/routines-proposed.png)
 
-At its time, the greeting is posted in todo's channel:
+At its time, the greeting is posted in todo's feed:
 
-![The greeting in todo's channel](img/routines-greeting.png)
+![The greeting in todo's feed](img/routines-greeting.png)
 
 ## A routine that asks
 
-The second routine needs a decision from bob, so it asks him in the
-channel. The question waits for him on his dashboard, under **Waiting for
-you**:
+The second routine needs a decision from bob, so it asks him in a chat of
+his own with the operator. The question waits for him in his inbox, under
+**Questions for you**:
 
-![Waiting for bob on his dashboard](img/routines-waiting.png)
+![Waiting for bob in his inbox](img/routines-waiting.png)
 
-The link opens the question's thread, where he answers:
-
-![bob answers in the thread](img/routines-reply.png)
-
-The routine then goes on with his answer, in the same thread:
+**Answer in the chat** opens the chat. His answer is his next message there, and the
+routine goes on with it, in the same chat:
 
 ![The routine goes on](img/routines-went-on.png)
 

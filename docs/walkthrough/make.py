@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Makes the walkthrough's pictures from the browser test's screenshots.
 
-The UI step of the VM test (test/vm/steps.sh ui, test/ui/scenarios.py)
-clicks through Gitea, Open WebUI and the dashboard as alice and bob, and
+The UI step of the VM test (test/vm/steps.sh ui, test/ui/ui.py)
+clicks through Gitea and the app as alice and bob, and
 saves a screenshot of each step in bin/ui-shots/ui/, named NNN-<person>-<what>.png.
 This picks the ones the walkthrough shows and makes them smaller, into
 docs/walkthrough/img/:
@@ -27,33 +27,32 @@ WIDTH = 1000  # of every picture; the screenshots are 1400 wide
 STILLS = {
     # 02 signing in
     "sign-in-keycloak": ("alice-keycloak", 0),
-    "sign-in-dashboard": ("alice-dashboard", 0),
-    "sign-in-chat": ("alice-chat", 0),
+    "sign-in-app": ("alice-the-app", 0),
     # 03 a unit
     "unit-form": ("alice-new-organisation", 0),
     "unit-created": ("alice-created-todo", 0),
-    "unit-welcome": ("alice-welcome-in-the-channel", 0),
+    "unit-welcome": ("alice-welcome-from-the-commander", 0),
     "unit-feed": ("alice-feed-todo-is-set-up", 0),
     "secrets": ("alice-secrets", 0),
     # 04 an app and its stack
-    "app-ask": ("alice-asked-operator", 0),
-    "app-answer": ("alice-answer-of-garrison-operator", 0),
+    "app-ask": ("alice-asked", 1),
+    "app-answer": ("alice-answered", 1),
     "app-card": ("alice-card-of-the-stack", 0),
     "app-merged": ("alice-merged-todo-config-1", 0),
     "app-live": ("alice-todo-on-main", 0),
     # 05 dev
     "dev-branch": ("alice-branch-dev", 0),
-    "dev-ask": ("alice-asked-operator", 1),
+    "dev-ask": ("alice-asked", 2),
     "dev-merged": ("alice-merged-todo-app-1", 0),
     "dev-to-main": ("alice-opened-green-background", 0),
     "dev-main-merged": ("alice-merged-todo-app-2", 0),
     "dev-green": ("alice-todo-is-green", 0),
     # 06 the agents at work
-    "agents-ask-screenshot": ("alice-asked-operator", 2),
+    "agents-ask-screenshot": ("alice-asked", 3),
     "agents-screenshot": ("alice-screenshot-in-gitea", 0),
     "agents-commander": ("bob-asked-the-commander", 0),
     # 07 a second person
-    "members-ask": ("alice-asked-operator", 3),
+    "members-ask": ("alice-asked", 4),
     "members-approved": ("admin-approved-todo-config-2", 0),
     "members-refused": ("bob-edited-page-html", 0),
     "members-proposed": ("bob-opened-bob-s-heading", 0),
@@ -62,9 +61,8 @@ STILLS = {
     # 08 routines
     "routines-edit": ("alice-edited-routines-yaml", 0),
     "routines-proposed": ("alice-opened-two-routines", 0),
-    "routines-greeting": ("alice-greeting-in-the-channel", 0),
+    "routines-greeting": ("alice-greeting-in-the-feed", 0),
     "routines-waiting": ("bob-waiting-for-you", 0),
-    "routines-reply": ("bob-replied", 0),
     "routines-went-on": ("bob-the-routine-went-on", 0),
     # 09 scheduled jobs
     "jobs-edit": ("alice-edited-gitea-workflows-nightly-yaml", 0),

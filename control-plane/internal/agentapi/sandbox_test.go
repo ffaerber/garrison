@@ -1,12 +1,15 @@
 package agentapi
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
 	"garrison/control-plane/internal/sandbox/sandboxtest"
 )
@@ -24,15 +27,11 @@ func withSandboxes(t *testing.T, s *Server) *sandboxtest.Docker {
 
 func chatIn(t *testing.T, s *Server, chat, model string, msgs ...Message) (reasoning, content string) {
 	t.Helper()
-	w := post(t, s, "tok-alice", map[string]string{ChatHeader: chat}, map[string]any{"model": model, "stream": true, "messages": msgs})
-	if w.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", w.Code, w.Body)
+	status, steps, answer := sayIn(t, s, "tok-alice", chat, model, msgs[len(msgs)-1].Text())
+	if status != http.StatusOK {
+		t.Fatalf("status %d: %s", status, answer)
 	}
-	reasoning, content, done := streamed(t, w.Body.String())
-	if !done {
-		t.Fatalf("not finished: %s", w.Body)
-	}
-	return
+	return steps, answer
 }
 
 func TestAChatRunsInItsOwnSandbox(t *testing.T) {
@@ -112,15 +111,6 @@ func TestAChangedAgentRestartsItsSandbox(t *testing.T) {
 	}
 }
 
-func TestWithoutAChatTheTurnRunsHere(t *testing.T) {
-	s, llm, _ := setup(t, Message{Role: "assistant", Content: "in process"})
-	d := withSandboxes(t, s)
-	_, content, _ := streamed(t, post(t, s, "tok-alice", nil, map[string]any{"model": "homepage/reader", "stream": true, "messages": []Message{{Role: "user", Content: "hi"}}}).Body.String())
-	if content != "in process" || d.Created != 0 || len(llm.requests) != 1 {
-		t.Errorf("content %q, %d containers", content, d.Created)
-	}
-}
-
 func TestPromptFrom(t *testing.T) {
 	msgs := []Message{
 		{Role: "system", Content: "Here's the thread history: bob: hi"},
@@ -147,15 +137,24 @@ func TestPromptFrom(t *testing.T) {
 func TestTheAnswerStreamsAsItIsWritten(t *testing.T) {
 	s, _, _ := setup(t)
 	withSandboxes(t, s)
-	w := post(t, s, "tok-alice", map[string]string{ChatHeader: "chat-1"}, map[string]any{"model": "homepage/reader", "stream": true, "messages": []Message{{Role: "user", Content: "hello there"}}})
-	chunks := 0
-	for _, line := range strings.Split(w.Body.String(), "\n") {
-		if strings.Contains(line, `"content":"`) && !strings.Contains(line, `"content":""`) {
+	s.Chats = &events.MemoryChats{}
+	ctx := context.Background()
+	id, _ := s.Chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/reader"})
+	turn, _, err := s.startAppTurn(ctx, "tok-alice", gateway.Person{Name: "alice"}, id, "hello there", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, ch, stop := turn.listen()
+	defer stop()
+	chunks, text := 0, ""
+	for e := range ch {
+		if e.Kind == "text" {
 			chunks++
+			text += e.Data["text"].(string)
 		}
 	}
-	if _, content, _ := streamed(t, w.Body.String()); content != "echo: hello there" || chunks < 2 {
-		t.Errorf("content %q in %d chunks; want it in pieces as Pi writes it", content, chunks)
+	if text != "echo: hello there" || chunks < 2 {
+		t.Errorf("text %q in %d pieces; want it in pieces as Pi writes it", text, chunks)
 	}
 }
 

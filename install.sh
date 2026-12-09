@@ -134,6 +134,9 @@ for s in postgres-password keycloak-db-password gitea-db-password grafana-db-pas
 done
 # The login proxy needs a cookie secret of exactly 32 bytes.
 has_secret sso-cookie-secret || openssl rand -hex 16 | tr -d '\n' | put_secret sso-cookie-secret
+# Secrets of stacks Garrison no longer has, on an installation from before:
+# Open WebUI's, the chat before the app's.
+kubectl --namespace garrison delete secret openwebui-oidc-secret openwebui-secret-key --ignore-not-found >/dev/null
 
 # The admin password is kept on disk, root-only, so a re-run can use it.
 if [ ! -s "$ETC/admin-password" ]; then

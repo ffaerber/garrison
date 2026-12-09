@@ -35,7 +35,7 @@ The others are tools for one developer at one computer: they run several coding 
 
 ## Worth borrowing
 
-1. **ACP, from Zed.** If garrison's agent service spoke the Agent Client Protocol, Zed and other ACP editors could talk to garrison's agents directly, not only through Open WebUI. Garrison keeps the rights, sandbox and review; people keep their editor. The most useful of these.
+1. **ACP, from Zed.** If garrison's agent service spoke the Agent Client Protocol, Zed and other ACP editors could talk to garrison's agents directly, not only in the app's chats. Garrison keeps the rights, sandbox and review; people keep their editor. The most useful of these.
 2. **Cost per agent call, from multi-agents.** Tokens and money per call in the event feed, with a budget per unit.
 3. **Checks as the reviewer, from multi-agents.** Tests or a build gate a pull request before it is opened, rather than a second LLM.
 4. **Attaching to a running agent, from Herdr.** Garrison's sandboxes already outlive a chat; `garrison attach <unit>/<agent>` from a terminal would be the equivalent of Herdr's sessions.
