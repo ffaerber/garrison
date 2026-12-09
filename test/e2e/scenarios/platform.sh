@@ -117,6 +117,12 @@ code=$(sso_login "$tmp/sso.jar" "https://dev-hello.demo.$DOMAIN/" "$PASSWORD" "$
 check "the admin signs in and reaches the private environment" bash -c "[ '$code' = 200 ] && grep -q '^Hostname:' $tmp/app.html"
 check "the app is told who signed in"      grep -qi "^X-Auth-Request-Email: $ADMIN_EMAIL" "$tmp/app.html"
 check "the session works for later requests" test "$(web -b "$tmp/sso.jar" -o /dev/null -w '%{http_code}' "https://dev-hello.demo.$DOMAIN/again")" = 200
+# A session older than a minute is refreshed on the next request, and the
+# browser gets the refreshed one back (Traefik's addAuthCookiesToResponse):
+# without it, each request refreshed the same old session again.
+sleep 65
+check "an older session comes back refreshed" bash -c 'grep -qi "^set-cookie: _oauth2_proxy" <<<"$0"' \
+  "$(web -b "$tmp/sso.jar" -c "$tmp/sso.jar" -o /dev/null -D - "https://dev-hello.demo.$DOMAIN/again")"
 check "a made-up bearer token does not get in" \
   bash -c '! grep -q "^Hostname:" <<<"$0"' "$(web -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' "https://dev-hello.demo.$DOMAIN/")"
 check "the app never sees an Authorization header" \

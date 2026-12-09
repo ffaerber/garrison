@@ -38,7 +38,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | --- | --- | --- |
 | Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | quick |
 | Sign-in, roles in Gitea, Grafana, the agents in the app | `login` | quick |
-| System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments, hostname claims, unit certificates | `platform`, `system` | quick |
+| System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments and their sign-in session refreshed in the browser, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
 | The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
 | The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | quick, full |

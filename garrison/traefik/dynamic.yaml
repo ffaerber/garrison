@@ -39,6 +39,10 @@ http:
     sso-check-token:
       forwardAuth:
         address: http://sso.garrison.svc.cluster.local:4180/
+        # The session oauth2-proxy refreshed (after a minute; split in parts
+        # when the tokens do not fit one cookie) goes back to the browser:
+        # without it, every request refreshed the same old session again.
+        addAuthCookiesToResponse: [_oauth2_proxy, _oauth2_proxy_0, _oauth2_proxy_1, _oauth2_proxy_2, _oauth2_proxy_3]
         authResponseHeaders:
           - X-Auth-Request-User
           - X-Auth-Request-Email
@@ -51,6 +55,10 @@ http:
     sso-check:
       forwardAuth:
         address: http://sso.garrison.svc.cluster.local:4180/
+        # The session oauth2-proxy refreshed (after a minute; split in parts
+        # when the tokens do not fit one cookie) goes back to the browser:
+        # without it, every request refreshed the same old session again.
+        addAuthCookiesToResponse: [_oauth2_proxy, _oauth2_proxy_0, _oauth2_proxy_1, _oauth2_proxy_2, _oauth2_proxy_3]
         authResponseHeaders:
           - X-Auth-Request-User
           - X-Auth-Request-Email
