@@ -103,6 +103,7 @@ asks: [what it is for, who may see it]
 | `table` | artifact | rows to read: results, a price list, who paid (filled in elsewhere) | (new) |
 | `video` | artifact | a short, a clip | `@designer`'s media |
 | `storyboards` | artifact | the stories of a channel's shorts | template `storyboards` |
+| `case` | artifact | whether an interest could be a business: market, numbers, assumptions to test, steps ("From an interest to a business") | (new) |
 | `channel` | artifact | a channel's page of shorts | template `channel`, a page from now on |
 | `design` | artifact | how everything looks: tokens, components, a guide, the logo; the reference every other artifact and web app follows | Garrison's front end (`ui/src/app.css`) |
 | `web-app` | web app | software people work in, with data of its own | template `todo` |
@@ -347,6 +348,82 @@ secrets: [freezedryer]       # its secrets, encrypted again for the new unit
 - **What does not move**: grants (the new unit's people decide what the agents may do there; the transfer's comment lists the old ones as a suggestion), shares it mounts from the old unit (refused, naming them, as a move does: publish them first, or leave them out).
 
 **Graduation** is a transfer into a new unit, offered when someone says the topic has become a project ("we are building our own freeze dryer business"): the operator proposes the new unit with its purpose (from `topics.md`), its people, and the transfer; the person approves both. A topic can also join a unit that exists already, the same way. And back: an app put in the wrong unit moves out by a transfer too, which is how the freeze-dryer page that went into `todo` moves to `research`.
+
+### From an interest to a business
+
+The research unit is where a business can start: not with a plan, but with what a person is curious about. Garrison carries it along one path, in plain words, and each stage is made of what it already has:
+
+| Stage | What it is | Made of |
+| --- | --- | --- |
+| **Interest** | something a person cares about: "growing mushrooms at home" | a sentence in the chat, or an answer in the interview |
+| **Research** | following it: news, notes, what people say, prices | a topic: its `news` and `research` artifacts, kept current by `news-page` and `research` |
+| **Opportunity** | "could this be a business?" | a `case` artifact, from the research |
+| **Experiment** | testing whether anyone wants it, cheaply | a `page` and a `form` (a waitlist), a test batch measured by a connection |
+| **Venture** | it is real | graduation: a unit of its own, by a transfer (built) |
+
+Nothing on the path is forced: most interests stay interests, and that is their use. The path is there for the one that turns out to be more.
+
+### The interview: knowing what to follow
+
+A research unit does not start empty. Its agent (the scout, leading the chain `interview`) asks the person, in a few short turns, not a form:
+
+- what they do, and what they enjoy; what they would like to learn;
+- what they already have: a freeze dryer, a garden, a workshop, a skill, a network (Garrison's connections and devices show some of it);
+- how much time and money they could give, and what they want of it: to know, a hobby, a side income, a business.
+
+From the answers it proposes topics, each with one line on why ("you own a freeze dryer and like cooking: freeze-dried meals"), and the person picks. What it learnt stays in the unit as `interests.md`, the person's own words, which they can read and change, and which the brainstorm (below) reads. It asks again, briefly, every few months, or when the person says something changed.
+
+### The feed, steered by the person
+
+A research unit's page in the app is its feed: what each topic found, newest first, each item with its source and one line on why it is there. Each item has **like**, **dislike** and **more like this**; the page has a field to add a topic, and the chat with the unit's agents beside it.
+
+- **Reactions are Garrison's own**, kept with the feed's events in Garrison's database (an event's reactions, by person), not a web app's: any unit's feed can have them later, and nothing needs to run for them.
+- **They steer the topic**: the chain `news-page` reads the reactions since its last run and keeps the topic's `topics.md` in step: a source liked often is preferred, an angle disliked is left out, "more like this" adds what that item was about. Each such change is a proposal the person sees ("you liked three items on grow kits: follow grow kits too?"), so the feed never changes behind their back. A topic with `merge: auto` takes small ones by itself, and says so in the feed.
+- **Adding a topic is a sentence**: "I'm interested in mushrooms, growing them at home" in the field or the chat. The agent asks at most two plain questions (just curious, or maybe more one day? anything to leave out?), makes the topic from the kind `research`, and the first items arrive within the hour.
+
+### Brainstorm: crossing what is followed
+
+Brainstorming is a mode of the research unit, not a unit of its own: one place for what is followed and what it could become. A routine, weekly, or on request ("any ideas?"), reads every topic's notes, `interests.md`, and what the person has (devices, connections, other units' purposes), and crosses them:
+
+- "You own a freeze dryer and follow mushrooms: freeze-dried mushroom powder sells at 4 to 8 € per 100 g (sources)."
+- "Your solar covers 60 % of the dryer's batches in summer: drying is cheapest from May to August."
+
+Each idea is an item in the feed, liked or disliked like any other; one liked becomes a topic of its own, or a case at once if the person asks "could this be a business?". Ideas name their sources and what they rest on, and never present a guess as a fact.
+
+### The business case
+
+A `case` is an artifact kind: a document to read and pass on, written from the research and kept current with it.
+
+```yaml
+# garrison/config/kinds/case.yaml
+name: case
+is: artifact
+about: Whether an interest could be a business, and how to find out, from the research, with sources.
+words: [business case, business plan, could this be a business, is this worth it, strategy]
+schema: schema:Report
+built: { template: case, by: coder, skills: [design, business-case] }
+follows: [research]                     # the topic's notes and plan
+keeps: [{ when: { follows: research }, chain: research }]
+asks: [what the person wants of it (a side income, a living), how much time and money they could put in]
+```
+
+It holds, each part from the research and marked where it is a guess:
+
+- **The idea in one line**: what, for whom, why now.
+- **The market**: who sells it already, at what price, what customers say, with sources.
+- **The numbers**: what one unit costs to make (supplies; energy per batch from the unit's power connection and the machine's measured draw, docs/devices.md, "Energy"; the person's time), what it sells for, how many would pay the costs.
+- **The riskiest assumptions**, each with a cheap experiment: "will 30 people join a waitlist in a month?" is a `page` and a `form`, which the unit builds on request; "can we dry 2 kg a batch?" is a test batch the energy table measures. Each experiment's result goes back into the case.
+- **A strategy in steps**, what each costs, and when to stop.
+
+The case is never a verdict: it says what is known, what is guessed and what to test next. When the person decides to go ahead, the topic graduates (above): a unit of its own with its purpose from the case, taking the topic's repo, its case, its experiments and their data along.
+
+### Order
+
+1. The interview (`interview` chain, `interests.md`) and adding a topic in a sentence, with the kinds `research` and `news` (docs/ontology.md, "The words", step 1).
+2. Reactions on feed items in the app, and `news-page` steering `topics.md` from them.
+3. The brainstorm routine and its ideas in the feed.
+4. The kind `case`, its template and skill `business-case`; experiments as `page` and `form`.
+5. Graduation offered from a case.
 
 ## Mission command: doctrine as the backbone
 
