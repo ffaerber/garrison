@@ -7,7 +7,7 @@ thinking, what it says, its tool calls and their results, as they happen.
     test/vm/agents-live.py VM --all              # also what ran before now
 
 It reads the sandbox pods' logs (Pi's JSON events) through
-`test/vm/vm.sh exec ... kubectl logs -f` (Multipass or Incus), one follower per pod, and picks up new
+`test/vm/vm.sh exec ... kubectl logs -f`, one follower per pod, and picks up new
 pods as they start. Read-only: it changes nothing in the VM.
 """
 import json

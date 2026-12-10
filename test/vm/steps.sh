@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The end-to-end test as a tree of steps on VMs (Multipass, or Incus with
-# VM_ENGINE=incus: test/vm/vm.sh). A fixture is a
+# The end-to-end test as a tree of steps on Incus VMs (test/vm/vm.sh; set
+# up once with test/vm/setup-incus.sh). A fixture is a
 # state that scenarios start from (Garrison installed, a unit with its
 # app deployed): green, it is saved as a VM snapshot. A scenario is a test
 # that starts from its fixture: it runs in a clone of the fixture's VM, which
@@ -36,8 +36,6 @@
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10)
-#   VM_ENGINE=incus test/vm/steps.sh  the VMs on Incus instead of Multipass
-#                                  (test/vm/vm.sh; also a line in .env)
 #
 # This computer's own settings come from .env (git ignores it; see
 # .env.example), or the environment:
@@ -75,7 +73,7 @@ VM=${VM:-garrison-k3s}
 BASE_VM=$VM   # VM changes to the VM of each job; names come from this
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
-JOBS=${JOBS:-2}   # more at once has crashed Multipass's daemon more often
+JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
 cd "$ROOT"
 
@@ -202,7 +200,7 @@ inputs() {
 }
 
 say()   { printf '\n==> [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-# The VMs, on Multipass or Incus (VM_ENGINE): vm_* of test/vm/vm.sh.
+# The VMs: vm_* of test/vm/vm.sh.
 # shellcheck source=test/vm/vm.sh
 . "$ROOT/test/vm/vm.sh"
 in_vm() { vm_exec "$VM" -- "$@"; }
@@ -274,9 +272,8 @@ step_reboot() {
   sync_repo
   local before now= i
   before=$(in_vm cat /proc/sys/kernel/random/boot_id)
-  # The reset ends the session at once. Multipass's QEMU stops on it (no
-  # reboot): the power is off until it is started, as after a power cut.
-  # Incus's boots it again by itself.
+  # The reset ends the session at once, and Incus boots the VM again, as a
+  # machine whose power came back; one found stopped is started.
   timeout 20 test/vm/vm.sh exec "$VM" -- sudo sh -c 'echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
   for i in $(seq 1 60); do
     [ "$(vm_state "$VM")" != stopped ] || vm_start "$VM" >/dev/null 2>&1 || true
@@ -453,7 +450,7 @@ smoke() {
 sync_repo() {
   # Built once before parallel branches start (BUILT=1), never by two at once.
   [ -n "${BUILT:-}" ] || make --no-print-directory build >/dev/null
-  local archive=$ROOT/bin/garrison-$VM.tar   # the Multipass snap cannot read /tmp; one per VM
+  local archive=$ROOT/bin/garrison-$VM.tar   # one per VM
   { git ls-files -co --exclude-standard | while read -r f; do [ -e "$f" ] && echo "$f"; done; echo bin/garrison; } \
     | tar -c -f "$archive" -T -
   in_vm rm -rf garrison garrison.tar
@@ -523,7 +520,7 @@ stamp() {
 
 valid() { local have; have=$(snapshot_of "$1"); [ -n "$have" ] && [ "$have" = "$(stamp "$1")" ]; }
 
-# Snapshots are taken of a stopped VM (Multipass takes none of a running one).
+# Snapshots are taken of a stopped VM, its disks consistent.
 # save STEP [STAMP]: the snapshot of STEP, recording STAMP (taken when the
 # step started; stamp now without one).
 save() {
@@ -531,20 +528,16 @@ save() {
   [ -n "$fp" ] || fp=$(stamp "$step")
   local t0=$SECONDS
   say "Saving snapshot ${NUMBER[$step]} $step"
-  # A guest that does not power off within Multipass's five minutes (it
-  # happens, with many containers) is forced off once its disks are synced:
-  # without a stop there is no snapshot, and later steps have nothing to
-  # start from.
-  # Multipass's daemon has crashed while stopping the VM (1.17, see AGENTS.md).
-  # Restarted, it boots the VM again and leaves it "starting", half off, and
-  # refuses to stop or snapshot it. So a failed try boots the VM fully, and
-  # the next stops it again; without a snapshot after three, the fixture is
-  # not green and the step fails.
+  # A guest that does not power off within five minutes (it happened, with
+  # many containers) is forced off once its disks are synced: without a stop
+  # there is no snapshot, and later steps have nothing to start from. A
+  # failed try boots the VM fully, and the next stops it again; without a
+  # snapshot after three, the fixture is not green and the step fails.
   local try i done=
   for try in 1 2 3; do
     if [ "$try" -gt 1 ]; then
       say "No snapshot yet; booting $VM to stop it again (try $try of 3)"
-      vm_start "$VM" || true   # mp in vm.sh waits for Multipass's daemon
+      vm_start "$VM" || true
     fi
     in_vm sudo sync || true
     if ! vm_stop "$VM"; then
@@ -565,7 +558,7 @@ save() {
   done
   vm_start "$VM"
   if [ -z "$done" ]; then
-    say "$VM_ENGINE took no snapshot ${NUMBER[$step]} $step"
+    say "Incus took no snapshot ${NUMBER[$step]} $step"
     return 1
   fi
   say "Snapshot ${NUMBER[$step]} $step took $((SECONDS - t0))s (stop, snapshot, boot)"
@@ -706,8 +699,7 @@ start_vm() {
 # crashed, or the run was killed) leaves its VMs running and holding memory.
 # No run drives them now (the lock in main), so each is stopped: a fixture's
 # is restored from its snapshot before it is used, a scenario's replaced
-# when it runs again, and a failed one stays to look at. One at a time, as
-# Multipass's daemon has crashed when several changed at once.
+# when it runs again, and a failed one stays to look at.
 stop_leftovers() {
   local v
   for v in $(vm_list | awk -F, -v p="$BASE_VM" \
@@ -811,42 +803,25 @@ grow() {
   return $rc
 }
 
-# lost_to_multipass LOG DAEMON: whether a job failed because Multipass's
-# daemon crashed under it (1.17, see AGENTS.md): its process is no longer
-# DAEMON, and the log shows a command it cut off or refused. Such a job runs
-# once more; a test that failed by itself, with no such line, does not.
-lost_to_multipass() {
-  [ "$VM_ENGINE" = multipass ] && [ "$(vm_daemon)" != "$2" ] &&
-    grep -qE "Multipass's daemon restarted during|cannot connect to the multipass socket" "$1"
-}
-
 # fixture_job STEP: a fixture below the trunk, kept from its snapshot when
 # valid, else made in a new clone of its parent and saved; then what grows
 # from it. Logs to bin/steps-STEP.log.
 fixture_job() {
   set +e
-  local s=$1 log=$ROOT/bin/steps-$1.log rc=0 try daemon fp
+  local s=$1 log=$ROOT/bin/steps-$1.log rc=0 fp
   VM=$(vm_of "$s")
   if exists && valid "$s"; then
     status "$s" "green already"
   else
     acquire fixture
     status "$s" "running (log: ${log#"$ROOT/"})"
-    : > "$log"
-    for try in 1 2; do
-      daemon=$(vm_daemon)
-      {
-        fp=$(stamp "$s")
-        fresh "$s"; rc=$?
-        if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
-        if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
-        vm_stop "$VM" >/dev/null 2>&1
-      } >> "$log" 2>&1
-      [ $rc = 0 ] && break
-      [ $try = 1 ] && lost_to_multipass "$log" "$daemon" || break
-      status "$s" "running again: Multipass's daemon crashed under it (log: ${log#"$ROOT/"})"
-      echo $'\n==> Running it again: Multipass\'s daemon crashed under it\n' >> "$log"
-    done
+    {
+      fp=$(stamp "$s")
+      fresh "$s"; rc=$?
+      if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
+      if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
+      vm_stop "$VM" >/dev/null 2>&1
+    } > "$log" 2>&1
     release
     if [ $rc != 0 ]; then
       status "$s" failed
@@ -864,7 +839,7 @@ fixture_job() {
 # and kept, stopped, when it fails. Logs to bin/steps-STEP.log.
 scenario_job() {
   set +e
-  local s=$1 log=$ROOT/bin/steps-$1.log fp rc=0 try daemon
+  local s=$1 log=$ROOT/bin/steps-$1.log fp rc=0
   VM=$(vm_of "$s")
   fp=$(stamp "$s")
   if [ "$(green_of "$s")" = "$fp" ]; then
@@ -874,20 +849,12 @@ scenario_job() {
   rm -f "$ROOT/bin/green/$s"
   acquire
   status "$s" "running (log: ${log#"$ROOT/"})"
-  : > "$log"
-  for try in 1 2; do
-    daemon=$(vm_daemon)
-    {
-      fresh "$s"; rc=$?
-      if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
-      [ $rc = 0 ] || service_logs "$s"
-      vm_stop "$VM" >/dev/null 2>&1
-    } >> "$log" 2>&1
-    [ $rc = 0 ] && break
-    [ $try = 1 ] && lost_to_multipass "$log" "$daemon" || break
-    status "$s" "running again: Multipass's daemon crashed under it (log: ${log#"$ROOT/"})"
-    echo $'\n==> Running it again: Multipass\'s daemon crashed under it\n' >> "$log"
-  done
+  {
+    fresh "$s"; rc=$?
+    if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
+    [ $rc = 0 ] || service_logs "$s"
+    vm_stop "$VM" >/dev/null 2>&1
+  } > "$log" 2>&1
   release
   if [ $rc != 0 ]; then
     status "$s" "failed (its VM $VM is kept)"

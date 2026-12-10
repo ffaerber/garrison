@@ -73,7 +73,7 @@ Then `https://<domain>/` is the dashboard, `https://chat.<domain>` the team chat
 | `schemas/` | JSON Schema for stack files, unit config, change records |
 | `host/` | Host-side scripts: BuildKit, repairing services after a reboot |
 | `docs/` | Spec, status, agents, scenarios, walkthrough, designs |
-| `test/` | End-to-end tests on throwaway Multipass VMs |
+| `test/` | End-to-end tests on throwaway Incus VMs |
 
 ## System stack
 
@@ -342,7 +342,7 @@ An inbox collects everything waiting for the user: PRs to approve, previews to r
 
 The installer and user stories are tested end to end on throwaway VMs.
 
-1. **Scripted VMs:** Multipass creates a fresh Ubuntu VM per run, clones the repo and runs the install script. Variants with and without a second virtual disk cover both the backup-drive warning and the normal path.
+1. **Scripted VMs:** Incus creates a fresh Ubuntu VM per run, clones the repo and runs the install script. Variants with and without a second virtual disk cover both the backup-drive warning and the normal path.
 2. **Snapshots:** a VM snapshot after the system stack is up lets later tests start from there instead of reinstalling Postgres, Traefik, Keycloak and Gitea each time.
 3. **Headless install:** the installer accepts an answers file, so tests run without typing. Playwright drives the flows that must go through the real UI, such as login and approving a change card.
 4. **Fake externals:** Pebble replaces Let's Encrypt, a local DNS server replaces the DNS provider, and a mock LLM returns fixed answers so runs are deterministic.

@@ -3,7 +3,7 @@
 test/vm/steps.sh live, at http://localhost:8099.
 
 It shows the tree of steps with each one's state and time, the host's free
-memory, the Multipass VMs, and the log of the step picked (or the run's own
+memory, the test VMs, and the log of the step picked (or the run's own
 output, bin/steps.out), growing as it is written. It only reads what
 steps.sh leaves in bin/, so it can start before, during or after a run, and
 stopping it changes nothing. Standard library only.

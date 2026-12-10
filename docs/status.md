@@ -8,7 +8,7 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 ## Works, tested end to end on a fresh Ubuntu 26.04 VM
 
-`test/vm/steps.sh` runs the end-to-end test as a tree on Multipass or Incus VMs (`VM_ENGINE`, `test/vm/vm.sh`): fixtures (base, install, login, agent, deploy, team), saved as snapshots, and scenarios, each in a throwaway clone of its fixture, up to four at once; see `test/README.md`.
+`test/vm/steps.sh` runs the end-to-end test as a tree on Incus VMs (`test/vm/vm.sh`, ZFS clones of snapshots): fixtures (base, install, login, agent, deploy, team), saved as snapshots, and scenarios, each in a throwaway clone of its fixture, up to four at once; see `test/README.md`.
 
 - `install.sh --answers FILE`: installs Docker (for pipelines and BuildKit), ZFS and k3s, creates the ZFS pool, generates secrets, deploys the bootstrap stacks in order (Postgres, Traefik, Keycloak, login proxy, Gitea, Actions runner), waits for Gitea Actions to build the control plane, and hands over to its deployer. Safe to run again. It ends with the setup's link, `https://<domain>/setup?token=...` (also `/etc/garrison/setup-link`, root only).
 - Units working together, first link: a routine starts on a new release of a repo (`on_release: {unit, repo}`), its own unit's or another's; another unit's only while that unit's `publishes.yaml` (`- releases: app, to: [site]`, checked with the rest of its config) names the routine's unit, so each side declares its half and its admins approve it. The routine gets the release's notes, as facts, not instructions; the first look only remembers the newest release; unit.md shows what a unit publishes and which routines wait for releases; `add_routine` proposes such routines.
@@ -80,7 +80,7 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 | ZFS pool on a drive | A sparse file on the root disk, unless `POOL_DEVICE` is set |
 | Hostname claims come from Git | Kept in `/var/lib/garrison/claims.json` |
 | Restore from the History tab, code and data together, with a change record | A restore request, `restores/<name>.yaml` in the unit's config, brings back an environment's data only |
-| Tests with and without a second virtual disk | One disk; Multipass cannot attach a second |
+| Tests with and without a second virtual disk | One disk, and a loop device as Garrison's drive (`test/vm/nvme.sh`) |
 | Single node, Docker Swarm, in the MVP | Kubernetes (k3s), with more machines already ([nodes.md](nodes.md)); an app's data does not move between them by itself |
 | — | Test installs pull Docker Hub images through `mirror.gcr.io` (`REGISTRY_MIRROR`) |
 

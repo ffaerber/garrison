@@ -94,7 +94,7 @@ bob and carol, with the password `12345678`.
 
 ## Trying it on a VM
 
-`test/vm/steps.sh` does all of this on a throwaway Multipass VM, then runs
+`test/vm/steps.sh` does all of this on a throwaway Incus VM, then runs
 the tests. After a green run, this computer's DNS points `garrison.test` at
 the VM (`test/vm/dns.sh`), so every page opens in your browser. The browser
 will warn about the self-signed certificate.

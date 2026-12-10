@@ -1,6 +1,6 @@
 # Tests
 
-End-to-end tests on throwaway VMs (Multipass, or Incus), in tiers, the agents' evals, and the checks that need no VM.
+End-to-end tests on throwaway Incus VMs, in tiers, the agents' evals, and the checks that need no VM.
 
 | Run | Takes | Covers |
 | --- | --- | --- |
@@ -64,7 +64,7 @@ A scenario waits for what the platform does (a merge, a deploy, an agent's run) 
 
 ## The tree
 
-A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. A step that Multipass's daemon crashed under (its process changed, and the log shows a command cut off) runs once more. Up to `JOBS` VMs run at once (8 GB each; 2 by default, as more at once crashed Multipass's daemon more often), fewer when the memory available at the start holds fewer, and each boots only while `FREE_GB` is free. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (8 GB each; 2 by default), fewer when the memory available at the start holds fewer, and each boots only while `FREE_GB` is free. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
 
 `test/vm/watch.py` serves a page that follows a run as it goes: the tree with each step's state and time, the memory and the running VMs, and the log of the step you pick, growing as it is written. It only reads `bin/`, so it can start before, during or after a run.
 
@@ -92,7 +92,7 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 
 | Step | Kind | Does |
 | --- | --- | --- |
-| `base` | fixture | Fresh Ubuntu VM with Docker, ZFS, git and the other base packages, and this repo at `~/garrison`; one virtual NVMe drive, `/dev/loop40` (test/vm/nvme.sh: Multipass attaches no disks, so a loop device on a sparse file, attached at boot before ZFS), on which the install makes Garrison's pool (`POOL_DEVICE`) |
+| `base` | fixture | Fresh Ubuntu VM with Docker, ZFS, git and the other base packages, and this repo at `~/garrison`; one virtual NVMe drive, `/dev/loop40` (test/vm/nvme.sh: a loop device on a sparse file, attached at boot before ZFS, as Multipass, used before, attached no disks), on which the install makes Garrison's pool (`POOL_DEVICE`) |
 | `install` | fixture | The installer: Traefik, Keycloak, Gitea, the runner, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
 | `login` | fixture | Signs in through Keycloak as admin, alice and bob, to Gitea, Grafana and the app, and checks what each may do (the agents they may talk to too) |
 | `platform` | scenario, quick | The deployer deploying from Gitea, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.<domain>`, where the bare domain sends each page |
@@ -124,17 +124,17 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 
 A fixture's snapshot, or a scenario's green mark (`bin/green/<step>`), stays valid while the files its step depends on, and those of every step on its way from `base`, are unchanged; `--list` shows which are. Change one scenario's file and only it reruns; change `lib.sh` or `smoke.sh` and everything from `login` does; change the installer and everything from `install`. Starting from a snapshot boots the VM, so every step also tests a restart.
 
-A full run takes about 45 minutes; one scenario, about 2 minutes to clone its fixture plus its own time. Each step copies this checkout into its VM first: tracked and new files, never ignored ones such as `.env`.
+A full run takes about 45 minutes; one scenario, about 3 minutes to boot a clone of its fixture and let its services settle, plus its own time. Each step copies this checkout into its VM first: tracked and new files, never ignored ones such as `.env`.
 
 ## A news page on the real web
 
 `test/e2e/scenarios/newsdemo.sh` is not in the tree: it sets up a news page like the one of `research` with topics of your own, and the agents look on the real web, so what it finds depends on the day. Run it in a clone of the fixture `deploy`, with your `topics.md` copied into the VM:
 
 ```
-multipass clone garrison-k3s-deploy --name garrison-k3s-newsdemo   # once garrison-k3s-deploy is stopped
-multipass start garrison-k3s-newsdemo
-multipass transfer bin/news-topics.md garrison-k3s-newsdemo:topics.md
-multipass exec garrison-k3s-newsdemo -- sudo bash -c 'cd garrison && NEWS_TOPICS=/home/ubuntu/topics.md WAIT_READY=600 test/e2e/smoke.sh newsdemo'
+sudo incus copy garrison-k3s-deploy/deploy garrison-k3s-newsdemo
+sudo incus start garrison-k3s-newsdemo
+sudo incus file push bin/news-topics.md garrison-k3s-newsdemo/home/ubuntu/topics.md
+test/vm/vm.sh exec garrison-k3s-newsdemo -- sudo bash -c 'cd garrison && NEWS_TOPICS=/home/ubuntu/topics.md WAIT_READY=600 test/e2e/smoke.sh newsdemo'
 ```
 
 It prints `news.yaml` and leaves the page running at `https://news.<domain>/` (see below for opening it).
@@ -160,7 +160,7 @@ Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (
 ```
 test/vm/dns.sh          # *.garrison.test resolves to the VM from this computer
 test/vm/dns.sh --off    # undo
-multipass exec garrison-k3s -- sudo cat /etc/garrison/admin-password
+test/vm/vm.sh exec garrison-k3s -- sudo cat /etc/garrison/admin-password
 ```
 
 Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://grafana.garrison.test`, `https://keycloak.garrison.test` or any deployed stack. The certificate is self-signed, so the browser asks once per hostname. The DNS setting lasts until a reboot or until the VM is recreated. It needs systemd-resolved on this computer.
@@ -169,23 +169,6 @@ Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://gr
 
 `test/vm/push-repos.sh`, run in the VM, commits `garrison/` to the repos of the `garrison` organisation and waits for the deployer to deploy them, the way an admin's push would. A changed controller is built by Gitea Actions first.
 
-`test/vm/steps.sh` needs Multipass (`sudo snap install multipass`), or Incus with `VM_ENGINE=incus` (in the environment or `.env`). Both run the VMs with QEMU on KVM; `test/vm/vm.sh` is the one place that knows either, and `test/vm/vm.sh exec VM -- COMMAND` or `test/vm/vm.sh list` work with both.
+`test/vm/steps.sh` needs Incus, set up once with `test/vm/setup-incus.sh`: Incus and the ZFS tools, a ZFS storage pool in a file (300 GiB; no repartitioning on an ext4 disk), the bridge `incusbr0` (10.98.0.1/24) and the default profile. The VMs are QEMU on KVM. A scenario's VM is a ZFS clone of its fixture's snapshot, made at once, without stopping or restoring the fixture. Incus runs as you when you are in the group `incus-admin` (`sudo usermod -aG incus-admin $USER`, then log in again), else through `sudo -n`.
 
-Incus on a pool that copies by reference makes a scenario's VM from its fixture's snapshot at once, without stopping or restoring the fixture, and runs several without the daemon crashes Multipass has. Once, on a host with an ext4 root, a ZFS pool in a file:
-
-```
-sudo apt install incus zfsutils-linux
-cat <<'YAML' | sudo incus admin init --preseed
-storage_pools:
-- {name: default, driver: zfs, config: {size: 300GiB}}
-networks:
-- {name: incusbr0, type: bridge, config: {ipv4.address: 10.98.0.1/24, ipv4.nat: "true", ipv6.address: none}}
-profiles:
-- name: default
-  devices:
-    root: {path: /, pool: default, type: disk}
-    eth0: {name: eth0, network: incusbr0, type: nic}
-YAML
-```
-
-Incus runs as you when you are in the group `incus-admin`, else through `sudo -n`. The two engines keep their own VMs and snapshots under the same names; a scenario's green mark counts for both.
+`test/vm/vm.sh` is the one place that talks to Incus: `test/vm/vm.sh exec VM -- COMMAND` runs a command in a VM as `ubuntu` in its home, `test/vm/vm.sh list` lists the VMs, and `sudo incus ...` does everything else (`incus console VM`, `incus snapshot list VM`).

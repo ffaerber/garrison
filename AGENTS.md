@@ -51,12 +51,12 @@ make build    # bin/garrison
 make golden   # regenerate render's golden files
 ```
 
-The end-to-end tests run on throwaway Multipass VMs; see [test/README.md](test/README.md).
+The end-to-end tests run on throwaway Incus VMs (set up once with `test/vm/setup-incus.sh`); see [test/README.md](test/README.md).
 - `test/vm/steps.sh` runs the quick tier (install to a deployed app, no LLM, about 35 minutes); `--full` runs every scenario. Both are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
 - Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of Gitea's and the app's pages.
 - The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (pull requests, authors, approvals, deploys), not at wording, and retry once with a plainer request.
-- Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-k3s-<step>`: `multipass exec garrison-k3s-<step> -- sudo ...` to look around.
+- Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-k3s-<step>`: `test/vm/vm.sh exec garrison-k3s-<step> -- sudo ...` to look around.
 
 What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.sh` everything from login; anything the installer uses (`control-plane/`, `templates/`, `garrison/`, `sandbox/`, `files/`, `installer/`) everything from install, about 45 minutes in all.
 
@@ -82,10 +82,10 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
   - Gitea counts an approval only if its author was in an approving team when they gave it (`official`). A new admin's very first visit to Gitea makes their account a moment before the members sync puts it in `admins`, so an approval given then never counts. The `garrison/approval` check skips such approvals and says to approve again.
   - Right after an approval, a pull request's page can offer only "merge when all checks succeed". That schedule waits for a check to change; if they all passed already, it never merges. `Person.merge` in `test/ui/lib.py` cancels it and merges again.
 - **gVisor:** a sandbox has no Docker DNS. Reach containers by IP, or through the agent service's proxy, which looks names up.
-- **Multipass:**
-  - It is a snap and cannot read files under `/tmp`. Put anything it transfers under the repo (`bin/` is ignored).
-  - Its daemon (1.17) has crashed when several VMs were changed at once, and also stopping one VM with nothing else running, so `steps.sh` runs commands that change a VM one at a time. After a crash it does not come back by itself (its old dnsmasq holds the address): `steps.sh` runs `test/vm/revive-multipass.sh` after half a minute when sudo needs no password; otherwise run it by hand. A `multipass exec` running when the daemon crashes never returns: `steps.sh` kills it when the daemon's process changes, and fails that step instead of waiting forever. `JOBS=1` runs one VM at a time.
-  - Each VM takes 8 GB. Too many at once (a killed run's VMs left running next to a new run's) ran the host out of memory and crashed it. `steps.sh` now runs one at a time, stops leftover VMs first, lowers `JOBS` to what the free memory holds and boots a VM only while `FREE_GB` is free.
+- **The test VMs (Incus):**
+  - A clone keeps its fixture's `/etc/machine-id`, and DHCP's client ID is made of it: two clones got the same address. `test/vm/vm.sh` has each VM ask by its MAC (`dhcp-identifier: mac` in its cloud-init network config), which Incus makes anew for every copy.
+  - Each VM takes 8 GB. Too many at once (a killed run's VMs left running next to a new run's) ran the host out of memory and crashed it. `steps.sh` stops leftover VMs first, lowers `JOBS` to what the free memory holds and boots a VM only while `FREE_GB` is free.
+  - Saving a fixture's snapshot is instant; shutting the VM down for it takes most of two minutes.
 - **A cloned VM** gets a new address and hostname. k3s keeps its node name (`node-name` in `/etc/rancher/k3s/config.yaml`, set by the installer); `settle` in `steps.sh` waits for the rollouts and restarts BuildKit, which runs in Docker, until it is reachable by name again.
 - **k3s:**
   - Its own runc puts containers under a stacked AppArmor label on Ubuntu 26.04 that cannot signal its own processes (Postgres never started). Pods run with crun (`default-runtime: crun`).

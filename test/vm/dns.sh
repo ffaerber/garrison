@@ -28,7 +28,8 @@ if [ "${1:-}" = --off ]; then
   exit 0
 fi
 
-# Passed as an argument: `multipass exec` does not forward stdin reliably.
+# Passed as an argument, not on stdin: `multipass exec`, used before, did not
+# forward stdin reliably.
 vm_script=$(cat <<'VMSCRIPT'
 set -euo pipefail
 domain=$1 ip=$2

@@ -5,7 +5,7 @@
 #
 # Each scenario is test/e2e/scenarios/<name>.sh, defining section_<name>, on
 # the helpers of test/e2e/lib.sh. test/vm/steps.sh runs them as a tree of
-# fixtures and scenarios on Multipass VMs.
+# fixtures and scenarios on Incus VMs.
 set -uo pipefail
 . test/e2e/lib.sh
 
