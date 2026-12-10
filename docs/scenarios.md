@@ -22,6 +22,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `ui` | In the browser |
 | `nodes` | More machines (no agents) |
 | `agents` | Garrison's operator, asked in the app (from the fixture `models`) |
+| `onboarding` | Someone new, who does not know Garrison: the commander gets to know them, their home becomes a unit with their situation and inventory, their curiosity a research topic (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
@@ -54,6 +55,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed) | `deploy` | quick |
 | The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, their turns counted in Prometheus, the scout's browser | `agents` | full |
+| Getting to know someone new: what they live in and have, set up as a unit with its role, situation and inventory, and research on what they are curious about, all in their words | `onboarding` | full |
 | Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |
 | Changes through agents, Git, dev, previews, packages | `change` | full |
 | Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | full |

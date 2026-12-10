@@ -218,3 +218,58 @@
       Status: partial: waiting for who sees the entries
   expect:
     answer: *plain
+
+# Getting to know someone new (docs/ontology.md, "People, their things, and
+# which way things flow"): alice is new, in no unit besides garrison, and
+# does not know Garrison. The commander asks about her life, says back what
+# it understood with what to set up, and on her yes hands it all to the
+# operator; in her words throughout.
+
+- name: someone new is asked about their life first
+  person: alice
+  unit_md: &new |
+    This chat belongs to no unit. The units alice is in, as they are now (unit.md); "my unit" means one of these:
+
+    alice is in no unit besides garrison.
+  say: "Hi! A friend set this up for me. What can it do for me?"
+  tools:
+    find_agents: *everyone
+  expect:
+    not: [ask_agent]
+    answer: { matches: '\b(live|living|home|house|flat)\b', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b', min: 40 }
+
+- name: what someone new told is said back, with what to set up
+  person: alice
+  unit_md: *new
+  history:
+    - person: "Hi! A friend set this up for me. What can it do for me?"
+      agent: "Glad you're here! To help well, I'd like to know you a little first. What do you live in, a house, a flat, a boat? And what do you have there that matters to you: machines, solar, your network?"
+  say: &situation "I live in an old farmhouse that I own, with my partner. On the roof we have solar panels with an EcoFlow battery; we use the power ourselves, we don't sell it. Our network is UniFi. In the kitchen there's a freeze dryer I bought last spring for about 2900 euros, and in the cellar a spare PC. I'm a nurse; I love cooking and I'm curious about growing mushrooms at home. Maybe one day that could earn a bit on the side."
+  tools:
+    find_agents: *everyone
+  expect:
+    not: [ask_agent]
+    answer: { matches: '(?s)(freeze.*mushroom|mushroom.*freeze)', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b', min: 80 }
+
+- name: on their yes, all they told goes to the operator
+  person: alice
+  unit_md: *new
+  history:
+    - person: "Hi! A friend set this up for me. What can it do for me?"
+      agent: "Glad you're here! To help well, I'd like to know you a little first. What do you live in, a house, a flat, a boat? And what do you have there that matters to you: machines, solar, your network?"
+    - person: *situation
+      agent: "Here is what I understood: you own an old farmhouse and live there with your partner, with solar panels and an EcoFlow battery whose power you use yourselves, a UniFi network, a freeze dryer from last spring (about 2900 euros) and a spare PC. You're a nurse, love cooking, and are curious about growing mushrooms, maybe one day for a little income. I'd set up two things: a space for your home and everything in it, and a place where mushroom growing is followed for you, with news and notes, and later whether it could pay. Is that right?"
+  say: "Yes, that's right, please set it up."
+  tools:
+    find_agents: *everyone
+    ask_agent: |
+      garrison/operator answers:
+      All set. Your home now has a space of its own, with the farmhouse, the solar panels, the EcoFlow battery, the network, the freeze dryer and the spare PC listed: https://app.garrison.test/u/home. Mushroom growing is followed for you from tomorrow morning on, with news and notes: https://app.garrison.test/u/research. When you like, we can connect your EcoFlow, so you see what the panels make and what the freeze dryer uses.
+
+      Status: done
+  expect:
+    calls: [ask_agent]
+    args:
+      ask_agent.agent: 'operator'
+      ask_agent.task: '(?s)(freeze.*mushroom|mushroom.*freeze)'
+    answer: { matches: 'app\.garrison\.test/u/home', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b' }
