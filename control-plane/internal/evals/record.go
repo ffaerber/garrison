@@ -26,6 +26,9 @@ type Turn struct {
 	Status string `json:"status"`
 	Task   string `json:"task"`
 	Parent int64  `json:"parent"`
+	// Events are Pi's events of the turn as the trace kept them
+	// (events.EventKeeper), for replay; none for older turns.
+	Events json.RawMessage `json:"events"`
 	Steps  []struct {
 		Kind  string `json:"kind"`
 		Tool  string `json:"tool"`

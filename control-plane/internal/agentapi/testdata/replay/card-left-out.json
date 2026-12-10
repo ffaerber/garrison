@@ -1,0 +1,11 @@
+{
+  "about": "The operator proposes a change and answers without its link: the harness adds the change's card, so the person can review it.",
+  "events": [
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse", "content": [{"type": "toolCall", "name": "propose_change"}]}},
+    {"type": "tool_execution_start", "toolName": "propose_change", "args": {"unit": "todo", "repo": "config", "path": "members.yaml"}},
+    {"type": "tool_execution_end", "toolName": "propose_change", "result": {"content": [{"type": "text", "text": "Opened change todo/config#1.\nReview it: https://garrison.test/c/todo/config/1"}]}},
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Done: bob is proposed as a member."}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "Done: bob is proposed as a member."}]}}
+  ],
+  "expect": {"answer": "bob is proposed as a member\\.\\s+Review it: https://garrison\\.test/c/todo/config/1$"}
+}

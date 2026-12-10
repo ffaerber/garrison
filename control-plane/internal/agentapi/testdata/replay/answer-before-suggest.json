@@ -1,0 +1,11 @@
+{
+  "about": "The commander answers, then offers next steps with suggest alone: the text before suggest is the answer, not a step (a scenario lost it once).",
+  "events": [
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "todo runs on main and is healthy."}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse", "content": [{"type": "text", "text": "todo runs on main and is healthy."}, {"type": "toolCall", "name": "suggest"}]}},
+    {"type": "tool_execution_start", "toolName": "suggest", "args": {"next": ["Show its logs"]}},
+    {"type": "tool_execution_end", "toolName": "suggest", "result": {"content": [{"type": "text", "text": "Next step: Show its logs"}]}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop", "content": []}}
+  ],
+  "expect": {"answer": "^todo runs on main and is healthy\\.$", "next": ["Show its logs"]}
+}

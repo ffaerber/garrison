@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"sync"
 
@@ -27,6 +28,46 @@ type tracing struct {
 	says     strings.Builder
 	ch       chan events.Step
 	done     chan struct{}
+	// kept are the turn's events as the harness reads them, for replay:
+	// text deltas run together, tool results clipped (keep).
+	kept []sandbox.Event
+}
+
+// maxKeptResult is how much of a tool's result a kept event holds.
+const maxKeptResult = 32 << 10
+
+// keep adds ev to tr.kept; tr.mu is held.
+func (tr *tracing) keep(ev sandbox.Event) {
+	switch ev.Type {
+	case "message_update":
+		if ev.Delta == nil {
+			return
+		}
+		if n := len(tr.kept); n > 0 && tr.kept[n-1].Type == "message_update" && tr.kept[n-1].Delta.Type == ev.Delta.Type {
+			d := *tr.kept[n-1].Delta
+			d.Delta += ev.Delta.Delta
+			tr.kept[n-1].Delta = &d
+			return
+		}
+		d := *ev.Delta
+		ev.Delta = &d
+	case "tool_execution_end":
+		if ev.Result != nil {
+			r := *ev.Result
+			r.Content = nil
+			for _, c := range ev.Result.Content {
+				if len(c.Text) > maxKeptResult {
+					c.Text = c.Text[:maxKeptResult]
+				}
+				r.Content = append(r.Content, c)
+			}
+			ev.Result = &r
+		}
+	case "message_end", "tool_execution_start", "auto_retry_start", "extension_error":
+	default:
+		return // what the harness does not read
+	}
+	tr.kept = append(tr.kept, ev)
 }
 
 // startTrace begins the trace of a turn of a for person in chat; nil
@@ -61,6 +102,9 @@ func (tr *tracing) event(ev sandbox.Event) {
 	if tr == nil {
 		return
 	}
+	tr.mu.Lock()
+	tr.keep(ev)
+	tr.mu.Unlock()
 	switch ev.Type {
 	case "message_update":
 		if ev.Delta == nil {
@@ -148,7 +192,12 @@ func (tr *tracing) end(err error, calls int) {
 		return // cut off by the service stopping: the next start reports it
 	}
 	tr.mu.Lock()
-	tokens := tr.tokens
+	tokens, kept := tr.tokens, tr.kept
 	tr.mu.Unlock()
 	tr.t.End(context.Background(), tr.id, status, calls, tokens)
+	if k, ok := tr.t.(events.EventKeeper); ok && len(kept) > 0 {
+		if raw, err := json.Marshal(kept); err == nil {
+			k.KeepEvents(context.Background(), tr.id, raw)
+		}
+	}
 }

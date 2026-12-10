@@ -38,8 +38,8 @@ done
 set -- "${args[@]}"
 # GATEWAY is this computer as a test VM reaches it; here it is the loopback.
 llm=${llm//GATEWAY/127.0.0.1}
-# -record and -answers only read recorded turns: no sandbox, no LLM.
-if [[ " $* " != *" -record "* && " $* " != *" -answers "* ]]; then
+# -record, -replay and -answers only read recorded turns: no sandbox, no LLM.
+if [[ " $* " != *" -record "* && " $* " != *" -replay "* && " $* " != *" -answers "* ]]; then
   echo "==> the sandbox image"
   docker build -q -t garrison-sandbox:eval sandbox >/dev/null
   echo "==> garrison eval on $model at $llm"

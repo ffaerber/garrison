@@ -1,0 +1,12 @@
+{
+  "about": "The commander asks which app, then calls a tool anyway: the question is the person's to answer, so the hand-over waits for it (askedBack).",
+  "events": [
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Which one: app or quotes?"}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse", "content": [{"type": "text", "text": "Which one: app or quotes?"}, {"type": "toolCall", "name": "find_agents"}]}},
+    {"type": "tool_execution_start", "toolName": "find_agents", "args": {"task": "make the background blue"}},
+    {"type": "tool_execution_end", "toolName": "find_agents", "result": {"content": [{"type": "text", "text": "todo/coder: writes code"}]}},
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Tell me which, and I hand it to the coder."}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "stop", "content": [{"type": "text", "text": "Tell me which, and I hand it to the coder."}]}}
+  ],
+  "expect": {"question": "app or quotes", "answer": "hand it to the coder"}
+}

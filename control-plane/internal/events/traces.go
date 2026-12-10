@@ -117,6 +117,17 @@ type Tracer interface {
 	End(ctx context.Context, id int64, status string, calls int, tokens Tokens)
 }
 
+// EventKeeper keeps a turn's events as Pi sent them, beside its trace, for
+// replay (docs/ideas.md, "Evals"): what the agent service's harness makes
+// of them is tested again, with no LLM. Not every Tracer keeps them.
+type EventKeeper interface {
+	KeepEvents(ctx context.Context, id int64, events json.RawMessage)
+}
+
+// MaxTraceEvents is the most bytes of events a trace keeps; a turn with
+// more keeps none.
+const MaxTraceEvents = 4 << 20
+
 // TraceQuery lists traces.
 type TraceQuery struct {
 	Visibility Visibility
@@ -150,6 +161,7 @@ CREATE INDEX IF NOT EXISTS agent_traces_by_parent ON agent_traces (parent) WHERE
 ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS model text NOT NULL DEFAULT '';
 ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS tokens_in bigint NOT NULL DEFAULT 0;
 ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS tokens_out bigint NOT NULL DEFAULT 0;
+ALTER TABLE agent_traces ADD COLUMN IF NOT EXISTS events jsonb;
 `
 
 // clip cuts s to at most n bytes, on a rune, saying so.
@@ -210,6 +222,16 @@ func (p *Postgres) End(ctx context.Context, id int64, status string, calls int, 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	p.Pool.Exec(ctx, `UPDATE agent_traces SET updated = now(), status = $2, calls = $3, tokens_in = $4, tokens_out = $5 WHERE id = $1`, id, status, calls, tokens.In, tokens.Out)
+}
+
+// KeepEvents keeps a turn's events (EventKeeper).
+func (p *Postgres) KeepEvents(ctx context.Context, id int64, events json.RawMessage) {
+	if id == 0 || len(events) == 0 || len(events) > MaxTraceEvents {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	p.Pool.Exec(ctx, `UPDATE agent_traces SET events = $2::jsonb WHERE id = $1`, id, string(events))
 }
 
 // traceVisible is the SQL condition for v on agent_traces, from $n on.
@@ -393,6 +415,15 @@ func (l *Lazy) End(ctx context.Context, id int64, status string, calls int, toke
 	}
 	if pg, err := l.get(context.WithoutCancel(ctx)); err == nil {
 		pg.End(ctx, id, status, calls, tokens)
+	}
+}
+
+func (l *Lazy) KeepEvents(ctx context.Context, id int64, events json.RawMessage) {
+	if id == 0 {
+		return
+	}
+	if pg, err := l.get(context.WithoutCancel(ctx)); err == nil {
+		pg.KeepEvents(ctx, id, events)
 	}
 }
 

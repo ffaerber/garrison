@@ -5,10 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -160,137 +158,22 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		}
 		turn, cancel := context.WithCancel(ctx)
 		defer cancel()
-		capped, looped := false, false
-		var failure string
-		// Text goes out as Pi writes it. Whether a message is the answer or
-		// a step before a tool call shows only at its end, so a step's text
-		// stays in the answer, and the next message's follows a blank line.
-		streamed, wrote := false, false
-		var said strings.Builder
-		var cards []string // "Review it: …" lines of the changes the tools opened
-		var steps []string // next steps the agent offered (suggest)
 		s.next.set(chat, nil)
-		say := func(s string) {
-			if !streamed && wrote {
-				out.content("\n\n")
-			}
-			out.content(s)
-			said.WriteString(s)
-			streamed, wrote = true, true
-		}
+		h := &harness{out: out, run: run, max: max, stop: cancel, where: a.ID() + ": chat " + chat}
 		err = pi.Prompt(turn, text, images, func(ev sandbox.Event) {
 			tr.event(ev)
-			switch ev.Type {
-			case "message_update":
-				if ev.Delta == nil {
-					return
-				}
-				switch ev.Delta.Type {
-				case "thinking_delta":
-					out.reasoning(ev.Delta.Delta)
-				case "text_delta":
-					say(ev.Delta.Delta)
-				}
-			case "message_end":
-				m := ev.Message
-				if m == nil || m.Role != "assistant" {
-					return
-				}
-				was := streamed
-				streamed = false
-				switch m.StopReason {
-				case "toolUse":
-					run.Before.Set(m.Text())
-					// A question ending the message, or anywhere in one
-					// that offers the person next steps (suggest): it is
-					// theirs to answer, in this turn's answer.
-					q := question(m.Text())
-					if q == "" && onlySuggest(m.Tools()) {
-						q = anyQuestion(m.Text())
-					}
-					if q != "" && run.Question.Get() == "" {
-						run.Question.Set(q)
-					}
-					// Text before suggest alone is the answer the steps
-					// follow: it stays, and what comes after is added.
-					if was && onlySuggest(m.Tools()) {
-						break
-					}
-					if was {
-						if st, ok := out.(stepper); ok {
-							st.step()
-						}
-					} else if t := strings.TrimSpace(m.Text()); t != "" {
-						out.reasoning(t + "\n")
-					}
-				case "error":
-					failure = m.ErrorMessage
-				case "aborted":
-				default:
-					if !was { // a provider that does not stream
-						say(m.Text())
-						streamed = false
-					}
-				}
-			case "tool_execution_start":
-				calls++
-				out.reasoning(fmt.Sprintf("%s(%s)\n", ev.ToolName, shorten(string(ev.Args), 200)))
-				if calls >= max && !capped {
-					capped = true
-					cancel()
-				}
-			case "tool_execution_end":
-				if run.Repeats.Stuck() && !looped {
-					looped = true
-					cancel()
-				}
-				if !ev.IsError && ev.Result != nil {
-					for _, c := range ev.Result.Content {
-						cards = append(cards, reviewLine.FindAllString(c.Text, -1)...)
-						if strings.HasSuffix(ev.ToolName, "suggest") {
-							for _, m := range nextStep.FindAllStringSubmatch(c.Text, -1) {
-								steps = append(steps, m[1])
-							}
-						}
-					}
-				}
-				if ev.IsError && ev.Result != nil {
-					var b strings.Builder
-					for _, c := range ev.Result.Content {
-						b.WriteString(c.Text)
-					}
-					out.reasoning("  → " + shorten(b.String(), 300) + "\n")
-				}
-			case "auto_retry_start":
-				out.reasoning("The LLM failed (" + shorten(ev.ErrorMessage, 200) + "); retrying.\n")
-			case "extension_error":
-				log.Printf("agents: %s: chat %s: extension error: %s", a.ID(), chat, ev.Error)
-			}
+			h.on(ev)
 		})
-		end = turnEnd{Ctx: ctx.Err(), Answer: said.String(), Looped: looped && ctx.Err() == nil, Capped: capped && ctx.Err() == nil}
-		if looped && ctx.Err() == nil {
-			err = fmt.Errorf("it called the same tool the same failing way %d times in a row; ask it again, saying what to change", sandbox.StopAfter)
-			tr.end(err, calls)
-			return err
-		}
-		if capped && ctx.Err() == nil {
-			err = fmt.Errorf("it used all %d tool calls of a turn; ask it to go on", max)
-			tr.end(err, calls)
-			return err
-		}
-		if err == nil && failure != "" {
-			err = errors.New(failure)
-		}
+		calls = h.calls
+		end = turnEnd{Ctx: ctx.Err(), Answer: h.said.String(), Looped: h.looped && ctx.Err() == nil, Capped: h.capped && ctx.Err() == nil}
+		err = h.end(err, ctx.Err())
 		end.Err = err
 		tr.end(err, calls)
 		if err == nil {
 			// A change the person is to approve or merge: its card's link
 			// is in the answer, also when the model left it out.
-			for _, line := range missingCards(said.String(), cards) {
-				streamed = false
-				say(line)
-			}
-			s.next.set(chat, steps)
+			h.addCards()
+			s.next.set(chat, h.steps)
 		}
 		return err
 	})

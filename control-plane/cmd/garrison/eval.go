@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -57,10 +58,15 @@ func evalCmd(args []string) error {
 	})
 	record := fl.String("record", "", "recorded turns (bin/traces/STEP.jsonl): list them, or with -turn make a case of one")
 	turn := fl.Int64("turn", 0, "with -record: the turn to make a case of")
+	replay := fl.String("replay", "", "recorded turns (bin/traces/STEP.jsonl): with -turn, what the agent service's harness makes of that turn's events now, with no LLM")
+	save := fl.String("save", "", "with -replay and -turn: write the turn as a replay test (control-plane/internal/agentapi/testdata/replay/NAME.json), expecting what it makes of it now")
 	answers := fl.String("answers", "", "recorded turns (a .jsonl file, or a folder of them, as bin/traces): say which of the cases' tool answers the real ones no longer match, without running any")
 	fl.Parse(args)
 	if *record != "" {
 		return recordCmd(*record, *turn)
+	}
+	if *replay != "" {
+		return replayCmd(*replay, *turn, *save)
 	}
 	all := agents.PlatformFiles()
 	if *files != "" {
@@ -261,6 +267,56 @@ func recordCmd(file string, turn int64) error {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Agent, t.Person, t.Status, said)
 	}
 	return w.Flush()
+}
+
+// replayCmd prints what the harness makes of turn's events in file, and
+// with save writes them as a replay test that expects it.
+func replayCmd(file string, turn int64, save string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	turns, err := evals.ReadTurns(f)
+	if err != nil {
+		return err
+	}
+	i := slices.IndexFunc(turns, func(t evals.Turn) bool { return t.ID == turn })
+	if i < 0 {
+		return fmt.Errorf("replay: no turn %d in %s (-record %s lists them)", turn, file, file)
+	}
+	t := turns[i]
+	var evs []sandbox.Event
+	if len(t.Events) == 0 || string(t.Events) == "null" || json.Unmarshal(t.Events, &evs) != nil || len(evs) == 0 {
+		return fmt.Errorf("replay: turn %d kept no events (turns before replay was built have none)", turn)
+	}
+	r := agentapi.Replay(evs)
+	fmt.Printf("Turn %d of %s, %d events:\n\nanswer:\n%s\n", t.ID, t.Agent, len(evs), r.Answer)
+	if r.Steps != "" {
+		fmt.Printf("\nsteps before it:\n%s\n", r.Steps)
+	}
+	if len(r.Next) > 0 {
+		fmt.Printf("\nnext steps: %s\n", strings.Join(r.Next, " | "))
+	}
+	if r.Question != "" {
+		fmt.Printf("\nquestion left: %s\n", r.Question)
+	}
+	if r.Err != "" {
+		fmt.Printf("\nerror: %s\n", r.Err)
+	}
+	if save == "" {
+		return nil
+	}
+	out := map[string]any{
+		"about":  fmt.Sprintf("Turn %d of %s (%s): say what of it must hold, and why.", t.ID, t.Agent, t.Status),
+		"events": evs,
+		"expect": map[string]any{"answer": "^" + regexp.QuoteMeta(strings.TrimSpace(r.Answer)) + "$", "question": regexp.QuoteMeta(r.Question), "err": regexp.QuoteMeta(r.Err), "next": r.Next},
+	}
+	raw, err := json.MarshalIndent(out, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(save, append(raw, '\n'), 0o644)
 }
 
 // answersCmd says which tool answers of cases the recorded turns under
