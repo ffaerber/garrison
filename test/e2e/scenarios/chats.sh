@@ -88,8 +88,9 @@ echo "# todo's own evals (garrison/evals on todo/config)"
 # and status on todo/config, which only todo's people see. Only the cases
 # changed, so they run with the change alone ("—" before).
 uc=$api/repos/todo/config
+# The check's settings (runs, max_turns) are main's, never the pull
+# request's own: todo has none on main, so each case runs 3 times.
 cat > "$tmp/unit-evals.yaml" <<'CASES'
-runs: 2
 cases:
   - name: knows todo's repos
     agent: coder
@@ -114,7 +115,7 @@ import json,sys
 print("\n".join(c["body"] for c in json.load(sys.stdin) if "garrison/evals" in c["body"]))'
 }
 check "its comment has todo's case, run with the change" \
-  bash -c 'grep -qE "^\| coder \| knows todo.s repos \| — \| [0-9]/2" <<<"$0" || { echo "$0" | head -8; exit 1; }' "$(unit_comment)"
+  bash -c 'grep -qE "^\| coder \| knows todo.s repos \| — \| [0-9]/3" <<<"$0" || { echo "$0" | head -8; exit 1; }' "$(unit_comment)"
 [ $failed -eq 0 ] || echo "      state: $(unit_state)"
 [ -n "$unit_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$uc/pulls/$unit_pr"
 }
