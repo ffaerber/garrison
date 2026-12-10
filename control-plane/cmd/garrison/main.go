@@ -899,10 +899,11 @@ func agentsCmd(args []string) error {
 			}
 		}()
 		// The check garrison/evals: a pull request of garrison/config that
-		// changes an agent has its cases run before and after, in these
-		// sandboxes.
+		// changes an agent, or of a unit's config that changes its cases or
+		// what its agents may do there, has the cases run before and
+		// after, in these sandboxes.
 		if *evalsEvery > 0 {
-			go (&evalcheck.Checker{Gitea: g, Turns: srv}).Run(ctx, *evalsEvery)
+			go (&evalcheck.Checker{Gitea: g, Turns: srv, Units: srv.Units}).Run(ctx, *evalsEvery)
 		}
 		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {

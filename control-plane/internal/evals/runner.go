@@ -130,7 +130,7 @@ func (r *Runner) Run(ctx context.Context, c Case, n int, done func(Run)) Result 
 }
 
 func (r *Runner) once(ctx context.Context, c Case, seed int64) Run {
-	a, ok, err := r.set.Get(ctx, AgentID(c.Agent))
+	a, ok, err := r.agent(ctx, c)
 	if err != nil || !ok {
 		why := fmt.Sprintf("no agent %s", c.Agent)
 		if err != nil {
@@ -162,6 +162,31 @@ func (r *Runner) once(ctx context.Context, c Case, seed int64) Run {
 	}
 	run.Misses = c.Expect.Check(run)
 	return run
+}
+
+// agent is the agent c speaks to: in a unit's case, one named alone is
+// the one working in the unit, else garrison's.
+func (r *Runner) agent(ctx context.Context, c Case) (agents.Agent, bool, error) {
+	if c.Unit != "" && !strings.Contains(c.Agent, "/") {
+		if a, ok, err := r.set.Get(ctx, c.Unit+"/"+c.Agent); err != nil || ok {
+			return a, ok, err
+		}
+	}
+	return r.set.Get(ctx, AgentID(c.Agent))
+}
+
+// InUnit has the runner's agents in unit work by the unit's config files
+// (grants.yaml, routines.yaml, autonomy.yaml), as a unit's cases run in
+// the unit as it is, or as a pull request would have it.
+func (r *Runner) InUnit(unit string, files map[string]string) *Runner {
+	r.set.mu.Lock()
+	defer r.set.mu.Unlock()
+	if r.set.unitFiles == nil {
+		r.set.unitFiles = map[string]map[string]string{}
+	}
+	r.set.unitFiles[unit] = files
+	delete(r.set.units, unit)
+	return r
 }
 
 // AgentID is the agent a case names: garrison's by its name alone.
@@ -199,11 +224,12 @@ func Cases(files map[string]string, agent string) ([]Case, error) {
 }
 
 // agentSet are garrison's agents, read from Files, as they work in each
-// unit; no unit gives them grants or routines here.
+// unit; only a unit given by InUnit gives them grants or routines.
 type agentSet struct {
-	files map[string]string
-	mu    sync.Mutex
-	units map[string][]agents.Agent
+	files     map[string]string
+	unitFiles map[string]map[string]string // a unit's config, by unit (InUnit)
+	mu        sync.Mutex
+	units     map[string][]agents.Agent
 }
 
 func (s *agentSet) unit(ctx context.Context, unit string) ([]agents.Agent, error) {
@@ -216,6 +242,8 @@ func (s *agentSet) unit(ctx context.Context, unit string) ([]agents.Agent, error
 	var f agents.Files = mapFiles{}
 	if unit == agents.PlatformUnit {
 		f = platform
+	} else if files, ok := s.unitFiles[unit]; ok {
+		f = mapFiles(files)
 	}
 	list, problems, err := agents.Load(ctx, platform, f, unit, toolNames())
 	if err != nil {

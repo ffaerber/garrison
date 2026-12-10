@@ -28,7 +28,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
-| `chats` | Talking to the agents in the app: a unit's specialists privately, the commander for all of Garrison, a hand-over into the person's own chat |
+| `chats` | Talking to the agents in the app: a unit's specialists privately, the commander for all of Garrison, a hand-over into the person's own chat; the unit's own evals on a pull request of its config |
 
 ## Coverage: which scenario tests which feature
 
@@ -61,7 +61,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
-| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent | `chats` | full |
+| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; todo's own evals (garrison/evals on todo/config) | `chats` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 

@@ -8,11 +8,12 @@ import (
 	"strings"
 )
 
-// What the agents' evals need of garrison/config's pull requests (the check
-// garrison/evals, internal/evalcheck): the open ones, the repo's files at a
-// commit, their statuses and comments. As the admin.
+// What the agents' evals need of the config repos' pull requests (the
+// check garrison/evals, internal/evalcheck): garrison/config's, and each
+// unit's config: the open ones, the repo's files at a commit, their
+// statuses and comments. As the admin.
 
-// ConfigPull is an open pull request of garrison/config.
+// ConfigPull is an open pull request of a config repo.
 type ConfigPull struct {
 	Number  int
 	Title   string
@@ -21,8 +22,11 @@ type ConfigPull struct {
 	BaseRef string
 }
 
-// ConfigPulls are garrison/config's open pull requests.
-func (g *Gitea) ConfigPulls(ctx context.Context) ([]ConfigPull, error) {
+// ConfigPulls are the open pull requests of org's config repo.
+func (g *Gitea) ConfigPulls(ctx context.Context, org string) ([]ConfigPull, error) {
+	if err := validOrg(org); err != nil {
+		return nil, err
+	}
 	var prs []struct {
 		Number int    `json:"number"`
 		Title  string `json:"title"`
@@ -34,7 +38,7 @@ func (g *Gitea) ConfigPulls(ctx context.Context) ([]ConfigPull, error) {
 			SHA string `json:"sha"`
 		} `json:"base"`
 	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", PlatformUnit, ConfigRepo), nil, &prs); err != nil {
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", org, ConfigRepo), nil, &prs); err != nil {
 		return nil, err
 	}
 	out := make([]ConfigPull, 0, len(prs))
@@ -48,8 +52,12 @@ func (g *Gitea) ConfigPulls(ctx context.Context) ([]ConfigPull, error) {
 // left out (a skill's pictures, say), as no agent's prompt holds them.
 const MaxConfigFile = 512 << 10
 
-// ConfigFilesAt are garrison/config's files at ref, by path.
-func (g *Gitea) ConfigFilesAt(ctx context.Context, ref string) (map[string]string, error) {
+// ConfigFilesAt are the files of org's config repo at ref, by path. A
+// unit's secrets/ are left out: they are encrypted, and no eval needs them.
+func (g *Gitea) ConfigFilesAt(ctx context.Context, org, ref string) (map[string]string, error) {
+	if err := validOrg(org); err != nil {
+		return nil, err
+	}
 	var tree struct {
 		Tree []struct {
 			Path string `json:"path"`
@@ -58,19 +66,19 @@ func (g *Gitea) ConfigFilesAt(ctx context.Context, ref string) (map[string]strin
 		} `json:"tree"`
 		Truncated bool `json:"truncated"`
 	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/git/trees/%s?recursive=true&per_page=10000", PlatformUnit, ConfigRepo, url.PathEscape(ref)), nil, &tree); err != nil {
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/git/trees/%s?recursive=true&per_page=10000", org, ConfigRepo, url.PathEscape(ref)), nil, &tree); err != nil {
 		return nil, err
 	}
 	if tree.Truncated {
-		return nil, fmt.Errorf("garrison/config at %s has too many files to read", ref)
+		return nil, fmt.Errorf("%s/config at %s has too many files to read", org, ref)
 	}
 	out := map[string]string{}
 	for _, e := range tree.Tree {
-		if e.Type != "blob" || e.Size > MaxConfigFile {
+		if e.Type != "blob" || e.Size > MaxConfigFile || (org != PlatformUnit && strings.HasPrefix(e.Path, "secrets/")) {
 			continue
 		}
 		var body string
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=%s", PlatformUnit, ConfigRepo, escapePath(e.Path), url.QueryEscape(ref)), nil, &body); err != nil {
+		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=%s", org, ConfigRepo, escapePath(e.Path), url.QueryEscape(ref)), nil, &body); err != nil {
 			return nil, fmt.Errorf("%s at %s: %w", e.Path, ref, err)
 		}
 		out[e.Path] = body

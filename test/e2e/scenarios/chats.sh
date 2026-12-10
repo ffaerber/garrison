@@ -6,7 +6,8 @@
 # every page, answers for all of Garrison, and hands work over into bob's
 # own chat with the agent, where it answers. Through the API, as the
 # app's page calls it, with bob's sign-in, whose token the sign-in passes
-# to the API alone. From the fixture team.
+# to the API alone. Then todo's own evals, on a pull request of its config.
+# From the fixture team.
 section_chats() {
 echo "# chats in the app: bob talks to todo's coder"
 if [ ! -s $ETC/llm-api-key ]; then
@@ -61,4 +62,41 @@ answered() { api_send bob GET "/v1/chats/${handed:-0}" >/dev/null && [ "$(roles 
 check "where the coder answers"            until_true 900 answered
 first() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["messages"][0]["text"])' "$tmp/api-bob.json"; }
 check "after the task it was handed"       grep -q "^Handed over by garrison/commander" <<<"$(first)"
+
+echo "# todo's own evals (garrison/evals on todo/config)"
+# A unit's cases are in its config (evals.yaml, under cases:): a pull
+# request that changes them has them run in the agent service's sandboxes,
+# the agent told todo's unit.md as bob sees it now, and gets its comment
+# and status on todo/config, which only todo's people see. Only the cases
+# changed, so they run with the change alone ("—" before).
+uc=$api/repos/todo/config
+cat > "$tmp/unit-evals.yaml" <<'CASES'
+runs: 2
+cases:
+  - name: knows todo's repos
+    agent: coder
+    person: bob
+    say: "Which repos does the unit todo have? Answer from what you were told; change nothing."
+    expect:
+      not: [propose_change, propose_patch]
+      answer: '\bapp\b'
+CASES
+unit_pr=$(REPO=$uc propose_config unit-evals "todo's first eval" evals.yaml="$tmp/unit-evals.yaml")
+unit_head=$(gitea_api "" "$uc/pulls/$unit_pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)
+unit_state() {
+  gitea_api "" "$uc/commits/$unit_head/status" | python3 -c '
+import json,sys
+print(next((s["status"] for s in json.load(sys.stdin).get("statuses") or [] if s["context"] == "garrison/evals"), ""))'
+}
+unit_ended() { case $(unit_state) in success|warning|failure) return 0 ;; esac; return 1; }
+check "the check takes todo's pull request up, and ends" until_true 900 unit_ended
+unit_comment() {
+  gitea_api "" "$uc/issues/$unit_pr/comments" | python3 -c '
+import json,sys
+print("\n".join(c["body"] for c in json.load(sys.stdin) if "garrison/evals" in c["body"]))'
+}
+check "its comment has todo's case, run with the change" \
+  bash -c 'grep -qE "^\| coder \| knows todo.s repos \| — \| [0-9]/2" <<<"$0" || { echo "$0" | head -8; exit 1; }' "$(unit_comment)"
+[ $failed -eq 0 ] || echo "      state: $(unit_state)"
+[ -n "$unit_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$uc/pulls/$unit_pr"
 }

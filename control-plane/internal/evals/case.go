@@ -25,7 +25,10 @@ type Case struct {
 	// Agent is the agent spoken to: its name (commander, operator) for
 	// garrison's, unit/name (todo/coder) for one working in a unit; by
 	// default the agent whose folder holds the case, in garrison.
-	Agent  string `yaml:"agent,omitempty"`
+	Agent string `yaml:"agent,omitempty"`
+	// Unit is the unit whose config holds the case (UnitFile), "" for an
+	// agent's own: an agent named alone is then the one working there.
+	Unit   string `yaml:"-"`
 	Person string `yaml:"person,omitempty"` // who speaks; alice by default
 	Admin  bool   `yaml:"admin,omitempty"`  // a root admin
 	// UnitMD is what the agent is told of the unit, or of the person's
@@ -124,6 +127,38 @@ func (t Text) check(s string) string {
 		return fmt.Sprintf("matches %q", t.Not)
 	}
 	return ""
+}
+
+// UnitFile is where a unit's cases are, in its config repo, under cases:
+// beside the check's settings (runs, max_turns, block_on_drop).
+const UnitFile = "evals.yaml"
+
+// ParseUnit reads a unit's UnitFile: its cases, each naming its agent.
+func ParseUnit(data []byte, unit string) ([]Case, error) {
+	var f struct {
+		Cases yaml.Node `yaml:"cases"`
+	}
+	if err := yaml.Unmarshal(data, &f); err != nil {
+		return nil, err
+	}
+	if f.Cases.Kind == 0 {
+		return nil, nil
+	}
+	raw, err := yaml.Marshal(&f.Cases)
+	if err != nil {
+		return nil, err
+	}
+	cases, err := Parse(raw, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range cases {
+		if cases[i].Agent == "" {
+			return nil, fmt.Errorf("case %q: agent is required", cases[i].Name)
+		}
+		cases[i].Unit = unit
+	}
+	return cases, nil
 }
 
 // Parse reads a file of cases; agent is the folder's agent, the default.
