@@ -213,6 +213,27 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 **Order:** a wallet that only receives (an agent's or the unit's address, watched, booked); the bookkeeper on the strongest model, preparing payments with the check in code and the second model; the signer and `pay` with code limits, on a test network first; smart-contract limits on the chain; spending by x402 and for campaigns; each agent's account of earnings and spending.
 
+## T4T: Garrison's GPUs earn, its agents pay per token
+
+**T4T** ([ffaerber/t4t](https://github.com/ffaerber/t4t), Token4Token) is a decentralized market for AI inference: anyone with a GPU runs a provider next to Ollama or vLLM and earns xBZZ per token served; any OpenAI-compatible app points at a local gateway and pays per token, with no API key and no account. Requests and answers travel through Swarm, jobs are announced over PSS, and payment, escrow, the providers' registry and slashing are contracts on Gnosis Chain. It meets three ideas above at once: an asset that earns (a GPU idle at night), an agent that pays from a wallet (Agents' wallets), and models a home machine does not have.
+
+**Garrison buying: T4T as a provider of models.** The gateway is OpenAI-compatible, so it is one more provider in `garrison/config/llm/providers.yaml`, run as a system stack, with its models in `llm/models.yaml` like any other.
+
+- **What for:** a model the machines at home do not have (a bigger one for the bookkeeper's payments; one that sees images, for a label's photo, ideas above), and overflow when the home GPU is busy.
+- **Paid from a wallet**, as Agents' wallets describes: the gateway's wallet is one, with its limits; T4T's escrow already bounds each request (`maxPayment`, the rest refunded), and the day's cap bounds the rest. Each agent's tokens are in its traces, so what each costs is booked to it.
+- **What may leave home, and what not.** A provider decrypts the prompt to run it, by design, and reads it; and while T4T's cipher is still a passthrough (its README, M1), a prompt on Swarm is readable by anyone who has its hash. So a T4T model says so in `llm/models.yaml` (`leaves_home: true`), and Garrison routes to it only what may leave: never a private chat, a unit's private repos, people's data, secrets; by default only tasks of units that say so (`llm: { may_leave: [research] }` in a unit's config), the evals, and public research. The commander and the models page show where a turn ran.
+
+**Garrison selling: a home GPU as a T4T provider.** A machine with a GPU (basalt) serves T4T when Garrison does not need it.
+
+- **A stack on that machine**: T4T's provider container and a Bee node, next to the Ollama or vLLM the agents use; its offers (models, prices per million tokens) in the unit's config, by pull request.
+- **When it serves**: in the hours Garrison's own turns leave the GPU free, or when the energy table says power is cheap (solar surplus); and it stops taking jobs before Garrison needs the GPU back, finishing the ones it has, as a provider that drops jobs is slashed.
+- **Its wallet is a hot one by nature**: the provider signs `claimJob` itself, so its key is in the container. It is kept as an agent's wallet is: holding only the stake (100 xBZZ), gas, and earnings, which move on by rule to the unit's or the person's wallet.
+- **Whether it pays**, from the inventory and the energy table: tokens served and earned (T4T's registry and claims, read through a connection), against the GPU's measured draw at the tariff of the hour and its wear. The brainstorm proposes it like the mining heater: "basalt idles from 1 to 7; serving llama3:8b then would earn about X a night at today's xBZZ price, for Y kWh, mostly at night tariff".
+
+**xBZZ is no stablecoin**: earnings, stake and spending are booked in euros at their value at the time, and its price moves; what is not needed as stake or for buying moves to euros or a stablecoin by rule, at the person's choice.
+
+**Order:** the gateway as a provider of models, only for what may leave home, once T4T's encryption is in (M2); its wallet with limits; then the provider stack on a home GPU, serving in its idle hours, with the energy table saying whether it pays.
+
 ## A mixture of agents: the commander learning to route
 
 **The picture:** a mixture-of-experts model has experts, parts of one network that each specialise, and a router that sends each token to a few of them. Garrison is a mixture of agents: the agents are the experts (coder, scout, designer, sentry, herald, each with a role, tools, rights and a character), and the commander with `find_agents` and the chains of command is the router. Only the agents a task needs run.
