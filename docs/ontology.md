@@ -83,13 +83,13 @@ schema: schema:WebPage                                             # the standar
 built:
   template: page                                                   # templates/kinds/page/
   by: coder
-  skills: [brand]
+  skills: [design]
 keeps:
   - when: { follows: research }
     chain: news-page
   - when: { follows: releases }
     chain: product-news
-checks: [it is served, its links work, it uses the brand, it has no script that sends anything]
+checks: [it is served, its links work, it uses the design, it has no script that sends anything]
 asks: [what it is for, who may see it]
 ```
 
@@ -103,6 +103,7 @@ asks: [what it is for, who may see it]
 | `video` | artifact | a short, a clip | `@designer`'s media |
 | `storyboards` | artifact | the stories of a channel's shorts | template `storyboards` |
 | `channel` | artifact | a channel's page of shorts | template `channel`, a page from now on |
+| `design` | artifact | how everything looks: tokens, components, a guide, the logo; the reference every other artifact and web app follows | Garrison's front end (`ui/src/app.css`) |
 | `web-app` | web app | software people work in, with data of its own | template `todo` |
 | `form` | web app | input people send: a signup, a survey, a booking | (new, small) |
 
@@ -110,6 +111,41 @@ asks: [what it is for, who may see it]
 - A kind names its standard term (schema.org: `WebPage`, `Report`, `Dataset`, `VideoObject` for artifacts, `WebApplication` for web apps), so every artifact and web app is also a node of the graph (below).
 - **A unit extends them**, in its own `config/kinds/`: words of its own (`words: [the shop page]`), a kind of its own (`extends: table`, a price list with its columns), never a weaker check. A unit's words win in that unit.
 - **Evals go by kind:** a case can say `kind: page`, and a change of a kind's file runs the cases of its kind (`garrison/evals`).
+
+### The design: the reference everything is built from
+
+Every artifact and web app is made to look like something; without a reference, each agent invents a look of its own, and a unit's pages and tools look like five different places. So the look is an artifact too, of the kind `design`, and every other artifact and web app follows it.
+
+**Garrison's own design** is the default, `garrison/design`, made from Garrison's front end so that what people build looks like the place they build it in. It is files, read by people and by agents:
+
+| File | What it holds |
+| --- | --- |
+| `tokens.css` (from `tokens.yaml`) | colours for light and dark, type, spacing, radii, shadows: CSS variables, as `ui/src/app.css` has them now |
+| `components.html` | each part as it should look and be marked up: header and navigation, buttons, forms and their errors, tables, cards, lists, empty and loading states, a page's layout on a phone and a desk |
+| `guide.md` | how to use them: layout, tone of the words, what goes where, accessibility (contrast, focus, labels), what never to do (colours of one's own, a second font) |
+| `logo.svg`, `icons/` | the mark and the icons |
+
+- **Served like any artifact**, by `garrison/artifacts`, at `design.<domain>`: public, as a design holds nothing private, so public pages can use it too.
+- **Garrison's front end uses it** (its `tokens.css` instead of its own variables), so the reference and the place agree, and a change shows in both.
+
+**A unit's own design**, when its people want one ("our shop should look playful, in purple"): `<unit>/design`, also of the kind `design`, which names what it extends and changes only what differs:
+
+```yaml
+# shop/design/artifact.yaml
+kind: design
+purpose: The shop's look: Garrison's, warmer, in our purple, with our logo.
+extends: garrison/design        # what it does not say is Garrison's
+```
+
+- **Which design applies**: the unit's own if it has one, else Garrison's; unit.md says which ("Design: shop/design, extending garrison/design"). `@designer` makes a unit's design on request, as a change its admins review: tokens and logo first, the guide's tone, never fewer of the guide's rules on accessibility.
+- **A new unit** is asked once whether it uses Garrison's design or wants its own; most never need one.
+
+**How it is used:**
+
+- **Every kind follows the design by default**: its template links `https://design.<domain>/<unit>/tokens.css`, which serves the unit's design or Garrison's, so a change of tokens (a colour, a font size) shows everywhere without a new version of anything.
+- **Agents read it before they build anything visual**: the skill `design` loads the unit's design, its guide and its components, for the coder and the designer; a kind's `built.skills` names it. "Make a todo app" starts from the template, which already uses the design, and anything new the agent adds is made of the design's components.
+- **It is checked**: every visual kind's `checks` include "uses the design": no colours or fonts of its own outside the tokens, the components' markup where one exists (a check on the change, before a person reviews it). Evals by kind check that agents ask for and follow it.
+- **A change beyond the tokens** (a component's markup, a layout) cannot show by itself: the chain `design-update` proposes it to each artifact and web app that follows the design, a change for its unit's people, as `software-updates` does for images.
 
 ### The dictionary: from what people say to what they mean
 
@@ -134,6 +170,7 @@ An artifact `follows` sources; its kind's `keeps` says which chain or routine ma
 | `webapp: <unit>/<stack>` | an export of the web app's data changes | the results table from the signup's entries |
 | `releases: <unit>/<repo>` | a release of it | the page announces todo 1.4 |
 | `media: <unit>/<share>` | a file is added | the channel's page lists a new short |
+| `design` (always) | the design's tokens change: nothing to do, they are linked; its components change: `design-update` | a new font size shows on every page; a new button's markup is proposed to each |
 | `schedule` | its time comes | the news page every morning |
 
 - **Every version is a change**: the routine proposes it, and the kind's chain says whether it merges by itself (`merge: auto` for news, review for a public page).
@@ -158,9 +195,9 @@ An artifact `follows` sources; its kind's `keeps` says which chain or routine ma
 ### Order
 
 1. The kinds files for the defaults (`page`, `news`, `research`, `storyboards`, `web-app`), `artifact.yaml` in their templates, and `define`; the commander and the operator using it. Evals: "a page for the fair" resolves to `page`, "a website where people sign up" asks whether they only read it.
-2. `garrison/artifacts`: one stack serving every artifact from Git, private by default; `create_artifact`; unit.md and the front end's Artifacts page.
+2. `garrison/artifacts`: one stack serving every artifact from Git, private by default; `create_artifact`; unit.md and the front end's Artifacts page. `garrison/design`, from the front end's look, served at `design.<domain>`; the skill `design`; the templates and the front end using its `tokens.css`.
 3. `follows` and `keeps`: routines made from them, starting with research → page; `news` and `channel` as artifacts.
-4. A unit's own words and kinds, and proposing a new word after a miss.
+4. A unit's own words and kinds, and proposing a new word after a miss; a unit's own design, made by `@designer`, and `design-update`.
 5. `report`, `table` and `form` as kinds; web apps exporting what artifacts may follow; "app" renamed "web app" in the files, tools and front end.
 
 ## unit.md: each unit, described live
@@ -185,7 +222,7 @@ People: alice, carol (admins); bob (member).
 - designer: no rights here
 
 ## Uses
-- the corporate design garrison/brand
+- the design garrison/design
 
 ## Publishes
 - releases of todo/app, to the unit website
@@ -207,19 +244,16 @@ Units link to each other in Git, each side in its own config, each reviewed by t
 | **subscribes** | the receiver, a routine with `on:` another unit's event | website runs `product-news` on a release of `todo/app` |
 | **reads** | given by the sender with publishes | website's agents read todo's release notes, nothing else of todo |
 
-### Shared: a corporate design for every unit
+### Shared: one design for every unit
 
-- The design lives once, in `garrison/brand` (or a unit of its own that owns it): design tokens (colours, fonts, spacing) as `tokens.yaml`, the logo as SVG, and a short guide to tone and style.
-- A stack serves it at `https://brand.<domain>/` (`tokens.css`, the logo), so every unit's site uses the same files, not copies.
-- `@designer` and `@coder` load the guide for anything visual, in every unit; the app templates start from `tokens.css`.
-- When it changes, a chain `brand-update` proposes the change to each unit that uses it, a pull request for its admins, as `software-updates` does for images.
+The design is an artifact that every unit's artifacts and web apps follow: Garrison's own by default, or a unit's that extends it (What Garrison is for, "The design"). It replaces the earlier idea of a repo `garrison/brand` with a chain `brand-update`: the same, as a kind (`design`) with its chain (`design-update`).
 
 ### Events: todo releases, the website announces it
 
 1. A release: a tag or release of a unit's repo in Gitea, recorded in the feed (a new kind, `release`), with its notes and the pull requests merged since the last one.
 2. `todo/config/publishes.yaml`: `- {what: releases, repo: app, to: website}`. todo's admins decide what leaves their unit.
 3. `website/config/routines.yaml`: `- {agent: coder, name: product-news, on: {release: todo/app}, chain: product-news}`.
-4. The chain `product-news`: the coder reads the release through `read_unit` (only what todo publishes), writes "What's new in Todo 1.4" in the brand's voice into the website's repo, and proposes it; a website admin reviews it.
+4. The chain `product-news`: the coder reads the release through `read_unit` (only what todo publishes), writes "What's new in Todo 1.4" in the design guide's voice into the website's repo, and proposes it; a website admin reviews it.
 
 ## Events and reactions: when one part changes, who must know
 
@@ -269,7 +303,7 @@ unit.md describes one unit. Agents also need the whole: what the organisation is
   ```
 
 - **The organisation says its mission once**, in `garrison/config/organisation.md`, kept by root admins: what it does, its divisions, its principles (for example "one unit per product; everything public uses the corporate design").
-- **garrison.md, generated live** like unit.md, by code, never by an agent: the mission; every unit with its purpose, what it offers and needs; the links between units; what is shared (the brand, the models). Agents get a short form of it with their turns; people see it on the dashboard, the organisation at a glance.
+- **garrison.md, generated live** like unit.md, by code, never by an agent: the mission; every unit with its purpose, what it offers and needs; the links between units; what is shared (the design, the models). Agents get a short form of it with their turns; people see it on the dashboard, the organisation at a glance.
 - **A new unit is placed, not only made.** The operator's new-unit conversation asks what it is for and for whom; compares that with the other units' purposes in garrison.md and suggests the links that fit ("the website unit announces releases; shall the new app publish its releases there?"), which is reasoning over facts, where the model is good; asks whether it uses the corporate design; then makes the unit with its `unit.yaml`, and proposes each link to the other unit as a pull request its admins approve. `create_unit` takes a purpose, so no unit comes without one.
 - **The map stays coherent**: a monthly routine of the operator reads garrison.md and reports in garrison's feed units without a purpose, or whose purpose no longer matches what they run; units that overlap; links that are likely missing ("todo releases often; no unit announces it"). It proposes; people decide.
 
@@ -495,7 +529,7 @@ Turtle and SPARQL are harder to read and review than YAML, and a triple store wo
 1. `unit.md`, generated, in every agent's turn and on the dashboard: it pays off at once (agents that know where they are). **Built**: people, apps (addresses, commit, running or not), repos with their last change, the agents' rights and routines; "Recent", "Uses" and "Publishes" come with the links between units.
 2. Releases as events, `publishes.yaml`, routines on another unit's event, `read_unit`, the chain `product-news`: two units working together, end to end. **Built**: `publishes.yaml` for releases, routines `on_release` of another unit's repo with its notes, unit.md's "Publishes". Still to come: releases in the feed, the chain `product-news`, `read_unit` of what another unit publishes.
 3. Events and reactions: routines `on_event` and `on_check` (built); machines and units as events in the feed, events published to other units in `publishes.yaml`; then the new machine's disks.
-4. The corporate design: `garrison/brand`, its stack, the agents' guide, the chain `brand-update`.
+4. The design: see step 0 (What Garrison is for, "The design").
 5. The world view: `unit.yaml` with each unit's purpose, `organisation.md`, garrison.md generated and given to the agents; then the operator's new-unit conversation, links proposed to both units, and the coherence routine.
 6. Mission command: `intent` in `ask_agent` and the chains' steps, `tell_at_once` per unit, an after action review after each chain run.
 7. Research and development: the placement rule (built); transfers between units (built, but for the old address's redirect); the template `topic` and the chain `research`; graduation in the operator's prompt.
