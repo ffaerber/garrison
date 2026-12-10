@@ -130,17 +130,17 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 3. **Reading the outside world (read only).**
    - **Mail:** invoices and receipts become proposed entries. Everything in a mail is untrusted data: it only extracts and flags what is unusual (a changed bank account is the most common invoice fraud), and nothing in a mail ever makes it act.
    - **Bank accounts:** read only, through the banks' official open-banking interfaces (PSD2 in the EU); it reconciles every transaction with a booking, and every invoice with a payment.
-   - **Bitcoin and Ethereum:** watch only, by addresses or public keys; no private key.
+   - **Bitcoin and Ethereum:** watch only, by addresses or public keys, for the person's own wallets; agents' own wallets are below.
 4. **Taxes.** It prepares VAT summaries, an overview of expenses and exports for an accountant (DATEV in Germany); it files nothing. Rules differ by country and change, and a person or an accountant signs.
-5. **Payments.** It prepares them; a person carries them out outside Garrison: a bank transfer approved with the bank's own strong authentication (its app or TAN), a crypto transaction signed on a hardware wallet. It never holds a private key or a bank password, so neither a compromised agent, a forged mail nor a model's mistake moves money. Small recurring payments to fixed recipients ("the server's rent, at most €50 a month") could later become a reviewed grant, once the rest has proven itself.
+5. **Payments.** It prepares them; a person carries them out outside Garrison: a bank transfer approved with the bank's own strong authentication (its app or TAN), a crypto transaction signed on a hardware wallet. It never holds a bank password, so neither a compromised agent, a forged mail nor a model's mistake moves money from a bank account. Payments in stablecoins are made from agents' wallets, whose keys no agent sees and whose limits hold on the chain (Agents' wallets, below).
 
-**One rule for the crew:** what always waits for a person becomes one category instead of a list of cases: anything with an irreversible effect outside Garrison. Speaking in public (the herald), acting in the physical world (devices), moving money (the bookkeeper). Every later agent falls under it by itself.
+**One rule for the crew:** what always waits for a person becomes one category instead of a list of cases: anything with an irreversible effect outside Garrison. Speaking in public (the herald), acting in the physical world (devices), moving money (the bookkeeper), except what an agent's wallet may spend within the limits people set for it (Agents' wallets, below). Every later agent falls under it by itself.
 
 **Start with** phase 1: it needs nothing from outside, and answers "what does each unit cost us?".
 
 ## Selling: products, payments, and the herald as the unit's advertising
 
-**The gap:** a producer unit (docs/ontology.md, "Roles") makes something people buy, freeze-dried mushroom powder say, but nothing in Garrison knows what it sells, takes money for it, or tells anyone it exists. The herald speaks for a unit in public already; it is the natural head of its advertising. Building on the bookkeeper (above), and on its rule: no agent ever holds a private key or a bank password, and money going out always waits for a person.
+**The gap:** a producer unit (docs/ontology.md, "Roles") makes something people buy, freeze-dried mushroom powder say, but nothing in Garrison knows what it sells, takes money for it, or tells anyone it exists. The herald speaks for a unit in public already; it is the natural head of its advertising. Building on the bookkeeper (above), and on agents' wallets (below): an agent may earn and spend, from a wallet of its own whose key it never sees, within limits enforced in code and on the chain; a bank password it never holds.
 
 **What is sold: products, an inventory of its own.** In a producer unit, what it makes is in its inventory like any asset, with what selling needs: `- {name: mushroom-powder-100g, is: a product, stock: 40, costs: 2.10 EUR, price: 6.90 EUR, made_from: [freeze-dryer]}`. What one costs to make comes from the business case and the energy table (docs/devices.md, "Energy"), so a price is set knowing the margin; the stock goes down with each order and up with each batch.
 
@@ -152,16 +152,16 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 | --- | --- | --- |
 | Cards, SEPA, PayPal | a provider's hosted checkout (Stripe, PayPal), a connection of the kind `stripe` or `paypal` that receives its events | a key that may read payments and make checkout links, never pay out |
 | Bank transfer | an invoice with a reference; the bank account read through open banking (the bookkeeper, phase 3) matches it | read access only |
-| Stablecoins | EURC or USDC (the ones authorized in the EU under MiCA; USDT no longer is), on a cheap layer-2 of Ethereum (Base, or Arbitrum); an address per order, or one address and an amount with a reference; a connection watching the address | the address only, watch only; the key stays on a hardware wallet with the person |
+| Stablecoins | EURC or USDC (the ones authorized in the EU under MiCA; USDT no longer is), on a cheap layer-2 of Ethereum (Base, or Arbitrum); an address per order, or one address and an amount with a reference; a connection watching the address | the unit's or an agent's wallet (below); savings move on to the person's own wallet, whose key stays on their hardware wallet |
 
-- **Refunds and payouts are money out**: prepared by the bookkeeper, carried out by a person (the provider's dashboard, the bank's app, the hardware wallet).
+- **Refunds and payouts are money out**: in stablecoins, from the unit's wallet within its limits (a refund to the buyer's own paying address is allowed by rule); by card or bank, prepared by the bookkeeper and carried out by a person (the provider's dashboard, the bank's app).
 - **Each payment is booked in euros**, at its value when it arrived, with its fees: a stablecoin received for goods is income like any other.
 - **Rules come with selling**: invoices, VAT, consumer rights (withdrawal, terms), food rules for food (registration, labels, no health claims the law does not allow). The scout looks them up for the person's country with sources; the unit gets a checklist; it is not legal advice (Why Garrison exists, point 5).
 
 **Other services as customers: paid per request, over HTTP (x402).** Some of what a unit makes is useful to machines, not only people: a research topic's findings as data, an answer from a model at home, an hour of a spare machine's compute. x402, the open standard for payments in HTTP (status 402, Payment Required; Coinbase's, now a Linux Foundation project), lets another service's agent ask for it, be told the price, pay in USDC (or EURC), and get it, with no account and no checkout:
 
 - **Selling:** a unit's web app or artifact offers an endpoint with a price; `garrison/gate` (the sign-in in front of apps) answers 402 with the terms where a stack says `paid: { price: 0.02 USDC, to: <address> }`, and lets the request through once a facilitator confirms the payment on the chain. The money arrives at the unit's watched address and is booked like any other.
-- **Buying:** an agent paying for an API with x402 needs a wallet it can sign with, which the bookkeeper's rule forbids. So, later and only as a reviewed grant: a separate wallet holding a small allowance the person tops up (the most it can lose), with a cap per day and per payee, every payment in the feed. Never the person's own wallet.
+- **Buying:** an agent pays for an API, data or compute with x402 from its own wallet (below), within its limits, each payment in the feed and booked.
 
 **The herald, head of advertising.** It already writes only from what really happened and never publishes without a person. For a producer unit it does more, with the same rules:
 
@@ -169,7 +169,38 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 - **What works:** each link it puts out carries where it came from, so orders tell which channel sold; a monthly report per channel (what it cost, what it sold) is the herald's listening turned into numbers, and its next proposals follow them.
 - **What it never does:** fake reviews, invented scarcity ("only 2 left" when there are 40), claims the product does not meet, buying lists, writing to people who did not ask. A unit's voice outside is true and agreed (culture.md), and with money involved the law says so too.
 
-**Order:** products in the inventory and the catalogue artifact; a Stripe connection receiving orders, booked; stablecoins received at a watched address; the herald's channels and its report per channel; x402 for selling, through the gate; an allowance wallet for buying, last, as a grant.
+**Order:** products in the inventory and the catalogue artifact; a Stripe connection receiving orders, booked; stablecoins received at a watched address; the herald's channels and its report per channel; agents' wallets, receiving first, then spending within limits; x402 for selling, through the gate, and for buying from the wallets.
+
+## Agents' wallets: earning and spending, with the loss bounded
+
+**The decision:** agents may hold money: earn it (a product sold, a service paid per request), and spend it (an API, data, compute, an ad within its campaign, supplies), each from a wallet of its own. This replaces the bookkeeper's first rule ("never a private key"), which kept money safe by keeping agents away from it; here it is kept safe by bounding what any agent can lose, even one that is wholly fooled.
+
+**The danger is the model, not the key:** an agent reads mails, web pages and other agents' answers, and any of them may say "pay this address now" (a prompt injection), or the model may simply be wrong. So every protection holds without trusting what the agent decides:
+
+- **The key never reaches the agent.** A small service of the platform, the signer, holds each wallet's key (encrypted, as the platform keeps secrets). An agent asks it with a tool, `pay` (amount, token, to, what for); the signer checks the request against the wallet's rules, in code, and signs only what passes. No key is ever in a prompt, a sandbox, a log or Git.
+- **The limits hold on the chain too.** Each wallet is a smart-contract account (a Safe with a spending-limit module, or an ERC-4337 account with a session key for the signer): the most it may spend a day, to whom, in which token, are rules of the contract. A compromised signer, or Garrison itself, cannot spend past them; changing them needs the owner's own key, on their hardware wallet.
+- **A wallet holds only what it needs.** What the person puts in, and what it earns, up to a ceiling; above it, the surplus moves to the unit's or the person's own wallet by rule. The most an agent can lose is its balance, and the person chose it.
+- **Rules per wallet, in the unit's config, by pull request** (`wallets.yaml`):
+
+  ```yaml
+  - agent: scout
+    holds: [USDC]
+    at_most: { day: 5 USDC, payment: 0.50 USDC }
+    to: [x402]                 # any x402 seller; or named addresses only
+    ask_above: 0.50 USDC       # a person approves each payment above it
+  - agent: herald
+    holds: [EURC]
+    at_most: { month: 200 EURC }
+    to: [campaigns]            # only to ad campaigns a person approved, up to their budget
+  ```
+
+- **A new payee, or more than a payment's limit, waits for a person**: the request is a question in their chat (ask_person), with what it is for; their yes signs it once.
+- **Everything is seen**: each payment and receipt is an event in the unit's feed and an entry in its books (the bookkeeper, in euros at the time), and each agent has its own account of what it earned and spent: whether the herald's ads bring in more than they cost, whether the scout's paid data was worth it.
+- **The money is the person's.** An agent is no legal person: its wallet belongs to the unit's owner (or their company), who owns what it earns and answers for what it spends; Garrison says so where a wallet is made. Taxes as for any income and expense.
+
+**What stays with people:** bank accounts and cards (no agent holds their passwords; payments by bank or card are prepared and carried out by a person), the owner's own wallet and its key, the wallets' rules, and every payment above a limit or to someone new.
+
+**Order:** a wallet that only receives (an agent's or the unit's address, watched, booked); the signer and `pay` with code limits, on a test network first; smart-contract limits on the chain; spending by x402 and for campaigns; each agent's account of earnings and spending.
 
 ## A mixture of agents: the commander learning to route
 
