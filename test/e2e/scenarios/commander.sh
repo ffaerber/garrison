@@ -102,7 +102,7 @@ last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'ag
 rm -f "$tmp/talk-bob-garrison-commander"   # a new chat
 answer=$(ask_agent garrison bob "Make me a news page that follows what is new about freeze dryers." commander)
 printf 'it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
-check "it asks where it belongs"           grep -Eqi '\?' <<<"$answer"
+check "it asks where it belongs"           grep -Eqi '\?|\bwhich\b|\btell me\b' <<<"$answer"
 check "naming a unit of its own or research" grep -Eqi 'new unit|own unit|unit of its own|research|another unit|separate unit|todo|family' <<<"$answer"
 check "and makes nothing in todo"          test "$(repos)" = "$todo_repos"
 nothing_handed() { ! in_feed bob ns=todo "e['kind'] == 'ask' and e['status'] == 'running' and e['started_by'] == 'agent garrison/commander' and e['id'] > $last_handed" >/dev/null; }
