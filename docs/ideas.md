@@ -2,6 +2,28 @@
 
 Things worth building later, written down so they are not lost. Not planned yet; what is planned is in [status.md](status.md), what cannot be fixed in [unfixable.md](unfixable.md).
 
+## Why Garrison exists: a resilient life, run like a small enterprise
+
+**The vision, as first said:** a person who sustains themselves, or is part of a web of others, with so much automated that they live without worrying about money; money still flows through everything they do, but they are self-sustained. It was called a singularity.
+
+**What holds:** agents make it cheap to run a household like a small enterprise. What keeps most people from selling their surplus power, food or skills is the work around it: paperwork, books, research, marketing, keeping track. That is what automation is cheap at. Energy went this way already: cheap solar made millions of people producers. And running one's own machines and models frees a person from platforms that own their data.
+
+**Where the first version does not hold, and what follows for Garrison:**
+
+1. **It is not a singularity.** The word means the point where machines improve themselves past what anyone can foresee: an event, not a goal. This is a goal, reached step by step: closer to post-scarcity, or to a person's economic independence. Say that instead; it is the stronger claim, because it can be checked.
+2. **Self-sustained and woven into a web pull against each other.** Full self-sufficiency is costly: trade and specialisation are why people are well off at all, and whoever grows and makes everything works harder for less. The aim is resilience: depending less on any one income, supplier or platform; trading where trade is cheaper, making one's own where that pays or protects.
+3. **Automation takes away the friction of money, not the worry.** Money worries come from too little coming in for what is needed, not from managing it. Agents find chances and cut costs; they create no value from nothing, and small producers meet hard numbers (industrial freeze-dried food is cheap; feed-in tariffs are low). Garrison promises what it can keep: what a person has, what it costs, what it could earn, with real figures, known and guessed told apart (the energy table, the business case).
+4. **It favours those who have something already.** A house, panels and a freeze dryer are capital; someone renting, with nothing to produce, gains least. Garrison should serve them too: their skills and time, and assets shared in a community (a freeze dryer lent, a roof's power shared).
+5. **Responsibility cannot be automated.** Selling food brings rules on hygiene, registration and liability; selling power brings the grid's rules and taxes. Agents prepare, remind and fill in; the person stays responsible. So the promise is "without drowning in paperwork", never "without worry".
+6. **Not everything should go through money.** Where every exchange has a price, what works better outside a market (helping a neighbour, care, a community) is pushed out. Garrison can keep track of value without making everything a sale: lending the freeze dryer is an exchange too, and can be recorded as one, unpriced.
+7. **New dependencies come with it.** Models, hardware and the grid are supply chains too; the more of a living runs through Garrison, the more a failure, a bug or a bad decision of a model costs. Hence what Garrison holds to already: people decide, everything can be undone, nothing happens in the dark, and the models can run at home.
+
+**The mission, as it follows:** *Garrison lets a person run their life like a small, resilient enterprise: it knows what they have, uses it well, finds what they could make and trade, and keeps the paperwork off their back, while every decision stays theirs.*
+
+**Measured, so it stays honest:** for each person, over time, the hours Garrison saved them, the costs it cut, the income it helped add, and the dependencies it reduced (one supplier, one platform, one income); shown on their own page, from what Garrison recorded, not estimated by an agent. If the numbers do not move, the mission is not being met, whatever the features.
+
+**What serves it, designed or built:** the situation and the inventory (docs/ontology.md, "People, their things, and which way things flow"), roles from consumer to producer, connections and the energy table (docs/devices.md), research, the brainstorm and business cases ("From an interest to a business"), and the bookkeeper below. Not yet thought through: a web of people (shared assets, exchange between households, units across Garrison installations), and how to serve someone with no assets at all.
+
 ## Apps of private repos only for their unit's people
 
 **Problem:** an environment with `private: true` in `stack.yaml` sits behind the sign-in (`sso@file`, oauth2-proxy with Keycloak), which only asks who someone is. So the app of a private repo, its `dev-<stack>` and its previews `pr-<n>-<stack>` can be opened by everyone with an account, though only the unit's people may read the repo.
