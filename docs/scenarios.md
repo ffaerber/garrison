@@ -44,7 +44,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | quick, full |
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed) | `deploy` | quick |
-| The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, the scout's browser | `agents` | full |
+| The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, their turns counted in Prometheus, the scout's browser | `agents` | full |
 | Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |
 | Changes through agents, Git, dev, previews, packages | `change` | full |
 | Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | full |

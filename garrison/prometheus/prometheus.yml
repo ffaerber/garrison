@@ -35,3 +35,7 @@ scrape_configs:
   # labelled with its unit, app and environment, and which pods it has.
   - job_name: garrison
     static_configs: [{ targets: ["deployer:8090"] }]
+  # The agent service: its turns, and the problems they ended with
+  # (agentapi/metrics.go).
+  - job_name: agents
+    static_configs: [{ targets: ["agents:8070"] }]

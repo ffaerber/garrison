@@ -40,6 +40,9 @@ check "nothing reached main"               test "$(gitea_api "" -o /dev/null -w 
 # On failure the answer is printed, so a model that leaves out the link shows what it said instead.
 links() { grep -q "git.$DOMAIN/garrison/platform/pulls/" <<<"$1" || { echo "answer: $(tr '\n' ' ' <<<"$1" | head -c 400)"; return 1; }; }
 check "the answer links the change"        links "$answer"
+# The turns above are counted for Prometheus (agentapi/metrics.go): the
+# Agents dashboard's problems per turn, and the alert AgentTurnProblems.
+check "Prometheus counts the agents' turns"   poll 120 '"agent":"[a-z0-9-]+/[a-z0-9-]+"[^]]*\},"value":\[[0-9.]+,"[1-9]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=sum%20by%20(agent)%20(garrison_agent_turns_total)"
 # Clean up: close the proposal.
 pr=$(python3 -c 'import json,sys; print(next(p["number"] for p in json.load(sys.stdin) if p["title"].startswith("Agent smoke test alice")))' <<<"$prs" 2>/dev/null)
 [ -n "$pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/platform/pulls/$pr"

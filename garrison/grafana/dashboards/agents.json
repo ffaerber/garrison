@@ -26,10 +26,10 @@
           "uid": "prometheus"
         },
         "query": {
-          "query": "label_values(garrison_sandbox_info, agent)",
+          "query": "label_values({__name__=~\"garrison_sandbox_info|garrison_agent_turns_total\"}, agent)",
           "refId": "v"
         },
-        "definition": "label_values(garrison_sandbox_info, agent)",
+        "definition": "label_values({__name__=~\"garrison_sandbox_info|garrison_agent_turns_total\"}, agent)",
         "refresh": 2,
         "sort": 1,
         "multi": false,
@@ -515,6 +515,114 @@
         "sortOrder": "Descending",
         "enableLogDetails": true,
         "dedupStrategy": "none"
+      }
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Turns",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Problems per turn",
+      "description": "The share of each agent's turns in the last hour that ended with a problem (no answer, an announcement with nothing after, stuck, a loop, all tool calls used, out of time, an error); the alert AgentTurnProblems fires above 25%.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 55,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (agent, model) (increase(garrison_agent_turn_problems_total{agent=~\"$agent\"}[1h])) / sum by (agent, model) (increase(garrison_agent_turns_total{agent=~\"$agent\"}[1h]))",
+          "legendFormat": "{{agent}} ({{model}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Problems by kind",
+      "description": "Turns that ended with each problem, per hour.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 55,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (problem) (increase(garrison_agent_turn_problems_total{agent=~\"$agent\"}[1h])) > 0",
+          "legendFormat": "{{problem}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Turns per hour",
+      "description": "Turns that ended, by agent and model.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (agent, model) (increase(garrison_agent_turns_total{agent=~\"$agent\"}[1h]))",
+          "legendFormat": "{{agent}} ({{model}})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
       }
     }
   ]

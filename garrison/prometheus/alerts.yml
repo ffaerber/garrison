@@ -57,6 +57,24 @@ groups:
         annotations:
           summary: "{{ $labels.mountpoint }} has {{ $value | humanizePercentage }} free"
           description: "The filesystem {{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.instance }} is more than 90% full."
+      # From the agent service's metrics: an agent's turns end with a
+      # problem (no answer, an announcement with nothing done after it,
+      # stuck, a loop, all tool calls used, out of time, an error) more
+      # often than they should, on some traffic. Most often after a change
+      # of its prompt, skills or model in garrison/config.
+      - alert: AgentTurnProblems
+        expr: |
+          (
+            sum by (agent, model) (increase(garrison_agent_turn_problems_total[1h]))
+            / sum by (agent, model) (increase(garrison_agent_turns_total[1h]))
+            > 0.25
+          )
+          and on (agent, model) (sum by (agent, model) (increase(garrison_agent_turns_total[1h])) >= 8)
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.agent }} had problems in {{ $value | humanizePercentage }} of its turns"
+          description: "{{ $labels.agent }} on {{ $labels.model }} ended more than a quarter of its turns in the last hour with a problem. The Agents dashboard in Grafana shows which; recent changes of garrison/config may be why."
       - alert: TargetDown
         expr: up == 0
         for: 5m

@@ -29,6 +29,7 @@ check "the other system stacks are untouched" bash -c "$(declare -f stack_object
 
 echo "# monitoring data"
 check "Prometheus scrapes the node"        poll 180 '"job":"node"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
+check "Prometheus scrapes the agent service" poll 180 '"job":"agents"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
 check "Prometheus scrapes the containers"  poll 180 '"job":"kubelet"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
 check "container metrics join their stack's service" poll 180 'gitea' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=count%20by%20(service)%20(container_memory_usage_bytes%7Bcontainer!%3D%22%22%7D%20*%20on%20(namespace%2C%20pod)%20group_left%20(service)%20garrison_pod_info)"
 check "Loki has the logs of the Gitea stack" poll 180 '"values":\[\[' "$g/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bstack%3D%22gitea%22%7D&limit=1"

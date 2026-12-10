@@ -79,6 +79,9 @@ type Server struct {
 	Chats    events.Chats
 	appRuns  appTurns
 	stopping atomic.Bool // the service is stopping (Stop)
+	// turnCounts count the turns and the problems they ended with
+	// (metrics.go), for /metrics.
+	turnCounts turnMetrics
 }
 
 // route is the LLM, and the model's name there, for what an agent names as
@@ -99,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /app/chats/{id}/messages", s.appSay)
 	mux.HandleFunc("GET /app/chats/{id}/turn", s.appFollow)
 	mux.HandleFunc("GET /internal/running", s.running)
+	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return mux
 }

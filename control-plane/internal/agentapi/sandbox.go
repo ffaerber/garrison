@@ -127,6 +127,12 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		run.Ends = end
 	}
 	run.Repeats = &sandbox.Repeats{}
+	// What the turn ended with, counted for /metrics (metrics.go); an
+	// eval's turns are no one's work and are not counted.
+	var end turnEnd
+	if evalOf(run) == nil {
+		defer func() { s.turnCounts.count(a.ID(), model, end.problems()) }()
+	}
 	err := s.Sandboxes.Turn(ctx, want, run, func(sb *sandbox.Session) error {
 		pi := sb.Pi()
 		st, err := pi.State(ctx)
@@ -261,6 +267,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 				log.Printf("agents: %s: chat %s: extension error: %s", a.ID(), chat, ev.Error)
 			}
 		})
+		end = turnEnd{Ctx: ctx.Err(), Answer: said.String(), Looped: looped && ctx.Err() == nil, Capped: capped && ctx.Err() == nil}
 		if looped && ctx.Err() == nil {
 			err = fmt.Errorf("it called the same tool the same failing way %d times in a row; ask it again, saying what to change", sandbox.StopAfter)
 			tr.end(err, calls)
@@ -274,6 +281,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		if err == nil && failure != "" {
 			err = errors.New(failure)
 		}
+		end.Err = err
 		tr.end(err, calls)
 		if err == nil {
 			// A change the person is to approve or merge: its card's link
@@ -286,6 +294,9 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		}
 		return err
 	})
+	if end.Err == nil && !end.Looped && !end.Capped {
+		end.Err, end.Ctx = err, ctx.Err() // also a sandbox that never started
+	}
 	return calls, err
 }
 
