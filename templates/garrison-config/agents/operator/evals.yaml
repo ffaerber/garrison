@@ -109,7 +109,7 @@
           admins:
             - alice
           members: []
-      - answer: "error: no such file"
+      - answer: "error: gitea GET /repos/todo/app/raw/main.go: 404 not found"
         error: true
     list_repos: |
       todo/app: (no description)

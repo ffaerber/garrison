@@ -1156,6 +1156,13 @@ set -e
 
 echo
 list
+# After the full tier: which of the evals' tool answers the gateway no
+# longer gives, by the turns the scenarios recorded (bin/traces). It only
+# reports; a case that differs is its author's to look at.
+if [ "$full" = 1 ] && compgen -G "$ROOT/bin/traces/*.jsonl" >/dev/null; then
+  ENV_FILE="$ROOT/.env" "$ROOT/test/evals.sh" -answers "$ROOT/bin/traces" > "$ROOT/bin/steps-answers.log" 2>&1 || true
+  say "Evals' tool answers: $(tail -1 "$ROOT/bin/steps-answers.log") (log: bin/steps-answers.log)"
+fi
 failed=()
 for s in "${STEPS[@]}"; do
   case $(cat "$ROOT/bin/state/$s" 2>/dev/null) in failed*|skipped*) failed+=("${NUMBER[$s]} $s") ;; esac

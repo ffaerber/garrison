@@ -3,6 +3,7 @@ package evals
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -207,5 +208,35 @@ func TestRecordedAnswersInOrder(t *testing.T) {
 	}
 	if got[0] != "Made the repo todo/app, empty." || got[1] != "error: exists already" || got[2] != "error: exists already" {
 		t.Errorf("answers %q", got)
+	}
+}
+
+func TestCheckAnswers(t *testing.T) {
+	turns, err := ReadTurns(strings.NewReader(`{"id":1,"agent":"garrison/operator","steps":[` +
+		`{"kind":"tool","tool":"read_file","text":"{\"repo\":\"app\",\"path\":\"README.md\"}"},` +
+		`{"kind":"result","tool":"read_file","text":"# app\n\nA small todo app on Postgres. Propose stacks/todo.yaml in todo/config."},` +
+		`{"kind":"tool","tool":"read_file","text":"{\"repo\":\"app\",\"path\":\"x.go\"}"},` +
+		`{"kind":"result","tool":"read_file","text":"error: gitea GET /repos/todo/app/raw/x.go: 404 not found","error":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Case{Name: "c", Agent: "operator", Tools: map[string]Answers{
+		"read_file": {
+			{When: map[string]string{"path": "README"}, Text: "# app\n\nA small todo app on Postgres, of the unit todo. Propose stacks/todo.yaml."},
+			{When: map[string]string{"path": "members"}, Text: "# app\n\nA small todo app."}, // no call matches: any of the tool's
+			{Text: "error: no such file", Error: true},
+		},
+		"list_files": {{Text: "README.md"}},
+	}}
+	got := map[string]string{}
+	for _, d := range CheckAnswers([]Case{c}, turns) {
+		got[fmt.Sprintf("%s#%d", d.Tool, d.Index)] = d.State
+		if d.Tool == "read_file" && d.Index == 1 && !d.Any {
+			t.Errorf("answer 2 matched no call, but Any is false")
+		}
+	}
+	want := map[string]string{"read_file#0": DriftOK, "read_file#1": DriftOK, "read_file#2": DriftDiffers, "list_files#0": DriftUnseen}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

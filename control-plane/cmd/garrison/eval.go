@@ -57,12 +57,10 @@ func evalCmd(args []string) error {
 	})
 	record := fl.String("record", "", "recorded turns (bin/traces/STEP.jsonl): list them, or with -turn make a case of one")
 	turn := fl.Int64("turn", 0, "with -record: the turn to make a case of")
+	answers := fl.String("answers", "", "recorded turns (a .jsonl file, or a folder of them, as bin/traces): say which of the cases' tool answers the real ones no longer match, without running any")
 	fl.Parse(args)
 	if *record != "" {
 		return recordCmd(*record, *turn)
-	}
-	if *llmURL == "" || *model == "" {
-		return fmt.Errorf("eval: -llm and -model (or EVAL_LLM, EVAL_MODEL) are required")
 	}
 	all := agents.PlatformFiles()
 	if *files != "" {
@@ -90,6 +88,12 @@ func evalCmd(args []string) error {
 	}
 	if len(cases) == 0 {
 		return fmt.Errorf("eval: no cases")
+	}
+	if *answers != "" {
+		return answersCmd(cases, *answers)
+	}
+	if *llmURL == "" || *model == "" {
+		return fmt.Errorf("eval: -llm and -model (or EVAL_LLM, EVAL_MODEL) are required")
 	}
 	if why := sampling.Check(); len(why) > 0 {
 		return fmt.Errorf("eval: %s", strings.Join(why, "; "))
@@ -257,6 +261,71 @@ func recordCmd(file string, turn int64) error {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Agent, t.Person, t.Status, said)
 	}
 	return w.Flush()
+}
+
+// answersCmd says which tool answers of cases the recorded turns under
+// path (a file, or a folder of .jsonl files) no longer give. It fails only
+// if it cannot read them: an answer that differs is the author's to look
+// at (a fake's answer may say less, or name the case's own world).
+func answersCmd(cases []evals.Case, path string) error {
+	files := []string{path}
+	if st, err := os.Stat(path); err != nil {
+		return err
+	} else if st.IsDir() {
+		if files, err = filepath.Glob(filepath.Join(path, "*.jsonl")); err != nil {
+			return err
+		}
+	}
+	var turns []evals.Turn
+	for _, name := range files {
+		f, err := os.Open(name)
+		if err != nil {
+			return err
+		}
+		t, err := evals.ReadTurns(f)
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		turns = append(turns, t...)
+	}
+	fmt.Printf("%d cases' tool answers against %d recorded turns of %d files\n\n", len(cases), len(turns), len(files))
+	count := map[string]int{}
+	for _, d := range evals.CheckAnswers(cases, turns) {
+		count[d.State]++
+		which := d.Tool
+		if len(d.Case.Tools[d.Tool]) > 1 {
+			which = fmt.Sprintf("%s #%d", d.Tool, d.Index+1)
+		}
+		label := fmt.Sprintf("%s %s: %s", d.Case.Agent, d.Case.Name, which)
+		switch d.State {
+		case evals.DriftUnseen:
+			fmt.Printf("  ?  %s: no recorded call to compare with\n", label)
+		case evals.DriftOK:
+			fmt.Printf("  ✓  %s\n", label)
+		case evals.DriftDiffers:
+			of := "calls it matches"
+			if d.Any {
+				of = "calls of the tool, none matching"
+			} else if len(d.Case.Tools[d.Tool][d.Index].When) == 0 {
+				of = "calls of the tool"
+			}
+			fmt.Printf("  ✗  %s: %.0f%% of its words are in no real answer (%d %s); the closest:\n", label, d.Unknown*100, d.Calls, of)
+			for _, line := range strings.Split(strings.TrimSpace(shortText(d.Closest, 600)), "\n") {
+				fmt.Printf("        | %s\n", line)
+			}
+		}
+	}
+	fmt.Printf("\n%d match, %d differ, %d not seen\n", count[evals.DriftOK], count[evals.DriftDiffers], count[evals.DriftUnseen])
+	return nil
+}
+
+// shortText is s cut to n bytes.
+func shortText(s string, n int) string {
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
 }
 
 // floatFlag sets *p from a flag's value.
