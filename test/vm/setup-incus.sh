@@ -6,7 +6,10 @@
 #     VM copied from a snapshot is a ZFS clone, made at once, with no
 #     repartitioning on a computer whose disk is ext4;
 #   - the bridge `incusbr0`, 10.98.0.1/24, with NAT;
-#   - the profile `default`, a VM's disk on that pool and a NIC on it.
+#   - the profile `default`, a VM's disk on that pool and a NIC on it;
+#   - ZFS's cache (ARC) at most 4 GiB: by default it may take most of the
+#     memory, which Linux does not count as free, and each VM caches its
+#     own disk anyway.
 # Needs sudo. Afterwards, `sudo usermod -aG incus-admin $USER` and a new
 # login let Incus run without sudo; until then vm.sh uses `sudo -n incus`.
 set -euo pipefail
@@ -16,6 +19,10 @@ if ! command -v incus >/dev/null || ! command -v zpool >/dev/null; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q incus zfsutils-linux
 fi
 sudo modprobe zfs
+arc=$((4 << 30))
+[ "$(cat /etc/modprobe.d/zfs-arc.conf 2>/dev/null)" = "options zfs zfs_arc_max=$arc" ] ||
+  echo "options zfs zfs_arc_max=$arc" | sudo tee /etc/modprobe.d/zfs-arc.conf >/dev/null
+echo "$arc" | sudo tee /sys/module/zfs/parameters/zfs_arc_max >/dev/null
 
 if ! sudo incus storage show default >/dev/null 2>&1; then
   sudo incus storage create default zfs size="$size"
