@@ -35,7 +35,10 @@
 #   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 2, fewer
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
-#                                  much memory available (default 10)
+#                                  much memory available (default 10),
+#                                  besides what the running VMs may still take
+#   SCENARIO_GB=8 test/vm/steps.sh a scenario's VM's memory (default 6; a
+#                                  fixture's is 8)
 #
 # This computer's own settings come from .env (git ignores it; see
 # .env.example), or the environment:
@@ -75,6 +78,7 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
 JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
+SCENARIO_GB=${SCENARIO_GB:-6}   # a scenario's VM: its guest used under 4G
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
@@ -679,17 +683,30 @@ running_vms() {
     '($1 == p || index($1, p "-") == 1) && $1 != mine && $2 !~ /^(stopped|deleted|suspended)$/' | wc -l
 }
 
+# growing_gb: how much more memory the VMs of ours that run may still take,
+# each up to its limit.
+growing_gb() {
+  local v sum=0
+  for v in $(vm_list | awk -F, -v p="$BASE_VM" \
+      '($1 == p || index($1, p "-") == 1) && $2 == "running" { print $1 }'); do
+    sum=$((sum + $(vm_memory_left "$v")))
+  done
+  echo $sum
+}
+
 # start_vm NAME: boots the VM once fewer than JOBS of ours run and the host
-# has FREE_GB available, one boot at a time. The count comes first: a VM
-# just booted has not yet taken its 8G, so free memory alone let a seventh
-# boot while six ran (and the slots, which should hold them to JOBS, did
-# not).
+# has FREE_GB available besides what those may still take, one boot at a
+# time. A VM just booted holds little of its memory: counting free memory
+# alone let a seventh boot while six ran, and with four at once the host
+# came down to 3G free as they grew.
 start_vm() {
   (
     flock 9
-    local said=
-    while [ "$(running_vms)" -ge "$JOBS" ] || [ "$(free_gb)" -lt "$FREE_GB" ]; do
-      [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now $(free_gb)G)"; said=1; }
+    local said= free grow
+    while :; do
+      free=$(free_gb) grow=$(growing_gb)
+      [ "$(running_vms)" -ge "$JOBS" ] || [ $((free - grow)) -lt "$FREE_GB" ] || break
+      [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now ${free}G, of which the running VMs may still take ${grow}G)"; said=1; }
       sleep 10
     done
     vm_start "$1" >/dev/null
@@ -728,6 +745,10 @@ fresh() {
   exists && vm_delete "$VM"
   say "Cloning ${NUMBER[${PARENT[$1]}]} ${PARENT[$1]} into $VM"
   clone_from "${PARENT[$1]}" "$VM" || return 1
+  # A scenario's VM is smaller than a fixture's: the most a guest used was
+  # under 4G, and its cache takes the rest. A fixture keeps its size, which
+  # its snapshot holds.
+  is_fixture "$1" || vm_memory "$VM" "${SCENARIO_GB}G" || return 1
   start_vm "$VM" || return 1
   readdress || return 1
   local t0=$SECONDS

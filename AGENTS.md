@@ -84,7 +84,7 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 - **gVisor:** a sandbox has no Docker DNS. Reach containers by IP, or through the agent service's proxy, which looks names up.
 - **The test VMs (Incus):**
   - A clone keeps its fixture's `/etc/machine-id`, and DHCP's client ID is made of it: two clones got the same address. `test/vm/vm.sh` has each VM ask by its MAC (`dhcp-identifier: mac` in its cloud-init network config), which Incus makes anew for every copy.
-  - Each VM takes 8 GB. Too many at once (a killed run's VMs left running next to a new run's) ran the host out of memory and crashed it. `steps.sh` stops leftover VMs first, lowers `JOBS` to what the free memory holds and boots a VM only while `FREE_GB` is free.
+  - A VM takes its memory as its guest first touches it, cache included, up to its limit (8 GB, a scenario's 6), and keeps it. Too many at once ran the host out of memory and crashed it, and four booted while memory was free came down to 3 GB free as they grew. `steps.sh` stops leftover VMs first, lowers `JOBS` to what the free memory holds and boots a VM only while `FREE_GB` is free besides what the running VMs may still take.
   - Saving a fixture's snapshot is instant; shutting the VM down for it takes most of two minutes.
 - **A cloned VM** gets a new address and hostname. k3s keeps its node name (`node-name` in `/etc/rancher/k3s/config.yaml`, set by the installer); `settle` in `steps.sh` waits for the rollouts and restarts BuildKit, which runs in Docker, until it is reachable by name again.
 - **k3s:**

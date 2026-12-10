@@ -27,7 +27,8 @@ test/vm/steps.sh --list          # the tree: each step's kind, state and minutes
 test/vm/steps.sh --clean         # delete the VMs, their snapshots and the green marks
 KEEP=1 test/vm/steps.sh guided   # keep a passing scenario's VM, to look around in it
 JOBS=4 test/vm/steps.sh          # at most 4 VMs at once
-FREE_GB=12 test/vm/steps.sh      # a VM boots only while this much memory is free (default 10)
+FREE_GB=12 test/vm/steps.sh      # a VM boots only while this much memory is free (default 10), besides what running VMs may still take
+SCENARIO_GB=8 test/vm/steps.sh   # a scenario's VM's memory (default 6; a fixture's is 8)
 test/vm/watch.py                 # the run, live, in the browser: http://localhost:8099
 test/vm/agents-live.py garrison-k3s-animalfacts   # the agents in a VM, live: thinking, tool calls, results
 COMFYUI_URL= test/vm/steps.sh media  # media with the fake ComfyUI, though .env names a real one
@@ -64,7 +65,7 @@ A scenario waits for what the platform does (a merge, a deploy, an agent's run) 
 
 ## The tree
 
-A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (8 GB each; 2 by default), fewer when the memory available at the start holds fewer, and each boots only while `FREE_GB` is free. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (2 by default; a fixture's VM has 8 GB, a scenario's `SCENARIO_GB`, 6), fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
 
 `test/vm/watch.py` serves a page that follows a run as it goes: the tree with each step's state and time, the memory and the running VMs, and the log of the step you pick, growing as it is written. It only reads `bin/`, so it can start before, during or after a run.
 

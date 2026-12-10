@@ -103,6 +103,15 @@ vm_stop() {
 vm_delete() { ic delete "$1" --force; }
 # vm_memory NAME SIZE: its memory, e.g. 3G, from its next boot.
 vm_memory() { ic config set "$1" limits.memory="${2%G}GiB"; }
+# vm_memory_left NAME: how many GB more of this computer's memory the
+# running VM may still take, up to its limit. QEMU takes memory as the guest
+# first touches it, its cache too, and does not give it back: a VM just
+# booted holds little of what it will.
+vm_memory_left() {
+  ic query "/1.0/instances/$1/state" 2>/dev/null |
+    python3 -c 'import json, sys; m = json.load(sys.stdin)["memory"]; print(max(0, m["total"] - m["usage"]) >> 30)' 2>/dev/null ||
+    echo 0
+}
 # vm_ip NAME: the VM's address on the network of this computer.
 vm_ip() {
   ic list "^$1\$" --format csv --columns 4 | grep -oE '[0-9.]+ \(en[a-z0-9]+\)' | head -n1 | cut -d' ' -f1
