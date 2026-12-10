@@ -38,6 +38,8 @@ A few words carry the whole system. Each is used for one thing only, in the file
 | **Person**, **agent** | who works in it: people decide, agents do the work they are given | alice; the coder |
 | **Artifact** | static content, only read: no logic, nothing a reader changes. Written or generated, it is files in Git, served as they are | a page for the fair, a report, a news page, a table of results, a video, a research topic's notes |
 | **Web app** | software people interact with in a browser: it has logic, takes input, keeps data of its own | the todo web app, a signup form, a shop |
+| **Asset** | a thing a person lives in, owns or uses: a house, a boat, a van, solar panels, a freeze dryer; measured through devices and connections | the boat, the freeze dryer |
+| **Role** | which way things flow in a unit: consumer (in), prosumer (both ways), producer (out) | `home` a consumer, `energy` a prosumer |
 | **Connection** | a link to a system outside Garrison that it reads from, and acts on only where people allow it: the network, the power, Home Assistant (docs/devices.md, "Connections") | the UniFi network, the EcoFlow station |
 | **Kind** | what sort of artifact, web app or connection it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `web-app` |
 | **Follows** | what an artifact is made from and kept current from: a research topic, another artifact, a web app's data, another unit's releases | the news page follows the research topic |
@@ -47,6 +49,44 @@ A few words carry the whole system. Each is used for one thing only, in the file
 **The line between artifact and web app is logic.** Can a reader change anything, or does anything compute when they look? Then it is a web app. Is it the same for every reader, until someone makes a new version? Then it is an artifact. A website that only shows is an artifact; the same website with a contact form is an artifact and a web app (the form), or one web app. "Website" is therefore not a kind: it is a word people use, and the dictionary below says which kind they mean.
 
 An artifact can still change often: agents generate it, from research, from a web app's data, from another artifact, and generate it again when that changes. What makes it an artifact is that between two versions nothing about it moves.
+
+### People, their things, and which way things flow
+
+The line between private and business does not run between people; it runs through one person's life. They consume at home, supply power from the roof, and may one day sell what they make. Garrison does not ask them to choose "private use" or "business use": it sees the whole situation, and gives each part its shape, with three ideas.
+
+**Assets: what a person lives in, owns and uses.** A house, a flat, a boat, a van, solar panels, a battery, a freeze dryer, a garden. To Garrison a house is no different from a freeze dryer: a thing that gives something (shelter, warmth, dried food), takes something (energy, upkeep, rent), and can be measured, through the devices and connections that watch it (docs/devices.md). No way of living is the default: a van with panels and a battery is described like a house with a roof full of them.
+
+```yaml
+# home/config/assets.yaml
+- name: boat
+  is: where we live
+  measured: [power/battery, power/solar-in]      # connections that watch it
+- name: freeze-dryer
+  is: an appliance
+  measured: [power/ac-out-1]
+```
+
+**Roles: which way things flow in a unit.** Each unit has one, in `unit.yaml`:
+
+| Role | Things flow | What matters there | Example |
+| --- | --- | --- | --- |
+| **consumer** | in: things are used | comfort, safety, what it costs | `home`: where one lives, the network, the appliances |
+| **prosumer** | both ways: used and supplied | what it makes and uses, what it earns, its duties | `energy`: solar and battery, feeding the grid |
+| **producer** | out: made for others | customers, prices, books, duties | `mushrooms`, once its case says go |
+
+- **One asset, one unit; one thing can still play two roles**: the house is in the consumer unit `home`, the panels on its roof in the prosumer unit `energy`. Units link what they share: `energy` supplies `home`, `home`'s freeze dryer draws from `energy`, and the energy table prices each batch (docs/devices.md, "Energy").
+- **A role can change**: a research topic that graduates becomes a producer; an `energy` unit that only stores and uses its power is a consumer until it feeds the grid.
+- **Research is a purpose, not a role**: finding out is not a flow. A research unit is a consumer (it takes in what the world says, for the person) until one of its topics starts producing, and graduates.
+- **Duties come with roles.** A prosumer or producer has obligations that depend on the country and its size: registering a power system (in Germany, the Marktstammdatenregister and the grid operator), yearly meter readings and the feed-in statement, invoices, registering a business past a threshold. The scout looks them up for the person's country, with sources; Garrison keeps them as a checklist and routines in that unit, and says plainly that it is not tax or legal advice.
+
+**The situation: who uses Garrison, and where they stand.** Onboarding is not a form but a conversation, the commander's first with a person, which ends in a description of them in their own words, `situation.md`, which they read and change, and every agent knows:
+
+- **what they live in and with**: a house, a flat, a boat, a van; owned or rented; who else lives there;
+- **what they have**: the assets above, and what already runs (a UniFi network, an EcoFlow station, a smart plug), which Garrison may connect to;
+- **what they do**: work, skills, interests;
+- **what they want of Garrison**: to know, to save, to earn, to build.
+
+From it, the commander proposes the units that fit, each with its role, and the person confirms each: "You live on a boat with solar and a battery: shall I make `home`, connecting the battery and the panels? You mentioned the freeze dryer and mushrooms: shall I start `research` with those two topics?" So the units are the person's situation, organised; and the brainstorm (Research and development, "Brainstorm") starts from what they actually have, not from advice for everyone.
 
 ### Artifacts
 
