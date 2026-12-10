@@ -273,8 +273,9 @@ step_reboot() {
   local before now= i
   before=$(in_vm cat /proc/sys/kernel/random/boot_id)
   # The reset ends the session at once, and Incus boots the VM again, as a
-  # machine whose power came back; one found stopped is started.
-  timeout 20 test/vm/vm.sh exec "$VM" -- sudo sh -c 'echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
+  # machine whose power came back; one found stopped is started. It writes
+  # what is cached first: the repo sync_repo just unpacked was lost to it.
+  timeout 20 test/vm/vm.sh exec "$VM" -- sudo sh -c 'sync; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
   for i in $(seq 1 60); do
     [ "$(vm_state "$VM")" != stopped ] || vm_start "$VM" >/dev/null 2>&1 || true
     now=$(timeout 20 test/vm/vm.sh exec "$VM" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
