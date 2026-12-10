@@ -15,6 +15,9 @@
 // run on main's config and on its own, with the unit's agents as each
 // would have them and the unit's unit.md as the case's person sees it now,
 // and gets the same comment and status. Only the unit's people see them.
+// A pull request of garrison/config that changes an agent runs each
+// unit's cases of it too, within the unit's own max_turns: its comment
+// shows each unit's counts only, and the details go into the unit's feed.
 package evalcheck
 
 import (
@@ -84,7 +87,15 @@ type Checker struct {
 	// Units, if set, tell a unit's case without a unit_md the unit as it
 	// is; and only then are the units' own pull requests checked.
 	Units UnitMD
-	Wake  <-chan struct{} // starts a look before the interval is over
+	// Poster, if set, posts a unit's details of a garrison/config pull
+	// request into the unit's feed (agentapi.Poster).
+	Poster Poster
+	Wake   <-chan struct{} // starts a look before the interval is over
+}
+
+// Poster posts into a unit's feed.
+type Poster interface {
+	Post(ctx context.Context, p gateway.Post) (gateway.Posted, error)
 }
 
 // Run looks at the open pull requests every interval, until ctx ends.
@@ -102,18 +113,19 @@ func (c *Checker) Run(ctx context.Context, interval time.Duration) {
 // Once checks each open pull request that changes an agent, or a unit's
 // cases, and has no status of the check yet, one after the other.
 func (c *Checker) Once(ctx context.Context) error {
-	orgs := []string{agents.PlatformUnit}
+	var units []string
 	if c.Units != nil {
-		units, err := c.Gitea.Units(ctx, "")
+		list, err := c.Gitea.Units(ctx, "")
 		if err != nil {
 			return err
 		}
-		for _, u := range units {
+		for _, u := range list {
 			if u.Name != agents.PlatformUnit {
-				orgs = append(orgs, u.Name)
+				units = append(units, u.Name)
 			}
 		}
 	}
+	orgs := append([]string{agents.PlatformUnit}, units...)
 	for _, org := range orgs {
 		prs, err := c.Gitea.ConfigPulls(ctx, org)
 		if err != nil {
@@ -126,7 +138,7 @@ func (c *Checker) Once(ctx context.Context) error {
 			} else if state != "" {
 				continue // checked, or being checked
 			}
-			check := c.check
+			check := func(ctx context.Context, pr gateway.ConfigPull) error { return c.check(ctx, pr, units) }
 			if org != agents.PlatformUnit {
 				check = func(ctx context.Context, pr gateway.ConfigPull) error { return c.checkUnit(ctx, org, pr) }
 			}
@@ -143,8 +155,8 @@ func (c *Checker) Once(ctx context.Context) error {
 }
 
 // check runs the cases of the agents pr of garrison/config changes, before
-// and after.
-func (c *Checker) check(ctx context.Context, pr gateway.ConfigPull) error {
+// and after: their own, and units' of them.
+func (c *Checker) check(ctx context.Context, pr gateway.ConfigPull, units []string) error {
 	const org = agents.PlatformUnit
 	changed, err := c.Gitea.ChangedFiles(ctx, org, gateway.ConfigRepo, pr.BaseSHA, pr.HeadSHA)
 	if err != nil {
@@ -174,12 +186,114 @@ func (c *Checker) check(ctx context.Context, pr gateway.ConfigPull) error {
 		cases = slices.DeleteFunc(cases, func(k evals.Case) bool { return !slices.Contains(which, name(k.Agent)) })
 	}
 	was, is := evals.For(c.Turns, before, agents.Sampling{}), evals.For(c.Turns, after, agents.Sampling{})
+	var byUnit []UnitRow
+	for _, unit := range units {
+		r, err := c.unitCases(ctx, unit, pr, before, after, which, all)
+		if err != nil {
+			log.Printf("evals: garrison/config#%d: %s's cases: %v", pr.Number, unit, err)
+			continue // the unit's cases are its own to fix
+		}
+		if r != nil {
+			byUnit = append(byUnit, *r)
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
 	return c.run(ctx, org, pr, set, cases, func(k evals.Case) *evals.Runner {
 		if hasAgent(before, k.Agent) {
 			return was
 		}
 		return nil // new: nothing to compare with
-	}, is, "each case of the agents this changes")
+	}, is, "each case of the agents this changes", byUnit)
+}
+
+// UnitRow is a unit's cases of the agents a pull request of
+// garrison/config changes: how many of their runs passed, before and
+// after. The runs themselves go into the unit's feed.
+type UnitRow struct {
+	Unit                  string
+	Before, After, OfRuns int // runs passed on main, with the change; of how many each
+}
+
+func (r UnitRow) worse() bool { return r.After < r.Before }
+
+// unitCases runs unit's cases of the changed agents (all: every one) with
+// garrison/config before and after, the unit's config as on main, and
+// posts the details into its feed; nil if it has none.
+func (c *Checker) unitCases(ctx context.Context, unit string, pr gateway.ConfigPull, before, after map[string]string, which []string, all bool) (*UnitRow, error) {
+	files, err := c.Gitea.ConfigFilesAt(ctx, unit, "main")
+	if err != nil {
+		return nil, err
+	}
+	file, ok := files[evals.UnitFile]
+	if !ok {
+		return nil, nil
+	}
+	set, err := settings(file)
+	if err != nil {
+		return nil, err
+	}
+	cases, err := evals.ParseUnit([]byte(file), unit)
+	if err != nil {
+		return nil, err
+	}
+	if !all {
+		cases = slices.DeleteFunc(cases, func(k evals.Case) bool { return !slices.Contains(which, name(k.Agent)) })
+	}
+	if len(cases) == 0 {
+		return nil, nil
+	}
+	if err := c.tell(ctx, unit, cases); err != nil {
+		return nil, err
+	}
+	cases, runs, left := Budget(cases, set.runs(), set.maxTurns())
+	log.Printf("evals: garrison/config#%d: %s: %d cases, %d runs each", pr.Number, unit, len(cases), runs)
+	was := evals.For(c.Turns, before, agents.Sampling{}).InUnit(unit, files)
+	is := evals.For(c.Turns, after, agents.Sampling{}).InUnit(unit, files)
+	out := &UnitRow{Unit: unit, OfRuns: len(cases) * runs}
+	var rows []Row
+	for _, k := range cases {
+		b := was.Run(ctx, k, runs, nil)
+		row := Row{Case: k, Before: &b, After: is.Run(ctx, k, runs, nil)}
+		out.Before += row.Before.Passed
+		out.After += row.After.Passed
+		rows = append(rows, row)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+	}
+	if c.Poster != nil {
+		text := Comment(rows, runs, left, fmt.Sprintf("%s's own cases of the agents garrison/config#%d (%s) changes", unit, pr.Number, pr.Title))
+		if _, err := c.Poster.Post(ctx, gateway.Post{Agent: unit + "/" + name(cases[0].Agent), Text: text}); err != nil {
+			log.Printf("evals: garrison/config#%d: %s's feed: %v", pr.Number, unit, err)
+		}
+	}
+	return out, nil
+}
+
+// tell gives each of unit's cases without a unit_md the unit's unit.md as
+// its person sees it now.
+func (c *Checker) tell(ctx context.Context, unit string, cases []evals.Case) error {
+	if c.Units == nil {
+		return nil
+	}
+	told := map[string]string{}
+	for i, k := range cases {
+		if k.UnitMD != "" {
+			continue
+		}
+		md, ok := told[k.Person]
+		if !ok {
+			var err error
+			if md, err = c.Units.UnitMD(ctx, unit, k.Person); err != nil {
+				return fmt.Errorf("unit.md of %s as %s: %w", unit, k.Person, err)
+			}
+			told[k.Person] = md
+		}
+		cases[i].UnitMD = md
+	}
+	return nil
 }
 
 // UnitAffects tells whether a change of a unit's config files may change
@@ -224,19 +338,8 @@ func (c *Checker) checkUnit(ctx context.Context, unit string, pr gateway.ConfigP
 		return fmt.Errorf("%s: %w", evals.UnitFile, err)
 	}
 	// What the agent is told of the unit: as the case's person sees it now.
-	told := map[string]string{}
-	for i, k := range cases {
-		if k.UnitMD != "" || c.Units == nil {
-			continue
-		}
-		md, ok := told[k.Person]
-		if !ok {
-			if md, err = c.Units.UnitMD(ctx, unit, k.Person); err != nil {
-				return fmt.Errorf("unit.md of %s as %s: %w", unit, k.Person, err)
-			}
-			told[k.Person] = md
-		}
-		cases[i].UnitMD = md
+	if err := c.tell(ctx, unit, cases); err != nil {
+		return err
 	}
 	is := evals.For(c.Turns, platform, agents.Sampling{}).InUnit(unit, after)
 	was := evals.For(c.Turns, platform, agents.Sampling{}).InUnit(unit, before)
@@ -248,13 +351,14 @@ func (c *Checker) checkUnit(ctx context.Context, unit string, pr gateway.ConfigP
 			return nil
 		}
 		return was
-	}, is, "each case of "+unit+"'s "+evals.UnitFile)
+	}, is, "each case of "+unit+"'s "+evals.UnitFile, nil)
 }
 
 // run runs cases, after with is and before with what before gives (nil:
-// not before), comments on pr of org's config and sets its status.
-func (c *Checker) run(ctx context.Context, org string, pr gateway.ConfigPull, set Settings, cases []evals.Case, before func(evals.Case) *evals.Runner, is *evals.Runner, what string) error {
-	if len(cases) == 0 {
+// not before), comments on pr of org's config, with units' counts, and
+// sets its status.
+func (c *Checker) run(ctx context.Context, org string, pr gateway.ConfigPull, set Settings, cases []evals.Case, before func(evals.Case) *evals.Runner, is *evals.Runner, what string, units []UnitRow) error {
+	if len(cases)+len(units) == 0 {
 		return c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "success", "no cases for what it changes")
 	}
 	cases, runs, left := Budget(cases, set.runs(), set.maxTurns())
@@ -275,8 +379,9 @@ func (c *Checker) run(ctx context.Context, org string, pr gateway.ConfigPull, se
 			return ctx.Err()
 		}
 	}
-	state, desc := Verdict(rows, set.BlockOnDrop)
-	if err := c.Gitea.CommentOn(ctx, org, gateway.ConfigRepo, pr.Number, Comment(rows, runs, left, what)); err != nil {
+	state, desc := Verdict(rows, set.BlockOnDrop, units...)
+	comment := Comment(rows, runs, left, what) + UnitsComment(units)
+	if err := c.Gitea.CommentOn(ctx, org, gateway.ConfigRepo, pr.Number, comment); err != nil {
 		return err
 	}
 	return c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, state, desc)
@@ -337,18 +442,32 @@ type Row struct {
 // worse tells whether the case passed less often after.
 func (r Row) worse() bool { return r.Before != nil && r.After.Passed < r.Before.Passed }
 
-// Verdict is the check's state and description.
-func Verdict(rows []Row, block bool) (state, desc string) {
+// Verdict is the check's state and description: of its cases, and of
+// units' whose runs passed less often.
+func Verdict(rows []Row, block bool, units ...UnitRow) (state, desc string) {
 	n := 0
 	for _, r := range rows {
 		if r.worse() {
 			n++
 		}
 	}
-	if n == 0 {
-		return "success", fmt.Sprintf("%d cases, none passed less often", len(rows))
+	u := 0
+	for _, r := range units {
+		if r.worse() {
+			u++
+		}
+	}
+	if n+u == 0 {
+		desc = fmt.Sprintf("%d cases, none passed less often", len(rows))
+		if len(units) > 0 {
+			desc = fmt.Sprintf("%d cases and %d units' own, none passed less often", len(rows), len(units))
+		}
+		return "success", desc
 	}
 	desc = fmt.Sprintf("%d of %d cases passed less often: see the comment", n, len(rows))
+	if u > 0 {
+		desc = fmt.Sprintf("%d of %d cases, and the cases of %d of %d units, passed less often: see the comment", n, len(rows), u, len(units))
+	}
 	if block {
 		return "failure", desc
 	}
@@ -360,6 +479,10 @@ func Verdict(rows []Row, block bool) (state, desc string) {
 // shows "—".
 func Comment(rows []Row, runs, left int, what string) string {
 	var b strings.Builder
+	if len(rows) == 0 {
+		fmt.Fprintf(&b, "**Evals** (%s): no case of its own for what this changes.\n", Context)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "**Evals** (%s): %s, %d times on main and %d times with this change, on the real LLM with a fake for every tool.\n\n", Context, what, runs, runs)
 	b.WriteString("| Agent | Case | main | this change |\n| --- | --- | --- | --- |\n")
 	for _, r := range rows {
@@ -393,6 +516,25 @@ func Comment(rows []Row, runs, left int, what string) string {
 	}
 	if left > 0 {
 		fmt.Fprintf(&b, "\n%d more cases were left out: max_turns in %s allows no more.\n", left, SettingsFile)
+	}
+	return b.String()
+}
+
+// UnitsComment is each unit's counts, for garrison/config's pull request:
+// the cases themselves may name what is private to the unit, so their
+// details go to its feed only.
+func UnitsComment(units []UnitRow) string {
+	if len(units) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\nUnits' own cases of these agents (runs passed; the details are in each unit's feed, for its people):\n\n| Unit | main | this change |\n| --- | --- | --- |\n")
+	for _, r := range units {
+		after := fmt.Sprintf("%d/%d", r.After, r.OfRuns)
+		if r.worse() {
+			after += " ← worse"
+		}
+		fmt.Fprintf(&b, "| %s | %d/%d | %s |\n", r.Unit, r.Before, r.OfRuns, after)
 	}
 	return b.String()
 }

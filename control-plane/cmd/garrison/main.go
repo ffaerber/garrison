@@ -903,7 +903,7 @@ func agentsCmd(args []string) error {
 		// what its agents may do there, has the cases run before and
 		// after, in these sandboxes.
 		if *evalsEvery > 0 {
-			go (&evalcheck.Checker{Gitea: g, Turns: srv, Units: srv.Units}).Run(ctx, *evalsEvery)
+			go (&evalcheck.Checker{Gitea: g, Turns: srv, Units: srv.Units, Poster: srv.Poster}).Run(ctx, *evalsEvery)
 		}
 		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {

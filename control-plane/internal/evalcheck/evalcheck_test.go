@@ -248,3 +248,65 @@ cases:
 		t.Errorf("no agent: %q", u.statuses)
 	}
 }
+
+// agentChange is a pull request of garrison/config, and todo's config on
+// main with cases of its own.
+type agentChange struct {
+	units
+	unit  map[string]string
+	posts []gateway.Post
+}
+
+func (a *agentChange) ConfigPulls(_ context.Context, org string) ([]gateway.ConfigPull, error) {
+	if org != "garrison" {
+		return nil, nil
+	}
+	return []gateway.ConfigPull{{Number: 7, Title: "Hand work over", HeadSHA: "head", BaseSHA: "base", BaseRef: "main"}}, nil
+}
+func (a *agentChange) ConfigFilesAt(_ context.Context, org, ref string) (map[string]string, error) {
+	if org == "todo" {
+		return a.unit, nil
+	}
+	return a.gitea.ConfigFilesAt(context.Background(), org, ref)
+}
+func (a *agentChange) Post(_ context.Context, p gateway.Post) (gateway.Posted, error) {
+	a.posts = append(a.posts, p)
+	return gateway.Posted{}, nil
+}
+
+// TestAnAgentsChangeRunsUnitsCases: a pull request of garrison/config that
+// changes the commander runs todo's own case of it too, before and after;
+// its comment shows todo's counts only, and the case's details go into
+// todo's feed.
+func TestAnAgentsChangeRunsUnitsCases(t *testing.T) {
+	a := &agentChange{
+		units: units{gitea: gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
+			changed: []string{"agents/commander/prompt.md"}}},
+		unit: map[string]string{"evals.yaml": `
+cases:
+  - name: asks about the secret app
+    agent: commander
+    person: bob
+    say: make the background blue
+    expect: { not: [ask_agent] }
+  - name: of another agent
+    agent: coder
+    say: hi
+`},
+	}
+	c := &Checker{Gitea: a, Turns: turns{}, Units: a, Poster: a}
+	if err := c.Once(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.comments) != 1 || !strings.Contains(a.comments[0], "| todo | 3/3 | 0/3 ← worse |") ||
+		strings.Contains(a.comments[0], "secret app") {
+		t.Errorf("comment %q", a.comments)
+	}
+	if n := len(a.statuses); n != 2 || a.statuses[1] != "warning: 1 of 1 cases, and the cases of 1 of 1 units, passed less often: see the comment" {
+		t.Errorf("statuses %q", a.statuses)
+	}
+	if len(a.posts) != 1 || a.posts[0].Agent != "todo/commander" || !strings.Contains(a.posts[0].Text, "| commander | asks about the secret app | 3/3 | 0/3 ← worse |") ||
+		!strings.Contains(a.posts[0].Text, "garrison/config#7 (Hand work over)") || strings.Contains(a.posts[0].Text, "of another agent") {
+		t.Errorf("posts %+v", a.posts)
+	}
+}
