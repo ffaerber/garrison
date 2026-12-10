@@ -36,7 +36,9 @@ lab_merge() { gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content
 check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# alice has the operator make the unit and the repo"
-answer=$(ask_agent garrison alice "Make a unit lab for our experiments, and in it the repo example from the template todo: a todo list we will deploy. You have everything you need; do not ask back.")
+# In alice's words, as someone who does not know Garrison would ask; the
+# retry below says it in Garrison's (docs/scenarios.md, "Ask as people do").
+answer=$(ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example. Go ahead, no need to ask me anything.")
 lab_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/lab")" = 200 ]; }
 example_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/page.html")" = 200 ]; }
 if ! lab_made || ! example_made; then
@@ -61,7 +63,7 @@ built() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/lab/co
 check "the pipeline builds main's image"   until_true 900 built "$main1"
 
 echo "# alice has the operator, about lab, propose the stack; the admin approves; alice merges in Gitea"
-answer=$(ask_agent lab alice "Deploy the app example of lab: propose stacks/example.yaml in lab/config as the README of lab/example says, with the environments main and dev. Do not ask back.")
+answer=$(ask_agent lab alice "Please put our todo list example online, only for us behind our sign-in, and a second copy called dev where we try changes first. Go ahead, no need to ask me anything.")
 spr=$(lab_pr config alice main stacks/example.yaml)
 if [ -z "$spr" ]; then
   printf 'retry the operator proposed no stack; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -119,7 +121,7 @@ check "the deployer deploys dev"           until_true 900 deployed dev dev-examp
 check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 shows dev-example.lab "<h1>Todo</h1>"
 
 echo "# alice has the operator, about lab, change the background on dev"
-answer=$(ask_agent lab alice "Change the background colour of the todo list of lab/example to #2e7d32, on its branch dev: read page.html there and propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.")
+answer=$(ask_agent lab alice "In the dev copy of our todo list example, make the background dark green, #2e7d32. Only there for now, and nothing else. Go ahead, no need to ask me anything.")
 cpr=$(lab_pr example alice dev page.html)
 if [ -z "$cpr" ]; then
   printf 'retry the operator proposed no change; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"

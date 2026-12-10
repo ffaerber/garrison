@@ -25,7 +25,7 @@ v = json.load(sys.stdin)
 sys.exit(0 if any(a["agent"] == sys.argv[1] and a["for"] == sys.argv[2] for a in v["agents"]) else 1)' "$2" "$1"
 }
 idle() { ! working bob commander; }
-ask_agent todo bob "Hand this to the agent that knows the stacks: which stacks does the unit todo have? Have it answer here." commander >"$tmp/handoff" &
+ask_agent todo bob "Ask whoever looks after todo's apps which apps todo runs, and have them answer me here." commander >"$tmp/handoff" &
 asking=$!
 check "while it works, bob's dashboard lists it" until_true 120 working bob commander
 check "and the app's header counts it"     python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["total"] >= 1 else 1)' <<<"$(api_as bob /v1/running)"

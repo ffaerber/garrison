@@ -30,6 +30,15 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
 | `chats` | Talking to the agents in the app: a unit's specialists privately, the commander for all of Garrison, a hand-over into the person's own chat; the unit's own evals on a pull request of its config |
 
+## Ask as people do
+
+The people who use Garrison do not know how it works inside, and should not need to: they say "a website for our summer fair" or "keep me posted on freeze dryers", not "a repo from the template news with a routine". So a scenario that plays a person's story asks the way that person would, and leaves it to the agents to find the way (docs/ontology.md, "The dictionary"):
+
+- **The first request is in the person's words**: what they want and why, the names they choose ("called lab"), what they would know (an address, a colour); never Garrison's parts (unit config, template, stack, branch, chain, routine, a tool's name) unless the story is about them.
+- **The retry may be in Garrison's words.** A model fails now and then; a scenario then asks once more, plainly and exactly, and says so in its log: `retry <what did not happen>; it said: ...`. At the end of a run, `steps.sh` counts them per scenario ("Asked again in Garrison's words"): each is a request the agents did not understand as a person put it, and a case for the evals.
+- **Tests of a mechanism** (what a sandbox may run, a refusal, a tool's limits) may name the mechanism: they test Garrison, not how it understands people.
+- **The evals hold the same in minutes**: the commander's cases "in plain words" (a website, keeping up with a topic, opening hours, a signup) check that it gets the person somewhere sensible and answers without Garrison's words.
+
 ## Coverage: which scenario tests which feature
 
 Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 minutes) and **full** (`--full`, every scenario). `make check` runs what needs no VM.

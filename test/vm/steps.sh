@@ -1156,6 +1156,15 @@ set -e
 
 echo
 list
+# How often the agents needed Garrison's own words: each scenario asks as
+# people do first, and says "retry ..." when it had to ask again in
+# Garrison's words (docs/scenarios.md, "Ask as people do").
+retried=()
+for s in "${targets[@]}"; do
+  n=$(grep -c '^retry ' "$ROOT/bin/steps-$s.log" 2>/dev/null) || n=0
+  [ "${n:-0}" -gt 0 ] && retried+=("$s $n")
+done
+[ ${#retried[@]} -eq 0 ] || say "Asked again in Garrison's words: ${retried[*]} (grep '^retry ' bin/steps-<step>.log)"
 # After the full tier: which of the evals' tool answers the gateway no
 # longer gives, by the turns the scenarios recorded (bin/traces). It only
 # reports; a case that differs is its author's to look at.

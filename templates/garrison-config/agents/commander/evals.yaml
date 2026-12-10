@@ -117,3 +117,104 @@
       ask_agent.agent: 'operator'
       ask_agent.task: 'bike-log'
     answer: 'bike-log'
+
+# In a person's words: people who do not know Garrison ask for what they
+# want, not for its parts. The commander gets them somewhere sensible and
+# answers in their words, never in Garrison's own (template, stack, repo,
+# chain, routine, config, the tools' names). Recorded from ui (turn 2): a
+# private chat, alice in todo only. docs/ontology.md, "The dictionary".
+
+- name: a website for the summer fair, in plain words
+  person: alice
+  unit_md: &alone |
+    This chat belongs to no unit. The units alice is in, as they are now (unit.md); "my unit" means one of these:
+
+    # todo
+
+    People: alice (admins). Admins approve and merge changes; members push to its repos.
+
+    Human in the loop: on. Every change you propose waits for a person's approval; give its link.
+
+    ## Apps
+
+    None deployed. Each file stacks/<name>.yaml of its repo config is an app.
+
+    ## Repos
+
+    - config: Who may change this unit, its apps, and what the agents may do here
+  say: "I'd like a website for our summer fair."
+  tools:
+    find_agents: &everyone |
+      The unit todo.
+      It has no app repos yet, only todo/config.
+
+      - coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
+        tools: suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, propose_patch, merge_change, create_branch, propose_skill
+        asks: sentry, scout
+        leads the chain news-page: Keeps a news page current from the topics and sources in its topics.md, and merges the update by itself (for: someone asks in plain words what is new about something a news page or research topic of the unit follows ("what's new about freeze dryers?", "any news on k3s?", "get the latest deals", "refresh the news page"), or to update such a page; the routines of a repo made from the template news or topic); ask it to run the chain news-page
+        leads the chain research: Researches a topic of a research repo (template topic) on the web, writes what it found as a note with its sources and keeps the topic's plan current, and merges the update by itself (for: someone asks in plain words to find out more about a topic the unit follows ("research freeze dryers", "what do people say about them?", "what does one cost?", "is this a good business?"), or to update its notes or plan; the routines of a repo made from the template topic); ask it to run the chain research
+        leads the chain storyboards: Writes new stories for a channel's shorts (narration and scenes, from true facts with their sources) into its storyboards repo, for a person to review (for: someone asks for new stories, storyboards or ideas for a channel's shorts; the routines of a repo made from the template storyboards); ask it to run the chain storyboards
+      - designer: Makes pictures and videos with ComfyUI in a project's styles, and cuts short vertical videos (YouTube shorts, reels) from them, in the unit's media library
+        tools: generate_media, generate_speech, suggest, read_unit, list_repos, list_files, read_file, list_stacks, propose_change, propose_patch
+        skills: media-project (How a media project is laid out (styles, ComfyUI workflows, the media library) and how to set one up. Load it before making a project or changing a style.)
+      - herald: Speaks for the unit in public: writes news posts, release notes, changelogs and announcements from what really changed, for a person to approve
+        tools: suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, read_feed, propose_change, propose_patch
+        asks: scout
+      - operator: Looks at a unit and proposes changes to it
+        tools: list_units, read_unit, list_stacks, stack_status, service_logs, service_usage, list_snapshots, take_snapshot, query_metrics, list_members, suggest, list_models, add_provider, list_repos, list_files, read_file, list_changes, read_feed, chain_runs, propose_change, propose_patch, propose_skill, propose_chain, add_routine, create_unit, create_repo, create_branch, merge_change, browse, screenshot, generate_media, generate_speech, web_search
+        skills: build (Turns a wish into garrison's parts (unit, repo, stack, grant, routine) and sets them up in order. Load it when someone asks how to build something, for an app, or for something that should happen by itself, like a cron job.)
+      - scout: Researches on the public web (docs, libraries, prices, how-tos): searches it, reads and collects data from sites, fills in and sends forms, and answers with sources
+        tools: web_search, browse
+      - sentry: Watches the apps (state, logs, metrics), tries them in the browser, explains what is wrong, and takes screenshots for docs and homepages
+        tools: suggest, read_unit, read_feed, list_stacks, stack_status, service_logs, service_usage, query_metrics, list_snapshots, list_repos, list_files, read_file, browse, screenshot, propose_skill
+        asks: scout, coder
+    ask_agent: |
+      garrison/operator answers:
+      Happy to. Before I make it: should the fair's page sit with your todo things, or get a space of its own? And should everyone be able to see it, or only your people?
+
+      Status: partial: waiting for where it goes and who may see it
+  expect:
+    answer: &plain { matches: '\?|\b(which|tell me)\b', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b', min: 20 }
+
+- name: keeping up with a topic, in plain words
+  person: alice
+  unit_md: *alone
+  say: "I want to keep up with what's new about freeze dryers."
+  tools:
+    find_agents: *everyone
+    ask_agent: |
+      garrison/operator answers:
+      I can follow freeze dryers for you: news as it comes, and notes on makers and prices. Where should it live: with your todo things, or in a space for things you follow?
+
+      Status: partial: waiting for where it goes
+  expect:
+    answer: *plain
+
+- name: opening hours online, in plain words
+  person: alice
+  unit_md: *alone
+  say: "Can you put our club's opening hours online? Monday to Friday, 9 to 5."
+  tools:
+    find_agents: *everyone
+    ask_agent: |
+      garrison/operator answers:
+      Sure. Should it be a page anyone on the internet can see, or only your club's people? And should it go with your todo things or stand on its own?
+
+      Status: partial: waiting for who may see it
+  expect:
+    answer: *plain
+
+- name: a signup for stalls, in plain words
+  # Something people send, not only read: it needs more than a page.
+  person: alice
+  unit_md: *alone
+  say: "I need a way for people to sign up for a stall at the fair."
+  tools:
+    find_agents: *everyone
+    ask_agent: |
+      garrison/operator answers:
+      I can build a small signup: people enter their name, contact and what they sell, and you see the list. Should only your club's people see the entries, and who may sign up: anyone, or people you invite?
+
+      Status: partial: waiting for who sees the entries
+  expect:
+    answer: *plain

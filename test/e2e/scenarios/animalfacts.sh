@@ -345,7 +345,7 @@ req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" > /home/ubuntu/anim
 
 echo "# storyboards: stories written by agents, reviewed by alice, made into shorts by themselves"
 sb=$api/repos/animalfacts/storyboards
-answer=$(ask_agent animalfacts alice "Create the repo storyboards in animalfacts from the template storyboards. Do not ask back." operator)
+answer=$(ask_agent animalfacts alice "We want to write the stories of our shorts first, so we can read them before the shorts are made. Set up a place for those stories, called storyboards. Go ahead, no need to ask me anything." operator)
 echo "$answer" >> "$answers"
 sb_repo() { gitea_api "" "$sb/raw/README.md" | grep -q "chain of command \`storyboards\`"; }
 if ! until_true 60 sb_repo; then

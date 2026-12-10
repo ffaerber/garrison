@@ -50,7 +50,7 @@ check "and the alert resolves"             in_feed_soon carol ns=todo 300 "e['ki
 gitea_api "" -o /dev/null -X DELETE "$hp/quotes"
 
 echo "# alice has the operator set up a new app, from nothing"
-answer=$(ask_agent garrison alice "Set up a new app for us: make a unit photos for our photo apps, and in it the app gallery, a small web app that shows who is visiting: the image traefik/whoami:v1.11 on port 80, behind the sign-in. It comes from elsewhere, so it needs no repo of its own. Propose its stack. You have everything you need; do not ask back.")
+answer=$(ask_agent garrison alice "We would like a space for our photo things, called photos, and in it a small web page called gallery that shows who is visiting. It is a ready-made program, traefik/whoami:v1.11 (it listens on port 80), so there is no code of ours. Only for us, behind our sign-in. Go ahead, no need to ask me anything.")
 org_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/photos")" = 200 ]; }
 # stack_pr: the pull request of photos/config by alice that adds
 # stacks/gallery.yaml, open, or merged already: photos is new, so its human
