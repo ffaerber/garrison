@@ -38,7 +38,8 @@ A few words carry the whole system. Each is used for one thing only, in the file
 | **Person**, **agent** | who works in it: people decide, agents do the work they are given | alice; the coder |
 | **Artifact** | static content, only read: no logic, nothing a reader changes. Written or generated, it is files in Git, served as they are | a page for the fair, a report, a news page, a table of results, a video, a research topic's notes |
 | **Web app** | software people interact with in a browser: it has logic, takes input, keeps data of its own | the todo web app, a signup form, a shop |
-| **Kind** | what sort of artifact or web app it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `web-app` |
+| **Connection** | a link to a system outside Garrison that it reads from, and acts on only where people allow it: the network, the power, Home Assistant (docs/devices.md, "Connections") | the UniFi network, the EcoFlow station |
+| **Kind** | what sort of artifact, web app or connection it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `web-app` |
 | **Follows** | what an artifact is made from and kept current from: a research topic, another artifact, a web app's data, another unit's releases | the news page follows the research topic |
 | **Change** | a proposal, a pull request a person reviews | (unchanged) |
 | **Routine**, **chain** | work that comes back, and the order agents do one kind of job in | (unchanged) |
