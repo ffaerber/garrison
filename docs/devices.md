@@ -26,8 +26,8 @@ Not every device on the network should become Garrison's. Each has a status, and
 | --- | --- | --- |
 | **found** | seen, nothing decided; nothing happens to it | anything discovered |
 | **owned** | Garrison installs its firmware; it runs what Git says | a new, blank ESP32 with a temperature sensor |
-| **allied** | Garrison talks to it through the interface it has, and never touches its firmware | the air conditioning, a Shelly switch, a Matter or Home Assistant device |
-| **ignored** | Garrison knows it is there and does nothing with it | the printer, a TV, a neighbour's device |
+| **allied** | Garrison talks to it through the interface it has, and never touches its firmware | the air conditioning, a Shelly switch, a Matter or Home Assistant device, a label printer for a shop's parcels (ideas.md, "Selling") |
+| **ignored** | Garrison knows it is there and does nothing with it | a TV, a neighbour's device, a printer nobody needs Garrison to use |
 
 The statuses live in the unit's config, in `devices.yaml`, changed like anything else, by pull request:
 

@@ -146,6 +146,14 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 **The shop: an artifact, with checkout elsewhere.** A small shop needs no web app of its own: its catalogue is an artifact (a `page` of the products, generated from the inventory, static, served by `garrison/artifacts`), and each "Buy" goes to a payment provider's hosted checkout. What comes back, the order and its payment, arrives as an event through a connection (docs/devices.md, "Connections"), read only: Garrison lowers the stock, books it (the bookkeeper), tells the unit's people what to send where, and thanks the buyer. A shop that needs more (accounts, subscriptions, bookings) is a web app of the kind `shop`, later.
 
+**Sending it: labels printed at home.** Once an order is paid, the parcel is the person's work, and Garrison takes the paper off it:
+
+- **The printer is an allied device** (docs/devices.md): found on the network (IPP, which most printers speak without a driver, or a label printer such as Brother's QL or a Zebra, over the network or USB on a machine), and in `devices.yaml` with `may: [print]`. Printing is acting in the physical world, so the first prints wait for a person; a unit may then allow labels for paid orders by themselves, as a grant (`print: { what: [labels, packing slips], for: paid orders }`).
+- **The label**: the buyer's address from the order, the sender's from the unit, and, where the unit has an account with a carrier (DHL, Deutsche Post's Internetmarke), the postage bought through the carrier's API as a connection, its cost booked; else a plain address label. A packing slip, and the invoice where the buyer wants paper, with it.
+- **Laid out by a template**, `labels/<size>.yaml` in the shop's repo: the label's size, where each line goes in millimetres, the font size, and the printer's offsets.
+- **Adjusted from a photo.** The first time, or when something looks off, the agent prints a test label and asks for a photo of it in the chat; it compares where the text landed with where the template wants it (the label's edges are the ruler), proposes new offsets ("1.5 mm right, 2 mm down, a size smaller"), prints again, and keeps the offsets in the template once the person says it fits. Reading the photo needs a model that sees images; the unit's models say whether one does (`llm/models.yaml`), and without one the person says what is off in words.
+- **The buyer's address is personal data**: it stays in the unit (the order, the label), is printed only for that order, and is deleted with the order's data once the parcel has arrived and the time to return it is over; the herald never sees it.
+
 **Money in, by the ways people pay:**
 
 | Way | How | Garrison holds |
@@ -169,7 +177,7 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 - **What works:** each link it puts out carries where it came from, so orders tell which channel sold; a monthly report per channel (what it cost, what it sold) is the herald's listening turned into numbers, and its next proposals follow them.
 - **What it never does:** fake reviews, invented scarcity ("only 2 left" when there are 40), claims the product does not meet, buying lists, writing to people who did not ask. A unit's voice outside is true and agreed (culture.md), and with money involved the law says so too.
 
-**Order:** products in the inventory and the catalogue artifact; a Stripe connection receiving orders, booked; stablecoins received at a watched address; the herald's channels and its report per channel; agents' wallets, receiving first, then spending within limits; x402 for selling, through the gate, and for buying from the wallets.
+**Order:** products in the inventory and the catalogue artifact; a Stripe connection receiving orders, booked; labels printed for paid orders, adjusted from a photo; stablecoins received at a watched address; the herald's channels and its report per channel; agents' wallets, receiving first, then spending within limits; x402 for selling, through the gate, and for buying from the wallets.
 
 ## Agents' wallets: earning and spending, with the loss bounded
 
