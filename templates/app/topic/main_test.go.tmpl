@@ -217,3 +217,24 @@ func TestAnExampleIsNoTopic(t *testing.T) {
 	}
 }
 
+// TestTitleSkipsTheExample: the page's title is the first topic's heading,
+// not the one in the template's commented example (onboarding: a page on
+// mushrooms was titled "Home freeze dryers").
+func TestTitleSkipsTheExample(t *testing.T) {
+	md := "# What this topic follows\n\n<!--\n## Home freeze dryers\n\nSources:\n- https://www.harvestright.com\n-->\n\nYour topics, below this line:\n\n## Growing mushrooms at home\n"
+	if got := title(md); got != "Growing mushrooms at home" {
+		t.Errorf("title %q", got)
+	}
+	if got := title("<!-- ## Not this -->\n## This\n"); got != "This" {
+		t.Errorf("one-line comment: %q", got)
+	}
+	if got := title(files0()); got != "Research" {
+		t.Errorf("the template's own topics.md, no topic yet: %q", got)
+	}
+}
+
+// files0 is the template's topics.md as it is shipped.
+func files0() string {
+	b, _ := files.ReadFile("topics.md")
+	return string(b)
+}

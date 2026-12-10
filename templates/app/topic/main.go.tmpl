@@ -24,10 +24,18 @@ var files embed.FS
 
 var page = template.Must(template.New("page.html").Funcs(template.FuncMap{"markdown": Markdown}).ParseFS(files, "page.html"))
 
-// title is the page's title: the first topic's heading in topics.md.
+// title is the page's title: the first topic's heading in topics.md, as
+// it is written. A heading in an HTML comment (<!-- ... -->), such as the
+// template's example, is no topic's (as for ParseTopics).
 func title(topics string) string {
+	comment := false
 	for _, line := range strings.Split(topics, "\n") {
-		if h, ok := strings.CutPrefix(strings.TrimSpace(line), "## "); ok {
+		line = strings.TrimSpace(line)
+		if comment || strings.HasPrefix(line, "<!--") {
+			comment = !strings.Contains(line, "-->")
+			continue
+		}
+		if h, ok := strings.CutPrefix(line, "## "); ok {
 			return strings.TrimSpace(h)
 		}
 	}
