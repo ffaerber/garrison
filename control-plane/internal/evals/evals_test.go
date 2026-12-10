@@ -267,3 +267,37 @@ func TestAddCase(t *testing.T) {
 		t.Error("a unit's file as a list: no error")
 	}
 }
+
+func TestBest(t *testing.T) {
+	res := func(passed, of int) Result {
+		r := Result{Passed: passed}
+		r.Runs = make([]Run, of)
+		return r
+	}
+	row := func(name string, targeted bool, rs ...Result) Row {
+		return Row{Case: Case{Name: name, Agent: "commander"}, Targeted: targeted, Results: rs}
+	}
+	rows := []Row{
+		row("asks which app", true, res(7, 10), res(10, 10), res(10, 10), res(8, 10)),
+		row("asks member or admin", false, res(9, 10), res(8, 10), res(5, 10), res(9, 10)),
+		row("hands over names", false, res(10, 10), res(10, 10), res(10, 10), res(10, 10)),
+	}
+	// Variant 1 wins: +3 targeted, one run less elsewhere is chance;
+	// variant 2 lowers another case; variant 3 gains only by chance.
+	best, why := Best(rows)
+	if best != 1 || !strings.Contains(why, "variant 1") {
+		t.Errorf("best %d: %s", best, why)
+	}
+	rows[0].Results = rows[0].Results[:1]
+	rows[0].Results = append(rows[0].Results, res(8, 10))
+	for i := 1; i < len(rows); i++ {
+		rows[i].Results = rows[i].Results[:2]
+	}
+	if best, why := Best(rows); best != 0 || !strings.Contains(why, "raises no targeted case") {
+		t.Errorf("by chance only: %d %s", best, why)
+	}
+	table := Table(rows, []string{"main", "v1"})
+	if !strings.Contains(table, "commander: asks which app") || !strings.Contains(table, "7/10") || !strings.Contains(table, "targeted") {
+		t.Errorf("table:\n%s", table)
+	}
+}

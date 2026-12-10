@@ -58,6 +58,8 @@ func evalCmd(args []string) error {
 	})
 	record := fl.String("record", "", "recorded turns (bin/traces/STEP.jsonl): list them, or with -turn make a case of one")
 	turn := fl.Int64("turn", 0, "with -record: the turn to make a case of")
+	compare := fl.String("compare", "", "variants of garrison/config to compare with -files (or the built-in ones), folders separated by commas: the same cases on each, a table, and the best variant, if one is better by more than chance")
+	target := fl.String("target", "", "with -compare: the cases the variants are meant to fix (a regular expression of their names); default: all")
 	replay := fl.String("replay", "", "recorded turns (bin/traces/STEP.jsonl): with -turn, what the agent service's harness makes of that turn's events now, with no LLM")
 	save := fl.String("save", "", "with -replay and -turn: write the turn as a replay test (control-plane/internal/agentapi/testdata/replay/NAME.json), expecting what it makes of it now")
 	answers := fl.String("answers", "", "recorded turns (a .jsonl file, or a folder of them, as bin/traces): say which of the cases' tool answers the real ones no longer match, without running any")
@@ -129,6 +131,9 @@ func evalCmd(args []string) error {
 	over := ""
 	if f := sampling.Fields(); len(f) > 0 {
 		over = fmt.Sprintf(", sampling %v over the agents' own", f)
+	}
+	if *compare != "" {
+		return compareCmd(ctx, r, cases, strings.Split(*compare, ","), *target, *runs)
 	}
 	fmt.Printf("%d cases on %s%s, %d runs each unless set\n\n", len(cases), *model, over, *runs)
 	var failed []string
@@ -267,6 +272,53 @@ func recordCmd(file string, turn int64) error {
 		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\n", t.ID, t.Agent, t.Person, t.Status, said)
 	}
 	return w.Flush()
+}
+
+// compareCmd runs cases on r's files and on each variant folder, and
+// prints the table and the best variant.
+func compareCmd(ctx context.Context, r *evals.Runner, cases []evals.Case, variants []string, target string, runs int) error {
+	re, err := regexp.Compile(target)
+	if err != nil {
+		return err
+	}
+	runners := []*evals.Runner{r}
+	names := []string{"base"}
+	for _, dir := range variants {
+		files, err := readTree(dir)
+		if err != nil {
+			return err
+		}
+		runners = append(runners, r.With(files))
+		names = append(names, filepath.Base(filepath.Clean(dir)))
+	}
+	fmt.Printf("%d cases on the base and %d variants, %d runs each unless set\n\n", len(cases), len(variants), runs)
+	var rows []evals.Row
+	for _, c := range cases {
+		n := c.Runs
+		if n <= 0 {
+			n = runs
+		}
+		row := evals.Row{Case: c, Targeted: re.MatchString(c.Name)}
+		fmt.Printf("%s: %s ", evals.AgentID(c.Agent), c.Name)
+		for _, run := range runners {
+			res := run.Run(ctx, c, n, nil)
+			row.Results = append(row.Results, res)
+			fmt.Printf(" %d/%d", res.Passed, len(res.Runs))
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
+		fmt.Println()
+		rows = append(rows, row)
+	}
+	fmt.Printf("\n%s\n", evals.Table(rows, names))
+	best, why := evals.Best(rows)
+	if best > 0 {
+		fmt.Printf("Best: %s (%s)\n", names[best], why)
+	} else {
+		fmt.Printf("Keep the base: %s\n", why)
+	}
+	return nil
 }
 
 // replayCmd prints what the harness makes of turn's events in file, and
