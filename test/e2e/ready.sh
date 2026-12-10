@@ -29,7 +29,9 @@ for p in json.load(sys.stdin)["items"]:
 print(" ".join(bad))
 ' || echo "(the API does not answer)"
 }
-# stale: the pods whose containers all ended before this boot.
+# stale: the pods whose containers all ended before this boot, with no init
+# container still to finish (those wait for what they need, and their
+# containers show the state of before the boot meanwhile).
 stale() {
   kubectl --namespace garrison get pods --output json 2>/dev/null | python3 -c '
 import json, sys, time
@@ -40,6 +42,9 @@ def before(c):
     return t and datetime.fromisoformat(t["finishedAt"].replace("Z", "+00:00")).timestamp() < boot
 for p in json.load(sys.stdin)["items"]:
     cs = p["status"].get("containerStatuses") or []
+    init = p["status"].get("initContainerStatuses") or []
+    if any(not (c.get("state") or {}).get("terminated") for c in init):
+        continue
     if not p["metadata"].get("deletionTimestamp") and cs and all(before(c) for c in cs):
         print(p["metadata"]["name"])
 '

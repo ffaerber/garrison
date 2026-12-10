@@ -786,8 +786,8 @@ trunk() {
   if [ -n "$resume" ]; then
     say "Restoring snapshot ${NUMBER[$resume]} $resume"
     vm_stop "$VM" 2>/dev/null || true
-    vm_restore "$VM" "$resume" >/dev/null
-    start_vm "$VM"
+    vm_restore "$VM" "$resume" >/dev/null || { say "Could not restore $VM to its snapshot $resume"; return 1; }
+    start_vm "$VM" || return 1
   fi
   local go=${resume:+no}
   for s in "${steps[@]}"; do
@@ -958,8 +958,8 @@ play() {
   VM=$(vm_of "$1")
   say "Resetting $VM to ${NUMBER[$1]} $1, for you to play with"
   vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1 || true
-  vm_restore "$VM" "$1" >/dev/null
-  start_vm "$VM"
+  vm_restore "$VM" "$1" >/dev/null || { say "Could not restore $VM to its snapshot $1"; return 1; }
+  start_vm "$VM" || return 1
   readdress && settle || { say "$VM did not come up"; return 1; }
   echo "$1" > "$ROOT/bin/play"
   VM=$VM test/vm/dns.sh

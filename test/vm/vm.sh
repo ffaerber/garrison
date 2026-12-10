@@ -124,8 +124,22 @@ vm_snapshot() { ic config set "$1" user.stamp="$3" && ic snapshot create "$1" "$
 vm_stamp() { ic config get "$1/$2" user.stamp 2>/dev/null || true; }
 # vm_unsnapshot NAME SNAP: that snapshot is gone.
 vm_unsnapshot() { ic snapshot delete "$1" "$2"; }
-# vm_restore NAME SNAP: the stopped VM as it was at the snapshot.
-vm_restore() { ic snapshot restore "$1" "$2"; }
+# vm_restore NAME SNAP: the stopped VM as it was at the snapshot. ZFS rolls
+# a VM back only to its newest snapshot, and only while no VM was copied
+# from a later one: the trunk's VM has base, install and login, and the
+# fixtures below are copies of login. Then the VM is made again as a copy of
+# SNAP, which is taken again, with its stamp; its other snapshots are gone
+# (those after it are stale when it is restored; base, before install, is
+# made again when it is needed, in a minute).
+vm_restore() {
+  ic snapshot restore "$1" "$2" 2>/dev/null && return 0
+  local stamp; stamp=$(vm_stamp "$1" "$2")
+  ic delete "$1-restoring" --force >/dev/null 2>&1 || true
+  ic copy "$1/$2" "$1-restoring" &&
+    ic delete "$1" --force &&
+    ic move "$1-restoring" "$1" &&
+    vm_snapshot "$1" "$2" "$stamp"
+}
 # vm_clone NAME SNAP DEST: DEST, stopped, a new VM as NAME was at its
 # snapshot SNAP; NAME stays as it is.
 vm_clone() { ic copy "$1/$2" "$3"; }
