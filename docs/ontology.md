@@ -1,6 +1,6 @@
 # Garrison as an ontology of the organisation (design)
 
-A proposal; its first part, `unit.md`, is built (see [status.md](status.md)). It starts with what Garrison is for and the words it uses: artifacts (static, only read) and apps (with logic), their kinds, and the dictionary from what people say to what they mean. [spec.md](spec.md) is the design of what is built.
+A proposal; its first part, `unit.md`, is built (see [status.md](status.md)). It starts with what Garrison is for and the words it uses: artifacts (static, only read) and web apps (with logic), their kinds, and the dictionary from what people say to what they mean. [spec.md](spec.md) is the design of what is built.
 
 ## The idea
 
@@ -22,30 +22,30 @@ Everything it does is one of four kinds of work, in this order, and the words be
 | Work | What it is | Example |
 | --- | --- | --- |
 | **Research** | finding out: what exists, what is new, what it would take | the prices and makers of freeze dryers; what changed in a library |
-| **Build** | making an artifact or an app, or changing one | a page for the summer fair; a signup for its stalls |
-| **Run** | keeping apps running, and their data safe | the todo app's database, its snapshots, its address |
+| **Build** | making an artifact or a web app, or changing one | a page for the summer fair; a signup for its stalls |
+| **Run** | keeping web apps running, and their data safe | the todo web app's database, its snapshots, its address |
 | **Keep current** | changing an artifact when what it follows changes | the fair's page when the programme changes; the news page every morning |
 
 Garrison is not a hosting service with a chat on top: what it holds is what the organisation made and keeps, each with a purpose, a place and what it follows.
 
 ### The words
 
-A few words carry the whole system. Each is used for one thing only, in the files, the tools, the prompts and the app, so that what a person says, what an agent reads and what Git holds mean the same.
+A few words carry the whole system. Each is used for one thing only, in the files, the tools, the prompts and the front end, so that what a person says, what an agent reads and what Git holds mean the same.
 
 | Word | What it is | Example |
 | --- | --- | --- |
-| **Unit** | a part of the organisation, with its people, its artifacts and apps, and its own say | todo, research, the shop |
+| **Unit** | a part of the organisation, with its people, its artifacts and web apps, and its own say | todo, research, the shop |
 | **Person**, **agent** | who works in it: people decide, agents do the work they are given | alice; the coder |
 | **Artifact** | static content, only read: no logic, nothing a reader changes. Written or generated, it is files in Git, served as they are | a page for the fair, a report, a news page, a table of results, a video, a research topic's notes |
-| **App** | software people interact with: it has logic, takes input, keeps data of its own | the todo app, a signup form, a shop |
-| **Kind** | what sort of artifact or app it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `app` |
-| **Follows** | what an artifact is made from and kept current from: a research topic, another artifact, an app's data, another unit's releases | the news page follows the research topic |
+| **Web app** | software people interact with in a browser: it has logic, takes input, keeps data of its own | the todo web app, a signup form, a shop |
+| **Kind** | what sort of artifact or web app it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `web-app` |
+| **Follows** | what an artifact is made from and kept current from: a research topic, another artifact, a web app's data, another unit's releases | the news page follows the research topic |
 | **Change** | a proposal, a pull request a person reviews | (unchanged) |
 | **Routine**, **chain** | work that comes back, and the order agents do one kind of job in | (unchanged) |
 
-**The line between artifact and app is logic.** Can a reader change anything, or does anything compute when they look? Then it is an app. Is it the same for every reader, until someone makes a new version? Then it is an artifact. A website that only shows is an artifact; the same website with a contact form is an artifact and an app (the form), or one app. "Website" is therefore not a kind: it is a word people use, and the dictionary below says which kind they mean.
+**The line between artifact and web app is logic.** Can a reader change anything, or does anything compute when they look? Then it is a web app. Is it the same for every reader, until someone makes a new version? Then it is an artifact. A website that only shows is an artifact; the same website with a contact form is an artifact and a web app (the form), or one web app. "Website" is therefore not a kind: it is a word people use, and the dictionary below says which kind they mean.
 
-An artifact can still change often: agents generate it, from research, from an app's data, from another artifact, and generate it again when that changes. What makes it an artifact is that between two versions nothing about it moves.
+An artifact can still change often: agents generate it, from research, from a web app's data, from another artifact, and generate it again when that changes. What makes it an artifact is that between two versions nothing about it moves.
 
 ### Artifacts
 
@@ -64,13 +64,13 @@ follows:
 - **It needs no server of its own.** One stack of the platform, `garrison/artifacts`, serves every artifact's files from its repo's `main` (or a built folder, `site/`), at `<name>.<unit>.<domain>`, behind the sign-in unless `public: true`. No stack per artifact, nothing to keep running, nothing to back up but Git. A new version is a merge.
 - **What it is** (`kind`, `purpose`) travels with it: a transfer to another unit takes it along.
 - **What keeps it current** is `follows`, and its kind says how (below).
-- **unit.md lists a unit's artifacts and apps apart**, each by kind, with its purpose, its address and what it follows; the app's Apps page gets an Artifacts page beside it.
+- **unit.md lists a unit's artifacts and web apps apart**, each by kind, with its purpose, its address and what it follows; the Apps page in the front end becomes Web apps, with Artifacts beside it.
 
-**Apps stay as they are**: a repo with code, a stack in the unit's config that its people approve, environments, data, snapshots. An app says what it is in `artifact.yaml`'s sibling, `app.yaml` (`kind`, `purpose`), and what it needs to stay alive in `upkeep.yaml`, as now.
+**Web apps stay as apps are now**: a repo with code, a stack in the unit's config that its people approve, environments, data, snapshots. A web app says what it is in `artifact.yaml`'s sibling, `webapp.yaml` (`kind`, `purpose`), and what it needs to stay alive in `upkeep.yaml`, as now.
 
 ### Kinds
 
-A kind is the recipe for one sort of artifact or app, a file in `garrison/config/kinds/`, kept by root admins. Garrison ships the defaults; the templates, chains, skills and checks that exist today become parts of them.
+A kind is the recipe for one sort of artifact or web app, a file in `garrison/config/kinds/`, kept by root admins. Garrison ships the defaults; the templates, chains, skills and checks that exist today become parts of them.
 
 ```yaml
 # garrison/config/kinds/page.yaml
@@ -78,7 +78,7 @@ name: page
 is: artifact
 about: Pages people read or watch in a browser, the same for everyone: no forms, no logins of their own, nothing that computes.
 words: [website, site, homepage, web page, landing page, page for, info page]
-not: [form, signup, shop, booking, dashboard that updates live]    # these need an app
+not: [form, signup, shop, booking, dashboard that updates live]    # these need a web app
 schema: schema:WebPage                                             # the standard term (The graph, below)
 built:
   template: page                                                   # templates/kinds/page/
@@ -103,11 +103,11 @@ asks: [what it is for, who may see it]
 | `video` | artifact | a short, a clip | `@designer`'s media |
 | `storyboards` | artifact | the stories of a channel's shorts | template `storyboards` |
 | `channel` | artifact | a channel's page of shorts | template `channel`, a page from now on |
-| `app` | app | software people work in, with data of its own | template `todo` |
-| `form` | app | input people send: a signup, a survey, a booking | (new, small) |
+| `web-app` | web app | software people work in, with data of its own | template `todo` |
+| `form` | web app | input people send: a signup, a survey, a booking | (new, small) |
 
-- **A kind is `is: artifact` or `is: app`**, and that decides the rest: an artifact kind's template is files and is served by `garrison/artifacts`; an app kind's has code, a stack and upkeep.
-- A kind names its standard term (schema.org: `WebPage`, `Report`, `Dataset`, `VideoObject` for artifacts, `SoftwareApplication` for apps), so every artifact and app is also a node of the graph (below).
+- **A kind is `is: artifact` or `is: web-app`**, and that decides the rest: an artifact kind's template is files and is served by `garrison/artifacts`; a web app kind's has code, a stack and upkeep.
+- A kind names its standard term (schema.org: `WebPage`, `Report`, `Dataset`, `VideoObject` for artifacts, `WebApplication` for web apps), so every artifact and web app is also a node of the graph (below).
 - **A unit extends them**, in its own `config/kinds/`: words of its own (`words: [the shop page]`), a kind of its own (`extends: table`, a price list with its columns), never a weaker check. A unit's words win in that unit.
 - **Evals go by kind:** a case can say `kind: page`, and a change of a kind's file runs the cases of its kind (`garrison/evals`).
 
@@ -115,9 +115,9 @@ asks: [what it is for, who may see it]
 
 People say "I want a website", "a page for the fair", "a list of who paid": loosely, as they should. Agents look the words up before they act:
 
-- **`define`**, a tool for every agent: words in, the kinds they may mean out, each with what it is, whether it is an artifact or an app, and what it needs to know before it is built (its `asks`); the unit's own words first. "a page for the summer fair" → `page`; "who paid, as a list" → `table`; "a website where people sign up for stalls" → `page` and `form`, or `app`.
+- **`define`**, a tool for every agent: words in, the kinds they may mean out, each with what it is, whether it is an artifact or a web app, and what it needs to know before it is built (its `asks`); the unit's own words first. "a page for the summer fair" → `page`; "who paid, as a list" → `table`; "a website where people sign up for stalls" → `page` and `form`, or `web-app`.
 - **One kind fits:** the agent goes on with its recipe, asking only what the kind's `asks` say is missing.
-- **More than one fits, or the line between artifact and app is unclear:** it asks, in the person's words, not Garrison's: "should people only read it, or also sign up or send something on it?". The answer decides artifact or app.
+- **More than one fits, or the line between artifact and web app is unclear:** it asks, in the person's words, not Garrison's: "should people only read it, or also sign up or send something on it?". The answer decides artifact or web app.
 - **None fits:** it says what is closest, and once the person has said what they meant, proposes the word to the unit's dictionary (a pull request on its `kinds/`): the next time, it knows.
 - **The commander** resolves words into a kind before it hands work over, and the kind's `built.by` is whom it goes to: the hand-over carries the kind, so the agent who builds it does not guess again.
 
@@ -131,13 +131,13 @@ An artifact `follows` sources; its kind's `keeps` says which chain or routine ma
 | --- | --- | --- |
 | `research: <unit>/<topic>` | the topic's notes or plan change on main | the freeze-dryer page shows the newest findings |
 | `artifact: <unit>/<repo>` | that artifact's main changes | the fair's page when its programme (a report) changes |
-| `app: <unit>/<stack>` | an export of the app's data changes | the results table from the signup app's entries |
+| `webapp: <unit>/<stack>` | an export of the web app's data changes | the results table from the signup's entries |
 | `releases: <unit>/<repo>` | a release of it | the page announces todo 1.4 |
 | `media: <unit>/<share>` | a file is added | the channel's page lists a new short |
 | `schedule` | its time comes | the news page every morning |
 
 - **Every version is a change**: the routine proposes it, and the kind's chain says whether it merges by itself (`merge: auto` for news, review for a public page).
-- **Apps are followed through what they publish**, never read live by an artifact: an app exports what an artifact may show (a file in its repo, written by its upkeep), so the artifact stays static and the app decides what leaves it.
+- **Web apps are followed through what they publish**, never read live by an artifact: a web app exports what an artifact may show (a file in its repo, written by its upkeep), so the artifact stays static and the web app decides what leaves it.
 - **No loops:** the dictionary refuses follows that come back to where they start.
 - **Across units** only what is published: following another unit's artifact needs its `publishes.yaml` to name it, as releases do now.
 
@@ -145,22 +145,23 @@ An artifact `follows` sources; its kind's `keeps` says which chain or routine ma
 
 | Now | Becomes |
 | --- | --- |
-| "app" for everything made | "artifact" for what is only read, "app" for what has logic |
+| "app" for everything made | "artifact" for what is only read, "web app" for what has logic |
 | the templates `news` and `channel`, small Go servers | artifact kinds: files, generated, served by `garrison/artifacts`; their pages built when what they follow changes |
 | `templates/app/<name>/` | `templates/kinds/<kind>/` |
+| "app" in the files, tools and front end (`create_repo`, the Apps page, unit.md's Apps) | "web app" (`webapp`, `web-app` in names) |
 | a stack per page | none: one platform stack serves every artifact |
-| the Apps page | Apps and Artifacts, each by kind |
-| `create_repo` with `template` | `create_artifact` (kind, name, purpose, unit, public): repo from the kind's template, `artifact.yaml`, served at once; apps as now, with `app.yaml` |
+| the Apps page | Web apps and Artifacts, each by kind |
+| `create_repo` with `template` | `create_artifact` (kind, name, purpose, unit, public): repo from the kind's template, `artifact.yaml`, served at once; web apps as apps now, with `webapp.yaml` |
 | the commander's rule to ask back | the same, fed by `define`: the choices it names are kinds, and "only read, or also send something?" |
-| stacks, upkeep, routines, chains, members, grants | unchanged for apps; artifacts use routines and chains |
+| stacks, upkeep, routines, chains, members, grants | unchanged for web apps; artifacts use routines and chains |
 
 ### Order
 
-1. The kinds files for the defaults (`page`, `news`, `research`, `storyboards`, `app`), `artifact.yaml` in their templates, and `define`; the commander and the operator using it. Evals: "a page for the fair" resolves to `page`, "a website where people sign up" asks whether they only read it.
-2. `garrison/artifacts`: one stack serving every artifact from Git, private by default; `create_artifact`; unit.md and the app's Artifacts page.
+1. The kinds files for the defaults (`page`, `news`, `research`, `storyboards`, `web-app`), `artifact.yaml` in their templates, and `define`; the commander and the operator using it. Evals: "a page for the fair" resolves to `page`, "a website where people sign up" asks whether they only read it.
+2. `garrison/artifacts`: one stack serving every artifact from Git, private by default; `create_artifact`; unit.md and the front end's Artifacts page.
 3. `follows` and `keeps`: routines made from them, starting with research → page; `news` and `channel` as artifacts.
 4. A unit's own words and kinds, and proposing a new word after a miss.
-5. `report`, `table` and `form` as kinds; apps exporting what artifacts may follow.
+5. `report`, `table` and `form` as kinds; web apps exporting what artifacts may follow; "app" renamed "web app" in the files, tools and front end.
 
 ## unit.md: each unit, described live
 
@@ -342,7 +343,7 @@ A name is `<kind>:<path>`, the path as people already know it; it is an RDF IRI 
 | Person | `person:alice` | Keycloak, `members.yaml` |
 | Repo | `repo:animalfacts/channel` | Gitea |
 | Artifact | `artifact:animalfacts/channel`, typed by its kind (`a page`) | its repo's `artifact.yaml` |
-| App | `app:animalfacts/filebrowser` | `stacks/filebrowser.yaml`, its repo's `app.yaml` |
+| Web app | `webapp:animalfacts/filebrowser` | `stacks/filebrowser.yaml`, its repo's `webapp.yaml` |
 | Environment | `env:animalfacts/dev-filebrowser` | the app's environments; its address `dev-filebrowser.animalfacts.<domain>` |
 | Volume, share | `volume:animalfacts/filebrowser/database`, `share:todo/media` | the stack, the shares |
 | Machine | `machine:node2` | Kubernetes |
@@ -490,7 +491,7 @@ Turtle and SPARQL are harder to read and review than YAML, and a triple store wo
 
 ## Order
 
-0. The words: artifacts and apps, their kinds, the dictionary and `define`, `follows` (What Garrison is for, above). It comes before the rest: what the other steps name (apps, topics, the website) are artifacts or apps of kinds.
+0. The words: artifacts and web apps, their kinds, the dictionary and `define`, `follows` (What Garrison is for, above). It comes before the rest: what the other steps name (apps, topics, the website) are artifacts or web apps of kinds.
 1. `unit.md`, generated, in every agent's turn and on the dashboard: it pays off at once (agents that know where they are). **Built**: people, apps (addresses, commit, running or not), repos with their last change, the agents' rights and routines; "Recent", "Uses" and "Publishes" come with the links between units.
 2. Releases as events, `publishes.yaml`, routines on another unit's event, `read_unit`, the chain `product-news`: two units working together, end to end. **Built**: `publishes.yaml` for releases, routines `on_release` of another unit's repo with its notes, unit.md's "Publishes". Still to come: releases in the feed, the chain `product-news`, `read_unit` of what another unit publishes.
 3. Events and reactions: routines `on_event` and `on_check` (built); machines and units as events in the feed, events published to other units in `publishes.yaml`; then the new machine's disks.
