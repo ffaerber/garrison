@@ -96,7 +96,7 @@ The line between private and business does not run between people; it runs throu
 
 **Combining what one has.** The brainstorm reads the inventory with the energy table and the seasons, and proposes uses with their numbers, as ideas in the research feed:
 
-- "Your spare PC mining Monero is an electric heater that earns: in December it heats with 150 W you would spend on heating anyway, and earns about 0.9 € a week at today's rate; from April it costs more than it earns. Run it from November to March?" (its draw measured once it runs; the rate looked up, with its source)
+- "Your spare PC mining Monero is an electric heater that earns: in December it heats with 150 W you would spend on heating anyway, and earns about 0.9 € a week at today's rate; from April it costs more than it earns. Run it from November to March?" (its draw measured once it runs; the rate looked up, with its source). The heat is priced against what heats the room now, itself an asset: against an electric heater a kWh of the PC's heat is worth a kWh of power, so what it earns is the gain; against a heat pump, which makes 3 to 4 kWh of heat of one, it is worth a third or a quarter of that, and the miner must earn the rest
 - "The freeze dryer stands idle 5 days a week; in summer your solar covers its batches: dried mushrooms, herbs for the neighbours?"
 
 The numbers come from code (the energy table, the measured draw, a looked-up price), never from the model's guess; the idea says what it rests on, and what would change it. Running something on an idea (a miner as a workload on a machine) is a change the person approves, as everything else.
