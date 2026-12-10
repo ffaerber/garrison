@@ -87,6 +87,9 @@ type Server struct {
 	// Autonomy is who decides in a unit, and its switch on the unit's
 	// page; nil: not shown.
 	Autonomy Autonomy
+	// Evals, if set, proposes a turn as an eval case, from the Agents page
+	// ("Make this an eval", makeeval.go).
+	Evals EvalProposer
 	// Snapshots, if set, takes snapshots from the Apps page.
 	Snapshots Snapshots
 	// Shots, if set, serves the screenshots agents showed in a chat.

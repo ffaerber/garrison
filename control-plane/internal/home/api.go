@@ -81,6 +81,8 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiRunning, on: func(s *Server) bool { return s.Running != nil }},
 		{Method: "GET", Path: "/v1/runs/{id}", Tag: "agents", Summary: "One agent's turn step by step: thinking, what it said, each tool call with its result, its tokens and model", Returns: "",
 			Params: []apiParam{{"id", "path", "integer", "the turn's ID"}}, handler: s.apiTrace, on: func(s *Server) bool { return s.Traces != nil }},
+		{Method: "POST", Path: "/v1/runs/{id}/eval", Tag: "agents", Summary: "Make the turn an eval: propose it as a case, as the person, with the tools' real answers and the chat before, to the unit's own evals.yaml (garrison's turns: the agent's, in garrison/config). Answers the change; what must hold of the turn is written in it", Returns: "",
+			Params: []apiParam{{"id", "path", "integer", "the turn's ID"}}, handler: s.apiMakeEval, on: func(s *Server) bool { return s.Traces != nil && s.Evals != nil }},
 		{Method: "GET", Path: "/v1/inbox", Tag: "inbox", Summary: "Everything waiting for the person: questions agents asked them, changes theirs to approve or merge (or their own, waiting), and what is broken in their units", Returns: "Inbox",
 			handler: s.apiInbox, on: always},
 		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}", Tag: "changes", Summary: "One change (a pull request) as the person sees it: its files, approvals, checks, and whether it is theirs or approved by them", Returns: "Change",

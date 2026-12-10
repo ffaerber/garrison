@@ -199,3 +199,70 @@ func (t Text) MarshalYAML() (any, error) {
 	type plain Text
 	return plain(t), nil
 }
+
+// AddCase adds the cases of recorded (Record's output) to file, an
+// evals.yaml as it is now ("" if there is none): an agent's, a list of
+// cases, or a unit's (unit true), whose cases are under cases:. A case of
+// the same name gets the turn's number after it. The file's other
+// contents, and its comments, stay.
+func AddCase(file string, recorded []byte, unit bool) (string, error) {
+	var add []Case
+	if err := yaml.Unmarshal(recorded, &add); err != nil {
+		return "", err
+	}
+	var doc yaml.Node
+	if strings.TrimSpace(file) != "" {
+		if err := yaml.Unmarshal([]byte(file), &doc); err != nil {
+			return "", fmt.Errorf("%s: %w", File, err)
+		}
+	}
+	if doc.Kind == 0 {
+		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.SequenceNode}}}
+		if unit {
+			doc.Content[0] = &yaml.Node{Kind: yaml.MappingNode}
+		}
+	}
+	list := doc.Content[0]
+	if unit {
+		if list.Kind != yaml.MappingNode {
+			return "", fmt.Errorf("%s: not a mapping with cases:", UnitFile)
+		}
+		var cases *yaml.Node
+		for i := 0; i+1 < len(list.Content); i += 2 {
+			if list.Content[i].Value == "cases" {
+				cases = list.Content[i+1]
+			}
+		}
+		if cases == nil {
+			cases = &yaml.Node{Kind: yaml.SequenceNode}
+			list.Content = append(list.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "cases"}, cases)
+		}
+		list = cases
+	}
+	if list.Kind != yaml.SequenceNode {
+		return "", fmt.Errorf("%s: its cases are not a list", File)
+	}
+	var have []Case
+	if err := list.Decode(&have); err != nil {
+		return "", err
+	}
+	for _, c := range add {
+		name := c.Name
+		for n := 2; slices.ContainsFunc(have, func(h Case) bool { return h.Name == c.Name }); n++ {
+			c.Name = fmt.Sprintf("%s (%d)", name, n)
+		}
+		var node yaml.Node
+		if err := node.Encode(c); err != nil {
+			return "", err
+		}
+		list.Content = append(list.Content, &node)
+		have = append(have, c)
+	}
+	var b bytes.Buffer
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return "", err
+	}
+	return b.String(), nil
+}

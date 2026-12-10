@@ -240,3 +240,30 @@ func TestCheckAnswers(t *testing.T) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
+
+func TestAddCase(t *testing.T) {
+	rec := []byte("# Recorded\n- name: greets\n  agent: commander\n  say: hi\n  expect:\n    answer: {min: 20}\n")
+	// An agent's file: a list, its comments kept; a name taken gets a number.
+	got, err := AddCase("# the commander's cases\n- name: greets\n  say: hello\n", rec, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases, err := Parse([]byte(got), "commander")
+	if err != nil || len(cases) != 2 || cases[1].Name != "greets (2)" || cases[1].Say != "hi" || !strings.HasPrefix(got, "# the commander's cases") {
+		t.Errorf("agent's file: %v %+v\n%s", err, cases, got)
+	}
+	// A unit's: under cases:, its settings kept; none yet, or none at all.
+	for _, file := range []string{"runs: 2\n", ""} {
+		got, err := AddCase(file, rec, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cases, err := ParseUnit([]byte(got), "todo")
+		if err != nil || len(cases) != 1 || cases[0].Unit != "todo" || (file != "" && !strings.Contains(got, "runs: 2")) {
+			t.Errorf("unit's file %q: %v %+v\n%s", file, err, cases, got)
+		}
+	}
+	if _, err := AddCase("- a\n", rec, true); err == nil {
+		t.Error("a unit's file as a list: no error")
+	}
+}

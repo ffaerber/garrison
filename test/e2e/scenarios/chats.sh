@@ -63,6 +63,24 @@ check "where the coder answers"            until_true 900 answered
 first() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["messages"][0]["text"])' "$tmp/api-bob.json"; }
 check "after the task it was handed"       grep -q "^Handed over by garrison/commander" <<<"$(first)"
 
+echo "# make this an eval"
+# bob makes his first turn with the coder (newest first: the last) a
+# case, from its page in the
+# app: it is proposed as bob to todo's own evals.yaml, with what he said
+# and the tools' real answers.
+code=$(api_send bob GET "/v1/agents?agent=todo/coder")
+run=$(python3 -c '
+import json,sys
+runs=[r for g in json.load(open(sys.argv[1])) for r in g["runs"] if r["person"] == "bob" and r["status"] == "ok"]
+print(runs[-1]["id"] if runs else "")' "$tmp/api-bob.json" 2>/dev/null)
+check "bob's turn with the coder is on its page" test -n "$run"
+code=$(api_send bob POST "/v1/runs/${run:-0}/eval")
+made=$(api_answer bob number)
+check "bob makes it an eval"               test "$code" = 200 -a -n "$made"
+made_file() { gitea_api "" "$api/repos/todo/config/pulls/${made:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))'; }
+check "a change of todo's evals.yaml, by bob" bash -c 'test "$0" = evals.yaml && grep -q "\"login\":\"bob\"" <<<"$1"' "$(made_file)" "$(gitea_api "" "$api/repos/todo/config/pulls/${made:-0}")"
+[ -n "$made" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/todo/config/pulls/$made"
+
 echo "# todo's own evals (garrison/evals on todo/config)"
 # A unit's cases are in its config (evals.yaml, under cases:): a pull
 # request that changes them has them run in the agent service's sandboxes,

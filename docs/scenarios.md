@@ -61,7 +61,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
-| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; todo's own evals (garrison/evals on todo/config) | `chats` | full |
+| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 

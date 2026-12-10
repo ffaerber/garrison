@@ -1105,6 +1105,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	if *gatewayURL != "" {
 		s.Units = home.RemoteUnits(*gatewayURL, gateway.ServiceKey(g.Password))
 		s.Autonomy = g
+		s.Evals = g
 	}
 	if store != nil {
 		s.Traces, s.Shots = store, store
