@@ -1,6 +1,6 @@
 # Tests
 
-End-to-end tests on throwaway Multipass VMs, in tiers, the agents' evals, and the checks that need no VM.
+End-to-end tests on throwaway VMs (Multipass, or Incus), in tiers, the agents' evals, and the checks that need no VM.
 
 | Run | Takes | Covers |
 | --- | --- | --- |
@@ -169,4 +169,23 @@ Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://gr
 
 `test/vm/push-repos.sh`, run in the VM, commits `garrison/` to the repos of the `garrison` organisation and waits for the deployer to deploy them, the way an admin's push would. A changed controller is built by Gitea Actions first.
 
-`test/vm/steps.sh` needs Multipass (`sudo snap install multipass`).
+`test/vm/steps.sh` needs Multipass (`sudo snap install multipass`), or Incus with `VM_ENGINE=incus` (in the environment or `.env`). Both run the VMs with QEMU on KVM; `test/vm/vm.sh` is the one place that knows either, and `test/vm/vm.sh exec VM -- COMMAND` or `test/vm/vm.sh list` work with both.
+
+Incus on a pool that copies by reference makes a scenario's VM from its fixture's snapshot at once, without stopping or restoring the fixture, and runs several without the daemon crashes Multipass has. Once, on a host with an ext4 root, a ZFS pool in a file:
+
+```
+sudo apt install incus zfsutils-linux
+cat <<'YAML' | sudo incus admin init --preseed
+storage_pools:
+- {name: default, driver: zfs, config: {size: 300GiB}}
+networks:
+- {name: incusbr0, type: bridge, config: {ipv4.address: 10.98.0.1/24, ipv4.nat: "true", ipv6.address: none}}
+profiles:
+- name: default
+  devices:
+    root: {path: /, pool: default, type: disk}
+    eth0: {name: eth0, network: incusbr0, type: nic}
+YAML
+```
+
+Incus runs as you when you are in the group `incus-admin`, else through `sudo -n`. The two engines keep their own VMs and snapshots under the same names; a scenario's green mark counts for both.

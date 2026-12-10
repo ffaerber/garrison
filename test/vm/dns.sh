@@ -15,7 +15,9 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 # shellcheck disable=SC1090
 DOMAIN=$(. "$ROOT/${ANSWERS:-test/answers/selfsigned.env}" && echo "$DOMAIN")
 
-ip=$(multipass info "$VM" | awk '/^IPv4:/ { print $2; exit }')
+# shellcheck source=test/vm/vm.sh
+. "$ROOT/test/vm/vm.sh"
+ip=$(vm_ip "$VM")
 [ -n "$ip" ] || { echo "VM $VM has no address" >&2; exit 1; }
 # The interface on this computer that reaches the VM.
 link=$(ip -o route get "$ip" | sed -n 's/.* dev \([^ ]*\).*/\1/p')
@@ -63,7 +65,7 @@ systemctl reset-failed garrison-test-dns 2>/dev/null || true
 systemctl restart garrison-test-dns
 VMSCRIPT
 )
-multipass exec "$VM" -- sudo bash -c "$vm_script" setup "$DOMAIN" "$ip"
+vm_exec "$VM" -- sudo bash -c "$vm_script" setup "$DOMAIN" "$ip"
 
 sudo resolvectl dns "$link" "$ip"
 sudo resolvectl domain "$link" "~$DOMAIN"

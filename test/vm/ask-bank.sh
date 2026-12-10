@@ -9,12 +9,14 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 VM=${1:?usage: test/vm/ask-bank.sh VM [QUESTIONS]}
 bank=${2:-$ROOT/test/e2e/questions.tsv}
 cd "$ROOT"
+# shellcheck source=test/vm/vm.sh
+. test/vm/vm.sh
 mkdir -p bin/ask-bank
 stamp=$(date +%Y%m%d-%H%M%S)
-multipass transfer "$bank" "$VM:questions.tsv"
-multipass transfer test/e2e/ask-bank.sh "$VM:ask-bank.sh"
-multipass transfer test/e2e/lib.sh "$VM:lib.sh"
-multipass exec "$VM" -- sudo bash -c 'install -m 755 ~ubuntu/ask-bank.sh ~ubuntu/garrison/test/e2e/ask-bank.sh && install -m 644 ~ubuntu/lib.sh ~ubuntu/garrison/test/e2e/lib.sh &&
+vm_push "$bank" "$VM" questions.tsv
+vm_push test/e2e/ask-bank.sh "$VM" ask-bank.sh
+vm_push test/e2e/lib.sh "$VM" lib.sh
+vm_exec "$VM" -- sudo bash -c 'install -m 755 ~ubuntu/ask-bank.sh ~ubuntu/garrison/test/e2e/ask-bank.sh && install -m 644 ~ubuntu/lib.sh ~ubuntu/garrison/test/e2e/lib.sh &&
   cd ~ubuntu/garrison && test/e2e/ask-bank.sh ~ubuntu/questions.tsv /var/tmp/ask-bank.jsonl && chmod 644 /var/tmp/ask-bank.jsonl'
-multipass transfer "$VM:/var/tmp/ask-bank.jsonl" "bin/ask-bank/$stamp.jsonl"
+vm_pull "$VM" /var/tmp/ask-bank.jsonl "bin/ask-bank/$stamp.jsonl"
 echo "answers: bin/ask-bank/$stamp.jsonl"

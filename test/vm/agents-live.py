@@ -7,16 +7,18 @@ thinking, what it says, its tool calls and their results, as they happen.
     test/vm/agents-live.py VM --all              # also what ran before now
 
 It reads the sandbox pods' logs (Pi's JSON events) through
-`multipass exec ... kubectl logs -f`, one follower per pod, and picks up new
+`test/vm/vm.sh exec ... kubectl logs -f` (Multipass or Incus), one follower per pod, and picks up new
 pods as they start. Read-only: it changes nothing in the VM.
 """
 import json
+import os
 import subprocess
 import sys
 import textwrap
 import threading
 import time
 
+VM_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vm.sh")
 VM = next((a for a in sys.argv[1:] if not a.startswith("-")), "garrison-k3s")
 SINCE = [] if "--all" in sys.argv else ["--since=1s"]
 NS = "garrison-sandboxes"
@@ -44,7 +46,7 @@ def short(args):
 
 
 def follow(pod, who, colour):
-    cmd = ["multipass", "exec", VM, "--", "sudo", "kubectl", "-n", NS, "logs", "-f", pod] + SINCE
+    cmd = [VM_SH, "exec", VM, "--", "sudo", "kubectl", "-n", NS, "logs", "-f", pod] + SINCE
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
     for line in p.stdout:
         try:
@@ -78,7 +80,7 @@ def last(ev, kind):
 
 
 def pods():
-    out = subprocess.run(["multipass", "exec", VM, "--", "sudo", "kubectl", "-n", NS, "get", "pods",
+    out = subprocess.run([VM_SH, "exec", VM, "--", "sudo", "kubectl", "-n", NS, "get", "pods",
                           "-o", "jsonpath={range .items[?(@.status.phase=='Running')]}{.metadata.name} {.metadata.labels.garrison\\.agent} {.metadata.labels.garrison\\.person}{'\\n'}{end}"],
                          capture_output=True, text=True).stdout
     return [l.split() for l in out.splitlines() if len(l.split()) == 3]

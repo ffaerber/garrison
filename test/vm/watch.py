@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 BIN = os.path.join(ROOT, "bin")
+VM_SH = os.path.join(ROOT, "test", "vm", "vm.sh")
 STEPS = os.path.join(ROOT, "test", "vm", "steps.sh")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 STEP_NAME = re.compile(r"^[a-z0-9-]+$")
@@ -59,9 +60,9 @@ def tree():
 
 
 def vms():
-    """vms: the Multipass VMs and their states."""
-    out = subprocess.run(["multipass", "list", "--format", "csv"], capture_output=True, text=True, timeout=30).stdout
-    rows = [line.split(",") for line in out.splitlines()[1:] if line]
+    """vms: the test VMs and their states (test/vm/vm.sh list: name,state)."""
+    out = subprocess.run([VM_SH, "list"], capture_output=True, text=True, timeout=30).stdout
+    rows = [line.split(",") for line in out.splitlines() if line]
     return [{"name": r[0], "state": r[1]} for r in rows if len(r) > 1]
 
 
@@ -192,7 +193,7 @@ aside { width:360px; overflow:auto; border-right:1px solid var(--line); backgrou
 .step .k { font-size:10px; color:var(--mute); border:1px solid var(--line); border-radius:3px; padding:0 3px; }
 h2 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:14px 12px 4px; }
 .vm { padding:2px 12px; font-size:12px; display:flex; justify-content:space-between; }
-.vm .Running { color:var(--blue); }
+.vm .running { color:var(--blue); }
 section { flex:1; display:flex; flex-direction:column; min-width:0; }
 .loghead { padding:8px 16px; border-bottom:1px solid var(--line); display:flex; gap:12px; align-items:center; background:var(--panel); }
 .loghead label { margin-left:auto; font-size:12px; color:var(--mute); }

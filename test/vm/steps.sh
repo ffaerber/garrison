@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# The end-to-end test as a tree of steps on Multipass VMs. A fixture is a
+# The end-to-end test as a tree of steps on VMs (Multipass, or Incus with
+# VM_ENGINE=incus: test/vm/vm.sh). A fixture is a
 # state that scenarios start from (Garrison installed, a unit with its
 # app deployed): green, it is saved as a VM snapshot. A scenario is a test
 # that starts from its fixture: it runs in a clone of the fixture's VM, which
@@ -35,6 +36,8 @@
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10)
+#   VM_ENGINE=incus test/vm/steps.sh  the VMs on Incus instead of Multipass
+#                                  (test/vm/vm.sh; also a line in .env)
 #
 # This computer's own settings come from .env (git ignores it; see
 # .env.example), or the environment:
@@ -199,78 +202,19 @@ inputs() {
 }
 
 say()   { printf '\n==> [%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
-in_vm() { multipass exec "$VM" -- "$@"; }
-# multipass: Multipass 1.17 segfaulted twice when VMs were changed at once
-# (a fixture's snapshot while other VMs were restored and cloned), and its
-# restarts then failed on the dnsmasq it left behind. So commands that
-# change a VM run one at a time, under one lock. A command that finds the
-# daemon gone waits for it, bringing it back after half a minute with
-# test/vm/revive-multipass.sh when sudo needs no password (see AGENTS.md,
-# "Multipass"), up to 10 minutes, then tries once more.
-multipass() {
-  local rc try
-  for try in 1 2; do
-    case $1 in
-      launch|start|stop|restart|snapshot|restore|clone|delete|purge)
-        ( flock 8; command multipass "$@" ) 8>"$ROOT/bin/multipass.lock" ;;
-      exec) watched "$@" ;;
-      *) command multipass "$@" ;;
-    esac
-    rc=$?
-    [ $rc = 0 ] && return 0
-    # A command cut off by the daemon's crash is not run again: it may have
-    # changed the VM halfway. Its step fails, and its VM is kept.
-    [ $rc = 125 ] && return $rc
-    command multipass version 2>/dev/null | grep -q '^multipassd' && return $rc
-    echo "==> Multipass's daemon is not answering; waiting for it (see AGENTS.md, Multipass)" >&2
-    local i
-    for i in $(seq 1 120); do
-      command multipass version 2>/dev/null | grep -q '^multipassd' && break
-      if [ "$i" = 6 ] && sudo -n true 2>/dev/null; then
-        echo "==> Bringing Multipass's daemon back" >&2
-        ( flock 8; "$ROOT/test/vm/revive-multipass.sh" ) 8>"$ROOT/bin/multipass.lock" >&2 || true
-      fi
-      sleep 5
-    done
-  done
-  return $rc
-}
-# watched exec VM -- COMMAND...: multipass exec, given up when Multipass's
-# daemon restarts meanwhile. The session of a crashed daemon never ends (a
-# step hung for six hours): it is killed, and watched returns 125.
-watched() {
-  local daemon pid now
-  daemon=$(pidof multipassd || true)
-  # Without the run's lock (fd 8): an exec that outlives the run would
-  # hold it, and every later run would find the run still going.
-  command multipass "$@" <&0 8>&- &
-  pid=$!
-  while kill -0 "$pid" 2>/dev/null; do
-    sleep 15 &
-    wait $! 2>/dev/null
-    now=$(pidof multipassd || true)
-    if [ -n "$daemon" ] && [ "$now" != "$daemon" ] && kill -0 "$pid" 2>/dev/null; then
-      echo "==> Multipass's daemon restarted during: multipass $*; giving it up (see AGENTS.md, Multipass)" >&2
-      pkill -P "$pid" 2>/dev/null
-      kill "$pid" 2>/dev/null
-      sleep 5
-      kill -9 "$pid" 2>/dev/null   # a client of the crashed daemon may not end otherwise
-      wait "$pid" 2>/dev/null
-      return 125
-    fi
-  done
-  wait "$pid"
-}
-# By name in the list: info fails for a VM that is running but unreachable.
-exists() { multipass list --format csv 2>/dev/null | cut -d, -f1 | grep -qx "$VM"; }
+# The VMs, on Multipass or Incus (VM_ENGINE): vm_* of test/vm/vm.sh.
+# shellcheck source=test/vm/vm.sh
+. "$ROOT/test/vm/vm.sh"
+in_vm() { vm_exec "$VM" -- "$@"; }
+exists() { vm_exists "$VM"; }
 
 # ---------- the steps ----------
 
 # A fresh Ubuntu VM with Docker, ZFS and the other base packages, the repo,
 # and one virtual NVMe drive (test/vm/nvme.sh) for Garrison's pool.
 step_base() {
-  exists && multipass delete --purge "$VM"
-  multipass launch 26.04 --name "$VM" --cpus 4 --memory 8G --disk 40G
+  exists && vm_delete "$VM"
+  vm_launch "$VM"
   in_vm sudo bash -c 'export DEBIAN_FRONTEND=noninteractive
     apt-get update -qq
     apt-get install -y -qq docker.io zfsutils-linux git curl openssl dnsmasq-base python3-yaml >/dev/null
@@ -330,16 +274,14 @@ step_reboot() {
   sync_repo
   local before now= i
   before=$(in_vm cat /proc/sys/kernel/random/boot_id)
-  # The reset ends the session at once, and Multipass's QEMU stops on it
-  # (no reboot): the power is off until it is started, as after a power cut.
-  timeout 20 multipass exec "$VM" -- sudo sh -c 'echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
-  for i in $(seq 1 24); do
-    multipass list --format csv 2>/dev/null | grep -q "^$VM,Stopped," && break
-    sleep 5
-  done
-  multipass start "$VM"
+  # The reset ends the session at once. Multipass's QEMU stops on it (no
+  # reboot): the power is off until it is started, as after a power cut.
+  # Incus's boots it again by itself.
+  timeout 20 test/vm/vm.sh exec "$VM" -- sudo sh -c 'echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
   for i in $(seq 1 60); do
-    now=$(timeout 20 multipass exec "$VM" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [ -n "$now" ] && break
+    [ "$(vm_state "$VM")" != stopped ] || vm_start "$VM" >/dev/null 2>&1 || true
+    now=$(timeout 20 test/vm/vm.sh exec "$VM" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
+      [ -n "$now" ] && [ "$now" != "$before" ] && break
     sleep 5
   done
   [ -n "$now" ] && [ "$now" != "$before" ] || { echo "the VM did not come back from its reset" >&2; return 1; }
@@ -403,7 +345,7 @@ browser_scenario() {
   smoke "$1" || rc=$?
   in_vm sudo tar -C /var/tmp -cf /home/ubuntu/ui-shots.tar garrison-ui 2>/dev/null &&
     in_vm sudo chmod 644 /home/ubuntu/ui-shots.tar &&
-    multipass transfer "$VM:ui-shots.tar" "$ROOT/bin/ui-shots-$1.tar" &&
+    vm_pull "$VM" ui-shots.tar "$ROOT/bin/ui-shots-$1.tar" &&
     rm -rf "$shots" && mkdir -p "$shots" &&
     tar -C "$shots" --strip-components=1 -xf "$ROOT/bin/ui-shots-$1.tar" || true
   rm -f "$ROOT/bin/ui-shots-$1.tar"
@@ -416,13 +358,13 @@ browser_scenario() {
 step_nodes() {
   sync_repo
   local main=$VM node=$VM-node2 join rc=0
-  VM=$node exists && multipass delete --purge "$node"
+  vm_exists "$node" && vm_delete "$node"
   say "Cloning ${NUMBER[base]} base into $node"
   clone_from base "$node"
   # Apps only: less than the main machine needs.
-  multipass set "local.$node.memory=3G"
-  multipass start "$node" >/dev/null
-  trap 'multipass stop "$node" >/dev/null 2>&1 || true' EXIT
+  vm_memory "$node" 3G
+  vm_start "$node" >/dev/null
+  trap 'vm_stop "$node" >/dev/null 2>&1 || true' EXIT
   VM=$node sync_repo
   # Its drive (from base) grown, so its pool has the most free space.
   VM=$node in_vm sudo garrison/test/vm/nvme.sh 40G
@@ -431,9 +373,9 @@ step_nodes() {
   [ $rc != 0 ] || VM=$main smoke nodes || rc=$?
   trap - EXIT
   if [ $rc = 0 ] && [ "${KEEP:-}" != 1 ]; then
-    multipass delete --purge "$node"
+    vm_delete "$node"
   else
-    multipass stop "$node" >/dev/null 2>&1 || true
+    vm_stop "$node" >/dev/null 2>&1 || true
   fi
   return $rc
 }
@@ -462,7 +404,7 @@ step_animalfacts() {
   local rc=0 out=$ROOT/bin/animalfacts
   in_vm sudo bash -c "cd garrison && UI='${UI:-}' COMFYUI_URL='$COMFYUI_URL' TTS_URL='$TTS_URL' WAIT_READY=600 test/e2e/smoke.sh animalfacts" || rc=$?
   if in_vm test -s /home/ubuntu/animalfacts.tar; then
-    multipass transfer "$VM:animalfacts.tar" "$ROOT/bin/animalfacts.tar" &&
+    vm_pull "$VM" animalfacts.tar "$ROOT/bin/animalfacts.tar" &&
       rm -rf "$out" && mkdir -p "$out" && tar -C "$out" -xf "$ROOT/bin/animalfacts.tar" || true
     rm -f "$ROOT/bin/animalfacts.tar"
   fi
@@ -496,7 +438,7 @@ put_provider_keys() {
     key=$(provider_key "$name")
     [ -n "$key" ] || continue
     (umask 077; printf '%s' "$key" > "$file")
-    multipass transfer "$file" "$VM:provider-key"
+    vm_push "$file" "$VM" provider-key
     rm -f "$file"
     in_vm sudo bash -c "mkdir -p -m 700 /etc/garrison/test-provider-keys && install -m 600 ~ubuntu/provider-key /etc/garrison/test-provider-keys/$name && rm ~ubuntu/provider-key"
   done
@@ -515,7 +457,7 @@ sync_repo() {
   { git ls-files -co --exclude-standard | while read -r f; do [ -e "$f" ] && echo "$f"; done; echo bin/garrison; } \
     | tar -c -f "$archive" -T -
   in_vm rm -rf garrison garrison.tar
-  multipass transfer "$archive" "$VM:garrison.tar"
+  vm_push "$archive" "$VM" garrison.tar
   rm -f "$archive"
   in_vm mkdir garrison
   in_vm tar -x -f garrison.tar -C garrison
@@ -566,10 +508,7 @@ fingerprint() {
 }
 
 # The fingerprint stored with a step's snapshot, or nothing.
-snapshot_of() {
-  multipass list --snapshots --format csv 2>/dev/null |
-    awk -F, -v vm="$VM" -v s="$1" '{ gsub(/"/, "") } $1 == vm && $2 == s { print $4 }'
-}
+snapshot_of() { vm_stamp "$VM" "$1"; }
 
 # stamp STEP: what a step's snapshot or green mark records: the
 # fingerprint of its files, and the stamp of the parent's snapshot it was
@@ -584,7 +523,7 @@ stamp() {
 
 valid() { local have; have=$(snapshot_of "$1"); [ -n "$have" ] && [ "$have" = "$(stamp "$1")" ]; }
 
-# Multipass changes snapshots only while the VM is stopped.
+# Snapshots are taken of a stopped VM (Multipass takes none of a running one).
 # save STEP [STAMP]: the snapshot of STEP, recording STAMP (taken when the
 # step started; stamp now without one).
 save() {
@@ -605,28 +544,28 @@ save() {
   for try in 1 2 3; do
     if [ "$try" -gt 1 ]; then
       say "No snapshot yet; booting $VM to stop it again (try $try of 3)"
-      multipass start "$VM" || true   # the wrapper above waits for the daemon
+      vm_start "$VM" || true   # mp in vm.sh waits for Multipass's daemon
     fi
     in_vm sudo sync || true
-    if ! multipass stop "$VM"; then
+    if ! vm_stop "$VM"; then
       say "The VM did not stop; forcing it off"
-      multipass stop --force "$VM"
+      vm_stop "$VM" --force
     fi
     for i in $(seq 12); do
       stopped "$VM" && break
       sleep 5
-      multipass stop --force "$VM" >/dev/null 2>&1
+      vm_stop "$VM" --force >/dev/null 2>&1
     done
     stopped "$VM" || continue
-    [ -n "$(snapshot_of "$step")" ] && multipass delete --purge "$VM.$step"
-    if multipass snapshot "$VM" --name "$step" --comment "$fp" >/dev/null; then
+    [ -n "$(snapshot_of "$step")" ] && vm_unsnapshot "$VM" "$step"
+    if vm_snapshot "$VM" "$step" "$fp" >/dev/null; then
       done=1
       break
     fi
   done
-  multipass start "$VM"
+  vm_start "$VM"
   if [ -z "$done" ]; then
-    say "Multipass took no snapshot ${NUMBER[$step]} $step"
+    say "$VM_ENGINE took no snapshot ${NUMBER[$step]} $step"
     return 1
   fi
   say "Snapshot ${NUMBER[$step]} $step took $((SECONDS - t0))s (stop, snapshot, boot)"
@@ -729,24 +668,11 @@ release() { slot_log "-$SLOT"; rm -f "$ROOT/bin/slots/$SLOT"; }
 # process, to bin/slots.log: what to read when more VMs run than JOBS.
 slot_log() { echo "$(date +%T) ${VM#"$BASE_VM"} $BASHPID $1 [$(cd "$ROOT/bin/slots" && echo [0-9]*)]" >> "$ROOT/bin/slots.log"; }
 
+# stopped NAME: whether the VM is stopped.
+stopped() { [ "$(vm_state "$1")" = stopped ]; }
 # clone_from STEP DEST: DEST becomes a copy of the fixture STEP's VM at its
-# snapshot. One clone at a time per source, which is stopped for it.
-# stopped NAME: whether Multipass lists the VM as stopped.
-stopped() { [ "$(multipass info "$1" --format csv 2>/dev/null | awk -F, 'NR==2 {print $2}')" = Stopped ]; }
-clone_from() {
-  local src; src=$(vm_of "$1")
-  (
-    flock 9
-    # A stop can fail without the VM stopping (Multipass's five minutes, or
-    # its daemon brought back meanwhile); restore and clone then refuse.
-    # It is about to be restored to its snapshot, so forcing it off is safe.
-    if ! multipass stop "$src" >/dev/null 2>&1 || ! stopped "$src"; then
-      multipass stop --force "$src" >/dev/null 2>&1 || true
-    fi
-    multipass restore --destructive "$src.$1" >/dev/null
-    multipass clone "$src" --name "$2" >/dev/null
-  ) 9>"$ROOT/bin/lock-$src"
-}
+# snapshot (vm_clone).
+clone_from() { vm_clone "$(vm_of "$1")" "$1" "$2"; }
 
 # free_gb: the memory the host has available, in whole GB.
 free_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
@@ -755,8 +681,8 @@ free_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
 # plays on (its memory counts in free_gb all the same).
 running_vms() {
   local mine=; [ -z "$(playing)" ] || mine=$(vm_of "$(playing)")
-  multipass list --format csv 2>/dev/null | awk -F, -v p="$BASE_VM" -v mine="$mine" \
-    'NR > 1 && ($1 == p || index($1, p "-") == 1) && $1 != mine && $2 !~ /^(Stopped|Deleted|Suspended)$/' | wc -l
+  vm_list | awk -F, -v p="$BASE_VM" -v mine="$mine" \
+    '($1 == p || index($1, p "-") == 1) && $1 != mine && $2 !~ /^(stopped|deleted|suspended)$/' | wc -l
 }
 
 # start_vm NAME: boots the VM once fewer than JOBS of ours run and the host
@@ -772,7 +698,7 @@ start_vm() {
       [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now $(free_gb)G)"; said=1; }
       sleep 10
     done
-    multipass start "$1" >/dev/null
+    vm_start "$1" >/dev/null
   ) 9>"$ROOT/bin/lock-memory"
 }
 
@@ -784,11 +710,11 @@ start_vm() {
 # Multipass's daemon has crashed when several changed at once.
 stop_leftovers() {
   local v
-  for v in $(multipass list --format csv 2>/dev/null | awk -F, -v p="$BASE_VM" \
-      'NR > 1 && ($1 == p || index($1, p "-") == 1) && $2 !~ /^(Stopped|Deleted|Suspended)$/ { print $1 }'); do
+  for v in $(vm_list | awk -F, -v p="$BASE_VM" \
+      '($1 == p || index($1, p "-") == 1) && $2 !~ /^(stopped|deleted|suspended)$/ { print $1 }'); do
     [ -n "$(playing)" ] && [ "$v" = "$(vm_of "$(playing)")" ] && continue   # someone plays on it
     say "Stopping $v, left running by an earlier run"
-    multipass stop "$v" >/dev/null 2>&1 || multipass stop --force "$v" >/dev/null 2>&1 || true
+    vm_stop "$v" >/dev/null 2>&1 || vm_stop "$v" --force >/dev/null 2>&1 || true
   done
 }
 
@@ -806,7 +732,7 @@ fit_jobs() {
 # fresh STEP: $VM becomes a new clone of STEP's parent, booted, with its
 # swarm formed on the clone's address and every service running again.
 fresh() {
-  exists && multipass delete --purge "$VM"
+  exists && vm_delete "$VM"
   say "Cloning ${NUMBER[${PARENT[$1]}]} ${PARENT[$1]} into $VM"
   clone_from "${PARENT[$1]}" "$VM" || return 1
   start_vm "$VM" || return 1
@@ -845,8 +771,8 @@ trunk() {
   fi
   if [ -n "$resume" ]; then
     say "Restoring snapshot ${NUMBER[$resume]} $resume"
-    multipass stop "$VM" 2>/dev/null || true
-    multipass restore --destructive "$VM.$resume" >/dev/null
+    vm_stop "$VM" 2>/dev/null || true
+    vm_restore "$VM" "$resume" >/dev/null
     start_vm "$VM"
   fi
   local go=${resume:+no}
@@ -890,7 +816,7 @@ grow() {
 # DAEMON, and the log shows a command it cut off or refused. Such a job runs
 # once more; a test that failed by itself, with no such line, does not.
 lost_to_multipass() {
-  [ "$(pidof multipassd || true)" != "$2" ] &&
+  [ "$VM_ENGINE" = multipass ] && [ "$(vm_daemon)" != "$2" ] &&
     grep -qE "Multipass's daemon restarted during|cannot connect to the multipass socket" "$1"
 }
 
@@ -908,13 +834,13 @@ fixture_job() {
     status "$s" "running (log: ${log#"$ROOT/"})"
     : > "$log"
     for try in 1 2; do
-      daemon=$(pidof multipassd || true)
+      daemon=$(vm_daemon)
       {
         fp=$(stamp "$s")
         fresh "$s"; rc=$?
         if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
         if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
-        multipass stop "$VM" >/dev/null 2>&1
+        vm_stop "$VM" >/dev/null 2>&1
       } >> "$log" 2>&1
       [ $rc = 0 ] && break
       [ $try = 1 ] && lost_to_multipass "$log" "$daemon" || break
@@ -950,12 +876,12 @@ scenario_job() {
   status "$s" "running (log: ${log#"$ROOT/"})"
   : > "$log"
   for try in 1 2; do
-    daemon=$(pidof multipassd || true)
+    daemon=$(vm_daemon)
     {
       fresh "$s"; rc=$?
       if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
       [ $rc = 0 ] || service_logs "$s"
-      multipass stop "$VM" >/dev/null 2>&1
+      vm_stop "$VM" >/dev/null 2>&1
     } >> "$log" 2>&1
     [ $rc = 0 ] && break
     [ $try = 1 ] && lost_to_multipass "$log" "$daemon" || break
@@ -969,7 +895,7 @@ scenario_job() {
     return 1
   fi
   echo "$fp" > "$ROOT/bin/green/$s"
-  [ "${KEEP:-}" = 1 ] || multipass delete --purge "$VM"
+  [ "${KEEP:-}" = 1 ] || vm_delete "$VM"
   status "$s" "green, $(minutes "$(cat "$ROOT/bin/times/$s")")"
 }
 
@@ -1005,8 +931,8 @@ forget() {
   for s in $(descendants "$1"); do
     if is_fixture "$s"; then
       if VM=$(vm_of "$s") exists && [ -n "$(VM=$(vm_of "$s") snapshot_of "$s")" ]; then
-        multipass stop "$(vm_of "$s")" 2>/dev/null || true
-        multipass delete --purge "$(vm_of "$s").$s"
+        vm_stop "$(vm_of "$s")" 2>/dev/null || true
+        vm_unsnapshot "$(vm_of "$s")" "$s"
       fi
     else
       rm -f "$ROOT/bin/green/$s"
@@ -1042,8 +968,8 @@ playing() { cat "$ROOT/bin/play" 2>/dev/null || true; }
 play() {
   VM=$(vm_of "$1")
   say "Resetting $VM to ${NUMBER[$1]} $1, for you to play with"
-  multipass stop "$VM" >/dev/null 2>&1 || multipass stop --force "$VM" >/dev/null 2>&1 || true
-  multipass restore --destructive "$VM.$1" >/dev/null
+  vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1 || true
+  vm_restore "$VM" "$1" >/dev/null
   start_vm "$VM"
   readdress && settle || { say "$VM did not come up"; return 1; }
   echo "$1" > "$ROOT/bin/play"
@@ -1063,8 +989,8 @@ targets=() from= full= play_on=
 while [ $# -gt 0 ]; do
   case $1 in
     --list)   list; exit 0 ;;
-    --clean)  for v in $(multipass list --format csv | awk -F, -v p="$VM" 'NR > 1 && ($1 == p || index($1, p "-") == 1) { print $1 }'); do
-                multipass delete --purge "$v"; echo "deleted $v"
+    --clean)  for v in $(vm_list | awk -F, -v p="$VM" '$1 == p || index($1, p "-") == 1 { print $1 }'); do
+                vm_delete "$v"; echo "deleted $v"
               done
               rm -rf "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times" "$ROOT/bin/play"; exit 0 ;;
     --from)   from=${2:?--from needs a step}; shift 2 ;;
@@ -1080,7 +1006,7 @@ while [ $# -gt 0 ]; do
 done
 if [ "$play_on" = off ]; then
   if [ -n "$(playing)" ]; then
-    VM=$(vm_of "$(playing)"); multipass stop "$VM" >/dev/null 2>&1 || true
+    VM=$(vm_of "$(playing)"); vm_stop "$VM" >/dev/null 2>&1 || true
     echo "stopped $VM; runs may use it again"
   fi
   rm -f "$ROOT/bin/play"; exit 0
@@ -1146,7 +1072,7 @@ trunk "$last"
 rc=$?
 set -e
 [ $rc = 0 ] || { echo; list; say "Failed: ${NUMBER[$last]} $last, or a step before it"; exit 1; }
-multipass stop "$VM" 2>/dev/null || true
+vm_stop "$VM" 2>/dev/null || true
 
 # The rest, in parallel, built once for all of them.
 make --no-print-directory build >/dev/null
@@ -1187,7 +1113,7 @@ say "Green: ${targets[*]}"
 # The browser goes to the fixture with the apps, todo's, unless someone
 # plays on another one.
 if [ "${OPEN:-1}" != 0 ] && [ -z "$(playing)" ] && needed deploy && VM=$(vm_of deploy) exists; then
-  multipass start "$(vm_of deploy)" >/dev/null 2>&1 || true
+  vm_start "$(vm_of deploy)" >/dev/null 2>&1 || true
   VM=$(vm_of deploy) test/vm/dns.sh
   # shellcheck disable=SC1090
   url=https://keycloak.$(. "$ANSWERS" && echo "$DOMAIN")
