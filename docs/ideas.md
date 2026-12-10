@@ -138,6 +138,39 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 **Start with** phase 1: it needs nothing from outside, and answers "what does each unit cost us?".
 
+## Selling: products, payments, and the herald as the unit's advertising
+
+**The gap:** a producer unit (docs/ontology.md, "Roles") makes something people buy, freeze-dried mushroom powder say, but nothing in Garrison knows what it sells, takes money for it, or tells anyone it exists. The herald speaks for a unit in public already; it is the natural head of its advertising. Building on the bookkeeper (above), and on its rule: no agent ever holds a private key or a bank password, and money going out always waits for a person.
+
+**What is sold: products, an inventory of its own.** In a producer unit, what it makes is in its inventory like any asset, with what selling needs: `- {name: mushroom-powder-100g, is: a product, stock: 40, costs: 2.10 EUR, price: 6.90 EUR, made_from: [freeze-dryer]}`. What one costs to make comes from the business case and the energy table (docs/devices.md, "Energy"), so a price is set knowing the margin; the stock goes down with each order and up with each batch.
+
+**The shop: an artifact, with checkout elsewhere.** A small shop needs no web app of its own: its catalogue is an artifact (a `page` of the products, generated from the inventory, static, served by `garrison/artifacts`), and each "Buy" goes to a payment provider's hosted checkout. What comes back, the order and its payment, arrives as an event through a connection (docs/devices.md, "Connections"), read only: Garrison lowers the stock, books it (the bookkeeper), tells the unit's people what to send where, and thanks the buyer. A shop that needs more (accounts, subscriptions, bookings) is a web app of the kind `shop`, later.
+
+**Money in, by the ways people pay:**
+
+| Way | How | Garrison holds |
+| --- | --- | --- |
+| Cards, SEPA, PayPal | a provider's hosted checkout (Stripe, PayPal), a connection of the kind `stripe` or `paypal` that receives its events | a key that may read payments and make checkout links, never pay out |
+| Bank transfer | an invoice with a reference; the bank account read through open banking (the bookkeeper, phase 3) matches it | read access only |
+| Stablecoins | EURC or USDC (the ones authorized in the EU under MiCA; USDT no longer is), on a cheap layer-2 of Ethereum (Base, or Arbitrum); an address per order, or one address and an amount with a reference; a connection watching the address | the address only, watch only; the key stays on a hardware wallet with the person |
+
+- **Refunds and payouts are money out**: prepared by the bookkeeper, carried out by a person (the provider's dashboard, the bank's app, the hardware wallet).
+- **Each payment is booked in euros**, at its value when it arrived, with its fees: a stablecoin received for goods is income like any other.
+- **Rules come with selling**: invoices, VAT, consumer rights (withdrawal, terms), food rules for food (registration, labels, no health claims the law does not allow). The scout looks them up for the person's country with sources; the unit gets a checklist; it is not legal advice (Why Garrison exists, point 5).
+
+**Other services as customers: paid per request, over HTTP (x402).** Some of what a unit makes is useful to machines, not only people: a research topic's findings as data, an answer from a model at home, an hour of a spare machine's compute. x402, the open standard for payments in HTTP (status 402, Payment Required; Coinbase's, now a Linux Foundation project), lets another service's agent ask for it, be told the price, pay in USDC (or EURC), and get it, with no account and no checkout:
+
+- **Selling:** a unit's web app or artifact offers an endpoint with a price; `garrison/gate` (the sign-in in front of apps) answers 402 with the terms where a stack says `paid: { price: 0.02 USDC, to: <address> }`, and lets the request through once a facilitator confirms the payment on the chain. The money arrives at the unit's watched address and is booked like any other.
+- **Buying:** an agent paying for an API with x402 needs a wallet it can sign with, which the bookkeeper's rule forbids. So, later and only as a reviewed grant: a separate wallet holding a small allowance the person tops up (the most it can lose), with a cap per day and per payee, every payment in the feed. Never the person's own wallet.
+
+**The herald, head of advertising.** It already writes only from what really happened and never publishes without a person. For a producer unit it does more, with the same rules:
+
+- **Where the unit is heard:** its own shop and website (artifacts the herald proposes posts and product pages into), a newsletter to those who asked for it (consent kept, unsubscribing one click), its accounts on social media and marketplaces (connections that may post, each post approved by a person), and paid ads (money out: a campaign is a proposal with its budget, the most it may spend, and what it expects, approved by a person; the provider's spending cap set to it).
+- **What works:** each link it puts out carries where it came from, so orders tell which channel sold; a monthly report per channel (what it cost, what it sold) is the herald's listening turned into numbers, and its next proposals follow them.
+- **What it never does:** fake reviews, invented scarcity ("only 2 left" when there are 40), claims the product does not meet, buying lists, writing to people who did not ask. A unit's voice outside is true and agreed (culture.md), and with money involved the law says so too.
+
+**Order:** products in the inventory and the catalogue artifact; a Stripe connection receiving orders, booked; stablecoins received at a watched address; the herald's channels and its report per channel; x402 for selling, through the gate; an allowance wallet for buying, last, as a grant.
+
 ## A mixture of agents: the commander learning to route
 
 **The picture:** a mixture-of-experts model has experts, parts of one network that each specialise, and a router that sends each token to a few of them. Garrison is a mixture of agents: the agents are the experts (coder, scout, designer, sentry, herald, each with a role, tools, rights and a character), and the commander with `find_agents` and the chains of command is the router. Only the agents a task needs run.
