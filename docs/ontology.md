@@ -38,7 +38,7 @@ A few words carry the whole system. Each is used for one thing only, in the file
 | **Person**, **agent** | who works in it: people decide, agents do the work they are given | alice; the coder |
 | **Artifact** | static content, only read: no logic, nothing a reader changes. Written or generated, it is files in Git, served as they are | a page for the fair, a report, a news page, a table of results, a video, a research topic's notes |
 | **Web app** | software people interact with in a browser: it has logic, takes input, keeps data of its own | the todo web app, a signup form, a shop |
-| **Asset** | a thing a person lives in, owns or uses: a house, a boat, a van, solar panels, a freeze dryer; measured through devices and connections | the boat, the freeze dryer |
+| **Asset** | a thing a person lives in, owns or uses: a house, a boat, a van, solar panels, a freeze dryer, a spare PC, RAM; kept in the inventory with what it cost, is worth, can do and draws | the boat, the freeze dryer, the old PC |
 | **Role** | which way things flow in a unit: consumer (in), prosumer (both ways), producer (out) | `home` a consumer, `energy` a prosumer |
 | **Connection** | a link to a system outside Garrison that it reads from, and acts on only where people allow it: the network, the power, Home Assistant (docs/devices.md, "Connections") | the UniFi network, the EcoFlow station |
 | **Kind** | what sort of artifact, web app or connection it is, and the recipe for it: what it is, the words people use for it, how it is built, what keeps it current, how it is checked | `page`, `report`, `news`, `web-app` |
@@ -65,6 +65,41 @@ The line between private and business does not run between people; it runs throu
   is: an appliance
   measured: [power/ac-out-1]
 ```
+
+**The inventory: every asset, what it cost, what it can do.** Assets are kept as an inventory, so that "what do I have?" is a fact Garrison can reason with, not a memory:
+
+```yaml
+# home/config/assets.yaml
+- name: freeze-dryer
+  is: an appliance
+  bought: { on: 2025-03-14, for: 2890 EUR }
+  worth: 2100 EUR                       # now, the person's guess or a market price the scout found
+  state: in use                         # in use, spare, broken, sold
+  can: [dry 4 kg a batch]
+  draws: { measured: power/ac-out-1 }   # or a figure: { idle: 5 W, working: 900 W }
+- name: old-pc
+  is: a computer
+  bought: { on: 2021-11-02, for: 740 EUR }
+  state: spare
+  can: [16 cores, 150 W of heat]
+  parts: [ram-32gb]                     # assets inside it
+- name: ram-32gb
+  is: memory
+  bought: { on: 2026-12-01, for: 89 EUR }
+  in: old-pc
+```
+
+- **Adding is a sentence, or a receipt**: "I bought 32 GB of RAM for 89 €", or a photo of the receipt; an agent proposes the entry, and the person merges it. Garrison's own machines are in it by themselves, from what they report (docs/nodes.md), and a spare computer can join as a machine and do work.
+- **Parts and wholes**: RAM in a PC, panels on a roof, a battery in a van; spare parts are assets with `state: spare` and no `in`.
+- **What it can do, and what it draws**, measured where a device or connection watches it, else as a figure, so every idea can be priced.
+- **The inventory is an artifact**: a `table` of assets, with what each cost, is worth and draws now, by unit, which the person reads and shares (with an insurer, say).
+
+**Combining what one has.** The brainstorm reads the inventory with the energy table and the seasons, and proposes uses with their numbers, as ideas in the research feed:
+
+- "Your spare PC mining Monero is an electric heater that earns: in December it heats with 150 W you would spend on heating anyway, and earns about 0.9 € a week at today's rate; from April it costs more than it earns. Run it from November to March?" (its draw measured once it runs; the rate looked up, with its source)
+- "The freeze dryer stands idle 5 days a week; in summer your solar covers its batches: dried mushrooms, herbs for the neighbours?"
+
+The numbers come from code (the energy table, the measured draw, a looked-up price), never from the model's guess; the idea says what it rests on, and what would change it. Running something on an idea (a miner as a workload on a machine) is a change the person approves, as everything else.
 
 **Roles: which way things flow in a unit.** Each unit has one, in `unit.yaml`:
 
