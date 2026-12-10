@@ -91,6 +91,36 @@
       # Left out: refused, as the template is required.
       - answer: "error: invalid request: template is required: one of channel, news, storyboards, todo, topic, or none for an empty repo"
         error: true
+    # The README, as the task says to read it. What list_files shows,
+    # read_file answers: files listed but not there sent it reading them
+    # again until its tool calls ran out.
+    read_file:
+      - when: { repo: '^app$', path: '^\.?/?README(\.md)?$' }
+        answer: |
+          # app
+
+          A small todo app on Postgres, of the unit todo. To run it, propose stacks/todo.yaml in todo/config:
+
+              source: app
+              image: "{{registry}}/todo/app:{{commit}}"
+              environments: [main]
+      - when: { repo: '^config$', path: '^\.?/?members\.yaml$' }
+        answer: |
+          admins:
+            - alice
+          members: []
+      - answer: "error: no such file"
+        error: true
+    list_repos: |
+      todo/app: (no description)
+      todo/config: Who may change this unit, its apps, and what the agents may do here
+    list_files:
+      - when: { repo: '^app$' }
+        answer: README.md
+      - when: { repo: '^config$' }
+        answer: members.yaml
+      - answer: "error: no such repo"
+        error: true
     create_branch: |
       Made the branch dev of todo/app from main, as alice.
       https://git.garrison.test/todo/app/src/branch/dev
