@@ -55,20 +55,21 @@ cluster:
 EOF
   talosctl gen config exp "https://$ip:6443" --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
 fi
-talosctl config endpoint "$ip" >/dev/null; talosctl config node "$ip" >/dev/null
+# tc: talosctl, at this machine.
+tc() { talosctl --nodes "$ip" --endpoints "$ip" "$@"; }
 
 # Maintenance mode: Talos waits for its configuration, over its API only.
-if until_true 30 talosctl get disks --insecure; then
+if until_true 30 tc get disks --insecure; then
   say "applying the configuration: Talos installs itself and reboots"
-  talosctl apply-config --insecure --file "$work/controlplane.yaml" || exit 1
+  tc apply-config --insecure --file "$work/controlplane.yaml" || exit 1
   sleep 30
 fi
-until_true 600 talosctl version || { echo "Talos did not come back after installing" >&2; exit 1; }
-talosctl bootstrap 2>/dev/null || true   # once; refused when done
-until_true 600 talosctl kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
+until_true 600 tc version || { echo "Talos did not come back after installing" >&2; exit 1; }
+tc bootstrap 2>/dev/null || true   # once; refused when done
+until_true 600 tc kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
 export KUBECONFIG=$BIN/$VM.kubeconfig
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || { echo "Kubernetes is not ready" >&2; exit 1; }
-talosctl get extensions 2>/dev/null | awk 'NR > 1 { print "      extension " $5 " " $6 }'
+tc get extensions 2>/dev/null | awk 'NR > 1 { print "      extension " $5 " " $6 }'
 
 # The pool, from a privileged pod in the host's namespaces: Talos has no
 # shell, and the ZFS extension's zpool lives on the host.
