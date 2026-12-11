@@ -79,6 +79,9 @@ ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
 JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
 SCENARIO_GB=${SCENARIO_GB:-6}   # a scenario's VM: its guest used under 4G
+# Scenarios that need more: animalfacts' designer cuts videos in a sandbox
+# of 4 GiB, and in 6G the VM ran out of memory (Gitea, Postgres killed).
+declare -A SCENARIO_MEM=([animalfacts]=8)
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
@@ -748,7 +751,7 @@ fresh() {
   # A scenario's VM is smaller than a fixture's: the most a guest used was
   # under 4G, and its cache takes the rest. A fixture keeps its size, which
   # its snapshot holds.
-  is_fixture "$1" || vm_memory "$VM" "${SCENARIO_GB}G" || return 1
+  is_fixture "$1" || vm_memory "$VM" "${SCENARIO_MEM[$1]:-$SCENARIO_GB}G" || return 1
   start_vm "$VM" || return 1
   readdress || return 1
   local t0=$SECONDS
