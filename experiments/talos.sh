@@ -35,7 +35,8 @@ if ! ic info $VM >/dev/null 2>&1; then
   data_disk $VM 20GiB
   ic start $VM
 fi
-until_true 300 test -n "$(vm_ip $VM)" || { echo "$VM got no address" >&2; exit 1; }
+has_ip() { [ -n "$(vm_ip $VM)" ]; }
+until_true 300 has_ip || { echo "$VM got no address" >&2; exit 1; }
 ip=$(vm_ip $VM)
 say "$VM is at $ip"
 
