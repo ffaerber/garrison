@@ -1122,6 +1122,28 @@ func TestARunFollowsTheChainItNames(t *testing.T) {
 	}
 }
 
+// A run handed to a chain's lead is held to the chain's merge; one that
+// follows a chain already, or names none, keeps what it has.
+func TestAHandedOverRunKeepsToItsChainsMerge(t *testing.T) {
+	lead := &agents.Agent{Unit: "media", Name: "sentry", Chains: []agents.Chain{
+		{Name: "software-updates", Merge: agents.MergeAuto}, {Name: "plain"}}}
+	for _, c := range []struct {
+		task, follows, merge, wantFollows, wantMerge string
+	}{
+		{"Run the chain software-updates: media", "", "", "software-updates", agents.MergeAuto},
+		{"Run the chain plain: media", "", "", "plain", agents.MergeReview},
+		{"Run the chain unknown: media", "", "", "unknown", agents.MergeReview},
+		{"Are there updates?", "", "", "", ""},
+		{"Run the chain plain: media", "news-page", agents.MergeAsk, "news-page", agents.MergeAsk},
+	} {
+		run := sandbox.Run{Follows: c.follows, Merge: c.merge}
+		follow(&run, lead, c.task)
+		if run.Follows != c.wantFollows || run.Merge != c.wantMerge {
+			t.Errorf("%q: follows %q merge %q, want %q %q", c.task, run.Follows, run.Merge, c.wantFollows, c.wantMerge)
+		}
+	}
+}
+
 // A chain handed to its lead carries, in the task, the steps that run only
 // sometimes and their conditions; a task naming no chain does not.
 func TestAHandOverNamesAChainsConditions(t *testing.T) {

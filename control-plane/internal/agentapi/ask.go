@@ -56,6 +56,27 @@ func outcomeOf(answer string) Outcome {
 // runsChain finds the chain named in a task: "Run the chain news-page: ...".
 var runsChain = regexp.MustCompile(`(?i)\brun the chain ([a-z0-9][a-z0-9-]*[a-z0-9])\b`)
 
+// follow(run, lead, task): a run that follows no chain yet follows the one
+// task names ("Run the chain <name>: ...", the commander's hand-over to its
+// lead), and is held to that chain's merge, as a routine's run is: the media
+// scenario's coder merged the updates of software-updates (merge: review)
+// in a unit whose agents decide, as nothing told the gateway of the chain.
+func follow(run *sandbox.Run, lead *agents.Agent, task string) {
+	if run.Follows != "" {
+		return
+	}
+	run.Follows = chainNamed(task)
+	if run.Follows == "" || run.Merge != "" {
+		return
+	}
+	run.Merge = agents.MergeReview
+	for _, c := range lead.Chains {
+		if c.Name == run.Follows {
+			run.Merge = c.MergeMode()
+		}
+	}
+}
+
 // chainNamed is the chain a task says to run, "" if it names none.
 func chainNamed(task string) string {
 	if m := runsChain.FindStringSubmatch(task); m != nil {
@@ -271,11 +292,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		Unattended: c.Run.Unattended, Owner: c.Run.Owner, Admin: c.Run.Admin, Merge: c.Run.Merge, Answered: c.Run.Answered,
 		Follows: c.Run.Follows, Parent: c.Run.Trace,
 	}
-	if run.Follows == "" {
-		// The commander hands a request to a chain's lead naming the chain
-		// ("Run the chain <name>: ..."): the run follows it from here.
-		run.Follows = chainNamed(in.Task)
-	}
+	follow(&run, &target, in.Task)
 	key := c.Chat + "\x00" + target.ID()
 	log.Printf("agents: %s: %s asks %s (%s)", who, c.Agent, target.ID(), strings.Join(run.Chain, " → "))
 	// The feed shows the hand-off to the asked agent's unit and to the
