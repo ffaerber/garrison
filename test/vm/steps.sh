@@ -56,8 +56,11 @@
 #                                  without it, one on this computer with a GPU,
 #                                  else a fake one
 #   TTS_URL=http://10.0.0.6:8880   a text-to-speech service (Kokoro) for
-#                                  animalfacts; without it, one on this
-#                                  computer's port 8880
+#                                  animalfacts and voice; without it, one on
+#                                  this computer's port 8880
+#   STT_URL=http://10.0.0.6:9000   a speech-to-text service (Whisper ASR
+#                                  web service) for voice; without it, one on
+#                                  this computer's port 9000
 #
 # The scenarios that talk to a real LLM (agents, media, animalfacts, journey,
 # research, ui, people, and team and what grows from it) use the providers of
@@ -111,19 +114,20 @@ cd "$ROOT"
 #                                                                                 +- 6.12 autonomy
 #                                                                                 +- 6.13 crew
 #                                                                                 +- 6.14 chats
+#                                                                                 +- 6.15 voice
 #
 # deploy: the unit todo with its app deployed, alice its only person.
 # team: carol an admin, bob a member, and the agents the scenarios share.
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents onboarding deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats reboot)
+STEPS=(base install login platform crud ui models media animalfacts agents onboarding deploy journey people nodes research transfer team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [team]=deploy [reboot]=deploy
-  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team)
+  [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [team]=5.4 [reboot]=5.10
-  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14)
+  [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
 # unit's own deployed (the fixture deploy, with its checks), for a change
@@ -176,12 +180,14 @@ provider_key() {
 # ComfyUI and the text-to-speech service, as the VM reaches them: from .env,
 # else the ones on this computer when they answer (ComfyUI with a GPU), at
 # the VM's gateway; without ComfyUI, a fake one, and without speech no
-# animalfacts.
+# animalfacts, and without both speech services no voice.
 host_has() { curl -sf --max-time 5 "$1" 2>/dev/null | grep -q "$2"; }
 COMFYUI_URL=$(server_setting COMFYUI_URL)
 [ -n "$COMFYUI_URL" ] || ! host_has http://localhost:8188/system_stats '"type": "cuda"' || COMFYUI_URL=http://GATEWAY:8188
 TTS_URL=$(server_setting TTS_URL)
 [ -n "$TTS_URL" ] || ! host_has http://localhost:8880/v1/voices voices || TTS_URL=http://GATEWAY:8880
+STT_URL=$(server_setting STT_URL)
+[ -n "$STT_URL" ] || ! host_has http://localhost:9000/health loaded || STT_URL=http://GATEWAY:9000
 
 # Files each step depends on, besides this script's own definition of the
 # step: its scenario file, and what every scenario shares.
@@ -193,7 +199,7 @@ inputs() {
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     deploy)   echo "$shared" templates/app test/e2e/apps/quotes installer/push-repo.sh ;;
-    ui|people|guided|threads|invites|stories|autonomy)
+    ui|people|guided|threads|invites|stories|autonomy|voice)
               echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
@@ -390,6 +396,24 @@ step_people() { browser_scenario people; }
 step_guided() { browser_scenario guided; }
 step_threads() { browser_scenario threads; }
 
+# voice: bob talks with the commander, his question a recording played into
+# the browser's microphone, on the real speech services of this computer
+# (TTS_URL, STT_URL; skipped without them). As browser_scenario, with the
+# services' addresses passed on.
+step_voice() {
+  sync_repo
+  put_llm_key
+  local rc=0 shots=$ROOT/bin/ui-shots/voice
+  in_vm sudo bash -c "cd garrison && UI='${UI:-}' TTS_URL='$TTS_URL' STT_URL='$STT_URL' WAIT_READY=600 test/e2e/smoke.sh voice" || rc=$?
+  in_vm sudo tar -C /var/tmp -cf /home/ubuntu/ui-shots.tar garrison-ui 2>/dev/null &&
+    in_vm sudo chmod 644 /home/ubuntu/ui-shots.tar &&
+    vm_pull "$VM" ui-shots.tar "$ROOT/bin/ui-shots-voice.tar" &&
+    rm -rf "$shots" && mkdir -p "$shots" &&
+    tar -C "$shots" --strip-components=1 -xf "$ROOT/bin/ui-shots-voice.tar" || true
+  rm -f "$ROOT/bin/ui-shots-voice.tar"
+  return $rc
+}
+
 # A unit's media library and its file browser; @designer makes pictures
 # and a video with a fake ComfyUI outside Garrison, then cuts a short.
 # Talks to the real LLM.
@@ -498,6 +522,7 @@ fingerprint() {
       [ "$s" = install ] && echo "PROVIDERS=$PROVIDERS DEFAULT_MODEL=$DEFAULT_MODEL AGENT_MODELS=$AGENT_MODELS"
       [ "$s" = media ] && echo "COMFYUI_URL=$COMFYUI_URL"
       [ "$s" = animalfacts ] && echo "COMFYUI_URL=$COMFYUI_URL TTS_URL=$TTS_URL"
+      [ "$s" = voice ] && echo "TTS_URL=$TTS_URL STT_URL=$STT_URL"
       [ "$s" = models ] && echo "AGENT_MODELS=$AGENT_MODELS"
       files=$(inputs "$s")
       # Without paths, git ls-files would list the whole repo.

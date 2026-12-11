@@ -94,6 +94,9 @@ type Server struct {
 	Snapshots Snapshots
 	// Shots, if set, serves the screenshots agents showed in a chat.
 	Shots events.Shots
+	// Voice, if set, reads answers aloud and writes down what people say to
+	// the agents (speech.go).
+	Voice *Voice
 
 	mu    sync.Mutex
 	cache map[string]cached

@@ -30,6 +30,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
 | `chats` | Talking to the agents in the app: a unit's specialists privately, the commander for all of Garrison, a hand-over into the person's own chat; the unit's own evals on a pull request of its config |
+| `voice` | Talking with the commander aloud: bob's question, a recording played into the browser's microphone, is written down by the speech-to-text service and sent when he pauses, and the answer is read aloud (needs TTS_URL and STT_URL, else skipped) |
 
 ## Ask as people do
 
@@ -73,6 +74,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
 | Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
+| Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
 

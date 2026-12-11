@@ -26,7 +26,8 @@ type apiRoute struct {
 	// Body is the JSON object the route takes, by field (In "body").
 	Body []apiParam
 	// Returns names the answer's schema: "Event", "[]Event", "stream" for
-	// Server-Sent Events, or "" for any JSON.
+	// Server-Sent Events, "audio" for MP3, or "" for any JSON. A Body of one
+	// field of Type "audio" is the request's whole body, a recording.
 	Returns string
 	handler handler
 	// on says whether the route is served: a part of the dashboard that is
@@ -154,6 +155,13 @@ func (s *Server) apiRoutes() []apiRoute {
 			Returns: "stream", Params: chatParams, Body: []apiParam{{"text", "body", "string", "what the person says"}}, handler: s.apiChatSay, on: hasChats},
 		{Method: "GET", Path: "/v1/chats/{id}/turn", Tag: "chats", Summary: "The agent's turn running in the chat, from its start, as POST .../messages streams it; 204 when it is not answering",
 			Returns: "stream", Params: chatParams, handler: s.apiChatTurn, on: hasChats},
+		{Method: "POST", Path: "/v1/speech", Tag: "voice", Summary: "Speak a text aloud with the installation's text-to-speech service (TTS_URL), as MP3: an agent's answer read to the person. Markdown is read as plain text, code blocks are left out", Returns: "audio",
+			Body:    []apiParam{{"text", "body", "string", "what to say, at most 4000 characters"}, {"voice", "body", "string", "a voice of the service; its default if empty"}},
+			handler: s.apiSpeech, on: func(s *Server) bool { return s.Voice != nil && s.Voice.TTS != "" }},
+		{Method: "POST", Path: "/v1/transcribe", Tag: "voice", Summary: "Write down what a recording says, with the installation's speech-to-text service (STT_URL, a Whisper ASR web service): what the person said to an agent", Returns: "Transcript",
+			Params:  []apiParam{{"language", "query", "string", "the language spoken, e.g. en or de; found by itself if empty"}},
+			Body:    []apiParam{{"audio", "body", "audio", "the recording, as the browser makes it (WebM, Ogg, MP4, WAV), at most 10 MB"}},
+			handler: s.apiTranscribe, on: func(s *Server) bool { return s.Voice != nil && s.Voice.STT != "" }},
 	}
 }
 
@@ -166,10 +174,15 @@ type me struct {
 	Root   bool     `json:"root"`  // a root admin: sees everything
 	Units  []string `json:"units"` // they are a member of
 	Repos  []string `json:"repos"` // unit/repo they may read
+	// Speech and Transcribe say whether /v1/speech and /v1/transcribe are
+	// served: the chats offer to read answers aloud and to talk.
+	Speech     bool `json:"speech"`
+	Transcribe bool `json:"transcribe"`
 }
 
 func (s *Server) apiMe(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	m := me{Person: v.Person, Root: v.All, Units: []string{}, Repos: []string{}}
+	m := me{Person: v.Person, Root: v.All, Units: []string{}, Repos: []string{},
+		Speech: s.Voice != nil && s.Voice.TTS != "", Transcribe: s.Voice != nil && s.Voice.STT != ""}
 	for u, ok := range v.Members {
 		if ok {
 			m.Units = append(m.Units, u)
@@ -252,6 +265,8 @@ func (s *Server) openAPI() map[string]any {
 		switch {
 		case rt.Returns == "stream":
 			content = map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"}}}
+		case rt.Returns == "audio":
+			content = map[string]any{"audio/mpeg": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
 		case strings.HasPrefix(rt.Returns, "[]"):
 			content = map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "array", "items": map[string]any{"$ref": "#/components/schemas/" + rt.Returns[2:]}}}}
 		case rt.Returns != "":
@@ -274,7 +289,10 @@ func (s *Server) openAPI() map[string]any {
 				rs["409"] = refused("refused, e.g. not theirs to approve or checks missing")
 			}
 		}
-		if len(rt.Body) > 0 {
+		if len(rt.Body) == 1 && rt.Body[0].Type == "audio" {
+			op["requestBody"] = map[string]any{"required": true, "description": rt.Body[0].Desc, "content": map[string]any{"audio/*": map[string]any{
+				"schema": map[string]any{"type": "string", "format": "binary"}}}}
+		} else if len(rt.Body) > 0 {
 			props := map[string]any{}
 			for _, b := range rt.Body {
 				p := map[string]any{"type": b.Type, "description": b.Desc}
@@ -324,6 +342,8 @@ func (s *Server) openAPI() map[string]any {
 				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": str, "state": str, "detail": str}}},
 				"merged":    boolean, "closed": boolean, "no_approval": boolean, "mine": boolean, "approved": boolean}},
 			"Error": map[string]any{"type": "object", "properties": map[string]any{"error": str}},
+			"Transcript": map[string]any{"type": "object", "description": "What a recording says", "properties": map[string]any{
+				"text": str, "language": map[string]any{"type": "string", "description": "the language heard, e.g. en"}}},
 			"Unit": map[string]any{"type": "object", "description": "A unit as it is now, or the person's units", "properties": map[string]any{
 				"unit": str, "markdown": str, "html": str, "decide": str, "may_decide": boolean}},
 			"Link": map[string]any{"type": "object", "description": "A link just made, shown once: the person sends it by hand", "properties": map[string]any{

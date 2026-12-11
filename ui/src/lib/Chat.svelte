@@ -4,9 +4,15 @@
   // started yet (id 0) starts with the first message, with agent. A turn
   // runs on in the agent service when the page closes: opened again, the
   // chat follows it from its start.
-  import { tick, untrack } from 'svelte';
+  //
+  // Where the installation has speech services, the person can talk: the
+  // microphone button records until they pause (or press it again), and
+  // what they said is sent, or added to what they typed. Read aloud speaks
+  // each new answer; Play on an answer speaks it again.
+  import { onDestroy, tick, untrack } from 'svelte';
   import { get, post, stream } from './api.js';
   import { markdown, turnState, applyTurn } from './chat.js';
+  import { voice, record, transcribe, speak, silence } from './voice.js';
 
   let { agent, id = 0, started = () => {}, placeholder = 'Ask…' } = $props();
   let chatId = $state(id);
@@ -18,6 +24,62 @@
   let text = $state('');
   let box;
   let list;
+
+  // Voice: what the API offers, the recording running ('listening', then
+  // 'writing' while it is written down), and whether answers are read
+  // aloud (remembered in the browser).
+  let offers = $state({ speech: false, transcribe: false });
+  voice().then((v) => (offers = v));
+  let hearing = $state(''); // '', 'listening', 'writing'
+  let recording = null;
+  let saying = $state(0); // the message read aloud now, by id
+  let aloud = $state(false);
+  try { aloud = localStorage.getItem('garrison.aloud') === 'on'; } catch { /* no storage */ }
+  function toggleAloud() {
+    aloud = !aloud;
+    try { localStorage.setItem('garrison.aloud', aloud ? 'on' : 'off'); } catch { /* no storage */ }
+    if (!aloud) { silence(); saying = 0; }
+  }
+  onDestroy(() => { recording?.cancel(); silence(); });
+
+  async function play(m) {
+    if (saying === m.id) { silence(); saying = 0; return; }
+    saying = m.id;
+    try { await speak(m.text); } catch (e) { if (e.message) error = e.message; }
+    if (saying === m.id) saying = 0;
+  }
+
+  async function listen() {
+    if (hearing === 'listening') return heard();
+    if (hearing) return;
+    silence(); saying = 0;
+    error = '';
+    try {
+      recording = await record({ onQuiet: heard });
+      hearing = 'listening';
+    } catch (e) {
+      error = e.name === 'NotAllowedError' ? 'The browser may not use the microphone: allow it for this page.' : 'No microphone: ' + e.message;
+    }
+  }
+
+  // heard ends the recording and sends what was said, or adds it to what
+  // is typed.
+  async function heard() {
+    if (hearing !== 'listening' || !recording) return;
+    hearing = 'writing';
+    const r = recording;
+    recording = null;
+    try {
+      const said = (await transcribe(await r.stop())).trim();
+      if (!said) { error = 'Nothing was heard. Try again, a little closer to the microphone.'; return; }
+      if (text.trim() || live) { text = (text.trim() + ' ' + said).trim(); box?.focus(); }
+      else { text = said; send(); }
+    } catch (e) {
+      error = e.message;
+    } finally {
+      hearing = '';
+    }
+  }
 
   // lastStep is what the agent does now: its latest step's first line.
   let lastStep = $derived(live ? (live.steps.trim().split('\n').pop() || '').slice(0, 160) : '');
@@ -45,6 +107,7 @@
   async function run(method, path, body) {
     live = turnState();
     scroll();
+    let answer = ''; // a new answer, to read aloud
     try {
       const had = await stream(method, path, body, (kind, data) => {
         live = applyTurn(live, kind, data);
@@ -57,6 +120,7 @@
       }
       if (live?.error) error = live.error;
       next = live?.next || [];
+      answer = live?.done && !live.error ? live.text : '';
     } catch (e) {
       if (e.status === 409) { live = null; return follow(); }
       // Not reached (a network that changed, a proxy that dropped a long
@@ -66,6 +130,10 @@
     }
     live = null;
     await load();
+    if (aloud && offers.speech && answer.trim()) {
+      const last = messages.findLast((m) => m.role !== 'person');
+      if (last) play(last);
+    }
   }
 
   // recover reads the chat again after the connection was lost, a few
@@ -128,6 +196,10 @@
         <div class="msg agent" data-testid="answer">
           {#if m.steps}<details class="steps"><summary>Steps</summary><pre>{m.steps}</pre></details>{/if}
           <div class="text">{@html markdown(m.text)}</div>
+          {#if offers.speech && m.text}
+            <button type="button" class="ghost play" class:on={saying === m.id} onclick={() => play(m)} data-testid="play"
+              aria-label={saying === m.id ? 'Stop reading aloud' : 'Read aloud'}>{saying === m.id ? '■ Stop' : '▶ Play'}</button>
+          {/if}
         </div>
       {/if}
     {/each}
@@ -147,8 +219,20 @@
     {#if !messages.length && !live}<p class="muted empty">Private: only you see this chat. What the agent changes shows to others as a change to approve.</p>{/if}
   </div>
   {#if error}<p class="error" data-testid="chat-error">{error}</p>{/if}
+  {#if hearing}<p class="muted hearing" data-testid="hearing">{hearing === 'listening' ? 'Listening… it sends when you pause, or press ■.' : 'Writing down what you said…'}</p>{/if}
   <form onsubmit={send}>
     <textarea bind:this={box} bind:value={text} onkeydown={keys} rows="2" {placeholder} aria-label="Message" data-testid="chat-input"></textarea>
-    <button type="submit" disabled={!text.trim() || !!live}>Send</button>
+    <div class="actions">
+      {#if offers.transcribe}
+        <button type="button" class="mic" class:on={hearing === 'listening'} onclick={listen} disabled={hearing === 'writing'}
+          aria-label={hearing === 'listening' ? 'Stop and send' : 'Talk'} title={hearing === 'listening' ? 'Stop and send' : 'Talk'} data-testid="talk">
+          {#if hearing === 'listening'}■{:else}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-2.08A7 7 0 0 0 19 12h-2Z"/></svg>{/if}
+        </button>
+      {/if}
+      <button type="submit" disabled={!text.trim() || !!live}>Send</button>
+    </div>
   </form>
+  {#if offers.speech}
+    <label class="aloud muted"><input type="checkbox" checked={aloud} onchange={toggleAloud} data-testid="aloud" /> Read answers aloud</label>
+  {/if}
 </div>

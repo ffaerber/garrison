@@ -1111,6 +1111,13 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 		s.Traces, s.Shots = store, store
 	}
 	s.PlatformUser, s.App = vars["ADMIN_USER"], strings.TrimSuffix(*app, "/")
+	// The chats' voice, outside Garrison like ComfyUI: answers read aloud
+	// with TTS_URL (Kokoro, as generate_speech), what people say written
+	// down with STT_URL (a Whisper ASR web service).
+	if tts, stt := vars["TTS_URL"], vars["STT_URL"]; tts != "" || stt != "" {
+		s.Voice = &home.Voice{TTS: tts, STT: stt}
+		log.Printf("%s: the chats' voice: text-to-speech %q, speech-to-text %q", name, tts, stt)
+	}
 	if *keycloakURL != "" {
 		kc := &gateway.Keycloak{URL: *keycloakURL, User: vars["ADMIN_USER"], Password: g.Password}
 		if *setupToken != "" && s.Secrets != nil {
