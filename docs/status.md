@@ -87,6 +87,8 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 ## Not started
 
+The install image, joining from the installer, and virtual machines: planned in [appliance.md](appliance.md).
+
 History repos; change records and approvals in the deployer; of secrets: the agents' use of them (tokens, logins, an Ethereum signer, see the spec), the keys sealed to a TPM, rotation (`garrison secrets rotate`), and the platform's own (LLM key, DNS token) in `garrison`; the backup drive and restic; the dashboard beyond the feed (unit, stack and service pages, config forms), alerts to people's phones (ntfy).
 
 ## Known limits
