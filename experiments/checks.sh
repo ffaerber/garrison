@@ -60,6 +60,9 @@ k wait crd cdis.cdi.kubevirt.io --for=condition=Established --timeout=120s >/dev
 k apply --server-side --force-conflicts -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-cr.yaml" >/dev/null
 check "KubeVirt is available" until_true 900 k -n kubevirt wait kv kubevirt --for=condition=Available --timeout=5s
 check "CDI is available" until_true 600 k wait cdi cdi --for=condition=Available --timeout=5s
+# CDI knows the common storage drivers, not OpenEBS's ZFS: its profile
+# says how a VM's disk is claimed there (a dataset, for one machine).
+k patch storageprofile exp-zfs --type merge -p '{"spec":{"claimPropertySets":[{"accessModes":["ReadWriteOnce"],"volumeMode":"Filesystem"}]}}' >/dev/null
 kvm=$(k get nodes -o jsonpath='{.items[0].status.allocatable.devices\.kubevirt\.io/kvm}')
 check "the machine offers /dev/kvm to VMs (nested virtualization): ${kvm:-none}" test "${kvm:-0}" != 0
 
