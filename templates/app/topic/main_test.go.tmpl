@@ -228,13 +228,9 @@ func TestTitleSkipsTheExample(t *testing.T) {
 	if got := title("<!-- ## Not this -->\n## This\n"); got != "This" {
 		t.Errorf("one-line comment: %q", got)
 	}
-	if got := title(files0()); got != "Research" {
-		t.Errorf("the template's own topics.md, no topic yet: %q", got)
+	// No topic yet, only the example: not the repo's own topics.md, which
+	// holds the person's topics once they write them.
+	if got := title("# What this topic follows\n\n<!--\n## Home freeze dryers\n-->\n"); got != "Research" {
+		t.Errorf("no topic yet: %q", got)
 	}
-}
-
-// files0 is the template's topics.md as it is shipped.
-func files0() string {
-	b, _ := files.ReadFile("topics.md")
-	return string(b)
 }
