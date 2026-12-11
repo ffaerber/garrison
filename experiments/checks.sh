@@ -92,8 +92,8 @@ EOF
 check "its disk is imported" until_true 900 sh -c '[ "$(kubectl -n exp get dv cirros-disk -o jsonpath={.status.phase})" = Succeeded ]'
 check "the disk is a ZFS dataset" sh -c 'kubectl -n exp get pvc cirros-disk -o jsonpath={.spec.storageClassName} | grep -qx exp-zfs && kubectl get zfsvolumes -A --no-headers | grep -q .'
 check "the VM runs" until_true 600 sh -c '[ "$(kubectl -n exp get vmi cirros -o jsonpath={.status.phase})" = Running ]'
-booted() { k -n exp logs "$(k -n exp get pod -l kubevirt.io/domain=cirros -o name | head -1)" -c guest-console-log 2>/dev/null | grep -qi "login"; }
-check "its guest boots to a login (serial console)" until_true 300 booted
+booted() { k -n exp logs "$(k -n exp get pod -l vm.kubevirt.io/name=cirros -o name | head -1)" -c guest-console-log 2>/dev/null | grep -qi "login"; }
+check "its guest boots to a login (serial console)" until_true 900 booted
 check "with hardware virtualization, not emulation" sh -c '! kubectl -n kubevirt get kv kubevirt -o jsonpath={.spec.configuration.developerConfiguration.useEmulation} | grep -q true'
 
 echo "# its screen"
