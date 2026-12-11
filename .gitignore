@@ -5,3 +5,5 @@ bin/
 !.env.example
 # Python caches, e.g. of test/ui.
 __pycache__/
+# The recording voice.sh makes for test/ui/voice.py, in the VM.
+test/ui/*.wav

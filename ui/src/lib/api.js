@@ -34,6 +34,25 @@ async function call(method, path, body) {
 }
 
 export const get = (path) => call('GET', path);
+
+// send sends body as it is (a recording, JSON), with type, and answers the
+// response, or throws the API's reason: for answers that are not JSON.
+export async function send(method, path, body, type) {
+  let r;
+  try {
+    r = await fetch(base + path, { method, credentials: 'include', cache: 'no-store',
+      headers: type ? { 'Content-Type': type } : {}, body });
+  } catch {
+    throw new ApiError(0, 'Garrison cannot be reached, or your sign-in lapsed. Reload the page.');
+  }
+  if (!r.ok) {
+    const text = await r.text();
+    let answer;
+    try { answer = JSON.parse(text); } catch { answer = null; }
+    throw new ApiError(r.status, answer?.error || text.trim() || `the API answered ${r.status}`, answer);
+  }
+  return r;
+}
 // post, put and del send body, if any, as JSON.
 export const post = (path, body) => call('POST', path, body);
 export const put = (path, body) => call('PUT', path, body);

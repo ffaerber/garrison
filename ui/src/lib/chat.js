@@ -124,3 +124,14 @@ export function applyTurn(s, kind, data) {
   }
   return s;
 }
+
+// quiet says when someone stopped talking: once they spoke (a level above
+// speak), a stretch of pause milliseconds below it. levels are [ms, level].
+export function quiet(levels, { speak = 0.04, pause = 1500 } = {}) {
+  let spoke = false, since = null;
+  for (const [t, level] of levels) {
+    if (level >= speak) { spoke = true; since = null; }
+    else if (spoke && since === null) since = t;
+  }
+  return spoke && since !== null && levels.length > 0 && levels[levels.length - 1][0] - since >= pause;
+}

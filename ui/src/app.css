@@ -179,6 +179,13 @@ button.ask.on { background: var(--chip); }
 .chat form { display: flex; gap: 8px; align-items: flex-end; }
 .chat textarea { flex: 1; font: inherit; font-size: 15px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel); color: var(--text); resize: vertical; min-height: 44px; }
+.chat .actions { display: flex; gap: 6px; }
+.chat .mic { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; }
+.chat .mic.on { background: var(--failed); color: #fff; border-color: var(--failed); animation: blink 1.2s infinite; }
+.chat .hearing, .chat .aloud { font-size: 13px; margin: 0; }
+.chat .aloud { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.msg .play { font-size: 12px; color: var(--muted); padding: 2px 6px; margin-top: 4px; }
+.msg .play.on { color: var(--accent); }
 .talk { display: grid; grid-template-columns: 220px 1fr; gap: 16px; height: calc(100vh - 190px); min-height: 360px; }
 .talk .chat { min-height: 0; }
 .talk .chats { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }

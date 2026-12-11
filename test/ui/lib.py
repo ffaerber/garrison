@@ -650,7 +650,14 @@ class Person:
         return p.evaluate("() => getComputedStyle(document.body).backgroundColor")
 
 
-def browser():
+def browser(*args: str):
     """Chromium, with every name of the installation on this machine."""
     pw = sync_playwright().start()
-    return pw.chromium.launch(args=[f"--host-resolver-rules=MAP *.{DOMAIN} {GARRISON_IP}, MAP {DOMAIN} {GARRISON_IP}"])
+    return pw.chromium.launch(args=[f"--host-resolver-rules=MAP *.{DOMAIN} {GARRISON_IP}, MAP {DOMAIN} {GARRISON_IP}", *args])
+
+
+def voice_browser(wav: str):
+    """Chromium whose microphone plays wav once, then is silent, and which
+    plays audio without asking."""
+    return browser("--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
+                   f"--use-file-for-fake-audio-capture={wav}%noloop", "--autoplay-policy=no-user-gesture-required")
