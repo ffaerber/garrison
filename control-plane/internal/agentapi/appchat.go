@@ -324,6 +324,11 @@ type appAgent struct {
 	Wide        bool   `json:"wide"` // for all of Garrison: beside every page, not in a unit
 }
 
+// unitAgents is an Agents that reads a unit's agents in one go.
+type unitAgents interface {
+	InUnit(ctx context.Context, unit string) ([]agents.Agent, error)
+}
+
 // appAgents: GET /app/agents?unit=U: the agents the person may talk to in
 // unit U, as they work there: every one of garrison's that is not Wide.
 // Without unit: the Wide ones, as they work in garrison.
@@ -339,6 +344,26 @@ func (s *Server) appAgents(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusBadGateway, "cannot list the agents")
 		return
 	}
+	// The unit's agents in one read where the source can: each Get reads
+	// every definition and the unit's grants again, and seven of them, one
+	// after another on a busy Gitea, took longer than the API waits (20 s).
+	get := func(id string) (agents.Agent, bool, error) { return s.Agents.Get(r.Context(), id) }
+	if in, ok := s.Agents.(unitAgents); ok && unit != "" {
+		found, err := in.InUnit(r.Context(), unit)
+		if err != nil {
+			log.Printf("agents: app agents of %s: %v", unit, err)
+			apiError(w, http.StatusBadGateway, "cannot list the agents")
+			return
+		}
+		get = func(id string) (agents.Agent, bool, error) {
+			for _, a := range found {
+				if a.ID() == id {
+					return a, true, nil
+				}
+			}
+			return agents.Agent{}, false, nil
+		}
+	}
 	out := []appAgent{}
 	for _, def := range list {
 		if def.Unit != agents.PlatformUnit || def.Wide != (unit == "") {
@@ -347,7 +372,7 @@ func (s *Server) appAgents(w http.ResponseWriter, r *http.Request) {
 		a := def
 		if unit != "" {
 			found := false
-			if a, found, err = s.Agents.Get(r.Context(), unit+"/"+def.Name); err != nil || !found {
+			if a, found, err = get(unit + "/" + def.Name); err != nil || !found {
 				continue
 			}
 		}

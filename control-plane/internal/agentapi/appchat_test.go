@@ -157,8 +157,13 @@ func TestTheAgentsOfAUnitAndTheWideOnes(t *testing.T) {
 		}
 		return strings.Join(ids, ",")
 	}
+	before := unitReads.Load()
 	if got := list("?unit=todo"); got != "todo/coder" {
 		t.Errorf("in todo: %s", got)
+	}
+	// The unit's agents are read once, not once per agent.
+	if n := unitReads.Load() - before; n != 1 {
+		t.Errorf("the unit's agents were read %d times", n)
 	}
 	if got := list(""); got != "garrison/commander,garrison/operator" {
 		t.Errorf("for all of Garrison: %s", got)

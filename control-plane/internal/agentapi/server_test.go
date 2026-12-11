@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"garrison/control-plane/internal/agents"
@@ -27,6 +28,20 @@ func (f fakeAgents) Get(_ context.Context, id string) (agents.Agent, bool, error
 		}
 	}
 	return agents.Agent{}, false, nil
+}
+
+// unitReads counts fakeAgents' reads of a unit's agents (InUnit).
+var unitReads atomic.Int64
+
+func (f fakeAgents) InUnit(_ context.Context, unit string) ([]agents.Agent, error) {
+	unitReads.Add(1)
+	var out []agents.Agent
+	for _, a := range f {
+		if a.Unit == unit {
+			out = append(out, a)
+		}
+	}
+	return out, nil
 }
 
 type fakeVerifier map[string]gateway.Person

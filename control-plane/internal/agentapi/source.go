@@ -55,15 +55,22 @@ func (g *GiteaAgents) All(ctx context.Context) ([]agents.Agent, error) {
 	return list, nil
 }
 
+// InUnit: the agents as they work in unit, with its grants; none for a
+// unit that is not there.
+func (g *GiteaAgents) InUnit(ctx context.Context, unit string) ([]agents.Agent, error) {
+	found, _, err := g.Gitea.Agents(ctx, unit, "main")
+	if errors.Is(err, gateway.ErrInvalid) {
+		return nil, nil
+	}
+	return found, err
+}
+
 func (g *GiteaAgents) Get(ctx context.Context, id string) (agents.Agent, bool, error) {
 	ns, _, ok := strings.Cut(id, "/")
 	if !ok {
 		return agents.Agent{}, false, nil
 	}
-	found, _, err := g.Gitea.Agents(ctx, ns, "main")
-	if errors.Is(err, gateway.ErrInvalid) {
-		return agents.Agent{}, false, nil
-	}
+	found, err := g.InUnit(ctx, ns)
 	if err != nil {
 		return agents.Agent{}, false, err
 	}
