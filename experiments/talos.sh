@@ -44,9 +44,12 @@ export TALOSCONFIG=$work/talosconfig
 if [ ! -s "$work/controlplane.yaml" ] || ! grep -q "metal-installer/$id" "$work/controlplane.yaml"; then
   # Talos 1.14 writes the install as a document of its own
   # (UnattendedInstallConfig), with the disk; it takes the image with the
-  # extensions from --install-image. The patch only loads ZFS.
+  # extensions from --install-image. The patch loads ZFS and names the
+  # machine's address in its API's certificate, which otherwise held only
+  # 127.0.0.1 after the configuration was applied.
   cat > "$work/patch.yaml" <<EOF
 machine:
+  certSANs: [$ip]
   kernel:
     modules:
       - name: zfs
