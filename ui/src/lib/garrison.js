@@ -90,6 +90,17 @@ export function route(path) {
   return { page: 'feed' };
 }
 
+// diffSummary says in words how much a diff changes: "2 files, 5 lines
+// added, 1 removed".
+export function diffSummary(files) {
+  const added = files.reduce((n, f) => n + (f.added || 0), 0);
+  const removed = files.reduce((n, f) => n + (f.removed || 0), 0);
+  const parts = [`${files.length} ${files.length === 1 ? 'file' : 'files'}`];
+  if (added) parts.push(`${added} ${added === 1 ? 'line' : 'lines'} added`);
+  if (removed) parts.push(`${removed} removed`);
+  return parts.join(', ');
+}
+
 // changeActions are the buttons a change offers the person: what Gitea
 // may let them do. It decides; the API answers why not.
 export function changeActions(c) {

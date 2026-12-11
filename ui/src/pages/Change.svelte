@@ -4,6 +4,7 @@
   // they may; the API says why not, in plain words.
   import { get, post } from '../lib/api.js';
   import { changeActions, concerns } from '../lib/garrison.js';
+  import Diff from '../lib/Diff.svelte';
   let { ns, repo, n, touched, done } = $props();
   let c = $state(null);
   let error = $state('');
@@ -59,6 +60,7 @@
     <ul class="files">
       {#each c.files as f}<li><code>{f.path}</code> <span class="muted">{f.status}</span>{#if f.what} — {f.what}{/if}</li>{/each}
     </ul>
+    <Diff {ns} {repo} {n} />
     <h2>Approvals and checks</h2>
     <ul class="files">
       {#if c.no_approval}<li>Its branch asks for no approval.</li>{/if}

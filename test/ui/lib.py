@@ -295,6 +295,15 @@ class Person:
         self.snap(f"{action} of {title}")
         return p.locator("[data-testid=notice], [data-testid=error]").first.inner_text()
 
+    def change_lines(self, ns: str, repo: str, n: int) -> list:
+        """Opens the change ns/repo#n in the app and shows its lines; returns
+        the lines it adds, as the page shows them."""
+        p = self.app(f"/c/{ns}/{repo}/{n}")
+        p.locator("[data-testid=show-diff]").click()
+        p.wait_for_selector("[data-testid=diff]", timeout=30_000)
+        self.snap(f"the lines of {ns}/{repo}#{n}")
+        return [t.lstrip("+ ") for t in p.locator("[data-testid=diff] tr.add td.text").all_inner_texts()]
+
     # ---------- the app's People page and its links ----------
 
     def invite(self, unit: str = "", role: str = "member", note: str = "") -> str:

@@ -18,6 +18,7 @@ type Changes interface {
 	Waiting(ctx context.Context, person string, limit int) ([]changes.Card, error)
 	Approve(ctx context.Context, person, ns, repo string, n int) error
 	Merge(ctx context.Context, person, ns, repo string, n int) error
+	Diff(ctx context.Context, person, ns, repo string, n int) (string, error)
 }
 
 func cardArgs(r *http.Request) (ns, repo string, n int, ok bool) {

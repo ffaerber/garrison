@@ -88,6 +88,8 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiInbox, on: always},
 		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}", Tag: "changes", Summary: "One change (a pull request) as the person sees it: its files, approvals, checks, and whether it is theirs or approved by them", Returns: "Change",
 			Params: changeParams, handler: s.apiChange, on: hasChanges},
+		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}/diff", Tag: "changes", Summary: "What the change does, file by file and line by line (at most 3000 lines; a file past that is marked cut)", Returns: "Diff",
+			Params: changeParams, handler: s.apiChangeDiff, on: hasChanges},
 		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve", Tag: "changes", Summary: "Approve the change as the person; Gitea decides whether they may. Answers the change as it is then", Returns: "Change",
 			Params: changeParams, handler: s.apiAct("approve"), on: hasChanges},
 		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/merge", Tag: "changes", Summary: "Merge the change as the person, once it has its approvals and checks", Returns: "Change",
@@ -341,6 +343,13 @@ func (s *Server) openAPI() map[string]any {
 				"approvals": map[string]any{"type": "array", "items": str},
 				"checks":    map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{"name": str, "state": str, "detail": str}}},
 				"merged":    boolean, "closed": boolean, "no_approval": boolean, "mine": boolean, "approved": boolean}},
+			"Diff": map[string]any{"type": "object", "description": "What a change does, file by file", "properties": map[string]any{
+				"files": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
+					"path": str, "old_path": str, "status": str, "binary": boolean, "added": integer, "removed": integer, "cut": boolean,
+					"hunks": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
+						"header": str,
+						"lines": map[string]any{"type": "array", "items": map[string]any{"type": "object", "properties": map[string]any{
+							"kind": map[string]any{"type": "string", "enum": []string{"add", "del", "same"}}, "old": integer, "new": integer, "text": str}}}}}}}}}}},
 			"Error": map[string]any{"type": "object", "properties": map[string]any{"error": str}},
 			"Transcript": map[string]any{"type": "object", "description": "What a recording says", "properties": map[string]any{
 				"text": str, "language": map[string]any{"type": "string", "description": "the language heard, e.g. en"}}},

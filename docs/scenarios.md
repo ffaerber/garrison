@@ -71,7 +71,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
-| A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app (S9, S4) | `autonomy` | full |
+| A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
 | Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
 | Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |

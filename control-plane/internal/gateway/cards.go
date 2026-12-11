@@ -106,6 +106,20 @@ func (g *Gitea) Card(ctx context.Context, person, ns, repo string, n int) (chang
 	return c, nil
 }
 
+// Diff is the pull request's diff, as Git writes it, read as person:
+// ErrForbidden if they may not read the repo.
+func (g *Gitea) Diff(ctx context.Context, person, ns, repo string, n int) (string, error) {
+	if err := validOrg(ns); err != nil {
+		return "", err
+	}
+	if err := validRepo(repo); err != nil {
+		return "", err
+	}
+	var raw string
+	_, err := g.do(ctx, person, http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls/%d.diff", ns, repo, n), nil, &raw)
+	return raw, err
+}
+
 // approvals are who approve the pull request now: an approval later
 // dismissed, made stale by a new commit or followed by a request for
 // changes does not count.

@@ -202,3 +202,18 @@ button.ask.on { background: var(--chip); }
 .talk-to .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; margin-top: 8px; }
 .talk-to .agent { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; text-decoration: none; color: inherit; font-size: 14px; }
 .talk-to .agent:hover { background: var(--hover); }
+
+/* A change's diff (Diff.svelte): lines added and removed, with numbers. */
+.diff details { border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; overflow: hidden; }
+.diff summary { cursor: pointer; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--chip); font-size: 14px; }
+.diff .plus { color: var(--ok); font-size: 13px; } .diff .minus { color: var(--failed); font-size: 13px; }
+.diff .note { margin: 8px 10px; font-size: 13px; }
+.diff .lines { overflow-x: auto; }
+.diff table { border-collapse: collapse; width: 100%; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.diff td { padding: 0 8px; vertical-align: top; }
+.diff .num { color: var(--muted); text-align: right; user-select: none; width: 1%; white-space: nowrap; }
+.diff .text { white-space: pre; }
+.diff .sign { display: inline-block; width: 1.2em; color: var(--muted); user-select: none; }
+.diff tr.add { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.diff tr.del { background: color-mix(in srgb, var(--failed) 14%, transparent); }
+.diff tr.hunk td { color: var(--muted); background: var(--hover); padding: 2px 8px; font-size: 12px; }

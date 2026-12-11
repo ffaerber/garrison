@@ -128,6 +128,32 @@ func (s *Server) apiChange(w http.ResponseWriter, r *http.Request, v events.Visi
 	s.apiChangeAnswer(w, r, v, ns, repo, n)
 }
 
+// MaxDiffLines is how many lines of a change's diff the app is sent.
+const MaxDiffLines = 3000
+
+// apiChangeDiff: GET /v1/changes/{ns}/{repo}/{n}/diff: what the change
+// does, file by file and line by line, read as the person.
+func (s *Server) apiChangeDiff(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	ns, repo, n, ok := cardArgs(r)
+	if !ok {
+		apiError(w, http.StatusNotFound, "no such change")
+		return
+	}
+	raw, err := s.Changes.Diff(r.Context(), v.Person, ns, repo, n)
+	if err != nil {
+		if errors.Is(err, changes.ErrForbidden) || strings.Contains(err.Error(), " 404 ") {
+			apiError(w, http.StatusNotFound, "no such change")
+			return
+		}
+		log.Printf("home: api: %s: diff of %s/%s#%d: %v", v.Person, ns, repo, n, err)
+		apiError(w, http.StatusServiceUnavailable, "the change cannot be read right now; try again")
+		return
+	}
+	writeJSON(w, struct {
+		Files []changes.DiffFile `json:"files"`
+	}{changes.ParseDiff(raw, MaxDiffLines)})
+}
+
 // apiAct approves or merges a change as the person, or both, and answers
 // the change as it is then; 409 with the reason in plain words if Gitea
 // refuses.

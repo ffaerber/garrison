@@ -8,8 +8,8 @@ operator for a page; it makes it and merges it itself, and nothing waits
 in her inbox. Asked to add bob and carol, it leaves members.yaml open for
 her: she merges it in the app. She turns the human in the loop on, on the
 unit's page; bob, a member, has no switch. S4: bob asks the coder to make
-the page SEO friendly; the change waits for alice, who approves and merges
-it in the app, and the live page has its description. S9 again: alice
+the page SEO friendly; the change waits for alice, who reads its lines and
+approves and merges it in the app, and the live page has its description. S9 again: alice
 turns it off, which is a change carol approves and merges in the app,
 while alice's app shows it live. Everything is in the app at
 app.<domain>, the front end on the API; the bare domain sends people
@@ -215,6 +215,8 @@ spr = check("bob asks the coder to make the page SEO friendly; it proposes the c
             seo_pr)
 check("it is not merged: the human in the loop is on", lambda: not gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}").get("merged"))
 check("it waits in alice's inbox", until, 120, waits_for, alice, stack, spr or 0)
+check("alice reads its lines in the app: the description is added", until, 60,
+      lambda: any('name="description"' in line for line in alice.change_lines(NS, stack, spr or 0)), every=10)
 check("alice approves and merges it in the app", act, alice, stack, spr or 0, "approve_merge")
 check("merged by alice",
       lambda: gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}")["merged_by"]["login"] == "alice")

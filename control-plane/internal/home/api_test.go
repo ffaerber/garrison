@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
 )
 
@@ -145,5 +146,27 @@ func TestActingOnAChange(t *testing.T) {
 	}
 	if w := apiGet(h, "dave", "/v1/changes/todo/config/4"); w.Code != http.StatusNotFound {
 		t.Errorf("dave: %d", w.Code)
+	}
+}
+
+// A change's diff, file by file, as the app shows it; not for someone who
+// may not read its repo.
+func TestAChangesDiff(t *testing.T) {
+	s, _ := server()
+	s.Changes = newFakeChanges()
+	h := s.APIHandler("https://app.home.test")
+	var d struct {
+		Files []changes.DiffFile `json:"files"`
+	}
+	w := apiGet(h, "bob", "/v1/changes/todo/config/4/diff")
+	if err := json.Unmarshal(w.Body.Bytes(), &d); err != nil || w.Code != 200 || len(d.Files) != 1 || d.Files[0].Path != "routines.yaml" ||
+		d.Files[0].Added != 1 || d.Files[0].Hunks[0].Lines[1].Kind != "add" || d.Files[0].Hunks[0].Lines[1].New != 2 {
+		t.Fatalf("bob: %d %s", w.Code, w.Body.String())
+	}
+	if w := apiGet(h, "dave", "/v1/changes/todo/config/4/diff"); w.Code != http.StatusNotFound {
+		t.Errorf("dave: %d", w.Code)
+	}
+	if w := apiGet(h, "bob", "/v1/changes/todo/config/9/diff"); w.Code != http.StatusNotFound {
+		t.Errorf("no such change: %d", w.Code)
 	}
 }

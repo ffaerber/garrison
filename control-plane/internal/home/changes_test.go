@@ -67,6 +67,16 @@ func (f *fakeChanges) Approve(_ context.Context, person, ns, repo string, n int)
 	return nil
 }
 
+func (f *fakeChanges) Diff(_ context.Context, person, ns, repo string, n int) (string, error) {
+	if person == "dave" {
+		return "", changes.ErrForbidden
+	}
+	if ns != "todo" || repo != "config" || n != 4 {
+		return "", errors.New("gitea GET /repos/x/pulls/9.diff: 404 not found")
+	}
+	return "diff --git a/routines.yaml b/routines.yaml\n--- a/routines.yaml\n+++ b/routines.yaml\n@@ -1,1 +1,2 @@\n routines:\n+  - name: screenshot\n", nil
+}
+
 func (f *fakeChanges) Merge(_ context.Context, person, ns, repo string, n int) error {
 	if len(f.approved) == 0 {
 		return errors.New("gitea POST /repos/todo/config/pulls/4/merge: 405 Does not have enough approvals")

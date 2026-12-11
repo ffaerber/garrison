@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -94,4 +94,10 @@ test('apps by unit, garrison first', () => {
   const units = byUnit([{ unit: 'todo', app: 'a' }, { unit: 'garrison', app: 'g' }, { unit: 'lab', app: 'l' }, { unit: 'todo', app: 'b' }]);
   assert.deepEqual(units.map((u) => u.name), ['garrison', 'lab', 'todo']);
   assert.equal(units[2].apps.length, 2);
+});
+
+test('how much a diff changes, in words', () => {
+  assert.equal(diffSummary([{ added: 1, removed: 1 }, { added: 4, removed: 0 }]), '2 files, 5 lines added, 1 removed');
+  assert.equal(diffSummary([{ added: 1, removed: 0 }]), '1 file, 1 line added');
+  assert.equal(diffSummary([{ added: 0, removed: 0, binary: true }]), '1 file');
 });
