@@ -49,13 +49,13 @@ parameters: { fstype: zfs, poolname: garrison }
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
 EOF
-check "its node plugin runs" until_true 300 k -n kube-system rollout status daemonset/openebs-zfs-node --timeout=5s
+check "its node plugin runs" until_true 300 k -n kube-system rollout status daemonset/openebs-zfs-localpv-node --timeout=5s
 
 echo "# KubeVirt $KUBEVIRT_VERSION and CDI $CDI_VERSION"
-k apply -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-operator.yaml" >/dev/null
-k apply -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-cr.yaml" >/dev/null
-k apply -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-operator.yaml" >/dev/null
-k apply -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-cr.yaml" >/dev/null
+k apply --server-side --force-conflicts -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-operator.yaml" >/dev/null
+k apply --server-side --force-conflicts -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-cr.yaml" >/dev/null
+k apply --server-side --force-conflicts -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-operator.yaml" >/dev/null
+k apply --server-side --force-conflicts -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-cr.yaml" >/dev/null
 check "KubeVirt is available" until_true 900 k -n kubevirt wait kv kubevirt --for=condition=Available --timeout=5s
 check "CDI is available" until_true 600 k wait cdi cdi --for=condition=Available --timeout=5s
 kvm=$(k get nodes -o jsonpath='{.items[0].status.allocatable.devices\.kubevirt\.io/kvm}')
