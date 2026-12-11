@@ -56,13 +56,12 @@ machine:
   kernel:
     modules:
       - name: zfs
-cluster:
-  network:
-    podSubnets: [10.42.0.0/16]
-    serviceSubnets: [10.43.0.0/16]
 EOF
   talosctl gen config exp "https://$ip:6443" --install-disk /dev/sda --install-image "factory.talos.dev/metal-installer/$id:$TALOS_VERSION" \
     --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
+  # The ranges live in a document of their own (KubeNetworkConfig) in 1.14,
+  # which a v1alpha1 patch may not touch.
+  sed -i 's|- 10.244.0.0/16|- 10.42.0.0/16|; s|- 10.96.0.0/12|- 10.43.0.0/16|' "$work/controlplane.yaml"
 fi
 # tc: talosctl, at this machine.
 tc() { talosctl --nodes "$ip" --endpoints "$ip" "$@"; }
