@@ -46,13 +46,20 @@ if [ ! -s "$work/controlplane.yaml" ] || ! grep -q "metal-installer/$id" "$work/
   # (UnattendedInstallConfig), with the disk; it takes the image with the
   # extensions from --install-image. The patch loads ZFS and names the
   # machine's address in its API's certificate, which otherwise held only
-  # 127.0.0.1 after the configuration was applied.
+  # 127.0.0.1 after the configuration was applied; and the pods' and
+  # services' ranges of k3s: Talos's default for services, 10.96.0.0/12,
+  # holds Incus's 10.98.0.0/24, and etcd found no address of the machine
+  # outside it, so it never started.
   cat > "$work/patch.yaml" <<EOF
 machine:
   certSANs: [$ip]
   kernel:
     modules:
       - name: zfs
+cluster:
+  network:
+    podSubnets: [10.42.0.0/16]
+    serviceSubnets: [10.43.0.0/16]
 EOF
   talosctl gen config exp "https://$ip:6443" --install-disk /dev/sda --install-image "factory.talos.dev/metal-installer/$id:$TALOS_VERSION" \
     --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
@@ -67,7 +74,9 @@ if until_true 30 tc get disks --insecure; then
   sleep 30
 fi
 until_true 600 tc version || { echo "Talos did not come back after installing" >&2; exit 1; }
-tc bootstrap 2>/dev/null || true   # once; refused when done
+# Bootstrap once etcd waits for it; refused when it is done already.
+bootstrapped() { tc bootstrap 2>&1 | grep -qiE "^$|already|AlreadyExists" ; }
+until_true 300 bootstrapped || true
 until_true 600 tc kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
 export KUBECONFIG=$BIN/$VM.kubeconfig
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || { echo "Kubernetes is not ready" >&2; exit 1; }
