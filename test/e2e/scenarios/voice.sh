@@ -29,9 +29,15 @@ voice_on() { api_send bob GET /v1/me >/dev/null && grep -q '"speech":true,"trans
 check "with them the API offers both"      until_true 120 voice_on
 
 echo "# through the API, as the app calls it"
-code=$(api_as bob /v1/speech -o "$tmp/voice.mp3" -w '%{http_code}' -X POST -H "Origin: https://app.$DOMAIN" \
-  -H 'Content-Type: application/json' --data-binary '{"text":"## Done\n\nThe **todo** app runs. See [its page](https://todo.example)."}')
-check "an answer is read aloud, as MP3"    bash -c "[ $code = 200 ] && [ \$(stat -c %s $tmp/voice.mp3) -gt 2000 ]"
+# speak_mp3: the API speaks an answer as the app sends it. The text-to-speech
+# service may share its GPU with ComfyUI, which animalfacts keeps busy: the
+# first call once took longer than curl's 20 seconds, so it may take 60.
+speak_mp3() {
+  [ "$(api_as bob /v1/speech -m 60 -o "$tmp/voice.mp3" -w '%{http_code}' -X POST -H "Origin: https://app.$DOMAIN" \
+    -H 'Content-Type: application/json' --data-binary '{"text":"## Done\n\nThe **todo** app runs. See [its page](https://todo.example)."}')" = 200 ] &&
+    [ "$(stat -c %s "$tmp/voice.mp3")" -gt 2000 ]
+}
+check "an answer is read aloud, as MP3"    until_true 150 speak_mp3
 # What bob says, as Kokoro speaks it: a WAV Chromium plays as its microphone.
 wav=test/ui/voice-ask.wav
 curl -sf --max-time 120 -H 'Content-Type: application/json' -o "$wav" "$tts/v1/audio/speech" \
