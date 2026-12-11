@@ -41,19 +41,18 @@ ip=$(vm_ip $VM)
 say "$VM is at $ip"
 
 export TALOSCONFIG=$work/talosconfig
-if [ ! -s "$work/controlplane.yaml" ]; then
+if [ ! -s "$work/controlplane.yaml" ] || ! grep -q "metal-installer/$id" "$work/controlplane.yaml"; then
+  # Talos 1.14 writes the install as a document of its own
+  # (UnattendedInstallConfig), with the disk; it takes the image with the
+  # extensions from --install-image. The patch only loads ZFS.
   cat > "$work/patch.yaml" <<EOF
 machine:
-  install:
-    disk: /dev/sda
-    image: factory.talos.dev/metal-installer/$id:$TALOS_VERSION
   kernel:
     modules:
       - name: zfs
-cluster:
-  allowSchedulingOnControlPlanes: true
 EOF
-  talosctl gen config exp "https://$ip:6443" --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
+  talosctl gen config exp "https://$ip:6443" --install-disk /dev/sda --install-image "factory.talos.dev/metal-installer/$id:$TALOS_VERSION" \
+    --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
 fi
 # tc: talosctl, at this machine.
 tc() { talosctl --nodes "$ip" --endpoints "$ip" "$@"; }
@@ -69,6 +68,9 @@ tc bootstrap 2>/dev/null || true   # once; refused when done
 until_true 600 tc kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
 export KUBECONFIG=$BIN/$VM.kubeconfig
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || { echo "Kubernetes is not ready" >&2; exit 1; }
+# One machine: pods run on the control plane too (Talos 1.14 taints it, and
+# its v1alpha1 key for that clashes with the new documents).
+kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
 tc get extensions 2>/dev/null | awk 'NR > 1 { print "      extension " $5 " " $6 }'
 
 # The pool, from a privileged pod in the host's namespaces: Talos has no
