@@ -53,8 +53,10 @@ check "its node plugin runs" until_true 300 k -n kube-system rollout status daem
 
 echo "# KubeVirt $KUBEVIRT_VERSION and CDI $CDI_VERSION"
 k apply --server-side --force-conflicts -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-operator.yaml" >/dev/null
+k wait crd kubevirts.kubevirt.io --for=condition=Established --timeout=120s >/dev/null
 k apply --server-side --force-conflicts -f "https://github.com/kubevirt/kubevirt/releases/download/$KUBEVIRT_VERSION/kubevirt-cr.yaml" >/dev/null
 k apply --server-side --force-conflicts -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-operator.yaml" >/dev/null
+k wait crd cdis.cdi.kubevirt.io --for=condition=Established --timeout=120s >/dev/null
 k apply --server-side --force-conflicts -f "https://github.com/kubevirt/containerized-data-importer/releases/download/$CDI_VERSION/cdi-cr.yaml" >/dev/null
 check "KubeVirt is available" until_true 900 k -n kubevirt wait kv kubevirt --for=condition=Available --timeout=5s
 check "CDI is available" until_true 600 k wait cdi cdi --for=condition=Available --timeout=5s
