@@ -75,7 +75,7 @@ if until_true 30 tc get disks --insecure; then
 fi
 until_true 600 tc version || { echo "Talos did not come back after installing" >&2; exit 1; }
 # Bootstrap once etcd waits for it; refused when it is done already.
-bootstrapped() { tc bootstrap 2>&1 | grep -qiE "^$|already|AlreadyExists" ; }
+bootstrapped() { local out; out=$(tc bootstrap 2>&1) || grep -qi "already" <<<"$out"; }
 until_true 300 bootstrapped || true
 until_true 600 tc kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
 export KUBECONFIG=$BIN/$VM.kubeconfig
