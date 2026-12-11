@@ -20,6 +20,9 @@ Each in an Incus VM of its own (the host allows nested virtualization), with not
 
 1. **KubeVirt** in a plain k3s: does a VM boot in a VM, from a ZFS volume, next to gVisor and crun, and does its console reach a browser?
 2. **Talos Linux**, the operating system made only for Kubernetes (see below), with its ZFS and gVisor extensions: do KubeVirt, OpenEBS ZFS LocalPV and a sandbox under gVisor run there?
+   Also hardware added later: a new disk shows up in Talos's API and joins the ZFS pool from a privileged pod (as the `zfs` DaemonSet runs commands now); a GPU needs its driver as a system extension, so the machine's file in Git names it and the machine upgrades to that image, with one reboot; an ESP on the machine's USB needs the USB-serial drivers (CP210x, CH340) in Talos's kernel, passed into a pod as `/dev/ttyUSB0` (Incus can pass a USB device into the test VM). The GPU cannot be tried on this computer, whose GPU runs the LLM and ComfyUI.
+
+Devices, whatever the system: ESPHome updates over the network from a pod, and the first flash can be done from the person's browser (Web Serial), the server only serving the firmware; devices on the network are found by a pod on the host's network (mDNS, SSDP) or with Akri, which makes each found device a Kubernetes resource a unit's pod can ask for.
 
 ## Which operating system
 
