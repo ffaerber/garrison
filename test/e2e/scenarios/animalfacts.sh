@@ -365,32 +365,42 @@ YAML
 check "alice adds the routine of its README" set_config animalfacts routines.yaml "$tmp/af-routines.yaml"
 # The routine must see main before the merge, so the merge is news to it.
 sleep 90
-sb_pr() {
+# sb_prs: the open pull requests of storyboards, "NUMBER SHA" each; the
+# coder may propose the stories together or one per pull request.
+sb_prs() {
   gitea_api "" "$sb/pulls?state=open&limit=20" | python3 -c '
 import json,sys
-for p in json.load(sys.stdin):
-    print(p["number"], p["head"]["sha"]); sys.exit(0)
-sys.exit(1)'
+ps = json.load(sys.stdin)
+for p in ps: print(p["number"], p["head"]["sha"])
+sys.exit(0 if ps else 1)'
 }
 answer=$(ASK_WAIT=900 ask_agent animalfacts alice "Write two new stories for animalfacts/storyboards. Do not ask back." commander)
 echo "$answer" >> "$answers"
-if ! until_true 900 sb_pr >/dev/null; then
+if ! until_true 900 sb_prs >/dev/null; then
   printf 'retry no stories were proposed; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ASK_WAIT=900 ask_agent animalfacts alice "Please run the chain storyboards for animalfacts/storyboards now: two new stories, proposed as one pull request." coder)
   echo "$answer" >> "$answers"
 fi
-read -r sb_n sb_sha <<<"$(until_true 120 sb_pr >/dev/null && sb_pr)"
-check "the chain proposes new stories"     test -n "$sb_n"
-# Each story as the README asks: sources, 75 to 90 spoken words, 5 to 7
-# scenes, all clips; and only stories/ changed.
-sb_stories_ok() {
-  local f
+until_true 120 sb_prs >/dev/null
+check "the chain proposes new stories"     sb_prs
+# sb_fetch: the stories of every open pull request into $tmp/sb; fails on a
+# file outside stories/.
+sb_fetch() {
+  local n sha f
   rm -rf "$tmp/sb" && mkdir -p "$tmp/sb"
-  for f in $(gitea_api "" "$sb/pulls/$sb_n/files" | python3 -c '
+  while read -r n sha; do
+    for f in $(gitea_api "" "$sb/pulls/$n/files" | python3 -c '
 import json,sys
 for f in json.load(sys.stdin): print(f["filename"])'); do
-    case $f in stories/*.md) gitea_api "" "$sb/raw/$f?ref=$sb_sha" > "$tmp/sb/${f#stories/}" ;; *) echo "      not a story: $f"; return 1 ;; esac
-  done
+      case $f in stories/*.md) gitea_api "" "$sb/raw/$f?ref=$sha" > "$tmp/sb/${f#stories/}" ;; *) echo "      not a story: $f"; return 1 ;; esac
+    done
+  done < <(sb_prs)
+}
+# Each story as the README asks: sources, 75 to 90 spoken words, 5 to 7
+# scenes, all clips; and only stories/ changed. The second story may come
+# a moment after the first pull request.
+sb_stories_ok() {
+  sb_fetch || return 1
   python3 - "$tmp/sb" <<'PY'
 import glob, re, sys
 files = glob.glob(sys.argv[1] + "/*.md")
@@ -409,11 +419,26 @@ print(f"      {len(files)} stories", "; ".join(bad))
 sys.exit(0 if len(files) >= 2 and not bad else 1)
 PY
 }
-check "two stories: sources, narration, clip scenes" sb_stories_ok
-sb_merged=$(gitea_api "" "$sb/pulls/$sb_n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"])')
-check "they wait for a person: not merged by the chain" test "$sb_merged" = False
+sb_stories_wait() { until_true 300 sb_stories_ok || sb_stories_ok; }   # the last try says what is wrong
+check "two stories: sources, narration, clip scenes" sb_stories_wait
+sb_open=$(sb_prs | cut -d' ' -f1 | tr '\n' ' ')
+sb_none_merged() {
+  local n
+  for n in $sb_open; do
+    [ "$(gitea_api "" "$sb/pulls/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"])')" = False ] || return 1
+  done
+}
+check "they wait for a person: not merged by the chain" sb_none_merged
 sb_first=$(ls "$tmp/sb" | sort | head -n1); sb_first=${sb_first%.md}
-check "alice reviews and merges them"      test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sb/pulls/$sb_n/merge")" = 200
+# sb_merge_all: alice merges each; the next one may be updated to the new
+# main first.
+sb_merge_all() {
+  local n
+  for n in $sb_open; do
+    until_true 120 test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sb/pulls/$n/merge")" = 200 || return 1
+  done
+}
+check "alice reviews and merges them"      sb_merge_all
 sb_short() { [ -s "$lib/shorts/shorts/$sb_first.mp4" ] && grep -q "storyboards/stories/$sb_first.md" "$lib/shorts/shorts/$sb_first.mp4.json"; }
 check "the routine has @designer make the first story's short" until_true 1900 sb_short
 sb_on_site() { req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" | grep -q "/video/shorts/$sb_first.mp4"; }
