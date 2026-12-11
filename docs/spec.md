@@ -352,6 +352,10 @@ The installer and user stories are tested end to end on throwaway VMs.
 
 The MVP acceptance list above becomes the end-to-end test suite.
 
+## Next: Garrison as a system of its own
+
+An install image to flash on a USB stick, an installer screen like Proxmox's, machines that join into a cluster from it, and virtual machines (KubeVirt) described in Git like apps: the plan, in order, is [appliance.md](appliance.md).
+
 ## Open questions
 
 - Namecheap DNS challenge with a changing home IP.
