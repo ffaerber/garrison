@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"garrison/control-plane/internal/render"
 )
 
 // Namespace is where the VMs run (garrison/kubevirt: its NetworkPolicy
@@ -267,13 +269,17 @@ func vmi(name string, o Owner, key string, img Image, cpus, memoryGi int, ends t
 	userData := "#cloud-config\nhostname: " + name + "\nssh_authorized_keys:\n  - " + authorized + "\n" +
 		"write_files:\n  - path: /etc/sudoers.d/90-garrison-proxy\n    permissions: '0440'\n" +
 		"    content: |\n      Defaults env_keep += \"http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY\"\n"
+	annotations := map[string]any{AnnotationAgent: o.Agent, AnnotationOwner: o.Person,
+		AnnotationEnds: ends.Format(time.RFC3339), AnnotationImage: key}
+	for k, v := range render.VMPodAnnotations() { // as a stack's VMs
+		annotations[k] = v
+	}
 	return map[string]any{
 		"apiVersion": "kubevirt.io/v1", "kind": "VirtualMachineInstance",
 		"metadata": map[string]any{
-			"name":   name,
-			"labels": map[string]string{LabelUnit: o.unit(), LabelOwner: o.label()},
-			"annotations": map[string]string{AnnotationAgent: o.Agent, AnnotationOwner: o.Person,
-				AnnotationEnds: ends.Format(time.RFC3339), AnnotationImage: key},
+			"name":        name,
+			"labels":      map[string]string{LabelUnit: o.unit(), LabelOwner: o.label()},
+			"annotations": annotations,
 		},
 		"spec": map[string]any{
 			"terminationGracePeriodSeconds": 0,

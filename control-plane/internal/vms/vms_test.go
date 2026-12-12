@@ -195,7 +195,7 @@ func TestAnAgentsVM(t *testing.T) {
 		t.Errorf("started %+v", v)
 	}
 	spec, _ := json.Marshal(c.vms[v.Name])
-	for _, want := range []string{`"quay.io/containerdisks/debian:13"`, `"cores":2`, `"guest":"4Gi"`, `env_keep`, `"garrison.unit":"lab"`, `"masquerade":{}`} {
+	for _, want := range []string{`"quay.io/containerdisks/debian:13"`, `"cores":2`, `"guest":"4Gi"`, `env_keep`, `"garrison.unit":"lab"`, `"masquerade":{}`, `"container.apparmor.security.beta.kubernetes.io/compute":"unconfined"`} {
 		if !strings.Contains(string(spec), want) {
 			t.Errorf("no %s in %s", want, spec)
 		}
