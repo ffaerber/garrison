@@ -170,6 +170,27 @@ environments:
 - The share `media` is the unit's **media library**: once a stack mounts it, the unit's agents see it at `/data/media` in their chats and routines, and put the pictures and videos they make there. `{{members}}` in a service's env is the unit's people (admins and members of `members.yaml`, comma-separated); a stack that names it redeploys when they change. The image `garrison/files` (Filebrowser behind `garrison gate`) is the library's file browser: the gate takes only requests with the environment's ingress key, names the signed-in person to Filebrowser, closes public share links, and lets only the people in `GARRISON_WRITERS` change files; everyone signed in looks and downloads.
 - A volume is mounted at `/<volume name>` in the container, so `config` appears at `/config`; `path` overrides this.
 - Each environment is its own copy of the stack with its own data and secrets. `private: true` puts it behind the Keycloak login. Apps share Traefik's network, so one could call another directly and name any person in the login's headers: a private environment's services get an ingress key (`GARRISON_INGRESS_KEY`), which Traefik adds to every request it passes on (`X-Garrison-Ingress`), and an app believes the login's headers only with it.
+- A service with `vm:` in place of `image:` is a **virtual machine** (KubeVirt, the system stack `garrison/kubevirt`), deployed, snapshotted, restored and removed with its stack like a container. Its volumes are its disks, datasets of the stack; the one named by `disk` boots, filled once from the disk image at `from` (raw or qcow2, by CDI); `cpus` (1) and `resources.memory` (1Gi) size it, and `userData` is its cloud-init. It takes no `env`, `secrets` or `devices`, and no shares; its `port` is reached through its Service and Ingress like a container's:
+
+  ```yaml
+  # lab/config/stacks/desk.yaml
+  entrypoint: desk
+  services:
+    desk:
+      vm:
+        from: https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img
+        disk: root
+        cpus: 2
+        userData: |
+          #cloud-config
+          packages: [nginx]
+      resources: { memory: 2Gi }
+      port: 80
+      volumes:
+        root: { dataset: root, size: 20Gi }
+  environments:
+    main: { private: true }
+  ```
 - `devices: [gpu]` asks Kubernetes for `nvidia.com/gpu` and NVIDIA's runtime. The installer installs NVIDIA's container toolkit and labels the node where it finds an NVIDIA GPU with its driver, and NVIDIA's device plugin offers the GPU there ([nodes.md](nodes.md)).
 - The stack file carries no policy, and lives in the unit's config repo, so changing how an app runs needs an admin's approval, like `members.yaml`; nobody who can only write an app repo can change it. The deployer and the approval check reject any key the schema does not know.
 - `env` sets environment variables; `{{url}}` and `{{host}}` in a value become the environment's address. An image may say `{{registry}}/<unit>/<name>:{{commit}}`: the deployer then deploys a commit only once the unit's pipeline has pushed that image, so a failing pipeline leaves the app at its last good commit.

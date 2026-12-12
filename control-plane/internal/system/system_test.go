@@ -227,3 +227,52 @@ func TestYAML11BooleansStayStrings(t *testing.T) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// KubeVirt's stack: its two CustomResourceDefinitions are applied first,
+// server-side, and waited for; then its settings and the operators, CDI's
+// settings without a namespace, as it has none.
+func TestKubeVirtsDefinitionsFirst(t *testing.T) {
+	var calls []string
+	var rest string
+	run := func(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
+		call := name + " " + strings.Join(args, " ")
+		calls = append(calls, call)
+		if strings.Contains(call, "--prune") {
+			rest = string(stdin)
+		}
+		return nil, nil
+	}
+	if err := Deploy(context.Background(), run, Stack{Name: "kubevirt", Dir: "../../../garrison/kubevirt"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 3 || !strings.HasPrefix(calls[0], "kubectl apply --server-side --force-conflicts") ||
+		calls[1] != "kubectl wait --for condition=Established --timeout 120s customresourcedefinition/cdis.cdi.kubevirt.io customresourcedefinition/kubevirts.kubevirt.io" ||
+		!strings.HasPrefix(calls[2], "kubectl apply --filename - --prune") {
+		t.Fatalf("calls:\n%s", strings.Join(calls, "\n"))
+	}
+	if strings.Contains(rest, "kind: CustomResourceDefinition") {
+		t.Error("the definitions were applied client-side too")
+	}
+	dec := yaml.NewDecoder(strings.NewReader(rest))
+	for {
+		var obj struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Namespace string `yaml:"namespace"`
+			} `yaml:"metadata"`
+		}
+		if dec.Decode(&obj) != nil {
+			break
+		}
+		switch obj.Kind {
+		case "CDI":
+			if obj.Metadata.Namespace != "" {
+				t.Errorf("CDI's settings in namespace %s", obj.Metadata.Namespace)
+			}
+		case "KubeVirt":
+			if obj.Metadata.Namespace != "kubevirt" {
+				t.Errorf("KubeVirt's settings in namespace %q", obj.Metadata.Namespace)
+			}
+		}
+	}
+}

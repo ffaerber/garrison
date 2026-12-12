@@ -195,6 +195,10 @@ func setup(t *testing.T) (*MCP, *fakeGitea) {
 			return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"web","labels":{"garrison.io/stack":"todo.homepage","garrison.unit":"homepage"}},
 				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"git.example.com/homepage/todo:fedcba987654"}]}}},"status":{"readyReplicas":1}}]}`), nil
 		}
+		if name == "kubectl" && args[0] == "get" && args[1] == "virtualmachines.kubevirt.io" && slices.Contains(args, "--all-namespaces") {
+			return []byte(`{"items":[{"metadata":{"name":"desk","labels":{"garrison.io/stack":"todo.homepage","garrison.unit":"homepage"}},
+				"status":{"ready":true,"printableStatus":"Running"}}]}`), nil
+		}
 		if name == "kubectl" && args[0] == "get" && args[1] == "deployments,statefulsets,daemonsets" {
 			return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"grafana","labels":{"garrison.io/stack":"grafana"}},
 				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"grafana/grafana:12"}]}}},"status":{"readyReplicas":1}}]}`), nil
@@ -316,6 +320,7 @@ func TestEveryoneMayLook(t *testing.T) {
 	}
 	text, isErr = callText(t, m, "tok-bob", "list_stacks", map[string]any{"unit": "homepage"})
 	if isErr || !strings.Contains(text, "todo.homepage (commit fedcba987654)") || !strings.Contains(text, "  todo.homepage_web 1/1 git.example.com/homepage/todo:fedcba987654") || strings.Contains(text, "grafana") ||
+		!strings.Contains(text, "  todo.homepage_desk 1/1 VM, running") ||
 		!strings.Contains(text, "  at https://dev-todo.homepage.example.com/\n  at https://todo.homepage.example.com/") {
 		t.Errorf("list_stacks homepage = %q", text)
 	}

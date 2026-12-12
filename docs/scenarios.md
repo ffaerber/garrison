@@ -25,6 +25,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `onboarding` | Someone new, who does not know Garrison: the commander gets to know them, their home becomes a unit with their situation and inventory, their curiosity a research topic (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
+| `vms` | A virtual machine as a service of a stack (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
@@ -69,6 +70,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
+| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
@@ -402,6 +404,16 @@ Played by `transfer` (`test/e2e/scenarios/transfer.sh`), from the fixture `deplo
 1. **Before:** alice signs in to todo's app at `todo.todo` and adds a todo. She makes the unit `lab`, and gives todo a routine (`jars`) and a secret (`jar-token`) that belong to the app.
 2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `app`, the stack `todo`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
 3. **The move:** the feed says it moved. The repo is `lab/app`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `todo.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/todo/todo.lab.todo-db`), not copied; the old environment is gone.
+
+## A virtual machine
+
+Played by `vms` (`test/e2e/scenarios/vms.sh`), from the fixture `deploy`, without agents.
+
+1. **KubeVirt:** the system stack `kubevirt` is up, KubeVirt and CDI available, and the machine offers `/dev/kvm` to VMs (the test VM has nested virtualization).
+2. **The VM:** alice proposes `stacks/desk.yaml` in todo's config, a service `desk` with `vm:` (CirrOS, 256 MiB) in place of an image, and two volumes, `root` it boots from and `data`. The local admin approves; the deployer deploys it.
+3. **Its disks:** CDI copies the image into `root`; both disks are claims bound to the stack's datasets (`garrison/ns/todo/stacks/desk/desk.todo.root`, `...data`).
+4. **It runs:** the VM runs, with hardware virtualization, boots to a login on its serial console, and sees its second disk (`vdb`).
+5. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
 
 ## A power loss
 

@@ -159,6 +159,7 @@ var clusterScoped = map[string]bool{
 	"Namespace": true, "ClusterRole": true, "ClusterRoleBinding": true, "IngressClass": true, "RuntimeClass": true,
 	"ValidatingAdmissionPolicy": true, "ValidatingAdmissionPolicyBinding": true, "StorageClass": true,
 	"PersistentVolume": true, "PriorityClass": true, "CustomResourceDefinition": true,
+	"CDI": true, // CDI's settings (garrison/kubevirt)
 }
 
 // label puts StackLabel=name into obj's metadata.labels, and Namespace into
@@ -265,12 +266,79 @@ func Deploy(ctx context.Context, run apply.Runner, s Stack, env []string) error 
 			return err
 		}
 	}
+	crds, names, rest, err := SplitCRDs(manifests)
+	if err != nil {
+		return err
+	}
+	if len(names) > 0 {
+		// Server-side: client-side apply keeps the whole object in an
+		// annotation, which may hold 256 KiB, and KubeVirt's are larger.
+		// Established before the objects of their kinds are applied.
+		if _, err := run(ctx, nil, crds, "kubectl", "apply", "--server-side", "--force-conflicts", "--field-manager", "garrison", "--filename", "-"); err != nil {
+			return err
+		}
+		wait := []string{"wait", "--for", "condition=Established", "--timeout", "120s"}
+		for _, n := range names {
+			wait = append(wait, "customresourcedefinition/"+n)
+		}
+		if _, err := run(ctx, nil, nil, "kubectl", wait...); err != nil {
+			return err
+		}
+	}
 	args := []string{"apply", "--filename", "-", "--prune", "--selector", StackLabel + "=" + s.Name}
 	for _, k := range Pruned {
 		args = append(args, "--prune-allowlist", k)
 	}
-	_, err = run(ctx, nil, manifests, "kubectl", args...)
+	_, err = run(ctx, nil, rest, "kubectl", args...)
 	return err
+}
+
+// SplitCRDs parts rendered manifests into their CustomResourceDefinitions,
+// with the names of these, and the rest.
+func SplitCRDs(manifests []byte) (crds []byte, names []string, rest []byte, _ error) {
+	var a, b []*yaml.Node
+	dec := yaml.NewDecoder(bytes.NewReader(manifests))
+	for {
+		doc := &yaml.Node{}
+		if err := dec.Decode(doc); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return nil, nil, nil, err
+		}
+		if len(doc.Content) == 0 {
+			continue
+		}
+		if scalar(doc.Content[0], "kind") == "CustomResourceDefinition" {
+			a = append(a, doc)
+			names = append(names, scalar(field(doc.Content[0], "metadata"), "name"))
+		} else {
+			b = append(b, doc)
+		}
+	}
+	crds, err := encodeAll(a)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	rest, err = encodeAll(b)
+	return crds, names, rest, err
+}
+
+// encodeAll writes docs as one YAML stream; nothing for none (yaml.v3's
+// encoder refuses to close an empty stream).
+func encodeAll(docs []*yaml.Node) ([]byte, error) {
+	if len(docs) == 0 {
+		return nil, nil
+	}
+	var out bytes.Buffer
+	enc := yaml.NewEncoder(&out)
+	enc.SetIndent(2)
+	for _, d := range docs {
+		if err := enc.Encode(d); err != nil {
+			return nil, err
+		}
+	}
+	err := enc.Close()
+	return out.Bytes(), err
 }
 
 // Wait waits until every Deployment, StatefulSet and DaemonSet of the stack

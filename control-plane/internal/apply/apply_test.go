@@ -21,6 +21,7 @@ type fake struct {
 	stdins   []string          // every command's stdin, in order
 	volumes  string            // the ZFSVolumes there are, as JSON objects
 	capacity map[string]string // the capacity of each ZFSVolume there is
+	noVMs    bool              // KubeVirt is not installed
 }
 
 func (f *fake) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -49,6 +50,8 @@ func (f *fake) run(_ context.Context, _ []string, stdin []byte, name string, arg
 	case strings.HasPrefix(call, "kubectl get zfsnodes"):
 		return []byte(`{"items":[{"metadata":{"name":"main"},"pools":[{"name":"garrison","free":"9Gi"}]},
  {"metadata":{"name":"node-2"},"pools":[{"name":"garrison","free":"31457280Ki"}]}]}`), nil
+	case call == "kubectl get crd virtualmachines.kubevirt.io" && f.noVMs:
+		return nil, errors.New("NotFound")
 	case strings.HasPrefix(call, "kubectl get persistentvolume "):
 		return []byte("Bound"), nil
 	}
@@ -260,5 +263,36 @@ func TestRemoveKeepsTheSecrets(t *testing.T) {
 	}
 	if f.calls[0] != "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace app-dev-todo --all --ignore-not-found --wait=false" {
 		t.Errorf("%v", f.calls)
+	}
+}
+
+// A stack with a VM: its VirtualMachine is pruned with the rest, and
+// without KubeVirt it is not deployed at all. Its disks are volumes like a
+// container's.
+func TestAStackWithAVM(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/desktop.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{}}
+	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "main", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	last := f.calls[len(f.calls)-1]
+	if !strings.HasPrefix(last, "kubectl apply --namespace app-lab-desktop") || !strings.HasSuffix(last, "--prune-allowlist "+VMKind) {
+		t.Errorf("last call: %s", last)
+	}
+	if n := strings.Count(strings.Join(f.stdins, "\n"), `"kind":"ZFSVolume"`); n != 2 {
+		t.Errorf("%d ZFSVolumes, want the VM's two disks", n)
+	}
+
+	f = &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{}, noVMs: true}
+	err = Stack(context.Background(), f.run, s, render.Options{Environment: "main", Domain: "example.com"})
+	if err == nil || !strings.Contains(err.Error(), "need KubeVirt") {
+		t.Errorf("deployed without KubeVirt: %v", err)
 	}
 }

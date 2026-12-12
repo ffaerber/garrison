@@ -1,0 +1,212 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: app-lab-desktop
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: stack
+  namespace: app-lab-desktop
+spec:
+  ingress:
+    - from:
+        - podSelector: {}
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: kubevirt.io/v1
+kind: VirtualMachine
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/service: desk
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: desk
+  namespace: app-lab-desktop
+spec:
+  runStrategy: Always
+  template:
+    metadata:
+      labels:
+        garrison.app: desktop
+        garrison.environment: main
+        garrison.io/service: desk
+        garrison.io/stack: desktop.lab
+        garrison.unit: lab
+    spec:
+      domain:
+        cpu:
+          cores: 2
+        devices:
+          disks:
+            - disk:
+                bus: virtio
+              name: root
+            - disk:
+                bus: virtio
+              name: data
+            - disk:
+                bus: virtio
+              name: cloudinit
+        memory:
+          guest: 512Mi
+      volumes:
+        - name: root
+          persistentVolumeClaim:
+            claimName: data-root
+        - name: data
+          persistentVolumeClaim:
+            claimName: data-data
+        - cloudInitNoCloud:
+            userData: |
+              #cloud-config
+              hostname: desk
+          name: cloudinit
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/service: desk
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: desk
+  namespace: app-lab-desktop
+spec:
+  clusterIP: None
+  ports:
+    - name: http
+      port: 80
+  selector:
+    garrison.io/service: desk
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/service: desk
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: desk
+  namespace: app-lab-desktop
+spec:
+  rules:
+    - host: desktop.lab.example.com
+      http:
+        paths:
+          - backend:
+              service:
+                name: desk
+                port:
+                  name: http
+            path: /
+            pathType: Prefix
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/service: probe
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: probe
+  namespace: app-lab-desktop
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      garrison.io/service: probe
+  template:
+    metadata:
+      labels:
+        garrison.app: desktop
+        garrison.environment: main
+        garrison.io/service: probe
+        garrison.io/stack: desktop.lab
+        garrison.unit: lab
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - image: busybox:1.37
+          name: probe
+      enableServiceLinks: false
+      imagePullSecrets:
+        - name: registry-pull
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/service: probe
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: probe
+  namespace: app-lab-desktop
+spec:
+  clusterIP: None
+  selector:
+    garrison.io/service: probe
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: data-data
+  namespace: app-lab-desktop
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+  storageClassName: garrison-zfs
+  volumeName: desktop.lab.data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    cdi.kubevirt.io/storage.import.endpoint: https://download.cirros-cloud.net/0.6.3/cirros-0.6.3-x86_64-disk.img
+  labels:
+    garrison.app: desktop
+    garrison.environment: main
+    garrison.io/stack: desktop.lab
+    garrison.unit: lab
+  name: data-root
+  namespace: app-lab-desktop
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+  storageClassName: garrison-zfs
+  volumeName: desktop.lab.root

@@ -207,8 +207,9 @@ func meta(name, namespace string, labels map[string]string, annotations map[stri
 
 // Kubernetes renders one environment of a stack as Kubernetes objects, a
 // YAML document each, for kubectl apply: its namespace and NetworkPolicy,
-// and per service a Deployment, a Service and, if routed, an Ingress (with
-// the Middleware of its ingress key, in a private environment).
+// and per service a Deployment (a VirtualMachine for a VM), a Service and,
+// if routed, an Ingress (with the Middleware of its ingress key, in a
+// private environment).
 func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	env, ok := s.Environments[o.Environment]
 	if !ok {
@@ -244,106 +245,112 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
-		var envVars []object
-		vars := map[string]string{}
-		host := s.Hostname(o.Environment) + "." + o.Domain
-		for k, v := range svc.Env {
-			v = strings.ReplaceAll(v, "{{url}}", "https://"+host+"/")
-			v = strings.ReplaceAll(v, "{{host}}", host)
-			v = strings.ReplaceAll(v, "{{members}}", strings.Join(o.Members, ","))
-			// Kubernetes expands $(NAME) in env values; $$ keeps a $ as it is.
-			vars[k] = strings.ReplaceAll(v, "$(", "$$(")
-		}
 		routed := s.ServiceHostname(o.Environment, name)
 		key := ""
 		if routed != "" && env.Private {
 			key = o.IngressKey
 		}
-		if key != "" {
-			vars[IngressKeyEnv] = key
-		}
-		for _, k := range sortedKeys(vars) {
-			envVars = append(envVars, object{"name": k, "value": vars[k]})
-		}
+		if svc.VM != nil {
+			// A VM in place of a container: its pod (virt-launcher) carries
+			// the same labels, so the Service and Ingress below reach it.
+			objs = append(objs, vmObject(name, ns, svc, labels(LabelService, name)))
+		} else {
+			var envVars []object
+			vars := map[string]string{}
+			host := s.Hostname(o.Environment) + "." + o.Domain
+			for k, v := range svc.Env {
+				v = strings.ReplaceAll(v, "{{url}}", "https://"+host+"/")
+				v = strings.ReplaceAll(v, "{{host}}", host)
+				v = strings.ReplaceAll(v, "{{members}}", strings.Join(o.Members, ","))
+				// Kubernetes expands $(NAME) in env values; $$ keeps a $ as it is.
+				vars[k] = strings.ReplaceAll(v, "$(", "$$(")
+			}
+			if key != "" {
+				vars[IngressKeyEnv] = key
+			}
+			for _, k := range sortedKeys(vars) {
+				envVars = append(envVars, object{"name": k, "value": vars[k]})
+			}
 
-		container := object{"name": name, "image": Image(svc.Image, o.Domain, o.Commit)}
-		if len(envVars) > 0 {
-			container["env"] = envVars
-		}
-		var mounts, volumes []object
-		for _, vol := range sortedKeys(svc.Volumes) {
-			v := svc.Volumes[vol]
-			claim := DataClaim(v.Dataset)
-			if v.Share != "" {
-				claim = ShareClaim(v.Share)
+			container := object{"name": name, "image": Image(svc.Image, o.Domain, o.Commit)}
+			if len(envVars) > 0 {
+				container["env"] = envVars
 			}
-			m := object{"name": "v-" + vol, "mountPath": v.MountPath(vol)}
-			if v.Readonly {
-				m["readOnly"] = true
+			var mounts, volumes []object
+			for _, vol := range sortedKeys(svc.Volumes) {
+				v := svc.Volumes[vol]
+				claim := DataClaim(v.Dataset)
+				if v.Share != "" {
+					claim = ShareClaim(v.Share)
+				}
+				m := object{"name": "v-" + vol, "mountPath": v.MountPath(vol)}
+				if v.Readonly {
+					m["readOnly"] = true
+				}
+				mounts = append(mounts, m)
+				volumes = append(volumes, object{"name": "v-" + vol, "persistentVolumeClaim": object{"claimName": claim}})
 			}
-			mounts = append(mounts, m)
-			volumes = append(volumes, object{"name": "v-" + vol, "persistentVolumeClaim": object{"claimName": claim}})
-		}
-		annotations := map[string]string{}
-		if len(svc.Secrets) > 0 {
-			var sources []object
-			for _, sec := range svc.Secrets {
-				sources = append(sources, object{"secret": object{"name": sec}})
-				if st, ok := o.Secrets[sec]; ok {
-					annotations["garrison.io/secret-"+sec] = st.Version
+			annotations := map[string]string{}
+			if len(svc.Secrets) > 0 {
+				var sources []object
+				for _, sec := range svc.Secrets {
+					sources = append(sources, object{"secret": object{"name": sec}})
+					if st, ok := o.Secrets[sec]; ok {
+						annotations["garrison.io/secret-"+sec] = st.Version
+					}
+				}
+				mounts = append(mounts, object{"name": "secrets", "mountPath": "/run/secrets", "readOnly": true})
+				volumes = append(volumes, object{"name": "secrets", "projected": object{"sources": sources}})
+			}
+			if len(mounts) > 0 {
+				container["volumeMounts"] = mounts
+			}
+			limits, gpu := object{}, false
+			if svc.Resources.Memory != "" {
+				limits["memory"] = svc.Resources.Memory
+			}
+			for _, d := range svc.Devices {
+				if d == "gpu" {
+					limits[GPUResource] = 1
+					gpu = true
 				}
 			}
-			mounts = append(mounts, object{"name": "secrets", "mountPath": "/run/secrets", "readOnly": true})
-			volumes = append(volumes, object{"name": "secrets", "projected": object{"sources": sources}})
-		}
-		if len(mounts) > 0 {
-			container["volumeMounts"] = mounts
-		}
-		limits, gpu := object{}, false
-		if svc.Resources.Memory != "" {
-			limits["memory"] = svc.Resources.Memory
-		}
-		for _, d := range svc.Devices {
-			if d == "gpu" {
-				limits[GPUResource] = 1
-				gpu = true
+			if len(limits) > 0 {
+				container["resources"] = object{"limits": limits}
 			}
+			if svc.Port > 0 {
+				container["ports"] = []object{{"containerPort": svc.Port}}
+			}
+			pod := object{
+				"containers":                   []object{container},
+				"imagePullSecrets":             []object{{"name": PullSecret}},
+				"automountServiceAccountToken": false,
+				// No environment variables of every other Service in the namespace.
+				"enableServiceLinks": false,
+			}
+			if len(volumes) > 0 {
+				pod["volumes"] = volumes
+			}
+			if gpu {
+				// NVIDIA's runtime gives the container the GPU the device
+				// plugin assigned (garrison/platform).
+				pod["runtimeClassName"] = GPURuntimeClass
+			}
+			podMeta := object{"labels": labels(LabelService, name)}
+			if len(annotations) > 0 {
+				podMeta["annotations"] = annotations
+			}
+			spec := object{
+				"replicas": 1,
+				"selector": object{"matchLabels": map[string]string{LabelService: name}},
+				"template": object{"metadata": podMeta, "spec": pod},
+			}
+			if len(svc.Volumes) > 0 {
+				// One pod on its data at a time.
+				spec["strategy"] = object{"type": "Recreate"}
+			}
+			objs = append(objs, object{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": meta(name, ns, labels(LabelService, name), nil), "spec": spec})
 		}
-		if len(limits) > 0 {
-			container["resources"] = object{"limits": limits}
-		}
-		if svc.Port > 0 {
-			container["ports"] = []object{{"containerPort": svc.Port}}
-		}
-		pod := object{
-			"containers":                   []object{container},
-			"imagePullSecrets":             []object{{"name": PullSecret}},
-			"automountServiceAccountToken": false,
-			// No environment variables of every other Service in the namespace.
-			"enableServiceLinks": false,
-		}
-		if len(volumes) > 0 {
-			pod["volumes"] = volumes
-		}
-		if gpu {
-			// NVIDIA's runtime gives the container the GPU the device
-			// plugin assigned (garrison/platform).
-			pod["runtimeClassName"] = GPURuntimeClass
-		}
-		podMeta := object{"labels": labels(LabelService, name)}
-		if len(annotations) > 0 {
-			podMeta["annotations"] = annotations
-		}
-		spec := object{
-			"replicas": 1,
-			"selector": object{"matchLabels": map[string]string{LabelService: name}},
-			"template": object{"metadata": podMeta, "spec": pod},
-		}
-		if len(svc.Volumes) > 0 {
-			// One pod on its data at a time.
-			spec["strategy"] = object{"type": "Recreate"}
-		}
-		objs = append(objs, object{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": meta(name, ns, labels(LabelService, name), nil), "spec": spec})
 
 		// The service's name in the namespace, as on a Swarm network: headless,
 		// so it resolves to its pod whatever port is asked for.
@@ -388,6 +395,17 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 				claims[DataClaim(v.Dataset)] = claimObject(DataClaim(v.Dataset), ns, VolumeName(s, o.Environment, v.Dataset), labels())
 			}
 		}
+		if vm := s.Services[name].VM; vm != nil {
+			// A VM's disks ask for their whole size: CDI sizes the image it
+			// copies in, and the room it unpacks it in, by the claim.
+			for vol, v := range s.Services[name].Volumes {
+				c := claims[DataClaim(v.Dataset)]
+				c["spec"].(object)["resources"] = object{"requests": object{"storage": v.Size}}
+				if vol == vm.Disk {
+					c["metadata"].(object)["annotations"] = map[string]string{ImportAnnotation: vm.From}
+				}
+			}
+		}
 	}
 	for _, c := range sortedKeys(claims) {
 		objs = append(objs, claims[c])
@@ -404,6 +422,51 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(b.String()), nil
+}
+
+// ImportAnnotation on a claim has CDI fill it once with the disk image at
+// its URL, as disk.img in the volume, where KubeVirt boots it from.
+const ImportAnnotation = "cdi.kubevirt.io/storage.import.endpoint"
+
+// vmObject is the KubeVirt VirtualMachine of a VM service, always running:
+// its disks are its volumes' claims, the boot disk first, and cloud-init's
+// user data a NoCloud disk after them.
+func vmObject(name, ns string, svc stack.Service, labels map[string]string) object {
+	vm := svc.VM
+	memory := svc.Resources.Memory
+	if memory == "" {
+		memory = stack.VMMemory
+	}
+	vols := []string{vm.Disk}
+	for _, v := range sortedKeys(svc.Volumes) {
+		if v != vm.Disk {
+			vols = append(vols, v)
+		}
+	}
+	var disks, volumes []object
+	for _, v := range vols {
+		disks = append(disks, object{"name": v, "disk": object{"bus": "virtio"}})
+		volumes = append(volumes, object{"name": v, "persistentVolumeClaim": object{"claimName": DataClaim(svc.Volumes[v].Dataset)}})
+	}
+	userData := vm.UserData
+	if userData == "" {
+		// A NoCloud disk all the same: without one, cloud images wait for
+		// a metadata server before they start (CirrOS 20 times 50 s).
+		userData = "#cloud-config\nhostname: " + name + "\n"
+	}
+	disks = append(disks, object{"name": "cloudinit", "disk": object{"bus": "virtio"}})
+	volumes = append(volumes, object{"name": "cloudinit", "cloudInitNoCloud": object{"userData": userData}})
+	return object{"apiVersion": "kubevirt.io/v1", "kind": "VirtualMachine", "metadata": meta(name, ns, labels, nil),
+		"spec": object{"runStrategy": "Always", "template": object{
+			"metadata": object{"labels": labels},
+			"spec": object{
+				"domain": object{
+					"cpu":     object{"cores": vm.Cores()},
+					"memory":  object{"guest": memory},
+					"devices": object{"disks": disks},
+				},
+				"volumes": volumes,
+			}}}}
 }
 
 // claimObject is a PersistentVolumeClaim bound to the PersistentVolume pv.

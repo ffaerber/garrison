@@ -1157,7 +1157,51 @@ func (t *Tools) workloads(ctx context.Context, apps bool, where ...string) (map[
 		byStack[stack] = append(byStack[stack], Service{Name: name, Replicas: fmt.Sprintf("%d/%d", ready, desired),
 			Image: image, Healthy: ready == desired && desired > 0, kind: strings.ToLower(w.Kind)})
 	}
+	for stack, vms := range t.vms(ctx, apps, where...) {
+		byStack[stack] = append(byStack[stack], vms...)
+	}
 	return byStack, nil
+}
+
+// vms are the VMs (KubeVirt) that kubectl finds with where, by stack, as
+// workloads lists the rest: one each, ready or not, and what KubeVirt says
+// of it (Running, Starting, Provisioning while its disk is copied in...).
+// None where KubeVirt is not installed.
+func (t *Tools) vms(ctx context.Context, apps bool, where ...string) map[string][]Service {
+	out, err := t.Run(ctx, nil, nil, "kubectl", append([]string{"get", "virtualmachines.kubevirt.io", "--output", "json"}, where...)...)
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name   string
+				Labels map[string]string
+			}
+			Status struct {
+				Ready           bool
+				PrintableStatus string
+			}
+		}
+	}
+	if err != nil || json.Unmarshal(out, &list) != nil {
+		return nil
+	}
+	byStack := map[string][]Service{}
+	for _, v := range list.Items {
+		stack := v.Metadata.Labels[system.StackLabel]
+		if stack == "" {
+			continue
+		}
+		name := v.Metadata.Name
+		if apps {
+			name = stack + "_" + name
+		}
+		ready := "0/1"
+		if v.Status.Ready {
+			ready = "1/1"
+		}
+		byStack[stack] = append(byStack[stack], Service{Name: name, Replicas: ready, Image: "VM, " + strings.ToLower(v.Status.PrintableStatus),
+			Healthy: v.Status.Ready, kind: "virtualmachine"})
+	}
+	return byStack
 }
 
 // podStatus describes the pods of a stack: phase, and each container's

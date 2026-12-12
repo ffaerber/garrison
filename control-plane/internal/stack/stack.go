@@ -80,6 +80,7 @@ type Stack struct {
 
 type Service struct {
 	Image     string            `yaml:"image"`
+	VM        *VM               `yaml:"vm"`
 	Port      int               `yaml:"port"`
 	Public    string            `yaml:"public"`
 	Devices   []string          `yaml:"devices"`
@@ -92,6 +93,32 @@ type Service struct {
 type Resources struct {
 	Memory string `yaml:"memory"`
 }
+
+// VM is a virtual machine in place of a container (KubeVirt). Its service's
+// volumes are its disks, datasets of the stack like a container's; Disk
+// boots, filled once from the image at From.
+type VM struct {
+	From     string `yaml:"from"`
+	Disk     string `yaml:"disk"`
+	CPUs     int    `yaml:"cpus"`
+	UserData string `yaml:"userData"`
+}
+
+// HasVMs says whether a service of the stack is a VM.
+func (s *Stack) HasVMs() bool {
+	for _, svc := range s.Services {
+		if svc.VM != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// VMMemory is a VM's memory when its service sets none.
+const VMMemory = "1Gi"
+
+// Cores is how many CPUs the VM gets: 1 unless set.
+func (v *VM) Cores() int { return max(v.CPUs, 1) }
 
 // Volume is either a dataset (Dataset and Size set) or a share (Share set).
 type Volume struct {
@@ -278,6 +305,9 @@ func (s *Stack) check() error {
 			}
 			publics[svc.Public] = name
 		}
+		if svc.VM != nil {
+			s.checkVM(name, svc, fail)
+		}
 		paths := map[string]string{}
 		for _, vol := range sortedKeys(svc.Volumes) {
 			p := svc.Volumes[vol].MountPath(vol)
@@ -308,6 +338,32 @@ func (s *Stack) check() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// checkVM checks a VM's service: its volumes are its disks, datasets of its
+// own, and it boots from one of them; what only a container takes, env,
+// secrets and devices, it does not.
+func (s *Stack) checkVM(name string, svc Service, fail func(string, ...any)) {
+	if len(svc.Env) > 0 || len(svc.Secrets) > 0 || len(svc.Devices) > 0 {
+		fail("service %q is a VM: it takes no env, secrets or devices (its settings go in vm.userData)", name)
+	}
+	if _, ok := svc.Volumes[svc.VM.Disk]; !ok {
+		fail("service %q boots from volume %q, which it does not have", name, svc.VM.Disk)
+	}
+	for _, vol := range sortedKeys(svc.Volumes) {
+		v := svc.Volumes[vol]
+		if v.Share != "" || v.Path != "" {
+			fail("service %q is a VM: its volume %q is a disk, a dataset without a path", name, vol)
+			continue
+		}
+		for _, other := range s.ServiceNames() {
+			for ov, o := range s.Services[other].Volumes {
+				if other != name && o.Dataset == v.Dataset {
+					fail("dataset %q is a disk of the VM %q and cannot be mounted by %q too (as %q)", v.Dataset, name, other, ov)
+				}
+			}
+		}
+	}
 }
 
 // Label is an environment's own part of its address: the stack name on

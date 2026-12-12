@@ -11,7 +11,7 @@ Not built: what comes next, in order. First two experiments, then virtual machin
 | Admin, AI providers and their keys, the model | The setup in the browser, at the link `install.sh` ends with | The link shown on the machine's console after boot, as Proxmox shows `https://IP:8006` |
 | Everything set up at first boot | `install.sh --answers FILE` | Run once at first boot, with the answers the installer screen wrote |
 | Machines in a cluster | `install.sh --join-command` and `--join` | "Join an existing Garrison" on the installer screen; "Add a machine" in the app |
-| Virtual machines | — | KubeVirt: a VM is a file in a unit's config (`vms/`) |
+| Virtual machines | A service of a stack with `vm:` (KubeVirt), its disks on ZFS | Its screen and console in the app, start and stop |
 | Managed by the agents through Git | The core of Garrison: repos, proposals, approvals, the deployer | Machines and VMs as files in Git, with tools for the agents |
 
 ## First: two experiments, beside Garrison
@@ -71,25 +71,11 @@ If the Talos experiment works, the install image is Talos's with Garrison's conf
 
 KubeVirt in k3s: a VM is a Kubernetes object, so it fits what Garrison is.
 
-- A file in a unit's config describes a VM (`vms/<name>.yaml`, like `stacks/`): CPUs, memory, disks (ZFS volumes, snapshotted and restored like an app's data), the image to start from (a cloud image, or an ISO uploaded to the media library), its network, and which machine.
-- The deployer applies it like an app; the agents propose VMs and changes to them as pull requests, people approve them as now (or not, where the unit's agents decide).
-- The app shows each VM: state, console in the browser (VNC), start and stop.
-- Networks per unit: a VM reaches what the unit's NetworkPolicies allow, as its apps do.
+- **Built:** a VM is a service of a stack, `vm:` in place of `image:` (docs/spec.md, Stack format), so it reuses what apps have: datasets on ZFS as its disks (snapshotted before deploys, restored, moved like an app's data), the unit's NetworkPolicies, its hostname and Ingress, environments. The deployer applies it like an app; the agents propose VMs and changes to them as pull requests, people approve them as now (or not, where the unit's agents decide). `garrison/kubevirt` installs KubeVirt and CDI on every installation; a machine without hardware virtualization runs no VMs. Tested in `vms`.
+- **Next:** the app shows each VM: its state, its screen in the browser (VNC through the API, which KubeVirt offers as a subresource) and its serial console, start and stop.
+- **Later:** an ISO uploaded to the media library to install from (CDI's upload); which machine a VM runs on, as for apps; who may open its screen.
 
-Open: Windows guests (drivers, licences); GPUs passed through to a VM.
-
-The file holds the VM's description; its disks' contents are data, like an app's database: on ZFS, snapshotted and backed up, not in Git. For example:
-
-```yaml
-name: windows
-cpus: 4
-memory: 8Gi
-disk: { size: 80Gi, from: https://example.org/win.iso }
-network: unit           # the unit's own network
-console: [admins]       # who may open its screen
-```
-
-KubeVirt is a system stack (`garrison/kubevirt`), installed when the CPU can virtualize. Not planned: a Kubernetes cluster inside VMs; units are kept apart by namespaces and NetworkPolicies on Garrison's own cluster.
+The stack holds the VM's description; its disks' contents are data, like an app's database: on ZFS, snapshotted and backed up, not in Git. Open: Windows guests (drivers, licences); GPUs passed through to a VM. Not planned: a Kubernetes cluster inside VMs; units are kept apart by namespaces and NetworkPolicies on Garrison's own cluster.
 
 ### 2. The install image
 

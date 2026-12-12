@@ -1,0 +1,50 @@
+# KubeVirt and CDI: virtual machines as Kubernetes objects. A service of a
+# stack with `vm:` in place of `image:` becomes a VirtualMachine in its
+# environment's namespace (control-plane/internal/render), its disks the
+# stack's datasets on ZFS, like a container's volumes; CDI copies the image
+# it starts from into the boot disk once. Tried first beside Garrison
+# (experiments/, docs/appliance.md).
+#
+# Here the two operators' settings; their own objects are vendored beside
+# this file, unchanged: kubevirt-operator.kubernetes.yaml from
+# kubevirt/kubevirt v1.10.0 and cdi-operator.kubernetes.yaml from
+# kubevirt/containerized-data-importer v1.67.0, each release's
+# *-operator.yaml. Their CustomResourceDefinitions are applied server-side,
+# as KubeVirt's is too large for client-side apply (internal/system).
+#
+# A machine without hardware virtualization (/dev/kvm) runs no VMs: KubeVirt
+# offers devices.kubevirt.io/kvm only where it is, and VMs wait for it.
+apiVersion: kubevirt.io/v1
+kind: KubeVirt
+metadata:
+  name: kubevirt
+  namespace: kubevirt
+spec:
+  certificateRotateStrategy: {}
+  configuration:
+    developerConfiguration:
+      featureGates: []
+    imagePullPolicy: IfNotPresent
+  customizeComponents: {}
+  imagePullPolicy: IfNotPresent
+  # One of each of its controllers, not two: a machine's memory is for the
+  # apps; the platform runs on one machine anyway.
+  infra:
+    replicas: 1
+  workloadUpdateStrategy: {}
+---
+apiVersion: cdi.kubevirt.io/v1beta1
+kind: CDI
+metadata:
+  name: cdi
+spec:
+  config:
+    featureGates:
+      - HonorWaitForFirstConsumer
+  imagePullPolicy: IfNotPresent
+  infra:
+    nodeSelector:
+      kubernetes.io/os: linux
+  workload:
+    nodeSelector:
+      kubernetes.io/os: linux

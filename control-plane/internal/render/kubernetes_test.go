@@ -49,6 +49,45 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// TestAVMGolden renders a stack with a VM: a VirtualMachine in place of a
+// Deployment, its disks' claims asking for their size, the boot disk's
+// naming the image CDI copies in.
+func TestAVMGolden(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/desktop.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Kubernetes(s, Options{Environment: "main", Domain: "example.com", DataRoot: "/tank"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := "testdata/desktop.main.kubernetes.yaml"
+	if *update {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("rendered desktop differs from %s:\n%s", golden, got)
+	}
+	for _, w := range []string{"kind: VirtualMachine", "cores: 2", "guest: 512Mi", ImportAnnotation + ": https://download.cirros-cloud.net/", "storage: 5Gi", "claimName: data-root"} {
+		if !strings.Contains(string(got), w) {
+			t.Errorf("no %q in:\n%s", w, got)
+		}
+	}
+	if strings.Count(string(got), "kind: Deployment") != 1 {
+		t.Errorf("want one Deployment, for the container only:\n%s", got)
+	}
+}
+
 func TestSwarmErrors(t *testing.T) {
 	s, err := stack.Parse([]byte("stack: a\nunit: n\nentrypoint: w\nservices:\n  w: { image: i:1, port: 1 }\nenvironments:\n  main: {}\n"))
 	if err != nil {

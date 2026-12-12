@@ -1,0 +1,20 @@
+# A VM and a container beside it: the VM serves the web page, a disk of its
+# own holds its data, and the container reaches it by its name.
+stack: desktop
+unit: lab
+entrypoint: desk
+services:
+  desk:
+    vm:
+      from: https://download.cirros-cloud.net/0.6.3/cirros-0.6.3-x86_64-disk.img
+      disk: root
+      cpus: 2
+    resources: { memory: 512Mi }
+    port: 80
+    volumes:
+      root: { dataset: root, size: 2Gi }
+      data: { dataset: data, size: 5Gi }
+  probe:
+    image: busybox:1.37
+environments:
+  main: {}

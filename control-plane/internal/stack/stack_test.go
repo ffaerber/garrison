@@ -98,6 +98,26 @@ func TestParseRejects(t *testing.T) {
 				"  db:\n    image: d:1\n    volumes:\n      a: { dataset: a, size: 1Gi, share: lib }\nenvironments:", 1),
 			"schema",
 		},
+		"VM and image both": {
+			strings.Replace(minimal, "environments:", "  v:\n    image: a:1\n    vm: { from: \"https://example.org/a.img\", disk: r }\nenvironments:", 1),
+			"schema",
+		},
+		"VM booting from a volume it lacks": {
+			strings.Replace(minimal, "environments:", "  v:\n    vm: { from: \"https://example.org/a.img\", disk: root }\nenvironments:", 1),
+			`boots from volume "root", which it does not have`,
+		},
+		"VM with env": {
+			strings.Replace(minimal, "environments:", "  vm1:\n    vm: { from: \"https://example.org/a.img\", disk: root }\n    volumes:\n      root: { dataset: root, size: 1Gi }\n    env: { A: b }\nenvironments:", 1),
+			"takes no env",
+		},
+		"VM with a share": {
+			strings.Replace(minimal, "environments:", "  vm1:\n    vm: { from: \"https://example.org/a.img\", disk: root }\n    volumes:\n      root: { dataset: root, size: 1Gi }\n      lib: { share: lib }\nenvironments:", 1),
+			"is a disk",
+		},
+		"VM's disk mounted by a container": {
+			strings.Replace(minimal, "environments:", "  vm1:\n    vm: { from: \"https://example.org/a.img\", disk: root }\n    volumes:\n      root: { dataset: root, size: 1Gi }\n  c:\n    image: c:1\n    volumes:\n      r: { dataset: root, size: 1Gi }\nenvironments:", 1),
+			"is a disk of the VM",
+		},
 		"hostname too long": {
 			strings.Replace(minimal, "stack: site", "stack: "+strings.Repeat("a", 60), 1) + "  staging: {}\n",
 			"longer than 63",

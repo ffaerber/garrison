@@ -108,9 +108,22 @@ func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) er
 	for _, k := range Pruned {
 		args = append(args, "--prune-allowlist", k)
 	}
+	// VMs, where KubeVirt is (garrison/kubevirt): kubectl refuses to prune
+	// a kind the cluster does not know.
+	if _, err := run(ctx, nil, nil, "kubectl", "get", "crd", VMCRD); err == nil {
+		args = append(args, "--prune-allowlist", VMKind)
+	} else if s.HasVMs() {
+		return fmt.Errorf("its VMs need KubeVirt, which is not installed (garrison/kubevirt): %w", err)
+	}
 	_, err = run(ctx, nil, manifests, "kubectl", args...)
 	return err
 }
+
+// VMKind is the kind of a VM service's object, and VMCRD its definition.
+const (
+	VMKind = "kubevirt.io/v1/VirtualMachine"
+	VMCRD  = "virtualmachines.kubevirt.io"
+)
 
 // Pruned are the kinds an app's objects are of, which kubectl apply
 // deletes when the stack no longer has one of them.
