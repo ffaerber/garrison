@@ -31,7 +31,7 @@ func fakeSpecs(a agents.Agent) []toolSpec {
 	if len(a.Asks) > 0 {
 		out = append(out, askSpec(a), findSpec)
 	}
-	for _, own := range []toolSpec{searchSpec, generateSpec, speechSpec} {
+	for _, own := range []toolSpec{searchSpec, generateSpec, speechSpec, vmStartSpec, vmRunSpec, vmStopSpec} {
 		if slices.Contains(a.Tools, own.Name) {
 			out = append(out, own)
 		}

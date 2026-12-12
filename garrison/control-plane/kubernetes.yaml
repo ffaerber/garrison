@@ -277,6 +277,9 @@ spec:
             # As the sandboxes, in another namespace, reach this service.
             - -sandbox-api=http://agents.garrison.svc.cluster.local:8071
             - -internet-proxy=http://agents.garrison.svc.cluster.local:8072
+            # The agents' throwaway VMs (garrison/kubevirt: the namespace
+            # garrison-vms), for agents whose agent.yaml lists vm_start.
+            - -vms
             # The routines' runs go to the feed.
             - -events-db=postgres://garrison@postgres:5432/garrison
             # Alertmanager's alerts: into the feed, and they start routines.

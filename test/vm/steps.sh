@@ -12,6 +12,9 @@
 #                                  without agents, about 35 minutes
 #   test/vm/steps.sh --full        the evals and every scenario that is not
 #                                  green yet (for main)
+#   test/vm/steps.sh --boot        the boot tier (BOOT, below): the system as
+#                                  installed, no unit, and an agent at work
+#                                  in a VM of its own; about 20 minutes
 #   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
 #                                  the agents' evals (test/evals.sh, a minute,
 #                                  no VM) and the quick tier
@@ -121,12 +124,12 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui models media animalfacts agents onboarding deploy journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
+STEPS=(base install login platform crud ui models media animalfacts agents onboarding vmwork deploy journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [team]=deploy [reboot]=deploy
+  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [team]=5.4 [reboot]=5.10
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
@@ -138,6 +141,11 @@ QUICK=" platform crud deploy "
 # checks the platform; every scenario with the agents is the full tier's,
 # on main.
 DEV=" platform crud deploy "
+# The boot tier (--boot): the trunk alone, install (with its own checks:
+# Gitea, Keycloak, the deployer, the agent service), login and models, no
+# unit and no app, and on it vmwork, the operator starting a VM, working in
+# it and throwing it away. No evals. For a change to the base of the system.
+BOOT=" vmwork "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -335,6 +343,12 @@ step_journey() {
 step_transfer() {
   sync_repo
   smoke transfer
+}
+
+# An agent's throwaway VM: the operator starts one, works in it, stops it.
+step_vmwork() {
+  sync_repo
+  smoke vmwork
 }
 
 # A VM as a service of a stack: KubeVirt runs it, its disks on ZFS. No LLM.
@@ -1021,6 +1035,7 @@ while [ $# -gt 0 ]; do
               case ${1:-} in models|deploy|team) play_on=$1; shift ;; off) play_on=off; shift ;; esac ;;
     --full)   full=1; shift ;;
     --dev)    full=dev; shift ;;
+    --boot)   full=boot; shift ;;
     --quick)  full=; shift ;;
     --ui)     UI=1; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
@@ -1044,6 +1059,7 @@ if [ ${#targets[@]} = 0 ]; then
     case $full in
       1)   is_fixture "$s" || targets+=("$s") ;;
       dev) [[ $DEV == *" $s "* ]] && targets+=("$s") ;;
+      boot) [[ $BOOT == *" $s "* ]] && targets+=("$s") ;;
       *)   [[ $QUICK == *" $s "* ]] && targets+=("$s") ;;
     esac
   done

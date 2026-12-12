@@ -362,6 +362,7 @@ func (s *Server) sandboxTools(w http.ResponseWriter, r *http.Request) {
 	if s.maySearch(r.Context(), c) {
 		specs = append(specs, searchSpec)
 	}
+	specs = append(specs, s.vmSpecs(r.Context(), c)...)
 	writeJSON(w, specs)
 }
 
@@ -423,6 +424,8 @@ func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, ar
 		return s.webSearch(ctx, c, args)
 	case askPersonSpec.Name:
 		return s.askPerson(ctx, c, args)
+	case VMStart, VMRun, VMStop:
+		return s.vmTool(ctx, c, name, args)
 	}
 	text, isErr, err := s.Gateway.Call(ctx, AsOf(c), c.Agent, name, string(args))
 	if err != nil {

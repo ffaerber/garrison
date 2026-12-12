@@ -26,6 +26,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
+| `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
@@ -70,6 +71,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
+| An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
 | A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen through the API; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
@@ -415,6 +417,14 @@ Played by `vms` (`test/e2e/scenarios/vms.sh`), from the fixture `deploy`, withou
 4. **It runs:** the VM runs, with hardware virtualization, boots to a login on its serial console, and sees its second disk (`vdb`).
 5. **Its screen:** the Apps page lists it, running, with its screen for alice; she opens the screen as the front end does, a WebSocket through Traefik and the API carrying KubeVirt's VNC (`test/e2e/vnc_check.py`), which greets her and still answers after 75 seconds; from another site's page the API refuses it.
 6. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
+
+## An agent's throwaway VM
+
+Played by `vmwork` (`test/e2e/scenarios/vmwork.sh`), from the fixture `models`.
+
+1. **The request:** alice asks the operator, in her words, which kernel a freshly installed Ubuntu runs and whether curl is there out of the box, and to throw the machine away afterwards.
+2. **The work:** the agent service's log shows the operator's `vm_start ubuntu` and its `vm_run` in that VM (the retry names the tools); its answer names the kernel's version.
+3. **Gone:** no VM is left in `garrison-vms`.
 
 ## A power loss
 

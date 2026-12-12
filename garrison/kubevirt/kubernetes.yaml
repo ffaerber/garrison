@@ -89,3 +89,61 @@ spec:
   workload:
     nodeSelector:
       kubernetes.io/os: linux
+---
+# The agents' throwaway VMs (vm_start, vm_run, vm_stop; internal/vms): each
+# a VirtualMachineInstance here, from a container disk, which the agent
+# service makes and deletes, and nothing else may.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: garrison-vms
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agents
+  namespace: garrison-vms
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachineinstances]
+    verbs: [create, get, list, delete]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agents
+  namespace: garrison-vms
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: agents }
+subjects: [{ kind: ServiceAccount, name: agents, namespace: garrison }]
+---
+# Only the agent service reaches a VM, by SSH; a VM reaches the cluster's
+# DNS and the agent service's internet proxy, which lets through what the
+# agent's internet allows, while it works: never the home network, the
+# platform or an app.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vms
+  namespace: garrison-vms
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison } }, podSelector: { matchLabels: { app: agents } } }]
+      ports: [{ port: 22 }]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison } }, podSelector: { matchLabels: { app: agents } } }]
+      ports: [{ port: 8072 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: agents-for-vms
+spec:
+  podSelector: { matchLabels: { app: agents } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison-vms } } }]
+      ports: [{ port: 8072 }]

@@ -6,6 +6,7 @@ End-to-end tests on throwaway Incus VMs, in tiers, the agents' evals, and the ch
 | --- | --- | --- |
 | `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
 | `test/vm/steps.sh` | about 35 minutes | the **quick** tier: install with its setup, sign-in, the platform (`platform`), every kind of thing a unit holds (`crud`), an app built and deployed with its dev environment, snapshots, restore, secrets and alerts (`deploy`). No LLM: the same answer every time |
+| `test/vm/steps.sh --boot` | about 20 minutes | the **boot** tier: the system as installed, with no unit (install with its checks, sign-in, the models), and an agent starting a VM of its own, working in it and throwing it away (`vmwork`). For a change to the base of the system |
 | `make evals` | a few minutes | what the agents decide: each case of `agents/<name>/evals.yaml` (in `templates/garrison-config`) several times on the real LLM, in the agent's real sandbox, with a fake answering every tool (`test/evals.sh`, see below). No VM |
 | `test/vm/steps.sh --dev` | about 40 minutes | the **dev** tier, for the branch `dev`: the evals and the quick tier |
 | `test/vm/steps.sh --full` | 3 to 4 hours | the evals and every scenario: the agents on the real LLM, the browser, more machines, media; for `main` |
@@ -20,6 +21,7 @@ make evals                       # the agents' evals, 5 runs of each case
 make evals AGENT=commander CASE='which app' RUNS=10   # some of them, more often
 test/vm/steps.sh                 # the quick tier, what of it is not green yet
 test/vm/steps.sh --dev           # the dev tier, what of it is not green yet
+test/vm/steps.sh --boot          # the base alone, and an agent in a VM of its own
 test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it
