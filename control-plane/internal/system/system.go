@@ -294,9 +294,11 @@ func Deploy(ctx context.Context, run apply.Runner, s Stack, env []string) error 
 }
 
 // SplitCRDs parts rendered manifests into their CustomResourceDefinitions,
-// with the names of these, and the rest.
+// with the names of these, and the rest, its Namespaces first: kubectl
+// applies in order, and an object before its namespace is refused
+// (KubeVirt's settings, in kubernetes.yaml, before the operator's files).
 func SplitCRDs(manifests []byte) (crds []byte, names []string, rest []byte, _ error) {
-	var a, b []*yaml.Node
+	var a, ns, b []*yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(manifests))
 	for {
 		doc := &yaml.Node{}
@@ -308,13 +310,17 @@ func SplitCRDs(manifests []byte) (crds []byte, names []string, rest []byte, _ er
 		if len(doc.Content) == 0 {
 			continue
 		}
-		if scalar(doc.Content[0], "kind") == "CustomResourceDefinition" {
+		switch scalar(doc.Content[0], "kind") {
+		case "CustomResourceDefinition":
 			a = append(a, doc)
 			names = append(names, scalar(field(doc.Content[0], "metadata"), "name"))
-		} else {
+		case "Namespace":
+			ns = append(ns, doc)
+		default:
 			b = append(b, doc)
 		}
 	}
+	b = append(ns, b...)
 	crds, err := encodeAll(a)
 	if err != nil {
 		return nil, nil, nil, err

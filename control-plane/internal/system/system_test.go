@@ -253,6 +253,9 @@ func TestKubeVirtsDefinitionsFirst(t *testing.T) {
 	if strings.Contains(rest, "kind: CustomResourceDefinition") {
 		t.Error("the definitions were applied client-side too")
 	}
+	if i, j := strings.Index(rest, "kind: Namespace"), strings.Index(rest, "kind: KubeVirt"); i < 0 || i > j {
+		t.Error("KubeVirt's settings come before its namespace")
+	}
 	dec := yaml.NewDecoder(strings.NewReader(rest))
 	for {
 		var obj struct {
