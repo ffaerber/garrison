@@ -22,6 +22,34 @@ Each in an Incus VM of its own (the host allows nested virtualization), with not
 2. **Talos Linux**, the operating system made only for Kubernetes (see below), with its ZFS and gVisor extensions: do KubeVirt, OpenEBS ZFS LocalPV and a sandbox under gVisor run there?
    Also hardware added later: a new disk shows up in Talos's API and joins the ZFS pool from a privileged pod (as the `zfs` DaemonSet runs commands now); a GPU needs its driver as a system extension, so the machine's file in Git names it and the machine upgrades to that image, with one reboot; an ESP on the machine's USB needs the USB-serial drivers (CP210x, CH340) in Talos's kernel, passed into a pod as `/dev/ttyUSB0` (Incus can pass a USB device into the test VM). The GPU cannot be tried on this computer, whose GPU runs the LLM and ComfyUI.
 
+### What they found (December 2026)
+
+Both are scripts in [experiments/](../experiments/README.md): `k3s.sh` and `talos.sh` make the machine, and `checks.sh` runs the same checks on either. Versions: k3s v1.37.2 on Ubuntu 26.04, Talos v1.14.8 (Kubernetes v1.37.1), KubeVirt v1.10.0, CDI v1.67.0, OpenEBS ZFS LocalPV v2.11.2.
+
+| Check | k3s on Ubuntu | Talos |
+| --- | --- | --- |
+| A pod under gVisor | yes | yes, with user namespaces allowed |
+| OpenEBS ZFS LocalPV | yes | yes, with its key directory moved under `/var` |
+| KubeVirt and CDI | yes | yes |
+| `/dev/kvm` for VMs, nested in an Incus VM | yes | yes |
+| A VM's disk imported from a URL into a ZFS dataset | yes | yes |
+| The VM boots, with hardware virtualization; its serial console in the API | yes | yes |
+| Its screen over VNC through the API, a screenshot | yes | yes |
+
+So **KubeVirt fits Garrison as it is**: a VM is objects the deployer can apply, its disk a ZFS volume like an app's data, its console and screen reachable through the Kubernetes API, which the app can proxy as it does the live feed.
+
+**Talos runs everything Garrison needs below the apps**, from an ISO made by its Image Factory with the extensions `zfs`, `gvisor` and `util-linux-tools`. What differs from Ubuntu, each a line in the machine's config or a manifest:
+
+- Talos 1.14 splits its config into documents (`UnattendedInstallConfig`, `KubeNetworkConfig`, `KubeNodeConfig`, ...), and refuses the old keys for the same settings: the install, the pod and service ranges and the control plane's taint are edited in those documents.
+- Its default service range, 10.96.0.0/12, holds the test network 10.98.0.0/24, and etcd then found no address of the machine to use: k3s's ranges (10.42/10.43) instead. An install on a real network needs ranges that do not overlap it.
+- One machine runs pods on its control plane: the taint goes from `KubeNodeConfig`, as Talos puts back one removed with kubectl.
+- User namespaces are off (`user.max_user_namespaces` 0); gVisor needs them.
+- The root is read-only: OpenEBS's node plugin keeps keys in `/home/keys`, moved to `/var/openebs/keys`. Every host path Garrison's stacks use must be under `/var`.
+- Disks are chosen by serial, not by name: `sda` and `sdb` swapped between two VMs made the same way. Talos 1.14 picks its install disk with a CEL expression (here `'/dev/disk/by-id/...incus_root' in disk.symlinks`); the installer screen and a machine's file in Git name disks the same way.
+- There is no shell on the host: the ZFS pool is made from a privileged pod with `nsenter`, one command at a time, as Garrison's `zfs` DaemonSet already runs commands on data.
+
+Not tried yet: Docker for BuildKit and the pipelines' guard (on Talos they would be pods), Sanoid (a pod or a CronJob), a second machine joining, and upgrading Talos to an image with more extensions.
+
 Devices, whatever the system: ESPHome updates over the network from a pod, and the first flash can be done from the person's browser (Web Serial), the server only serving the firmware; devices on the network are found by a pod on the host's network (mDNS, SSDP) or with Akri, which makes each found device a Kubernetes resource a unit's pod can ask for.
 
 ## Which operating system
