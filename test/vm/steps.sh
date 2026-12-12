@@ -12,6 +12,9 @@
 #                                  without agents, about 35 minutes
 #   test/vm/steps.sh --full        the evals and every scenario that is not
 #                                  green yet (for main)
+#   test/vm/steps.sh --boot        the boot tier (BOOT, below): the system as
+#                                  installed, no unit, and an agent at work
+#                                  in a VM of its own; about 20 minutes
 #   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
 #                                  the agents' evals (test/evals.sh, a minute,
 #                                  no VM) and the quick tier
@@ -138,6 +141,11 @@ QUICK=" platform crud deploy "
 # checks the platform; every scenario with the agents is the full tier's,
 # on main.
 DEV=" platform crud deploy "
+# The boot tier (--boot): the trunk alone, install (with its own checks:
+# Gitea, Keycloak, the deployer, the agent service), login and models, no
+# unit and no app, and on it vmwork, the operator starting a VM, working in
+# it and throwing it away. No evals. For a change to the base of the system.
+BOOT=" vmwork "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -1027,6 +1035,7 @@ while [ $# -gt 0 ]; do
               case ${1:-} in models|deploy|team) play_on=$1; shift ;; off) play_on=off; shift ;; esac ;;
     --full)   full=1; shift ;;
     --dev)    full=dev; shift ;;
+    --boot)   full=boot; shift ;;
     --quick)  full=; shift ;;
     --ui)     UI=1; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
@@ -1050,6 +1059,7 @@ if [ ${#targets[@]} = 0 ]; then
     case $full in
       1)   is_fixture "$s" || targets+=("$s") ;;
       dev) [[ $DEV == *" $s "* ]] && targets+=("$s") ;;
+      boot) [[ $BOOT == *" $s "* ]] && targets+=("$s") ;;
       *)   [[ $QUICK == *" $s "* ]] && targets+=("$s") ;;
     esac
   done
