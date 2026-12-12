@@ -1,7 +1,7 @@
 <script>
   // The apps the person may see, by unit, garrison's first: each
-  // environment, its addresses, whether it runs; a snapshot of its data
-  // now, for the unit's people.
+  // environment, its addresses, whether it runs, its VMs and their
+  // screens; a snapshot of its data now, for the unit's people.
   import { get, post } from '../lib/api.js';
   import { byUnit } from '../lib/garrison.js';
   let apps = $state(null);
@@ -39,6 +39,13 @@
               <span>{a.running} of {a.desired} running</span>
               {#each a.urls || [] as url}<a href={url}>{url.replace(/^https:\/\//, '').replace(/\/$/, '')}</a>{/each}
             </div>
+            {#each a.vms || [] as vm (vm.name)}
+              <div class="meta" data-vm={vm.name}>
+                <span>VM <b>{vm.name}</b></span>
+                <span class="status {vm.ready ? 'ok' : 'running'}">{vm.status.toLowerCase()}</span>
+                {#if a.screen && vm.ready}<a href="/apps/{a.unit}/{a.stack}/vms/{vm.name}" data-testid="vm-screen">Screen</a>{/if}
+              </div>
+            {/each}
           </div>
           {#if a.snapshot}<button class="small" disabled={busy === a.stack} onclick={() => snapshot(a)}>{busy === a.stack ? 'Taking…' : 'Snapshot now'}</button>{/if}
         </li>

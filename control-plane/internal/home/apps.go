@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"garrison/control-plane/internal/kube"
 	"io"
 	"log"
 	"net/http"
@@ -87,6 +88,10 @@ type appView struct {
 	// Snapshot: this person may take a snapshot of it (a person of the unit,
 	// or a root admin; not the platform's own).
 	Snapshot bool `json:"snapshot"`
+	// VMs are the environment's virtual machines, and Screen whether this
+	// person may open their screens (MaySeeScreen).
+	VMs    []kube.VM `json:"vms,omitempty"`
+	Screen bool      `json:"screen,omitempty"`
 }
 
 // visibleApps are the apps this person may see, with their state.
@@ -115,6 +120,7 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 		}
 		out = append(out, view)
 	}
+	s.withVMs(ctx, out, v)
 	return out, nil
 }
 

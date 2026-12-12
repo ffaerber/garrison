@@ -439,6 +439,33 @@ spec:
           - { path: /join, pathType: Exact, backend: { service: { name: home, port: { name: http } } } }
 ---
 # ---------- the API ----------
+# The API's service account: it lists the apps' VMs and opens their
+# screens (KubeVirt's VNC), which it passes on to the people who may see
+# them (internal/home/screens.go); nothing else of the cluster.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: garrison-api
+rules:
+  - apiGroups: [kubevirt.io]
+    resources: [virtualmachines]
+    verbs: [list]
+  - apiGroups: [subresources.kubevirt.io]
+    resources: [virtualmachineinstances/vnc]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: garrison-api
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: garrison-api }
+subjects: [{ kind: ServiceAccount, name: api, namespace: garrison }]
+---
 # At api.<domain>, behind the same sign-in as the dashboard: what it shows,
 # as JSON under /v1, and its live feed (/v1/stream, Server-Sent Events), for
 # the front end at app.<domain>, scripts and tests. Swagger UI, at the
@@ -504,6 +531,7 @@ spec:
       labels: { app: api, garrison.io/net: system }
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: api
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: api
@@ -512,6 +540,8 @@ spec:
             - api
             - -password-file=/run/secrets/admin-password
             - -events-db=postgres://garrison@postgres:5432/garrison
+            # The apps' VMs and their screens, as the service account api.
+            - -kube=/run/secrets/kubernetes.io/serviceaccount
             # The apps, which agents work now, the units, and the people
             # (Keycloak), as for the dashboard; no setup here.
             - -deployer=http://deployer:8090
@@ -533,6 +563,9 @@ spec:
             sources:
               - { secret: { name: admin-password } }
               - { secret: { name: garrison-db-password } }
+              # The service account's token and the cluster's CA, for -kube.
+              - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
         - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
 ---
 apiVersion: apps/v1

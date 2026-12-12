@@ -48,6 +48,21 @@ check "and sees its second disk"           bash -c 'grep -q "virtio_blk virtio[0
 hw() { ! kubectl --namespace "$ns" get vmi desk -o yaml | grep -q "useEmulation: true"; }
 check "with hardware virtualization"       hw
 
+echo "# its screen in the app"
+listed() {
+  api_as alice /v1/apps | python3 -c '
+import json, sys
+a = [a for a in json.load(sys.stdin) if a["unit"] == "todo" and a["app"] == "desk"]
+sys.exit(0 if a and a[0].get("screen") and any(v["name"] == "desk" and v["ready"] for v in a[0].get("vms", [])) else 1)'
+}
+check "the Apps page lists it, running, with its screen" until_true 120 listed
+# The screen as the front end opens it: KubeVirt's VNC, through Traefik and
+# the API, as alice; held past Traefik's minute of reading.
+screen() { python3 test/e2e/vnc_check.py "api.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/screen "https://app.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" 75; }
+check "alice opens its screen, and it holds past a minute" screen
+other_site() { [ "$(api_as alice /v1/apps/todo/desk.todo/vms/desk/screen -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' -H 'Upgrade: websocket' -H 'Connection: Upgrade')" = 403 ]; }
+check "but not from another site's page"   other_site
+
 echo "# and gone again"
 check "alice removes it"                   set_stack todo desk -
 vm_gone() { ! kubectl --namespace "$ns" get virtualmachine desk >/dev/null 2>&1; }

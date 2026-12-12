@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -43,6 +43,7 @@ test('the routes', () => {
   assert.deepEqual(route('/units'), { page: 'units', unit: '' });
   assert.deepEqual(route('/u/todo'), { page: 'units', unit: 'todo' });
   assert.deepEqual(route('/apps'), { page: 'apps' });
+  assert.deepEqual(route('/apps/todo/dev-desk.todo/vms/desk'), { page: 'screen', unit: 'todo', stack: 'dev-desk.todo', vm: 'desk' });
   assert.deepEqual(route('/secrets'), { page: 'secrets' });
   assert.deepEqual(route('/agents/todo/coder'), { page: 'agents', agent: 'todo/coder' });
   assert.deepEqual(route('/runs/12'), { page: 'run', id: 12 });
@@ -100,4 +101,9 @@ test('how much a diff changes, in words', () => {
   assert.equal(diffSummary([{ added: 1, removed: 1 }, { added: 4, removed: 0 }]), '2 files, 5 lines added, 1 removed');
   assert.equal(diffSummary([{ added: 1, removed: 0 }]), '1 file, 1 line added');
   assert.equal(diffSummary([{ added: 0, removed: 0, binary: true }]), '1 file');
+});
+
+test("a VM's screen is a WebSocket at the API", () => {
+  assert.equal(screenURL('https://api.example.com', 'todo', 'desk.todo', 'desk'), 'wss://api.example.com/v1/apps/todo/desk.todo/vms/desk/screen');
+  assert.equal(screenURL('http://localhost:8062', 'a', 'b', 'c'), 'ws://localhost:8062/v1/apps/a/b/vms/c/screen');
 });

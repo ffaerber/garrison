@@ -101,7 +101,7 @@
 
   $effect(() => {
     const names = { inbox: 'Inbox', event: 'Event', change: 'Change', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
-      people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat' };
+      people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat', screen: 'Screen' };
     document.title = (names[where.page] ? names[where.page] + ' · ' : '') + 'Garrison';
   });
 </script>
@@ -114,7 +114,7 @@
       <a href="/inbox" class:on={where.page === 'inbox' || where.page === 'change'}>Inbox{#if count}<b class="count" data-testid="inbox-count">{count > 9 ? '9+' : count}</b>{/if}</a>
       <a href="/units" class:on={where.page === 'units' || where.page === 'talk'}>Units</a>
       <a href="/agents" class:on={where.page === 'agents' || where.page === 'run'}>Agents</a>
-      <a href="/apps" class:on={where.page === 'apps'}>Apps</a>
+      <a href="/apps" class:on={where.page === 'apps' || where.page === 'screen'}>Apps</a>
       <a href="/people" class:on={where.page === 'people'}>People</a>
       <a href="/secrets" class:on={where.page === 'secrets'}>Secrets</a>
       {#if me?.root}<a href="/models" class:on={where.page === 'models'}>Models</a>{/if}
@@ -139,6 +139,11 @@
     {#key where.unit}<Units unit={where.unit} {me} {go} />{/key}
   {:else if where.page === 'apps'}
     <Apps />
+  {:else if where.page === 'screen'}
+    <!-- noVNC only where a screen is opened: it is most of the app's size. -->
+    {#await import('./pages/Screen.svelte') then { default: Screen }}
+      {#key where.unit + where.stack + where.vm}<Screen unit={where.unit} stack={where.stack} vm={where.vm} />{/key}
+    {/await}
   {:else if where.page === 'agents'}
     {#key where.agent}<Agents agent={where.agent} />{/key}
   {:else if where.page === 'run'}

@@ -46,6 +46,7 @@ import (
 	"garrison/control-plane/internal/home"
 	"garrison/control-plane/internal/hooks"
 	"garrison/control-plane/internal/hostnames"
+	"garrison/control-plane/internal/kube"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/sandbox"
@@ -1066,6 +1067,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	gatewayURL := fs.String("gateway", "", "the gateway's URL, which gives each unit's unit.md for the Units page (e.g. http://gateway:8080); empty: no Units page")
 	keycloakURL := fs.String("keycloak", "", "Keycloak's URL, where the setup makes the first root admin (e.g. http://keycloak:8080); empty: no setup")
 	setupToken := fs.String("setup-token-file", "", "the setup's token, which the installer printed in its link; with -keycloak and -deployer, /setup completes the installation")
+	kubeDir := fs.String("kube", "", "where the pod's service account token and CA are (e.g. /run/secrets/kubernetes.io/serviceaccount): the apps' VMs and their screens; empty: none")
 	app := fs.String("app", "", "the front end's address (e.g. https://app.garrison.example): the dashboard's pages send people there once they have an account; empty: the dashboard shows them")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
@@ -1095,6 +1097,13 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 		s.Providers = homeProviders{g}
 		s.Apps = home.RemoteApps(*deployer)
 		s.Snapshots = home.RemoteSnapshots(*deployer, gateway.ServiceKey(g.Password))
+	}
+	if *kubeDir != "" && s.Apps != nil {
+		k, err := kube.InCluster(*kubeDir)
+		if err != nil {
+			return nil, "", nil, fmt.Errorf("-kube: %w", err)
+		}
+		s.Screens = k
 	}
 	if *agentsURL != "" {
 		s.Running = home.RemoteRunning(*agentsURL, gateway.ServiceKey(g.Password))

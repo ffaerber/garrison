@@ -26,8 +26,9 @@ type apiRoute struct {
 	// Body is the JSON object the route takes, by field (In "body").
 	Body []apiParam
 	// Returns names the answer's schema: "Event", "[]Event", "stream" for
-	// Server-Sent Events, "audio" for MP3, or "" for any JSON. A Body of one
-	// field of Type "audio" is the request's whole body, a recording.
+	// Server-Sent Events, "audio" for MP3, "websocket" for a WebSocket, or
+	// "" for any JSON. A Body of one field of Type "audio" is the request's
+	// whole body, a recording.
 	Returns string
 	handler handler
 	// on says whether the route is served: a part of the dashboard that is
@@ -101,6 +102,9 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "POST", Path: "/v1/apps/{unit}/{stack}/snapshot", Tag: "apps", Summary: "Take a snapshot of an environment's data now, for the unit's people and root admins; message says what was done", Returns: "",
 			Params:  []apiParam{{"unit", "path", "string", "the app's unit"}, {"stack", "path", "string", "the environment's stack, as /v1/apps names it"}},
 			handler: s.apiSnapshot, on: func(s *Server) bool { return s.Apps != nil && s.Snapshots != nil }},
+		{Method: "GET", Path: "/v1/apps/{unit}/{stack}/vms/{vm}/screen", Tag: "apps", Summary: "A VM's screen: a WebSocket (subprotocol plain.kubevirt.io) carrying its VNC, for the unit's people and root admins, from Garrison's front end",
+			Returns: "websocket", Params: []apiParam{{"unit", "path", "string", "the app's unit"}, {"stack", "path", "string", "the environment's stack, as /v1/apps names it"}, {"vm", "path", "string", "the VM, as /v1/apps lists it"}},
+			handler: s.apiVMScreen, on: func(s *Server) bool { return s.Screens != nil && s.Apps != nil }},
 		{Method: "GET", Path: "/v1/units", Tag: "units", Summary: "The person's units, as unit.md lists them (markdown, and html with every text escaped)", Returns: "Unit",
 			handler: s.apiUnit, on: hasUnits},
 		{Method: "GET", Path: "/v1/units/{unit}", Tag: "units", Summary: "A unit as it is now (its unit.md, as the person may see it), and who decides on its changes: agents or people", Returns: "Unit",
@@ -267,6 +271,8 @@ func (s *Server) openAPI() map[string]any {
 		switch {
 		case rt.Returns == "stream":
 			content = map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"}}}
+		case rt.Returns == "websocket":
+			content = nil
 		case rt.Returns == "audio":
 			content = map[string]any{"audio/mpeg": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
 		case strings.HasPrefix(rt.Returns, "[]"):
@@ -281,6 +287,9 @@ func (s *Server) openAPI() map[string]any {
 				"200": map[string]any{"description": "OK", "content": content},
 				"401": map[string]any{"description": "not signed in"},
 			}}
+		if rt.Returns == "websocket" {
+			op["responses"] = map[string]any{"101": map[string]any{"description": "the WebSocket is open"}, "401": map[string]any{"description": "not signed in"}}
+		}
 		if rt.Method != "GET" {
 			refused := func(why string) map[string]any {
 				return map[string]any{"description": why + ": error says why in plain words", "content": map[string]any{"application/json": map[string]any{"schema": ref("Error")}}}

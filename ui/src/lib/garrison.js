@@ -82,12 +82,19 @@ export function route(path) {
   if ((m = path.match(/^\/u\/([a-z0-9-]+)$/))) return { page: 'units', unit: m[1] };
   if ((m = path.match(/^\/u\/([a-z0-9-]+)\/([a-z0-9-]+)$/))) return { page: 'talk', unit: m[1], agent: m[2] };
   if (['/apps', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
+  if ((m = path.match(/^\/apps\/([a-z0-9-]+)\/([a-z0-9.-]+)\/vms\/([a-z0-9-]+)$/))) return { page: 'screen', unit: m[1], stack: m[2], vm: m[3] };
   if (path === '/agents') return { page: 'agents', agent: '' };
   if ((m = path.match(/^\/agents\/([^/]+)\/([^/]+)$/))) return { page: 'agents', agent: `${m[1]}/${m[2]}` };
   if ((m = path.match(/^\/runs\/(\d+)$/))) return { page: 'run', id: +m[1] };
   if ((m = path.match(/^\/e\/(\d+)$/))) return { page: 'event', id: +m[1] };
   if ((m = path.match(/^\/c\/([^/]+)\/([^/]+)\/(\d+)$/))) return { page: 'change', ns: m[1], repo: m[2], n: +m[3] };
   return { page: 'feed' };
+}
+
+// screenURL is the WebSocket of a VM's screen at the API at base
+// (https://api.<domain>): wss:// on the same name.
+export function screenURL(base, unit, stack, vm) {
+  return base.replace(/^http/, 'ws') + `/v1/apps/${encodeURIComponent(unit)}/${encodeURIComponent(stack)}/vms/${encodeURIComponent(vm)}/screen`;
 }
 
 // diffSummary says in words how much a diff changes: "2 files, 5 lines

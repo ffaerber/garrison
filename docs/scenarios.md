@@ -70,7 +70,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
-| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login; gone with its stack, its disks kept | `vms` | full |
+| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen through the API; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
@@ -413,7 +413,8 @@ Played by `vms` (`test/e2e/scenarios/vms.sh`), from the fixture `deploy`, withou
 2. **The VM:** alice proposes `stacks/desk.yaml` in todo's config, a service `desk` with `vm:` (CirrOS, 256 MiB) in place of an image, and two volumes, `root` it boots from and `data`. The local admin approves; the deployer deploys it.
 3. **Its disks:** CDI copies the image into `root`; both disks are claims bound to the stack's datasets (`garrison/ns/todo/stacks/desk/desk.todo.root`, `...data`).
 4. **It runs:** the VM runs, with hardware virtualization, boots to a login on its serial console, and sees its second disk (`vdb`).
-5. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
+5. **Its screen:** the Apps page lists it, running, with its screen for alice; she opens the screen as the front end does, a WebSocket through Traefik and the API carrying KubeVirt's VNC (`test/e2e/vnc_check.py`), which greets her and still answers after 75 seconds; from another site's page the API refuses it.
+6. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
 
 ## A power loss
 
