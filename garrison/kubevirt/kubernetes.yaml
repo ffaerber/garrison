@@ -63,6 +63,10 @@ spec:
   config:
     featureGates:
       - HonorWaitForFirstConsumer
+    # Where CDI unpacks an image before it writes the disk: k3s's
+    # local-path, whose volumes go when their claim does. On garrison-zfs,
+    # which keeps its volumes, each import left a dataset behind.
+    scratchSpaceStorageClass: local-path
   imagePullPolicy: IfNotPresent
   infra:
     nodeSelector:

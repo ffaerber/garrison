@@ -179,6 +179,7 @@ kind: DataVolume
 metadata:
   annotations:
     cdi.kubevirt.io/storage.bind.immediate.requested: "true"
+    cdi.kubevirt.io/storage.usePopulator: "false"
   labels:
     garrison.app: desktop
     garrison.environment: main

@@ -32,6 +32,10 @@ check "the deployer deploys it"            until_true 300 applied_app todo/desk@
 ns=$(app_ns desk.todo)
 imported() { [ "$(kubectl --namespace "$ns" get datavolume data-root -o jsonpath='{.status.phase}')" = Succeeded ]; }
 check "its image is copied into its boot disk" until_true 600 imported
+# on_disk: the image is on the stack's own dataset, not on one CDI made for
+# itself (CirrOS is about 20 MB; an empty dataset holds 96K).
+on_disk() { [ "$(zfs get -Hp -o value referenced garrison/ns/todo/stacks/desk/desk.todo.root)" -gt 10000000 ]; }
+check "on the stack's own dataset"          on_disk
 on_zfs() {
   local d
   for d in root data; do

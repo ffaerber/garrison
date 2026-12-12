@@ -432,11 +432,16 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 // to its PersistentVolume by name, as every claim) and fills it once with
 // the disk image at url, as disk.img in the volume, where KubeVirt boots it
 // from. It stays when the stack goes, as the claims do: a DataVolume made
-// again would copy the image over the disk.
+// again would copy the image over the disk. CDI copies straight into the
+// claim, not through a populator: that copied into a claim of its own and
+// gave the stack's volume, which a claim named by volumeName keeps, empty.
 func dataVolumeObject(name, ns, url string, claim object, labels map[string]string) object {
 	spec := claim["spec"].(object)
 	return object{"apiVersion": "cdi.kubevirt.io/v1beta1", "kind": "DataVolume",
-		"metadata": meta(name, ns, labels, map[string]string{"cdi.kubevirt.io/storage.bind.immediate.requested": "true"}),
+		"metadata": meta(name, ns, labels, map[string]string{
+			"cdi.kubevirt.io/storage.bind.immediate.requested": "true",
+			"cdi.kubevirt.io/storage.usePopulator":             "false",
+		}),
 		"spec": object{"source": object{"http": object{"url": url}},
 			"storage": object{"accessModes": spec["accessModes"], "storageClassName": spec["storageClassName"],
 				"volumeName": spec["volumeName"], "resources": spec["resources"]}}}
