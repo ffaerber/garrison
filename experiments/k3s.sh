@@ -21,7 +21,7 @@ ic exec $VM -- env K3S_VERSION="$K3S_VERSION" bash -euc '
 export DEBIAN_FRONTEND=noninteractive
 grep -qwE "svm|vmx" /proc/cpuinfo && echo "nested virtualization: yes" || echo "nested virtualization: NO"
 command -v zpool >/dev/null || { apt-get update -qq && apt-get install -y -qq zfsutils-linux crun gpg curl >/dev/null; }
-zpool list garrison >/dev/null 2>&1 || zpool create -f -m none garrison /dev/sdb
+zpool list garrison >/dev/null 2>&1 || zpool create -f -m none garrison /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_data
 if ! command -v runsc >/dev/null; then
   curl -fsSL https://gvisor.dev/archive.key | gpg --batch --yes --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
   echo "deb [arch=amd64 signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" > /etc/apt/sources.list.d/gvisor.list

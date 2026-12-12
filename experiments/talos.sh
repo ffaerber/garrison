@@ -44,24 +44,32 @@ export TALOSCONFIG=$work/talosconfig
 if [ ! -s "$work/controlplane.yaml" ] || ! grep -q "metal-installer/$id" "$work/controlplane.yaml"; then
   # Talos 1.14 writes the install as a document of its own
   # (UnattendedInstallConfig), with the disk; it takes the image with the
-  # extensions from --install-image. The patch loads ZFS and names the
-  # machine's address in its API's certificate, which otherwise held only
-  # 127.0.0.1 after the configuration was applied; and the pods' and
-  # services' ranges of k3s: Talos's default for services, 10.96.0.0/12,
-  # holds Incus's 10.98.0.0/24, and etcd found no address of the machine
-  # outside it, so it never started.
+  # extensions from --install-image. The patch loads ZFS, names the
+  # machine's address in its API's certificate (which otherwise held only
+  # 127.0.0.1 after the configuration was applied), and allows user
+  # namespaces: Talos turns them off (max_user_namespaces 0), and gVisor's
+  # gofer cannot start without them ("no space left on device").
   cat > "$work/patch.yaml" <<EOF
 machine:
   certSANs: [$ip]
   kernel:
     modules:
       - name: zfs
+  sysctls:
+    user.max_user_namespaces: "11255"
 EOF
-  talosctl gen config exp "https://$ip:6443" --install-disk /dev/sda --install-image "factory.talos.dev/metal-installer/$id:$TALOS_VERSION" \
+  talosctl gen config exp "https://$ip:6443" --install-image "factory.talos.dev/metal-installer/$id:$TALOS_VERSION" \
     --config-patch @"$work/patch.yaml" --output "$work" --force >/dev/null || exit 1
   # The ranges live in a document of their own (KubeNetworkConfig) in 1.14,
-  # which a v1alpha1 patch may not touch.
-  sed -i 's|- 10.244.0.0/16|- 10.42.0.0/16|; s|- 10.96.0.0/12|- 10.43.0.0/16|' "$work/controlplane.yaml"
+  # which a v1alpha1 patch may not touch; k3s's, as Talos's default for
+  # services, 10.96.0.0/12, holds Incus's 10.98.0.0/24 and etcd found no
+  # address of the machine outside it, so it never started. One machine: pods run on the control plane
+  # too, so its taint goes from KubeNodeConfig (Talos puts back one removed
+  # with kubectl).
+  sed -i 's|- 10.244.0.0/16|- 10.42.0.0/16|; s|- 10.96.0.0/12|- 10.43.0.0/16|; /^taints:$/{N;d}' "$work/controlplane.yaml"
+  # The disk to install on, by its id: sda and sdb differ between VMs made
+  # alike. Talos shows no serial for Incus's disks, but their by-id links.
+  sed -i 's|match: disk.dev_path == "/dev/sda"|match: "\x27/dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_root\x27 in disk.symlinks"|' "$work/controlplane.yaml"
 fi
 # tc: talosctl, at this machine.
 tc() { talosctl --nodes "$ip" --endpoints "$ip" "$@"; }
@@ -79,14 +87,11 @@ until_true 300 bootstrapped || true
 until_true 600 tc kubeconfig --force "$BIN/$VM.kubeconfig" || exit 1
 export KUBECONFIG=$BIN/$VM.kubeconfig
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || { echo "Kubernetes is not ready" >&2; exit 1; }
-# One machine: pods run on the control plane too (Talos 1.14 taints it, and
-# its v1alpha1 key for that clashes with the new documents).
-kubectl taint nodes --all node-role.kubernetes.io/control-plane- >/dev/null 2>&1 || true
 tc get extensions 2>/dev/null | awk 'NR > 1 { print "      extension " $5 " " $6 }'
 
-# The pool, from a privileged pod in the host's namespaces: Talos has no
-# shell, and the ZFS extension's zpool lives on the host.
-say "the ZFS pool garrison on /dev/sdb"
+# The pool, from a privileged pod in the host's namespaces: the ZFS
+# extension's zpool lives on the host.
+say "the ZFS pool garrison on the data disk"
 kubectl -n kube-system delete pod zpool --ignore-not-found >/dev/null
 kubectl -n kube-system apply -f - >/dev/null <<'EOF'
 apiVersion: v1
@@ -99,7 +104,8 @@ spec:
     - name: zpool
       image: alpine:3.22
       securityContext: { privileged: true }
-      command: [nsenter, -t, "1", -m, --, sh, -c, "zpool list garrison || zpool create -f -m none garrison /dev/sdb; zpool list garrison"]
+      # Talos has no shell: each command runs in the host on its own.
+      command: [sh, -c, "h='nsenter -t 1 -m --'; $h zpool list garrison || $h zpool create -f -m none garrison /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_data; $h zpool list garrison"]
 EOF
 until_true 180 sh -c '[ "$(kubectl -n kube-system get pod zpool -o jsonpath={.status.phase})" = Succeeded ]'
 kubectl -n kube-system logs zpool | sed 's/^/      /'

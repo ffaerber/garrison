@@ -38,6 +38,10 @@ check "a pod runs under gVisor" until_true 180 gvisor_ran
 
 echo "# OpenEBS ZFS LocalPV"
 k apply --server-side -f "https://raw.githubusercontent.com/openebs/zfs-localpv/$ZFS_LOCALPV_VERSION/deploy/zfs-operator.yaml" >/dev/null 2>&1
+# Its node plugin keeps encryption keys in /home/keys on the host, which is
+# read-only on Talos: under /var, which every machine can write.
+k -n kube-system patch daemonset openebs-zfs-localpv-node --type=json \
+  -p '[{"op":"replace","path":"/spec/template/spec/volumes/1/hostPath/path","value":"/var/openebs/keys"}]' >/dev/null
 k apply -f - >/dev/null <<'EOF'
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
@@ -85,14 +89,21 @@ spec:
     spec:
       domain:
         devices:
-          disks: [{ name: disk, disk: { bus: virtio } }]
+          disks:
+            - { name: disk, disk: { bus: virtio } }
+            - { name: cloudinit, disk: { bus: virtio } }
         resources: { requests: { memory: 256Mi } }
-      volumes: [{ name: disk, dataVolume: { name: cirros-disk } }]
+      # Its settings as a cloud-init disk (NoCloud): without one, CirrOS asks
+      # a metadata server 20 times, about 50 s each, before its login.
+      volumes:
+        - { name: disk, dataVolume: { name: cirros-disk } }
+        - name: cloudinit
+          cloudInitNoCloud: { userData: "#cloud-config\nhostname: cirros\n" }
 EOF
 check "its disk is imported" until_true 900 sh -c '[ "$(kubectl -n exp get dv cirros-disk -o jsonpath={.status.phase})" = Succeeded ]'
 check "the disk is a ZFS dataset" sh -c 'kubectl -n exp get pvc cirros-disk -o jsonpath={.spec.storageClassName} | grep -qx exp-zfs && kubectl get zfsvolumes -A --no-headers | grep -q .'
 check "the VM runs" until_true 600 sh -c '[ "$(kubectl -n exp get vmi cirros -o jsonpath={.status.phase})" = Running ]'
-booted() { k -n exp logs "$(k -n exp get pod -l vm.kubevirt.io/name=cirros -o name | head -1)" -c guest-console-log 2>/dev/null | grep -qi "login"; }
+booted() { k -n exp logs "$(k -n exp get pod -l vm.kubevirt.io/name=cirros -o name | head -1)" -c guest-console-log 2>/dev/null | grep -qi "login as"; }
 check "its guest boots to a login (serial console)" until_true 900 booted
 check "with hardware virtualization, not emulation" sh -c '! kubectl -n kubevirt get kv kubevirt -o jsonpath={.spec.configuration.developerConfiguration.useEmulation} | grep -q true'
 

@@ -43,7 +43,8 @@ vm_ip() {
   ic network list-leases incusbr0 -f csv | awk -F, -v m="$mac" 'tolower($2) == tolower(m) && $3 ~ /^[0-9.]+$/ { print $3; exit }'
 }
 
-# data_disk VM SIZE: a second, empty disk for the VM's ZFS pool (/dev/sdb).
+# data_disk VM SIZE: a second, empty disk for the VM's ZFS pool. Incus names
+# it by its serial (incus_data): the order of sda and sdb differs between VMs made alike.
 data_disk() {
   ic storage volume show default "$1-data" >/dev/null 2>&1 || ic storage volume create default "$1-data" --type=block size="$2" >/dev/null
   ic config device show "$1" | grep -q '^data:' || ic config device add "$1" data disk pool=default source="$1-data" >/dev/null

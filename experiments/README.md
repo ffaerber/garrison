@@ -10,4 +10,4 @@ Tries beside Garrison, not part of it: each makes an Incus VM of its own (`exp-.
 
 Each VM takes 8 CPUs and 12 GiB; run one at a time next to a test run (`test/vm/steps.sh`), as the host holds few VMs. `--remove` deletes a script's VM and its disks.
 
-The results go into docs/appliance.md.
+What they found is in [docs/appliance.md](../docs/appliance.md), "What they found".
