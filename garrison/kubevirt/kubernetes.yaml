@@ -6,8 +6,9 @@
 # (experiments/, docs/appliance.md).
 #
 # Here the two operators' settings; their own objects are vendored beside
-# this file, unchanged: kubevirt-operator.kubernetes.yaml from
-# kubevirt/kubevirt v1.10.0 and cdi-operator.kubernetes.yaml from
+# this file, changed only in what the operators' Deployments reserve
+# (virt-operator: one replica, 128Mi; cdi-operator: 64Mi):
+# kubevirt-operator.kubernetes.yaml from kubevirt/kubevirt v1.10.0 and cdi-operator.kubernetes.yaml from
 # kubevirt/containerized-data-importer v1.67.0, each release's
 # *-operator.yaml. Their CustomResourceDefinitions are applied server-side,
 # as KubeVirt's is too large for client-side apply (internal/system).
@@ -25,7 +26,28 @@ spec:
     developerConfiguration:
       featureGates: []
     imagePullPolicy: IfNotPresent
-  customizeComponents: {}
+  # What their pods reserve, near what they use (about 0.9 GiB in all, idle):
+  # their own requests reserved 3.4 GiB, and a 6 GB machine had no room left
+  # for the platform's webbrowser. The operators' own Deployments are lowered
+  # in the vendored files.
+  customizeComponents:
+    patches:
+      - resourceType: Deployment
+        resourceName: virt-api
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"virt-api","resources":{"requests":{"cpu":"10m","memory":"192Mi"}}}]}}}}'
+      - resourceType: Deployment
+        resourceName: virt-controller
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"virt-controller","resources":{"requests":{"cpu":"10m","memory":"192Mi"}}}]}}}}'
+      - resourceType: Deployment
+        resourceName: virt-exportproxy
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"exportproxy","resources":{"requests":{"cpu":"10m","memory":"32Mi"}}}]}}}}'
+      - resourceType: DaemonSet
+        resourceName: virt-handler
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"virt-handler","resources":{"requests":{"cpu":"10m","memory":"64Mi"}}}]}}}}'
   imagePullPolicy: IfNotPresent
   # One of each of its controllers, not two: a machine's memory is for the
   # apps; the platform runs on one machine anyway.
@@ -45,6 +67,21 @@ spec:
   infra:
     nodeSelector:
       kubernetes.io/os: linux
+  # As KubeVirt's above.
+  customizeComponents:
+    patches:
+      - resourceType: Deployment
+        resourceName: cdi-apiserver
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"cdi-apiserver","resources":{"requests":{"cpu":"10m","memory":"32Mi"}}}]}}}}'
+      - resourceType: Deployment
+        resourceName: cdi-deployment
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"cdi-deployment","resources":{"requests":{"cpu":"10m","memory":"64Mi"}}}]}}}}'
+      - resourceType: Deployment
+        resourceName: cdi-uploadproxy
+        type: strategic
+        patch: '{"spec":{"template":{"spec":{"containers":[{"name":"cdi-uploadproxy","resources":{"requests":{"cpu":"10m","memory":"32Mi"}}}]}}}}'
   workload:
     nodeSelector:
       kubernetes.io/os: linux

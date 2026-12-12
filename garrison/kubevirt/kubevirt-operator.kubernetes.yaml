@@ -10904,7 +10904,7 @@ metadata:
   name: virt-operator
   namespace: kubevirt
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       kubevirt.io: virt-operator
@@ -10992,7 +10992,7 @@ spec:
         resources:
           requests:
             cpu: 10m
-            memory: 450Mi
+            memory: 128Mi
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
