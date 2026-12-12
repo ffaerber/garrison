@@ -27,9 +27,10 @@ func ToolNames() []string {
 }
 
 // AgentServiceTools are tools the agent service serves itself, not the
-// gateway: generate_media, which needs the sandbox's media library, and
-// web_search, which asks the installation's SearXNG.
-var AgentServiceTools = []string{"generate_media", "generate_speech", "web_search"}
+// gateway: generate_media, which needs the sandbox's media library,
+// web_search, which asks the installation's SearXNG, and the agents'
+// throwaway VMs (internal/vms).
+var AgentServiceTools = []string{"generate_media", "generate_speech", "web_search", "vm_start", "vm_run", "vm_stop"}
 
 // Catalog holds the agents as they work in every unit, as Run last read
 // them, for the MCP endpoints to look up: a merged grant or routine counts

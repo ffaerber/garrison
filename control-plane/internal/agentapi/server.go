@@ -26,6 +26,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/vms"
 )
 
 // Agents finds the agents defined in the units' config repos.
@@ -65,7 +66,12 @@ type Server struct {
 	// results) for the dashboard's agent pages.
 	Traces events.Tracer
 	// Search, if set, is web_search: the installation's SearXNG.
-	Search    *Search
+	Search *Search
+	// VMs, if set, are the agents' throwaway VMs (vm_start, vm_run,
+	// vm_stop), whose commands reach the internet through VMProxy, the
+	// internet proxy as the VMs reach it.
+	VMs       *vms.Manager
+	VMProxy   string
 	Styles    StyleReader
 	outputs   outputs
 	Poster    Poster        // posts answers no message waits for; nil: none

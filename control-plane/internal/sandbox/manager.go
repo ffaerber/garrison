@@ -552,6 +552,9 @@ type Caller struct {
 	Person   string // whose turn runs: the person, or a routine's owner
 	Token    string // their Keycloak token; empty without a person
 	Run      Run
+	// Sandbox is the sandbox's own token, which names it to the internet
+	// proxy during the turn: a VM of the agent's goes out with it too.
+	Sandbox string
 }
 
 // Caller is who the sandbox with token acts for. ok is false for an unknown
@@ -571,7 +574,7 @@ func (m *Manager) Caller(token string) (Caller, bool) {
 	if s.run == nil {
 		return Caller{}, false
 	}
-	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run}, true
+	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run, Sandbox: token}, true
 }
 
 // SetTrace says which trace records the session's turn now, for the

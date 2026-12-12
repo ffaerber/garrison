@@ -73,6 +73,7 @@ KubeVirt in k3s: a VM is a Kubernetes object, so it fits what Garrison is.
 
 - **Built:** a VM is a service of a stack, `vm:` in place of `image:` (docs/spec.md, Stack format), so it reuses what apps have: datasets on ZFS as its disks (snapshotted before deploys, restored, moved like an app's data), the unit's NetworkPolicies, its hostname and Ingress, environments. The deployer applies it like an app; the agents propose VMs and changes to them as pull requests, people approve them as now (or not, where the unit's agents decide). `garrison/kubevirt` installs KubeVirt and CDI on every installation; a machine without hardware virtualization runs no VMs. Tested in `vms`.
 - **Built:** the Apps page shows each VM's state and opens its screen in the browser (noVNC; KubeVirt's VNC subresource through the API, for the unit's people and root admins).
+- **Built:** throwaway VMs for the agents (`vm_start`, `vm_run`, `vm_stop`): a fresh Ubuntu, Debian or Fedora to work in over SSH and throw away, kept nowhere (docs/status.md).
 - **Next:** its serial console in the app, start and stop there.
 - **Later:** an ISO uploaded to the media library to install from (CDI's upload); which machine a VM runs on, as for apps; who may open its screen.
 

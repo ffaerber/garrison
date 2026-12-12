@@ -53,6 +53,7 @@ import (
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/system"
+	"garrison/control-plane/internal/vms"
 )
 
 const usage = `usage:
@@ -760,6 +761,7 @@ func agentsCmd(args []string) error {
 	internetListen := fs.String("internet-listen", ":8072", "address to serve the sandboxes' proxy to the internet on")
 	apiKeysDir := fs.String("apikeys", "", "the units' API keys the deployer writes, <unit>/<name>.json, which the proxy adds to the agents' requests to <name>.key.garrison; empty: none")
 	internetProxy := fs.String("internet-proxy", "http://agents:8072", "that address, as sandboxes reach it; empty: no internet for any agent")
+	vmsOn := fs.Bool("vms", false, "the agents' throwaway VMs (vm_start, vm_run, vm_stop) in the namespace "+vms.Namespace+", with KubeVirt (garrison/kubevirt)")
 	alertsListen := fs.String("alerts-listen", "", "address to take Alertmanager's webhook on (/alerts), which starts routines with on_alert; empty: none")
 	alertsTokenFile := fs.String("alerts-token-file", "/run/secrets/alerts-token", "the bearer token Alertmanager sends")
 	feed := eventsFlags(fs)
@@ -833,6 +835,10 @@ func agentsCmd(args []string) error {
 	}
 	// The system stack searxng: web_search for agents that list it.
 	srv.Search = &agentapi.Search{URL: *searchURL}
+	if *vmsOn {
+		srv.VMs, srv.VMProxy = &vms.Manager{Run: vms.Runner(apply.Exec)}, *internetProxy
+		go srv.VMs.Serve(ctx, log.Printf)
+	}
 	srv.Models = &agentapi.Models{
 		Gitea: g, KeyDir: *keyDir, InstallURL: base, InstallModel: model, InstallKey: *keyFile,
 		Events: srv.Events, Domain: domain,
