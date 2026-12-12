@@ -41,6 +41,9 @@ spec:
   runStrategy: Always
   template:
     metadata:
+      annotations:
+        container.apparmor.security.beta.kubernetes.io/compute: unconfined
+        container.apparmor.security.beta.kubernetes.io/guest-console-log: unconfined
       labels:
         garrison.app: desktop
         garrison.environment: main

@@ -458,7 +458,7 @@ func vmObject(name, ns string, svc stack.Service, labels map[string]string) obje
 	volumes = append(volumes, object{"name": "cloudinit", "cloudInitNoCloud": object{"userData": userData}})
 	return object{"apiVersion": "kubevirt.io/v1", "kind": "VirtualMachine", "metadata": meta(name, ns, labels, nil),
 		"spec": object{"runStrategy": "Always", "template": object{
-			"metadata": object{"labels": labels},
+			"metadata": object{"labels": labels, "annotations": VMPodAnnotations()},
 			"spec": object{
 				"domain": object{
 					"cpu":     object{"cores": vm.Cores()},
@@ -467,6 +467,22 @@ func vmObject(name, ns string, svc stack.Service, labels map[string]string) obje
 				},
 				"volumes": volumes,
 			}}}}
+}
+
+// VMPodAnnotations returns the annotations a VM's pod (virt-launcher) needs:
+// its containers run without containerd's AppArmor profile. They run as
+// non-root with no_new_privs, under which AppArmor cannot switch crun's
+// profile to containerd's and stacks the two instead
+// (cri-containerd.apparmor.d//&crun); containerd's profile lets a process
+// signal only its own plain label, so QEMU could not signal its own vCPU
+// threads and the VM never started. KVM keeps the guest apart; KubeVirt sets
+// no AppArmor profile of its own, and copies these to the pod, where the
+// kubelet makes them each container's appArmorProfile.
+func VMPodAnnotations() map[string]any {
+	return map[string]any{
+		"container.apparmor.security.beta.kubernetes.io/compute":           "unconfined",
+		"container.apparmor.security.beta.kubernetes.io/guest-console-log": "unconfined",
+	}
 }
 
 // claimObject is a PersistentVolumeClaim bound to the PersistentVolume pv.
