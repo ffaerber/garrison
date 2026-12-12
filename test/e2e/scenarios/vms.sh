@@ -7,7 +7,8 @@ section_vms() {
 echo "# KubeVirt, a system stack"
 check "KubeVirt is available"              until_true 900 kubectl --namespace kubevirt wait kubevirt kubevirt --for condition=Available --timeout 5s
 check "CDI is available"                   until_true 600 kubectl wait cdi cdi --for condition=Available --timeout 5s
-kvm() { [ "$(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.devices\.kubevirt\.io/kvm}')" -gt 0 ] 2>/dev/null; }
+# kvm: KubeVirt offers /dev/kvm as a device it counts in thousands ("1k").
+kvm() { n=$(kubectl get nodes -o jsonpath='{.items[0].status.allocatable.devices\.kubevirt\.io/kvm}'); [ -n "$n" ] && [ "$n" != 0 ]; }
 check "the machine offers /dev/kvm to VMs" until_true 300 kvm
 
 echo "# a VM in todo's config"
