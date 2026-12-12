@@ -86,8 +86,10 @@ JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
 SCENARIO_GB=${SCENARIO_GB:-6}   # a scenario's VM: its guest used under 4G
 # Scenarios that need more: animalfacts' designer cuts videos in a sandbox
-# of 4 GiB, and in 6G the VM ran out of memory (Gitea, Postgres killed).
-declare -A SCENARIO_MEM=([animalfacts]=8)
+# of 4 GiB, and in 6G the VM ran out of memory (Gitea, Postgres killed);
+# vmwork's agent starts a VM of 2 GiB, which in 6G found no room beside
+# what the platform's pods reserve (4.4 GiB): "Insufficient memory".
+declare -A SCENARIO_MEM=([animalfacts]=8 [vmwork]=8)
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
