@@ -26,6 +26,7 @@ type cluster struct {
 	vms  map[string]map[string]any
 	ran  []string // commands the SSH server ran
 	user []string // the users they ran as
+	pods []any    // what get pods returns
 }
 
 func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -44,6 +45,9 @@ func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, 
 	case "delete":
 		delete(c.vms, args[4])
 	case "get":
+		if args[3] == "pods" {
+			return json.Marshal(map[string]any{"items": c.pods})
+		}
 		sel := ""
 		for i, a := range args {
 			if a == "--selector" {
@@ -239,6 +243,42 @@ func TestAnAgentsVM(t *testing.T) {
 	}
 	if _, err := m.Exec(ctx, alice, v.Name, "id", nil, time.Minute); err == nil {
 		t.Error("ran in a stopped VM")
+	}
+}
+
+// A VM no machine has the memory for is told as such, with what it needs,
+// after NoRoom rather than Wait, and is deleted again.
+func TestNoRoom(t *testing.T) {
+	m, c, _ := newManager(t)
+	c.pods = []any{map[string]any{
+		"spec": map[string]any{"containers": []any{
+			map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "2318Mi", "cpu": "100m"}}},
+			map[string]any{"resources": map[string]any{"requests": map[string]any{"memory": "40M", "cpu": "5m"}}},
+		}},
+		"status": map[string]any{"conditions": []any{map[string]any{"type": "PodScheduled", "status": "False", "reason": "Unschedulable",
+			"message": "0/1 nodes are available: 1 Insufficient memory. preemption: 0/1 nodes are available: 1 No preemption victims found for incoming pod."}}},
+	}}
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	m.Now = func() time.Time { now = now.Add(20 * time.Second); return now }
+	m.Wait, m.poll = time.Hour, time.Millisecond
+	// The VM never runs: the fake reports it Running without an answer.
+	m.Dial = func(context.Context, string) (net.Conn, error) { return nil, errors.New("no answer") }
+	_, err := m.Start(context.Background(), Owner{Agent: "lab/operator", Person: "alice"}, "ubuntu", 1, 2, 0)
+	if !errors.Is(err, ErrLimit) || !strings.Contains(err.Error(), "needs 2.3 GiB of memory and 0.11 CPUs") ||
+		!strings.Contains(err.Error(), "(Kubernetes: 0/1 nodes are available: 1 Insufficient memory.)") {
+		t.Errorf("no room: %v", err)
+	}
+	if now.Sub(time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)) > 5*time.Minute {
+		t.Errorf("waited until %s", now)
+	}
+	if len(c.vms) != 0 {
+		t.Errorf("left %v", c.vms)
+	}
+	// Anything else lacking is waited out: KubeVirt's kvm while it starts.
+	c.pods[0].(map[string]any)["status"].(map[string]any)["conditions"].([]any)[0].(map[string]any)["message"] = "0/1 nodes are available: 1 Insufficient devices.kubevirt.io/kvm."
+	m.Wait = 3 * time.Minute
+	if _, err := m.Start(context.Background(), Owner{Agent: "lab/operator", Person: "alice"}, "ubuntu", 1, 2, 0); err == nil || errors.Is(err, ErrLimit) {
+		t.Errorf("no kvm yet: %v", err)
 	}
 }
 

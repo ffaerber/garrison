@@ -20,6 +20,7 @@ import (
 	"net"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -104,6 +105,10 @@ type Manager struct {
 	Dial func(ctx context.Context, addr string) (net.Conn, error)
 	// Wait is how long Start waits for SSH to answer (5 minutes).
 	Wait time.Duration
+	// NoRoom is how long it waits on a VM no machine has the memory or
+	// CPUs for (30 s): only another VM stopping makes room.
+	NoRoom time.Duration
+	poll   time.Duration // between looks (5 s)
 
 	mu   sync.Mutex
 	keys map[string]ssh.Signer // by VM name
@@ -241,6 +246,14 @@ func (m *Manager) Start(ctx context.Context, o Owner, image string, cpus, memory
 		wait = 5 * time.Minute
 	}
 	deadline := m.now().Add(wait)
+	noRoomWait, poll := m.NoRoom, m.poll
+	if noRoomWait == 0 {
+		noRoomWait = 30 * time.Second
+	}
+	if poll == 0 {
+		poll = 5 * time.Second
+	}
+	var noRoomSince time.Time
 	for {
 		if vms, err := m.Of(ctx, o); err == nil {
 			for _, v := range vms {
@@ -251,15 +264,98 @@ func (m *Manager) Start(ctx context.Context, o Owner, image string, cpus, memory
 				}
 			}
 		}
+		// A VM no machine has room for will not get it by waiting, unless
+		// another VM stops meanwhile: told after noRoomWait, not after wait.
+		if why, needs, ok := m.noRoom(ctx, name); !ok {
+			noRoomSince = time.Time{}
+		} else if noRoomSince.IsZero() {
+			noRoomSince = m.now()
+		} else if m.now().Sub(noRoomSince) >= noRoomWait {
+			m.remove(context.WithoutCancel(ctx), name)
+			return VM{}, fmt.Errorf("%w: no machine has room for %s, which needs %s with KubeVirt's share (Kubernetes: %s); ask for less memory or fewer CPUs (2 GiB and 1 CPU at least), or stop another VM first", ErrLimit, name, needs, why)
+		}
 		if m.now().After(deadline) || ctx.Err() != nil {
 			m.remove(context.WithoutCancel(ctx), name)
 			return VM{}, fmt.Errorf("%s did not answer within %s, and is gone again: the machine may lack the memory, or KubeVirt hardware virtualization", name, wait)
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(5 * time.Second):
+		case <-time.After(poll):
 		}
 	}
+}
+
+// noRoom says whether Kubernetes finds no machine with the memory or CPUs
+// for VM name's pod: its reason, and what the pod asks for. A lack of
+// anything else (KubeVirt's /dev/kvm while virt-handler starts) is waited
+// out like a slow boot.
+func (m *Manager) noRoom(ctx context.Context, name string) (why, needs string, ok bool) {
+	out, err := m.kubectl(ctx, nil, "get", "pods", "--selector", "vm.kubevirt.io/name="+name, "--output", "json")
+	if err != nil {
+		return "", "", false
+	}
+	var l struct {
+		Items []struct {
+			Spec struct {
+				Containers []struct {
+					Resources struct{ Requests map[string]string }
+				}
+			}
+			Status struct {
+				Conditions []struct{ Type, Status, Reason, Message string }
+			}
+		}
+	}
+	if json.Unmarshal(out, &l) != nil {
+		return "", "", false
+	}
+	for _, p := range l.Items {
+		for _, c := range p.Status.Conditions {
+			if c.Type != "PodScheduled" || c.Status != "False" || c.Reason != "Unschedulable" ||
+				!strings.Contains(c.Message, "Insufficient memory") && !strings.Contains(c.Message, "Insufficient cpu") {
+				continue
+			}
+			var mem int64
+			cpu := 0.0
+			for _, ct := range p.Spec.Containers {
+				mem += bytesOf(ct.Resources.Requests["memory"])
+				cpu += cpusOf(ct.Resources.Requests["cpu"])
+			}
+			why, _, _ = strings.Cut(c.Message, " preemption:")
+			return strings.TrimSpace(why), fmt.Sprintf("%.1f GiB of memory and %.2g CPUs", float64(mem)/(1<<30), cpu), true
+		}
+	}
+	return "", "", false
+}
+
+// bytesOf reads a Kubernetes memory quantity (2318Mi, 2Gi, 2500M,
+// 2147483648); 0 for what it does not know.
+func bytesOf(q string) int64 {
+	for _, u := range []struct {
+		suffix string
+		mult   int64
+	}{{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40}, {"k", 1e3}, {"M", 1e6}, {"G", 1e9}, {"T", 1e12}} {
+		if n, ok := strings.CutSuffix(q, u.suffix); ok {
+			v, err := strconv.ParseFloat(n, 64)
+			if err != nil {
+				return 0
+			}
+			return int64(v * float64(u.mult))
+		}
+	}
+	v, _ := strconv.ParseFloat(q, 64)
+	return int64(v)
+}
+
+// cpusOf reads a Kubernetes CPU quantity (100m, 2); 0 for what it does not
+// know.
+func cpusOf(q string) float64 {
+	if n, ok := strings.CutSuffix(q, "m"); ok {
+		v, _ := strconv.ParseFloat(n, 64)
+		return v / 1000
+	}
+	v, _ := strconv.ParseFloat(q, 64)
+	return v
 }
 
 // vmi is the VirtualMachineInstance of a VM: its container disk, a cloud-init
