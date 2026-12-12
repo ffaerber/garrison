@@ -99,6 +99,23 @@ The same image's screen offers "Install a new Garrison" or "Join an existing one
 - Machines described in Git (`garrison/config/machines/`): their roles, labels, which units may use them, so an agent can propose moving work.
 - Updates of the system itself from the app: Ubuntu's, k3s's, Garrison's, one machine at a time.
 
+## Compared with Harvester
+
+[Harvester](https://github.com/harvester/harvester) (SUSE) is the nearest existing system: an ISO that installs an immutable OS (Elemental, on SLE Micro) with Kubernetes (RKE2), KubeVirt for VMs, Longhorn for replicated storage, Multus for VMs on real networks, and Rancher to manage it. It is a replacement for VMware or Proxmox, run from its UI.
+
+Garrison does not build on it:
+
+- **VMs first, there; Git and agents first, here.** In Harvester, Kubernetes is what VMs run on; in Garrison, a VM is one kind of service of a stack, changed by pull request like the rest.
+- **Hardware.** It asks for 8 cores and 32 GB at least, 64 GB recommended; Garrison is for a home machine or a small server, and KubeVirt and CDI were cut to under 1 GiB to fit a 6 GB one (`garrison/kubevirt`).
+- **Storage.** Longhorn replicates over the network and suits three or more machines; Garrison's apps live on ZFS, with snapshots before deploys, Sanoid and a dataset per environment.
+- **The host.** Its OS leaves no room for what Garrison sets up on the machine: gVisor for the agents' sandboxes, crun, ZFS. Garrison inside it, as a guest cluster, would run its sandboxes and VMs in Harvester's VMs, nested, on two layers of storage.
+
+What to take from it, at the steps that need it:
+
+- **VMs on the home network** (step 1, later): Harvester bridges VMs to the LAN and VLANs with Multus. Garrison's VMs have only the pod network; a VM that must be on the LAN (Home Assistant OS, say) needs the same.
+- **Images** (step 1, later): its images are downloaded once and cloned for each VM. Garrison's VMs each copy theirs over HTTP (a CDI DataVolume); a unit's image store would be faster and work offline.
+- **The installer and updates** (steps 2 to 4): its ISO offers creating or joining a cluster, as step 3 plans, and its upgrade controller updates OS and Kubernetes one machine at a time. Read both before designing ours.
+
 ## Not planned
 
 Proxmox or Incus inside Garrison: either would be a second system next to k3s, outside what Git describes. Garrison's own test VMs stay on Incus, on the computer that runs the tests.
