@@ -48,6 +48,16 @@ The rest is a design (and beyond machines, sensors and other devices: [devices.m
 
 **Machines say what they have.** At install and join, and again at every boot, each machine's hardware becomes labels on its node: `garrison.io/gpu: nvidia`, `garrison.io/gpu-memory: 24Gi`, `garrison.io/arch: arm64`, `garrison.io/disk: nvme`, and one per known USB device (`garrison.io/usb-zigbee`, `garrison.io/usb-coral`). The labels are written by the platform, never by a stack, so an app cannot claim hardware it lacks.
 
+**What changed is told (to do).** At every boot, and every few minutes after (for what is plugged in while it runs: USB sticks, disks), each machine takes stock of its hardware: CPUs and memory, disks (by their IDs, size, model, SMART health) and the pools on them, GPUs, USB devices, network interfaces with their links, and the kernel. A container of the node's DaemonSet (the `zfs` pod's, which already reads the host) writes it as the machine's inventory; the deployer keeps the last one of each machine (Postgres) and compares.
+
+- **A reboot is told:** when, after how long down, and why where it can tell (an update, a power loss: no clean shutdown in the journal).
+- **Every difference is told:** a disk added or gone, a pool degraded, memory or CPUs changed, a GPU found or lost (or its driver), a USB device plugged in or out, a link up or down or slower. As a system message in the commander's chat of each root admin, and a post in garrison's feed: `pluto: a new disk, WD Red 4 TB (ata-WDC_WD40EFRX-…), not in a pool`, `mars: the Zigbee stick is gone; zigbee2mqtt in home needs it`.
+- **What needs a person is offered, never done:** a new disk to add to a pool or make a new one of (as a change to `pools.yaml`, storage.md), a GPU whose driver is missing, apps that now cannot run for lack of what they need. The commander proposes; a root admin approves.
+- **A disk gone or failing is an alert,** not only a message (`ZpoolDegraded`, SMART), as it may cost data.
+- Labels follow the inventory: what a machine has becomes its node's labels (above), so the scheduler sees new hardware at once.
+
+Tested in the test VMs: Incus adds and removes disks and USB devices on a running VM, and a reboot of a scenario's VM gives the first message.
+
 **Services say what they need,** not where:
 
 ```yaml

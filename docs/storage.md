@@ -176,6 +176,27 @@ Built on what shares are now: one ZFSVolume with `shared: "yes"`, a PersistentVo
 
 **More machines.** A share lives on one machine. An app that reads it is placed on the same machine when it is new (as for its own unit's shares). One that runs elsewhere gets a read-only copy there, sent incrementally with `zfs send` every few minutes (see How data travels): a few minutes behind, and its space taken twice, which matters for films. Writing to one share from several machines would take a network file system: not planned.
 
+## Space: limits, room and warnings (to do)
+
+On another machine of the home lab, a download filled its ZFS pool, and every app on it stopped writing. In Garrison one app cannot do that to the others: each volume has a `size`, which the deployer sets as its dataset's `quota`. But quotas only cap; they promise no room. What else can still fill a pool, or the system disk:
+
+- **Overcommit.** Nothing keeps the apps' sizes from adding up to more than the pool holds; full volumes together fill it.
+- **Datasets without a quota:** the platform's data (Gitea, Postgres, Prometheus, Loki) and anything written to the pool outside Garrison.
+- **Snapshots count against an app's quota** (`quota`, not `refquota`): with enough of them, an app whose live data is small cannot write.
+- **A full pool is hard to get out of:** ZFS needs room even to delete.
+- **The system disk:** container images, BuildKit's cache, local-path volumes (CDI's scratch space) and logs are not on the pool, and nothing limits them.
+- **The warning comes late:** `DiskAlmostFull` fires at 10% free for 10 minutes; a fast download passes that in minutes.
+
+To do, in this order:
+
+1. **Headroom.** The installer makes an empty dataset `garrison/reserved` with a `refreservation` of 10% of the pool (at least a few GB), so nothing fills it to 100%. To get out of a full pool, a root admin lowers it (`zfs set refreservation=…`), deletes, and sets it back. On every machine, `installer/node.sh`; the Storage dashboard shows it.
+2. **Room for the platform.** A `reservation` on the platform's datasets (Gitea, Postgres, the deployer's state), so a full pool never stops what is needed to fix it through Garrison: Git, sign-in, deploys.
+3. **An earlier warning.** An alert when a pool or the system disk will be full within a day at its current rate (`predict_linear` over the last hours), besides `DiskAlmostFull`; and one when an app's volume is above 90% of its quota, to its unit, so its people or agents grow it by pull request before it stops.
+4. **A budget per unit.** A quota on each unit's parent dataset (`garrison/ns/<unit>`), set in Git (the unit's `members.yaml` or a root admin's file in `garrison/config`), so one unit never takes another's room. Its use shows in unit.md, so the unit's agents see it before they propose a bigger volume.
+5. **No overcommit.** The approval check and the deployer refuse a new or bigger volume when the sizes on a machine would add up past its pool less the headroom (or the unit past its budget), saying by how much and what would make room: a smaller size, another machine, fewer snapshots. As the refusals of moves do (Refusals, above).
+6. **Snapshots apart from live data.** A volume's `size` becomes `refquota` (its live data); its snapshots get a limit of their own (Sanoid's retention, and the oldest deploy snapshots dropped first when a unit's budget runs short), so snapshots never stop an app's writes.
+7. **The system disk.** Limits for what lives there: BuildKit's cache pruned to a size, container images garbage-collected by k3s at a lower threshold, local-path volumes only for scratch; or all of it moved onto the pool as datasets with quotas.
+
 ## The Storage page
 
 On the dashboard, for root admins: the disks each machine has, its pools with their health (`zpool status`), use and last scrub, the disks' SMART health, and the copies and off-site backups with their last run. From it, a new pool or a disk added is proposed as a change to `pools.yaml`, never made directly.
@@ -189,3 +210,4 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 5. Shares between units, read-only, on one machine (built); then copies to the machines of their readers.
 6. Off-site backups with restic (built, full streams; restores by hand).
 7. The Storage page.
+8. Space (to do, before more apps go on a machine): headroom, room for the platform, earlier warnings, then budgets per unit, no overcommit, snapshots apart, the system disk (Space, above).
