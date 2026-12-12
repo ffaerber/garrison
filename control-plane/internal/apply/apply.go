@@ -133,11 +133,17 @@ var Pruned = []string{
 }
 
 // Remove takes an environment off the cluster: everything the deployer
-// applied in its namespace (Pruned). Its datasets are kept, and so are its
-// Secrets and the namespace that holds them: data kept with a generated
-// password needs that password when the app comes back.
+// applied in its namespace (Pruned), its VMs too where KubeVirt is. Its
+// datasets are kept, and so are its Secrets and the namespace that holds
+// them: data kept with a generated password needs that password when the
+// app comes back. So are a VM's DataVolumes, which would copy their image
+// over its disk if made again (render).
 func Remove(ctx context.Context, run Runner, stackName string) error {
-	_, err := run(ctx, nil, nil, "kubectl", "delete", "deployments,services,ingresses,networkpolicies,middlewares.traefik.io",
+	kinds := "deployments,services,ingresses,networkpolicies,middlewares.traefik.io"
+	if _, err := run(ctx, nil, nil, "kubectl", "get", "crd", VMCRD); err == nil {
+		kinds += "," + VMCRD
+	}
+	_, err := run(ctx, nil, nil, "kubectl", "delete", kinds,
 		"--namespace", render.NamespaceOf(stackName), "--all", "--ignore-not-found", "--wait=false")
 	return err
 }

@@ -261,7 +261,15 @@ func TestRemoveKeepsTheSecrets(t *testing.T) {
 	if err := Remove(context.Background(), f.run, "dev-todo"); err != nil {
 		t.Fatal(err)
 	}
-	if f.calls[0] != "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace app-dev-todo --all --ignore-not-found --wait=false" {
+	if f.calls[1] != "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io,virtualmachines.kubevirt.io --namespace app-dev-todo --all --ignore-not-found --wait=false" {
+		t.Errorf("%v", f.calls)
+	}
+	// Without KubeVirt, kubectl would refuse the kind it does not know.
+	f = &fake{stdin: map[string]string{}, noVMs: true}
+	if err := Remove(context.Background(), f.run, "dev-todo"); err != nil {
+		t.Fatal(err)
+	}
+	if f.calls[1] != "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace app-dev-todo --all --ignore-not-found --wait=false" {
 		t.Errorf("%v", f.calls)
 	}
 }

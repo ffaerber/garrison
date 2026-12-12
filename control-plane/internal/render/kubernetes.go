@@ -402,7 +402,11 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 				c := claims[DataClaim(v.Dataset)]
 				c["spec"].(object)["resources"] = object{"requests": object{"storage": v.Size}}
 				if vol == vm.Disk {
-					c["metadata"].(object)["annotations"] = map[string]string{ImportAnnotation: vm.From}
+					// The boot disk's claim is a DataVolume's, which KubeVirt
+					// waits for: a VM on a plain claim started at once, held
+					// the disk, and CDI never copied the image in.
+					delete(claims, DataClaim(v.Dataset))
+					objs = append(objs, dataVolumeObject(DataClaim(v.Dataset), ns, vm.From, c, labels()))
 				}
 			}
 		}
@@ -424,9 +428,19 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// ImportAnnotation on a claim has CDI fill it once with the disk image at
-// its URL, as disk.img in the volume, where KubeVirt boots it from.
-const ImportAnnotation = "cdi.kubevirt.io/storage.import.endpoint"
+// dataVolumeObject is the CDI DataVolume that makes the claim claim (bound
+// to its PersistentVolume by name, as every claim) and fills it once with
+// the disk image at url, as disk.img in the volume, where KubeVirt boots it
+// from. It stays when the stack goes, as the claims do: a DataVolume made
+// again would copy the image over the disk.
+func dataVolumeObject(name, ns, url string, claim object, labels map[string]string) object {
+	spec := claim["spec"].(object)
+	return object{"apiVersion": "cdi.kubevirt.io/v1beta1", "kind": "DataVolume",
+		"metadata": meta(name, ns, labels, map[string]string{"cdi.kubevirt.io/storage.bind.immediate.requested": "true"}),
+		"spec": object{"source": object{"http": object{"url": url}},
+			"storage": object{"accessModes": spec["accessModes"], "storageClassName": spec["storageClassName"],
+				"volumeName": spec["volumeName"], "resources": spec["resources"]}}}
+}
 
 // vmObject is the KubeVirt VirtualMachine of a VM service, always running:
 // its disks are its volumes' claims, the boot disk first, and cloud-init's
@@ -446,7 +460,12 @@ func vmObject(name, ns string, svc stack.Service, labels map[string]string) obje
 	var disks, volumes []object
 	for _, v := range vols {
 		disks = append(disks, object{"name": v, "disk": object{"bus": "virtio"}})
-		volumes = append(volumes, object{"name": v, "persistentVolumeClaim": object{"claimName": DataClaim(svc.Volumes[v].Dataset)}})
+		claim := DataClaim(svc.Volumes[v].Dataset)
+		if v == vm.Disk {
+			volumes = append(volumes, object{"name": v, "dataVolume": object{"name": claim}})
+		} else {
+			volumes = append(volumes, object{"name": v, "persistentVolumeClaim": object{"claimName": claim}})
+		}
 	}
 	userData := vm.UserData
 	if userData == "" {

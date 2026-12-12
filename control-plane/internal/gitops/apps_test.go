@@ -198,7 +198,7 @@ func deployOf(call string) string {
 
 // removal is the call that takes the stack down: its namespace goes.
 func removal(stack string) string {
-	return "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io --namespace " + render.NamespaceOf(stack) + " --all --ignore-not-found --wait=false"
+	return "kubectl delete deployments,services,ingresses,networkpolicies,middlewares.traefik.io,virtualmachines.kubevirt.io --namespace " + render.NamespaceOf(stack) + " --all --ignore-not-found --wait=false"
 }
 
 func (f *fakeApps) deployed() []string {

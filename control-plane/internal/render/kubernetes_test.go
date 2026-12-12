@@ -78,7 +78,7 @@ func TestAVMGolden(t *testing.T) {
 	if string(got) != string(want) {
 		t.Errorf("rendered desktop differs from %s:\n%s", golden, got)
 	}
-	for _, w := range []string{"kind: VirtualMachine", "cores: 2", "guest: 512Mi", ImportAnnotation + ": https://download.cirros-cloud.net/", "storage: 5Gi", "claimName: data-root"} {
+	for _, w := range []string{"kind: VirtualMachine", "cores: 2", "guest: 512Mi", "kind: DataVolume", "url: https://download.cirros-cloud.net/", "volumeName: desktop.lab.root", "storage: 5Gi", "dataVolume:\n            name: data-root", "claimName: data-data"} {
 		if !strings.Contains(string(got), w) {
 			t.Errorf("no %q in:\n%s", w, got)
 		}

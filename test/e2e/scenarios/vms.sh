@@ -30,7 +30,7 @@ YAML
 check "alice proposes it, approved and merged" set_stack todo desk "$tmp/desk.yaml"
 check "the deployer deploys it"            until_true 300 applied_app todo/desk@main
 ns=$(app_ns desk.todo)
-imported() { [ "$(kubectl --namespace "$ns" get pvc data-root -o jsonpath='{.metadata.annotations.cdi\.kubevirt\.io/storage\.pod\.phase}')" = Succeeded ]; }
+imported() { [ "$(kubectl --namespace "$ns" get datavolume data-root -o jsonpath='{.status.phase}')" = Succeeded ]; }
 check "its image is copied into its boot disk" until_true 600 imported
 on_zfs() {
   local d
