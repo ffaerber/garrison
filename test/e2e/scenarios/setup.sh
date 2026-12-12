@@ -10,7 +10,10 @@
 setup_form() {
   local a=() f
   for f in "$@"; do a+=(--data-urlencode "$f"); done
-  web -b "$tmp/setup.jar" -c "$tmp/setup.jar" -o "$tmp/setup.html" -w '%{http_code} %{redirect_url}' \
+  # Up to 200 s, not web's 20: trying and saving each ask the default model
+  # a question, which the setup waits 3 minutes for, and a busy LLM server
+  # took longer than 20 s to answer the save's.
+  web --max-time 200 -b "$tmp/setup.jar" -c "$tmp/setup.jar" -o "$tmp/setup.html" -w '%{http_code} %{redirect_url}' \
     -H "Origin: https://$DOMAIN" -X POST "${a[@]}" "https://$DOMAIN/setup"
 }
 
