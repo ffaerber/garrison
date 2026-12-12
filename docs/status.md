@@ -92,6 +92,8 @@ The install image and joining from the installer: planned in [appliance.md](appl
 
 Space on the pools and the system disk: quotas cap each volume, but nothing yet keeps room free (a headroom reservation, room for the platform), warns before a disk is full at its current rate, gives units budgets or refuses overcommit, keeps snapshots off an app's quota, or limits what fills the system disk. The to-do list, in order: [storage.md](storage.md), "Space".
 
+Each machine's hardware taken stock of at every boot and compared with the last, a reboot and every difference (disks, pools, memory, GPUs, USB devices, links) told to root admins in the commander's chat and garrison's feed, with what needs a person offered as a change: designed in [nodes.md](nodes.md), "What changed is told".
+
 History repos; change records and approvals in the deployer; of secrets: the agents' use of them (tokens, logins, an Ethereum signer, see the spec), the keys sealed to a TPM, rotation (`garrison secrets rotate`), and the platform's own (LLM key, DNS token) in `garrison`; the backup drive and restic; the dashboard beyond the feed (unit, stack and service pages, config forms), alerts to people's phones (ntfy).
 
 ## Known limits
