@@ -59,5 +59,6 @@ The installer ends with a link to finish the setup in the browser. There you cho
 - [docs/agents.md](docs/agents.md): the agents, what they may do, their routines and chains.
 - [docs/ontology.md](docs/ontology.md): Garrison as a model of the organisation: units, purposes, links, mission command.
 - [docs/storage.md](docs/storage.md): disks, copies, backups and moving data.
+- [docs/releases.md](docs/releases.md): new versions of Garrison on an installed machine, kept together with its own changes.
 - [docs/scenarios.md](docs/scenarios.md): what people get done by talking to the agents, as the tests play it.
 - [AGENTS.md](AGENTS.md): a guide to this repository for people and coding agents working on it.

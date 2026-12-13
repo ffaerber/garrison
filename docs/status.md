@@ -89,6 +89,8 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 ## Not started
 
+Releases: an installation takes a new version of Garrison as pull requests into its `garrison/*` repos, merged with its own changes, for a root admin to approve ([releases.md](releases.md)).
+
 The install image and joining from the installer: planned in [appliance.md](appliance.md), as is the rest of its step 1 (a VM's console, start and stop).
 
 Space on the pools and the system disk: quotas cap each volume, but nothing yet keeps room free (a headroom reservation, room for the platform), warns before a disk is full at its current rate, gives units budgets or refuses overcommit, keeps snapshots off an app's quota, or limits what fills the system disk. The to-do list, in order: [storage.md](storage.md), "Space".
