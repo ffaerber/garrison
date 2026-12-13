@@ -8,30 +8,41 @@ A proposal, not built yet. How storage works now: [kubernetes.md](kubernetes.md)
 - Snapshots: before each redeploy (`deploy-…`), on a schedule by Sanoid (`autosnap_…`), before a restore (`restore-…`), on request (`manual-…`). A restore, requested in Git, copies an environment's data back from one.
 - An app's data stays on the machine that holds it. Snapshots are on the same disk as the data: they help against mistakes and bad deploys, not against a disk that dies.
 
-## Pools by class
+## Pools by kind of disk
 
-Which pools exist, on which machine, on which disks, and of what kind, is a file in Git, `garrison/storage/pools.yaml`, changed by root admins:
+A pool's class is the kind of disk it is made of, which says what it is good for, and its name is that class: what a person sees on the machine is what they get.
+
+| Class | Disks | For |
+| --- | --- | --- |
+| `nvme` | NVMe SSDs: fast | databases, apps, the platform |
+| `ssd` | SATA SSDs | apps, files used often |
+| `hdd` | hard disks: bulk, cheap per terabyte | media, photos, files, large data, copies |
+
+Which pools exist, on which machine and on which disks is a file in Git, `garrison/storage/pools.yaml`, changed by root admins. Disks are named by their stable ID, which holds the maker and model, so the file says which drive is which:
 
 ```yaml
 pools:
   - machine: main
-    name: fast
-    class: fast              # NVMe: databases, apps
+    name: nvme
     layout: mirror           # two disks, either may fail
-    disks: [nvme0n1, nvme1n1]
+    disks: [nvme-Samsung_SSD_990_PRO_2TB_S6Z2NJ0W123456, nvme-WD_BLACK_SN850X_2000GB_23045R800123]
   - machine: main
-    name: bulk
-    class: bulk              # hard disks: media, files, large data
+    name: hdd
     layout: raidz1
-    disks: [sda, sdb, sdc]
+    disks: [ata-WDC_WD40EFPX-68C6CN0_WD-WX12D3456789, ata-WDC_WD40EFPX-68C6CN0_WD-WX12D3456790, ata-ST4000VN006-3CW104_ZW60ABCD]
+    label: the big array in the basement   # optional, shown, never part of a path
   - machine: main
     name: backup
-    class: backup            # only receives copies
-    disks: [sdd]
+    class: hdd
+    backup: true             # only receives copies (Copies and backups, below)
+    disks: [usb-WD_Elements_25A3_5758313244...]
 ```
 
+- **The class comes from the disks.** The deployer reads each disk's kind (`/sys/block/<disk>/queue/rotational`, NVMe or not) and refuses a pool whose `class`, given or taken from its name, does not match: an `nvme` pool of hard disks would promise what it cannot keep. A pool of mixed disks has the class of its slowest. A second pool of a class on a machine takes a suffix (`hdd2`).
+- **The drive is shown beside the name**, everywhere a pool is: the Storage page, the hardware inventory (nodes.md), the feed, and what the agents read. `hdd · WD Red Plus 4 TB ×2, Seagate IronWolf 4 TB · raidz1 · 61% used · healthy`. When a disk is replaced by another make, the pool keeps its name and what is shown changes; no path does.
+- **Names never change.** A pool's name is in every dataset's path and in each app volume (OpenEBS keeps it in the StorageClass, each ZFSVolume and PV); renaming one means stopping every app on that machine. A `label` is free text for people and can change at any time.
 - Making a pool erases its disks. The dashboard's Storage page proposes the change to `pools.yaml`; a root admin must also confirm each disk by its name before anything is erased. No agent does it, whatever its grants.
-- The installer's one pool stays as it is, of class `fast`; an installation with one disk needs nothing more.
+- The installer's one pool keeps its name, `garrison`; its class is read from its disk (often `nvme`), and an installation with one disk needs nothing more.
 
 ## Volumes choose a class
 
@@ -39,13 +50,14 @@ A stack's volume says what it needs, not where:
 
 ```yaml
 volumes:
-  data:  { path: /var/lib/postgresql/data, size: 2Gi }       # class fast, the default
-  media: { path: /srv/media, size: 500Gi, class: bulk }
+  data:   { path: /var/lib/postgresql/data, size: 2Gi }      # the fastest class the machine has
+  photos: { path: /srv/photos, size: 500Gi, class: hdd }
 ```
 
+- Without `class`, a volume goes on the fastest pool of its machine (`nvme`, then `ssd`, then `hdd`); a share goes on the largest (`hdd` first).
 - The deployer puts a new volume on a machine with a pool of its class, as it chooses a machine now (the environment's other volumes, a share it mounts, the most free space).
-- A share's class is `bulk` by default.
-- A volume stays where it is when its class changes in the file: it moves only by a move (below).
+- A volume stays where it is when its class changes in the file: it moves only by a move (below), which the approval check names: "photos is on nvme; class hdd takes a move".
+- **Between pools of one machine,** a move is `moves/<name>.yaml` with `to: { pool: hdd }`: the same steps as between machines (copied while the app runs, stopped for the last changes only, switched over, the old copy kept as `<dataset>.moved-<time>`), without the network. Asked in words, "put todo's photos on the WD", the commander finds the pool by the drive's model and proposes the file.
 
 ## Copies and backups
 
@@ -53,12 +65,12 @@ What is copied where, how often, and how long it is kept: `garrison/storage/back
 
 ```yaml
 copies:                     # to another disk or machine, with zfs send
-  - what: { class: fast }
+  - what: { class: nvme }
     to: { pool: backup }    # or { machine: second, pool: backup }
     every: 1h
     keep: { hourly: 24, daily: 30 }
 offsite:                    # encrypted, to another place
-  - what: { class: fast }
+  - what: { class: nvme }
     to: s3://bucket/garrison   # its key: a secret of garrison
     every: 1d
     keep: { daily: 30, monthly: 12 }
@@ -203,7 +215,7 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 
 ## Order
 
-1. Pools by class in `pools.yaml`, volumes by class, the deployer placing them.
+1. Pools by kind of disk (`nvme`, `ssd`, `hdd`) in `pools.yaml`, the drives shown beside them, volumes by class, the deployer placing them, moves between pools of a machine.
 2. Copies to another machine (built, through the Kubernetes API); transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool by class.
 3. Moves (`moves/<name>.yaml`).
 4. Refusals with their ways out, agents told of them, the check's comment and `on_check`, migrations of moves and applies (built); moving a share with its stacks.
