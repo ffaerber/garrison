@@ -40,7 +40,7 @@
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10),
 #                                  besides what the running VMs may still take
-#   SCENARIO_GB=8 test/vm/steps.sh a scenario's VM's memory (default 6; a
+#   SCENARIO_GB=8 test/vm/steps.sh a scenario's VM's memory (default 7; a
 #                                  fixture's is 8)
 #
 # This computer's own settings come from .env (git ignores it; see
@@ -84,7 +84,10 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
 JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
-SCENARIO_GB=${SCENARIO_GB:-6}   # a scenario's VM: its guest used under 4G
+SCENARIO_GB=${SCENARIO_GB:-7}   # a scenario's VM: its guest used under 4G
+# until KubeVirt and CDI came, which take 0.9 GiB more doing nothing; in 6G
+# the agents' scenarios then ran out of memory (Postgres, Keycloak killed;
+# the Kubernetes API too slow for KubeVirt's own leader elections).
 # Scenarios that need more: animalfacts' designer cuts videos in a sandbox
 # of 4 GiB, and in 6G the VM ran out of memory (Gitea, Postgres killed);
 # vmwork's agent starts a VM of 2 GiB, which in 6G found no room beside

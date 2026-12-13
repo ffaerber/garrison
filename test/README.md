@@ -30,7 +30,7 @@ test/vm/steps.sh --clean         # delete the VMs, their snapshots and the green
 KEEP=1 test/vm/steps.sh guided   # keep a passing scenario's VM, to look around in it
 JOBS=4 test/vm/steps.sh          # at most 4 VMs at once
 FREE_GB=12 test/vm/steps.sh      # a VM boots only while this much memory is free (default 10), besides what running VMs may still take
-SCENARIO_GB=8 test/vm/steps.sh   # a scenario's VM's memory (default 6; a fixture's is 8)
+SCENARIO_GB=8 test/vm/steps.sh   # a scenario's VM's memory (default 7; a fixture's is 8)
 test/vm/watch.py                 # the run, live, in the browser: http://localhost:8099
 test/vm/agents-live.py garrison-k3s-animalfacts   # the agents in a VM, live: thinking, tool calls, results
 COMFYUI_URL= test/vm/steps.sh media  # media with the fake ComfyUI, though .env names a real one
