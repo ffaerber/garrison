@@ -1,0 +1,82 @@
+<script>
+  // Where data is: each machine's pools with the drives under them, then
+  // every volume and share the person may see with its pool, filtered by
+  // pool ("what is on the drive without DRAM?").
+  import { get } from '../lib/api.js';
+  import { bytes, drives } from '../lib/garrison.js';
+  let data = $state(null);
+  let error = $state('');
+  let pool = $state('');
+  $effect(() => {
+    get('/v1/storage').then((d) => (data = d)).catch((e) => (error = e.message));
+  });
+  let pools = $derived(data?.pools || []);
+  let shown = $derived((data?.volumes || []).filter((v) => !pool || `${v.machine}/${v.pool}` === pool));
+  const of = (v) => pools.find((p) => p.machine === v.machine && p.name === v.pool);
+</script>
+
+<h1>Storage</h1>
+{#if error}<p class="error" data-testid="error">{error}</p>{/if}
+{#if data}
+  <h2>Pools</h2>
+  {#if pools.length}
+    <div class="pools">
+      {#each pools as p (p.machine + '/' + p.name)}
+        <div class="panel pool" data-pool="{p.machine}/{p.name}">
+          <div class="pool-head">
+            <b class="pool-name">{p.name}</b>
+            {#if p.class}<span class="chip">{p.class}</span>{/if}
+            <span class="status {p.health === 'ONLINE' ? 'ok' : 'failed'}">{(p.health || 'unknown').toLowerCase()}</span>
+            <span class="muted machine">{p.machine}</span>
+          </div>
+          {#if p.size}
+            <div class="use" title="{bytes(p.allocated)} of {bytes(p.size)}"><i style="width: {Math.min(100, (100 * p.allocated) / p.size)}%"></i></div>
+            <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used</div>
+          {/if}
+          <ul class="disks">
+            {#each p.disks || [] as d (d.disk)}
+              <li data-disk={d.disk}><span>{d.model || d.disk}</span>
+                <span class="meta">{d.kind}{d.link ? ' · ' + d.link : ''}{d.kind !== 'file' ? ' · ' + d.disk : ''}</span>
+                {#if d.id}<code class="id">{d.id}</code>{/if}</li>
+            {:else}
+              <li class="muted">No disks known yet: each machine reports them every minute.</li>
+            {/each}
+          </ul>
+        </div>
+      {/each}
+    </div>
+  {:else}
+    <div class="panel"><p class="empty">No pools known yet: each machine reports them every minute.</p></div>
+  {/if}
+
+  <h2>Where is what</h2>
+  <div class="filters">
+    <label for="pool-filter" class="muted">Pool</label>
+    <select id="pool-filter" bind:value={pool}>
+      <option value="">every pool</option>
+      {#each pools as p (p.machine + '/' + p.name)}<option value="{p.machine}/{p.name}">{p.machine}/{p.name}</option>{/each}
+    </select>
+    {#if !data.all}<span class="hint">The volumes of your units.</span>{/if}
+  </div>
+  <div class="panel table-wrap">
+    <table class="where">
+      <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Used</th></tr></thead>
+      <tbody>
+        {#each shown as v (v.machine + v.dataset)}
+          <tr data-volume="{v.unit}/{v.app || 'share'}/{v.name}">
+            <td>{v.unit}</td>
+            <td>{v.kind === 'share' ? 'share' : v.app}</td>
+            <td><b>{v.name}</b></td>
+            <td>{v.machine}/{v.pool}</td>
+            <td class="muted">{drives(of(v))}</td>
+            <td class="num">{bytes(v.used)}{v.quota ? ' of ' + bytes(v.quota) : ''}</td>
+          </tr>
+        {:else}
+          <tr><td colspan="6" class="empty">No data of yours here.</td></tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{:else if !error}
+  <p class="empty">Loading…</p>
+{/if}

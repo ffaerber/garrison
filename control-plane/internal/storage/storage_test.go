@@ -90,6 +90,9 @@ func TestWhereIsWhat(t *testing.T) {
 	if len(mine.Volumes) != 2 || len(mine.Pools) != 2 {
 		t.Errorf("todo's: %+v", mine)
 	}
+	if none := r.ForUnits(nil); len(none.Volumes) != 0 || len(none.Pools) != 2 {
+		t.Errorf("no units: %+v", none)
+	}
 	text := mine.Text()
 	for _, want := range []string{"main/nvme-9100pro: nvme, Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "todo, desk.todo, db: main/nvme-9100pro, 1.5 GiB of 2.0 GiB", "todo, share, photos: main/hdd"} {
 		if !strings.Contains(text, want) {

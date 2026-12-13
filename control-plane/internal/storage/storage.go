@@ -193,12 +193,9 @@ func volume(l map[string]string) (Volume, bool) {
 	return v, true
 }
 
-// ForUnits keeps the volumes of the units named; every pool stays, as
-// what a machine has is the installation's, not a unit's. nil keeps all.
+// ForUnits keeps the volumes of the units named, none for nil; every pool
+// stays, as what a machine has is the installation's, not a unit's.
 func (r Report) ForUnits(units map[string]bool) Report {
-	if units == nil {
-		return r
-	}
 	out := Report{Pools: r.Pools}
 	for _, v := range r.Volumes {
 		if units[v.Unit] {

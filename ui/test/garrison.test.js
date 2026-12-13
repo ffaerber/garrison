@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL, bytes, drives } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -106,4 +106,15 @@ test('how much a diff changes, in words', () => {
 test("a VM's screen is a WebSocket at the API", () => {
   assert.equal(screenURL('https://api.example.com', 'todo', 'desk.todo', 'desk'), 'wss://api.example.com/v1/apps/todo/desk.todo/vms/desk/screen');
   assert.equal(screenURL('http://localhost:8062', 'a', 'b', 'c'), 'ws://localhost:8062/v1/apps/a/b/vms/c/screen');
+});
+
+test('sizes and drives', () => {
+  assert.equal(bytes(0), '0 B');
+  assert.equal(bytes(1536), '1.5 KiB');
+  assert.equal(bytes(1610612736), '1.5 GiB');
+  assert.equal(drives({ disks: [{ disk: 'nvme0n1', model: 'Samsung SSD 9100 PRO 2TB', kind: 'nvme', link: 'PCIe 5 x4' }] }), 'Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)');
+  assert.equal(drives({ disks: [{ disk: 'sda', model: 'WDC WD40EFPX', kind: 'hdd' }, { disk: 'sdb', model: 'WDC WD40EFPX', kind: 'hdd' }] }), 'WDC WD40EFPX (hdd) ×2');
+  assert.equal(drives({ disks: [{ disk: '/var/lib/p.img', model: 'a file on the system disk', kind: 'file' }] }), 'a file on the system disk');
+  assert.equal(drives(undefined), '');
+  assert.deepEqual(route('/storage'), { page: 'storage' });
 });

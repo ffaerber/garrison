@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/storage"
 )
 
 // UserHeader names the person; the sign-in in front sets it, replacing
@@ -48,6 +49,9 @@ type Server struct {
 	Providers Providers
 	// Changes, if set, backs the inbox and the changes, in the API.
 	Changes Changes
+	// Storage, if set, backs the Storage page: each machine's pools with
+	// their drives, and where each volume is (internal/storage).
+	Storage func(ctx context.Context) (storage.Report, error)
 	// Apps, if set, backs the Apps page and /api/apps: every address of
 	// Garrison and its units' apps, as each person may see them.
 	Apps Apps

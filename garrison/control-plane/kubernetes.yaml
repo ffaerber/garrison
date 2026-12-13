@@ -549,6 +549,7 @@ spec:
             # (Keycloak), as for the dashboard; no setup here.
             - -deployer=http://deployer:8090
             - -agents=http://agents:8070
+            - -prometheus=http://prometheus:9090
             - -gateway=http://gateway:8080
             - -keycloak=http://keycloak:8080
           ports: [{ containerPort: 8062 }]

@@ -81,7 +81,7 @@ export function route(path) {
   if (path === '/units') return { page: 'units', unit: '' };
   if ((m = path.match(/^\/u\/([a-z0-9-]+)$/))) return { page: 'units', unit: m[1] };
   if ((m = path.match(/^\/u\/([a-z0-9-]+)\/([a-z0-9-]+)$/))) return { page: 'talk', unit: m[1], agent: m[2] };
-  if (['/apps', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
+  if (['/apps', '/storage', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
   if ((m = path.match(/^\/apps\/([a-z0-9-]+)\/([a-z0-9.-]+)\/vms\/([a-z0-9-]+)$/))) return { page: 'screen', unit: m[1], stack: m[2], vm: m[3] };
   if (path === '/agents') return { page: 'agents', agent: '' };
   if ((m = path.match(/^\/agents\/([^/]+)\/([^/]+)$/))) return { page: 'agents', agent: `${m[1]}/${m[2]}` };
@@ -191,4 +191,26 @@ export function byUnit(apps) {
     u.apps.push(a);
   }
   return units.sort((a, b) => (a.name === 'garrison' ? -1 : b.name === 'garrison' ? 1 : a.name.localeCompare(b.name)));
+}
+
+// bytes writes a size for people: 1.5 GiB.
+export function bytes(n) {
+  if (!n) return '0 B';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return i === 0 ? `${n} B` : `${n.toFixed(1)} ${units[i]}`;
+}
+
+// drives says what a pool is made of, the same drives counted once:
+// "Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "WDC WD40EFPX (hdd) ×2".
+export function drives(pool) {
+  if (!pool?.disks?.length) return '';
+  const n = new Map();
+  for (const d of pool.disks) {
+    let s = d.model || d.disk;
+    if (d.kind !== 'file') s += ` (${d.kind}${d.link ? ', ' + d.link : ''})`;
+    n.set(s, (n.get(s) || 0) + 1);
+  }
+  return [...n].map(([s, k]) => (k > 1 ? `${s} ×${k}` : s)).join(', ');
 }

@@ -12,6 +12,7 @@
   import Change from './pages/Change.svelte';
   import Units from './pages/Units.svelte';
   import Apps from './pages/Apps.svelte';
+  import Storage from './pages/Storage.svelte';
   import Agents from './pages/Agents.svelte';
   import Run from './pages/Run.svelte';
   import People from './pages/People.svelte';
@@ -115,6 +116,7 @@
       <a href="/units" class:on={where.page === 'units' || where.page === 'talk'}>Units</a>
       <a href="/agents" class:on={where.page === 'agents' || where.page === 'run'}>Agents</a>
       <a href="/apps" class:on={where.page === 'apps' || where.page === 'screen'}>Apps</a>
+      <a href="/storage" class:on={where.page === 'storage'}>Storage</a>
       <a href="/people" class:on={where.page === 'people'}>People</a>
       <a href="/secrets" class:on={where.page === 'secrets'}>Secrets</a>
       {#if me?.root}<a href="/models" class:on={where.page === 'models'}>Models</a>{/if}
@@ -139,6 +141,8 @@
     {#key where.unit}<Units unit={where.unit} {me} {go} />{/key}
   {:else if where.page === 'apps'}
     <Apps />
+  {:else if where.page === 'storage'}
+    <Storage />
   {:else if where.page === 'screen'}
     <!-- noVNC only where a screen is opened: it is most of the app's size. -->
     {#await import('./pages/Screen.svelte') then { default: Screen }}
