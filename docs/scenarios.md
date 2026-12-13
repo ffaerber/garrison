@@ -26,6 +26,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
+| `pools` | An app with a volume on a second pool (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
@@ -55,6 +56,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
 | The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
 | The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | quick, full |
+| Volumes on pools: a second pool, a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | full |
 | Where data is: the Storage page's pools with their disks, todo's database on its pool, not shown to bob | `platform`, `deploy` | quick |
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed) | `deploy` | quick |
@@ -426,6 +428,15 @@ Played by `vmwork` (`test/e2e/scenarios/vmwork.sh`), from the fixture `models`.
 1. **The request:** alice asks the operator, in her words, which kernel a freshly installed Ubuntu runs and whether curl is there out of the box, and to throw the machine away afterwards.
 2. **The work:** the agent service's log shows the operator's `vm_start ubuntu` and its `vm_run` in that VM (the retry names the tools); its answer names the kernel's version.
 3. **Gone:** no VM is left in `garrison-vms`.
+
+## A volume on a second pool
+
+Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, without agents.
+
+1. **A second pool:** the machine gets a pool `hdd`, from a file in the test VM (which kind of disk it is cannot be faked here), with `hdd/ns` for apps' data.
+2. **The app:** alice adds `gallery`, whose `html` volume names no pool and whose `photos` volume names `hdd`. The deployer puts `html` on the installer's pool and `photos` on `hdd`, with its quota; a file written in the app lands there.
+3. **Where it is:** the Storage page lists `photos` on `hdd` and `html` on `garrison`.
+4. **Snapshots and restore:** alice's snapshot is taken in both pools; the photo deleted comes back with a restore.
 
 ## A power loss
 

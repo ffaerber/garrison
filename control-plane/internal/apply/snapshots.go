@@ -39,6 +39,21 @@ func EnvDataset(root string, s *stack.Stack, env string) string {
 	return render.EnvParent(root, s, env)
 }
 
+// envDatasets are an environment's datasets of each pool of its machine
+// (ctx) that has some of its data: root's first.
+func envDatasets(ctx context.Context, run Runner, root string, s *stack.Stack, env string) []string {
+	if root == "" {
+		root = render.DefaultDataRoot
+	}
+	var out []string
+	for _, r := range rootsOn(ctx, run, root) {
+		if ds := render.EnvParent(r, s, env); exists(ctx, run, ds) {
+			out = append(out, ds)
+		}
+	}
+	return out
+}
+
 // onEnv names, in ctx, the machine that holds an environment's data, for
 // the zfs and rsync commands that follow (WithNode).
 func onEnv(ctx context.Context, run Runner, s *stack.Stack, env string) (context.Context, error) {
@@ -57,27 +72,32 @@ func exists(ctx context.Context, run Runner, name string) bool {
 	return err == nil
 }
 
-// SnapshotEnv takes a recursive snapshot of an environment's datasets and
-// prunes the oldest of the same kind. It does nothing for an environment
-// without datasets and tells whether it took one.
+// SnapshotEnv takes a recursive snapshot of an environment's datasets, in
+// each pool that holds some (one after the other: ZFS takes snapshots
+// together only within a pool), and prunes the oldest of the same kind. It
+// does nothing for an environment without datasets and tells whether it
+// took one.
 func SnapshotEnv(ctx context.Context, run Runner, root string, s *stack.Stack, env, name string) (bool, error) {
 	ctx, err := onEnv(ctx, run, s, env)
 	if err != nil {
 		return false, err
 	}
-	ds := EnvDataset(root, s, env)
-	if !exists(ctx, run, ds) {
-		return false, nil
-	}
-	if _, err := run(ctx, nil, nil, "zfs", "snapshot", "-r", ds+"@"+name); err != nil {
-		return false, err
+	all := envDatasets(ctx, run, root, s, env)
+	for _, ds := range all {
+		if _, err := run(ctx, nil, nil, "zfs", "snapshot", "-r", ds+"@"+name); err != nil {
+			return false, err
+		}
 	}
 	for prefix, keep := range map[string]int{DeploySnapshot: KeepDeploys, RestoreSnapshot: KeepRestores, ManualSnapshot: KeepManuals} {
 		if strings.HasPrefix(name, prefix) {
-			return true, prune(ctx, run, ds, prefix, keep)
+			for _, ds := range all {
+				if err := prune(ctx, run, ds, prefix, keep); err != nil {
+					return true, err
+				}
+			}
 		}
 	}
-	return true, nil
+	return len(all) > 0, nil
 }
 
 // prune destroys the snapshots of ds named prefix… but the newest keep.
@@ -144,7 +164,13 @@ func Restored(ctx context.Context, run Runner, root string, s *stack.Stack, env 
 	if err != nil {
 		return "", err
 	}
-	out, err := run(ctx, nil, nil, "zfs", "get", "-H", "-o", "value", RestoredProperty, EnvDataset(root, s, env))
+	// Recorded on its first dataset: the installer's pool's, if it has one.
+	// None found may be a machine away: asked as before, it then fails.
+	all := envDatasets(ctx, run, root, s, env)
+	if len(all) == 0 {
+		all = []string{EnvDataset(root, s, env)}
+	}
+	out, err := run(ctx, nil, nil, "zfs", "get", "-H", "-o", "value", RestoredProperty, all[0])
 	if err != nil {
 		return "", err
 	}
@@ -172,18 +198,25 @@ func RestoreEnv(ctx context.Context, run Runner, root string, s *stack.Stack, en
 	if err != nil {
 		return err
 	}
-	ds := EnvDataset(root, s, env)
-	if !exists(ctx, run, ds+"@"+snapshot) {
+	all := envDatasets(ctx, run, root, s, env)
+	if len(all) == 0 || !exists(ctx, run, all[0]+"@"+snapshot) {
 		return fmt.Errorf("%s has no snapshot %s", s.Hostname(env), snapshot)
 	}
+	// Each volume, in whichever pool it is.
 	var datasets []string
 	for _, name := range s.ServiceNames() {
 		for _, v := range s.Services[name].Volumes {
 			if v.Dataset == "" {
 				continue
 			}
-			d := render.VolumeDataset(root, s, env, v.Dataset)
-			if !exists(ctx, run, d+"@"+snapshot) {
+			d := ""
+			for _, parent := range all {
+				if c := parent + "/" + render.VolumeName(s, env, v.Dataset); exists(ctx, run, c+"@"+snapshot) {
+					d = c
+					break
+				}
+			}
+			if d == "" {
 				return fmt.Errorf("the dataset %s did not exist at %s; nothing was changed", v.Dataset, snapshot)
 			}
 			if !slices.Contains(datasets, d) {
@@ -202,7 +235,7 @@ func RestoreEnv(ctx context.Context, run Runner, root string, s *stack.Stack, en
 			return err
 		}
 	}
-	_, err = run(ctx, nil, nil, "zfs", "set", RestoredProperty+"="+id, ds)
+	_, err = run(ctx, nil, nil, "zfs", "set", RestoredProperty+"="+id, all[0])
 	return err
 }
 

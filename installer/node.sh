@@ -173,12 +173,17 @@ zfs_pool() {
 # below them. Sanoid's timer takes and prunes them every 15 minutes. The
 # deployer also snapshots an app before each redeploy, and keeps its own;
 # restores use either.
+#
+# Every other pool's <pool>/ns too: a pool made for apps' data
+# (docs/storage.md) is covered once the installer runs again.
 sanoid_datasets() {
   mkdir -p /etc/sanoid
+  local more
+  more=$(zfs list -H -o name -t filesystem -d 1 2>/dev/null | grep -E '^[^/]+/ns$' || true)
   {
     echo "# Written by the garrison installer; changes are overwritten."
     local ds
-    for ds in "$@"; do printf '[%s]\n  use_template = garrison\n  recursive = yes\n\n' "$ds"; done
+    for ds in $(printf '%s\n' "$@" $more | awk '!seen[$0]++'); do printf '[%s]\n  use_template = garrison\n  recursive = yes\n\n' "$ds"; done
     cat <<'SANOID'
 [template_garrison]
   frequently = 0

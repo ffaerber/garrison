@@ -76,6 +76,8 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 - Where data is: each machine's `zfs` pod reports the disks under each pool (stable name, model, kind nvme/ssd/hdd/file, an NVMe's PCIe link) and the pool's class to Prometheus every minute; the app's Storage page (`/v1/storage`) shows the pools with their drives, use and health, and every volume and share with its machine and pool, filtered by pool, the person's units' only (root admins: all); the agents' tool `storage` answers the same (`internal/storage`). Go tests; scenarios `platform` (the pool and its disks) and `deploy` (todo's database on its pool, not shown to bob).
 
+- Volumes on pools: a stack's volume names its pool (`pool:`) or its kind of disk (`class: nvme|ssd|hdd`); a new one goes there, else on the machine's fastest pool, the kinds read from Prometheus; one made stays on its pool. A machine's pools for apps' data are those with `<pool>/ns`. Snapshots, restores, transfers and the snapshots' list go through every pool; a move to another machine of data in more than one pool is refused for now. Go tests and the scenario `pools`.
+
 ## Differs from the spec for now
 
 | Spec | Now |
