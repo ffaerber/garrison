@@ -22,7 +22,7 @@ make evals AGENT=commander CASE='which app' RUNS=10   # some of them, more often
 test/vm/steps.sh                 # the quick tier, what of it is not green yet
 test/vm/steps.sh --dev           # the dev tier, what of it is not green yet
 test/vm/steps.sh --boot          # the base alone, and an agent in a VM of its own
-test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (3) VMs at once
+test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it
 test/vm/steps.sh --list          # the tree: each step's kind, state and minutes
@@ -67,7 +67,7 @@ A scenario waits for what the platform does (a merge, a deploy, an agent's run) 
 
 ## The tree
 
-A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (3 by default; each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (2 by default; each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), but the scenarios of `HEAVY` (the agents' sandboxes and browsers) run alone, one after another, fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
 
 `test/vm/watch.py` serves a page that follows a run as it goes: the tree with each step's state and time, the memory and the running VMs, and the log of the step you pick, growing as it is written. It only reads `bin/`, so it can start before, during or after a run.
 

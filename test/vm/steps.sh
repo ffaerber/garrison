@@ -35,7 +35,7 @@
 #                                  reset it until you stop playing
 #   test/vm/steps.sh --play off    stop playing: its VM stops, and runs may
 #                                  use it again
-#   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 3, fewer
+#   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 2, fewer
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10),
@@ -82,13 +82,16 @@ VM=${VM:-garrison-k3s}
 BASE_VM=$VM   # VM changes to the VM of each job; names come from this
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
-JOBS=${JOBS:-3}
+JOBS=${JOBS:-2}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
 SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # until KubeVirt and CDI came, which take 0.9 GiB more doing nothing; in 6G
 # the agents' scenarios then ran out of memory (Postgres, Keycloak killed;
-# the Kubernetes API too slow for KubeVirt's own leader elections). The
-# host has room for three of 8G beside its own work.
+# the Kubernetes API too slow for KubeVirt's own leader elections).
+# HEAVY scenarios run alone, one after another: no other VM of ours runs
+# beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
+# designer's videos, an agent's VM; two at once ran short on the host.
+HEAVY=" agents ui stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork "
 # Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
 # The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
 # and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
@@ -747,9 +750,20 @@ growing_gb() {
   echo $sum
 }
 
+# heavy STEP: whether STEP is one of HEAVY.
+heavy() { [[ $HEAVY == *" $1 "* ]]; }
+# heavy_running: the VMs of ours of HEAVY scenarios that run now.
+heavy_running() {
+  local v
+  for v in $(vm_list | awk -F, -v p="$BASE_VM" 'index($1, p "-") == 1 && $2 !~ /^(stopped|deleted|suspended)$/ { print $1 }'); do
+    heavy "${v#"$BASE_VM-"}" && echo "$v"
+  done
+}
+
 # start_vm NAME: boots the VM once fewer than JOBS of ours run and the host
 # has FREE_GB available besides what those may still take, one boot at a
-# time. A VM just booted holds little of its memory: counting free memory
+# time; a HEAVY scenario's only when none of ours runs, and none while one
+# does. A VM just booted holds little of its memory: counting free memory
 # alone let a seventh boot while six ran, and with four at once the host
 # came down to 3G free as they grew.
 start_vm() {
@@ -758,6 +772,10 @@ start_vm() {
     local said= free grow
     while :; do
       free=$(free_gb) grow=$(growing_gb)
+      if [ "$(running_vms)" -ge 1 ] && { heavy "${1#"$BASE_VM-"}" || [ -n "$(heavy_running)" ]; }; then
+        [ -n "$said" ] || { say "Waiting to boot $1: a heavy scenario runs alone (HEAVY)"; said=1; }
+        sleep 10; continue
+      fi
       [ "$(running_vms)" -ge "$JOBS" ] || [ $((free - grow)) -lt "$FREE_GB" ] || break
       [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now ${free}G, of which the running VMs may still take ${grow}G)"; said=1; }
       sleep 10
