@@ -1,38 +1,46 @@
-{{define "css"}}:root {
-  --bg: #f6f7f9; --panel: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e3e6ea; --hover: #f0f2f5;
-  --accent: #2f6fdb; --code: #6b4fd8; --review: #b5650c; --deploy: #1f8a5b; --agent: #c0397a;
-  --ok: #1f8a5b; --failed: #c9302c; --refused: #b5650c; --running: #2f6fdb; --waiting: #8a6d00; --info: #8a94a3;
-  --chip: #eef1f5; --icon: #4f6b8a; color-scheme: light;
+{{define "css"}}/* The app's look (ui/src/app.css), dark first, in the fonts a machine has:
+   these pages fetch nothing from outside either. */
+:root {
+  --bg: #070b10; --panel: #0e151d; --text: #e8eef3; --muted: #93a4b3; --line: #1d2a36; --hover: #132130;
+  --accent: #46d9ff; --on-accent: #04121a; --code: #46d9ff; --review: #ffb547; --deploy: #4ee39b; --agent: #c69cff;
+  --ok: #4ee39b; --failed: #ff5d6c; --refused: #ffb547; --running: #46d9ff; --waiting: #ffb547; --info: #6c7d8c;
+  --chip: #15212d; --icon: #93a4b3; --grid: rgba(70, 217, 255, .045);
+  --display: "Chakra Petch", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #111418; --panel: #181c21; --text: #e6e9ed; --muted: #9aa4b1; --line: #2a3038; --hover: #1f242b;
-    --accent: #6ea0ff; --code: #a993ff; --review: #f0a04b; --deploy: #4cc38a; --agent: #f17ab3;
-    --ok: #4cc38a; --failed: #ff6b66; --refused: #f0a04b; --running: #6ea0ff; --waiting: #e0c050; --info: #7d8794;
-    --chip: #232931; --icon: #9fb4cc; color-scheme: dark;
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f2f5f7; --panel: #ffffff; --text: #0b141c; --muted: #4f606e; --line: #d3dce3; --hover: #e8eef3;
+    --accent: #0a7fa8; --on-accent: #ffffff; --code: #0a7fa8; --review: #a8650a; --deploy: #1d8a57; --agent: #7a4fd0;
+    --ok: #1d8a57; --failed: #c9302c; --refused: #a8650a; --running: #0a7fa8; --waiting: #a8650a; --info: #7d8794;
+    --chip: #e6edf2; --icon: #4f606e; --grid: rgba(10, 127, 168, .05); color-scheme: light;
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body { margin: 0; background-color: var(--bg); color: var(--text); font: 15px/1.5 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 48px 48px; }
 a { color: inherit; }
-header { background: var(--panel); border-bottom: 1px solid var(--line); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+header { background: var(--bg); border-bottom: 1px solid var(--line); }
 .bar { max-width: 980px; margin: 0 auto; padding: 12px 16px; display: flex; gap: 12px; align-items: center; }
-.brand { font-weight: 650; text-decoration: none; }
-.who { margin-left: auto; color: var(--muted); font-size: 14px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: .22em; }
+.who { margin-left: auto; color: var(--muted); font-family: var(--mono); font-size: 12px; }
 main { max-width: 980px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 20px; margin: 4px 0 12px; }
-select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+h1 { font-family: var(--display); font-weight: 600; font-size: 26px; letter-spacing: .02em; margin: 6px 0 14px; }
+select { font: inherit; font-size: 14px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel); color: var(--text); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 2px; }
 .error { border-left: 3px solid var(--failed); padding: 8px 12px; margin-bottom: 12px; background: var(--panel); }
-h2 { font-size: 15px; margin: 22px 0 8px; }
-code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+h2 { font-family: var(--display); font-weight: 600; font-size: 17px; letter-spacing: .03em; margin: 24px 0 8px; }
+code { font: 13px var(--mono); }
 .note { color: var(--muted); font-size: 14px; max-width: 70ch; margin: 0 0 14px; }
 .notice { border-left: 3px solid var(--ok); padding: 8px 12px; margin-bottom: 12px; background: var(--panel); }
-button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
-button:hover { background: var(--hover); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button { font: inherit; font-size: 14px; padding: 6px 12px; border-radius: 2px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary, a.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-family: var(--mono); font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px)); }
+a.primary { display: inline-block; padding: 8px 14px; text-decoration: none; }
 button.danger { color: var(--failed); }
-button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; background: var(--panel); }
+button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; background: var(--panel); border-color: var(--line); }
 .hint { font-size: 13px; color: var(--muted); }
 {{end}}
 
@@ -47,22 +55,22 @@ button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; back
 {{template "css"}}
 .setupwrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
 .steps { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 16px; padding: 0; list-style: none; font-size: 14px; color: var(--muted); }
-.steps li { padding: 4px 10px; border-radius: 999px; background: var(--chip); }
-.steps li.now { background: var(--accent); color: #fff; }
+.steps li { padding: 4px 10px; background: var(--chip); font-family: var(--mono); font-size: 12px; letter-spacing: .06em; }
+.steps li.now { background: var(--accent); color: var(--on-accent); }
 .steps li.done { text-decoration: line-through; }
 .setupwrap form { display: grid; gap: 12px; margin-bottom: 16px; }
 .setupwrap form.panel { padding: 16px; }
 .setupwrap label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
-.setupwrap input, .setupwrap select { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; }
+.setupwrap input, .setupwrap select { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); width: 100%; }
 .setupwrap .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .tested { list-style: none; padding: 0; margin: 0 0 16px; display: grid; gap: 8px; }
 .tested li { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .tested form { margin: 0 0 0 auto; display: inline; }
-.answer { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.answer { font-family: var(--mono); }
 </style>
 </head>
 <body>
-<header><div class="bar"><span class="brand">Garrison</span><span class="who">Setup</span></div></header>
+<header><div class="bar"><span class="brand" aria-label="Garrison"><svg width="24" height="24" viewBox="0 0 34 34" aria-hidden="true"><polygon points="17,2 32,10 32,24 17,32 2,24 2,10" fill="none" stroke="var(--accent)" stroke-width="2"/><polygon points="17,9 25,13.5 25,20.5 17,25 9,20.5 9,13.5" fill="var(--accent)" opacity="0.25"/><circle cx="17" cy="17" r="3" fill="var(--accent)"/></svg>GARRISON</span><span class="who">Setup</span></div></header>
 <main class="setupwrap">
 <h1>{{if eq .Step 4}}Garrison is ready{{else}}Set up Garrison{{end}}</h1>
 {{if .Step}}<ol class="steps">
@@ -134,7 +142,7 @@ button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; back
 </style>
 </head>
 <body>
-<header><div class="bar"><span class="brand">Garrison</span><span class="who">{{.Who}}</span></div></header>
+<header><div class="bar"><span class="brand" aria-label="Garrison"><svg width="24" height="24" viewBox="0 0 34 34" aria-hidden="true"><polygon points="17,2 32,10 32,24 17,32 2,24 2,10" fill="none" stroke="var(--accent)" stroke-width="2"/><polygon points="17,9 25,13.5 25,20.5 17,25 9,20.5 9,13.5" fill="var(--accent)" opacity="0.25"/><circle cx="17" cy="17" r="3" fill="var(--accent)"/></svg>GARRISON</span><span class="who">{{.Who}}</span></div></header>
 <main class="setupwrap">
 <h1>Welcome, {{.Who}}</h1>
 <p class="note">One more step on your first visit: your account in Gitea, where Garrison keeps everything, is made the first time you open it. You are signed in already, so it takes one click, and Gitea sends you back here.</p>
@@ -157,11 +165,11 @@ button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; back
 .setupwrap form { display: grid; gap: 12px; }
 .setupwrap form.panel { padding: 16px; }
 .setupwrap label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
-.setupwrap input { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); width: 100%; }
+.setupwrap input { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 10px; border: 1px solid var(--line); border-radius: 2px; background: var(--bg); color: var(--text); width: 100%; }
 </style>
 </head>
 <body>
-<header><div class="bar"><span class="brand">Garrison</span></div></header>
+<header><div class="bar"><span class="brand" aria-label="Garrison"><svg width="24" height="24" viewBox="0 0 34 34" aria-hidden="true"><polygon points="17,2 32,10 32,24 17,32 2,24 2,10" fill="none" stroke="var(--accent)" stroke-width="2"/><polygon points="17,9 25,13.5 25,20.5 17,25 9,20.5 9,13.5" fill="var(--accent)" opacity="0.25"/><circle cx="17" cy="17" r="3" fill="var(--accent)"/></svg>GARRISON</span></div></header>
 <main class="setupwrap">
 {{if .Done}}
 <h1>{{if eq .Invite.Kind "reset"}}Your new password is set{{else}}Welcome, {{.Username}}{{end}}</h1>
