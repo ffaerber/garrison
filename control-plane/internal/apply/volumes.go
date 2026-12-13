@@ -46,6 +46,7 @@ type zfsVolume struct {
 	} `json:"metadata"`
 	Spec struct {
 		OwnerNodeID string `json:"ownerNodeID"`
+		PoolName    string `json:"poolName"` // its parent dataset, <pool>/ns/...
 	} `json:"spec"`
 }
 
@@ -228,9 +229,9 @@ func (e *ErrMachines) WaysOut() string {
 }
 
 // volumeNames are the shares and the datasets a stack mounts, each once,
-// sorted, with each dataset's size.
-func volumeNames(s *stack.Stack) (shares []string, datasets map[string]string) {
-	datasets = map[string]string{}
+// sorted, with each dataset's volume (its size, pool or class).
+func volumeNames(s *stack.Stack) (shares []string, datasets map[string]stack.Volume) {
+	datasets = map[string]stack.Volume{}
 	seen := map[string]bool{}
 	for _, name := range s.ServiceNames() {
 		for _, v := range s.Services[name].Volumes {
@@ -240,7 +241,7 @@ func volumeNames(s *stack.Stack) (shares []string, datasets map[string]string) {
 					shares = append(shares, v.Share)
 				}
 			} else {
-				datasets[v.Dataset] = v.Size
+				datasets[v.Dataset] = v
 			}
 		}
 	}
@@ -262,22 +263,52 @@ func ensureVolumes(ctx context.Context, run Runner, s *stack.Stack, o render.Opt
 	ns := render.Namespace(s, o.Environment)
 	labels := map[string]string{render.LabelUnit: s.Unit, render.LabelApp: s.Name, render.LabelEnvironment: o.Environment, render.LabelStack: stackName}
 	if len(datasets) > 0 {
-		parent := render.EnvParent(o.DataRoot, s, o.Environment)
-		if err := EnsureDataset(ctx, run, "/"+parent, ""); err != nil {
+		// A volume made stays on its pool; a new one goes on the pool
+		// chosen for it (choosePool).
+		have := map[string]string{}
+		made, err := volumesOf(ctx, run, render.LabelStack+"="+stackName)
+		if err != nil {
 			return err
 		}
+		for _, z := range made {
+			have[z.Metadata.Name] = z.Spec.PoolName
+		}
+		var pools []string
+		parents := map[string]bool{}
+		def := render.EnvParent(o.DataRoot, s, o.Environment)
 		names := make([]string, 0, len(datasets))
 		for d := range datasets {
 			names = append(names, d)
 		}
 		sort.Strings(names)
 		for _, d := range names {
-			size := datasets[d]
-			ds := render.VolumeDataset(o.DataRoot, s, o.Environment, d)
-			if err := adopt(ctx, run, parent+"/"+d, ds, size); err != nil {
-				return err
-			}
+			size := datasets[d].Size
 			vol := render.VolumeName(s, o.Environment, d)
+			parent := have[vol]
+			if parent == "" {
+				if pools == nil {
+					if pools, err = PoolsOn(ctx, run); err != nil {
+						return err
+					}
+				}
+				p, err := choosePool(node, pools, o.PoolKinds, datasets[d])
+				if err != nil {
+					return err
+				}
+				parent = render.EnvParent(PoolRoot(p), s, o.Environment)
+			}
+			if !parents[parent] {
+				if err := EnsureDataset(ctx, run, "/"+parent, ""); err != nil {
+					return err
+				}
+				parents[parent] = true
+			}
+			// A dataset from before OpenEBS, only ever on the installer's pool.
+			if parent == def {
+				if err := adopt(ctx, run, parent+"/"+d, parent+"/"+vol, size); err != nil {
+					return err
+				}
+			}
 			if err := ensureZFSVolume(ctx, run, vol, parent, node, size, false, labels); err != nil {
 				return err
 			}

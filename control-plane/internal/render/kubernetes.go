@@ -76,6 +76,10 @@ type Options struct {
 	// (certs.CA.Unit): the ingresses name it, and apply makes it the
 	// Secret TLSSecret of the namespace. nil: Traefik's default certificate.
 	TLS *Cert
+	// PoolKinds is the kind of disk of each pool, by "<machine>/<pool>":
+	// nvme, ssd, hdd or file, for placing new volumes (apply); nil when not
+	// known.
+	PoolKinds map[string]string
 }
 
 // Cert is a certificate, followed by its CA's, and its key; PEM.

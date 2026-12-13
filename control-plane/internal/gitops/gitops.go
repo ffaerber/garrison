@@ -60,6 +60,7 @@ type Config struct {
 	Pipe         apply.Pipe      // streams data between machines for moves; apply.NodePipe(Run) if nil
 	Source       apply.Source    // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
 	Restic       Restic          // runs restic; the restic binary if nil
+	Prometheus   string          // where the pools' kinds of disk are known (storage), for placing new volumes; empty: not known
 
 	password string
 	home     string            // HOME for git, holding the .netrc
@@ -86,6 +87,8 @@ type Config struct {
 	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
 	mirrorErr     map[string]string // a mirror's last error put in the feed
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
+	kinds         map[string]string // the pools' kinds of disk, "<machine>/<pool>" (poolKinds)
+	kindsAt       time.Time         // when they were read
 }
 
 // record adds e, from the deployer, to the feed, if there is one.

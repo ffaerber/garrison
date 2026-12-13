@@ -59,6 +59,14 @@ func TestParseDefaultsHostname(t *testing.T) {
 
 func TestParseRejects(t *testing.T) {
 	cases := map[string]struct{ yaml, want string }{
+		"a class that is no kind of disk": {
+			strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    volumes:\n      a: { dataset: a, size: 1Gi, class: fast }\nenvironments:", 1),
+			"schema",
+		},
+		"both a pool and a class": {
+			strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    volumes:\n      a: { dataset: a, size: 1Gi, class: hdd, pool: hdd }\nenvironments:", 1),
+			"schema",
+		},
 		"policy block": {
 			minimal + "policy: { autonomy: autonomous }\n",
 			"policy",
@@ -268,5 +276,17 @@ func TestOffsite(t *testing.T) {
 		if _, err := ParseOffsite([]byte(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
+	}
+}
+
+// A volume names the pool it is made on, or the kind of disk.
+func TestVolumePoolOrClass(t *testing.T) {
+	s, err := Parse([]byte(strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    volumes:\n      a: { dataset: a, size: 1Gi, class: hdd }\n      b: { dataset: b, size: 1Gi, pool: nvme-9100pro }\nenvironments:", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := s.Services["db"].Volumes
+	if v["a"].Class != "hdd" || v["b"].Pool != "nvme-9100pro" {
+		t.Errorf("%+v", v)
 	}
 }
