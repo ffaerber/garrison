@@ -35,13 +35,13 @@
 #                                  reset it until you stop playing
 #   test/vm/steps.sh --play off    stop playing: its VM stops, and runs may
 #                                  use it again
-#   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 2, fewer
+#   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 3, fewer
 #                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10),
 #                                  besides what the running VMs may still take
-#   SCENARIO_GB=8 test/vm/steps.sh a scenario's VM's memory (default 7; a
-#                                  fixture's is 8)
+#   SCENARIO_GB=6 test/vm/steps.sh a scenario's VM's memory (default 8, as
+#                                  a fixture's)
 #
 # This computer's own settings come from .env (git ignores it; see
 # .env.example), or the environment:
@@ -82,17 +82,17 @@ VM=${VM:-garrison-k3s}
 BASE_VM=$VM   # VM changes to the VM of each job; names come from this
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
-JOBS=${JOBS:-2}
+JOBS=${JOBS:-3}
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
-SCENARIO_GB=${SCENARIO_GB:-7}   # a scenario's VM: its guest used under 4G
+SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # until KubeVirt and CDI came, which take 0.9 GiB more doing nothing; in 6G
 # the agents' scenarios then ran out of memory (Postgres, Keycloak killed;
-# the Kubernetes API too slow for KubeVirt's own leader elections).
-# Scenarios that need more: animalfacts' designer cuts videos in a sandbox
-# of 4 GiB, and in 6G the VM ran out of memory (Gitea, Postgres killed);
-# vmwork's agent starts a VM of 2 GiB, which in 6G found no room beside
-# what the platform's pods reserve (4.4 GiB): "Insufficient memory".
-declare -A SCENARIO_MEM=([animalfacts]=8 [vmwork]=8)
+# the Kubernetes API too slow for KubeVirt's own leader elections). The
+# host has room for three of 8G beside its own work.
+# Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
+# The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
+# and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
+declare -A SCENARIO_MEM=()
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
