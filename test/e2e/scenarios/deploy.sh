@@ -164,6 +164,17 @@ check "the todo is back"                   until_true 180 has_plants
 before() { zfs list -H -t snapshot -o name -d 1 "$todo_ds" | grep -q '@restore-'; }
 check "the state before is kept, to undo it" before
 
+echo "# where data is"
+# where_is WHO: the Storage page's row of todo's database, as WHO sees it.
+where_is() { api_as "$1" /v1/storage | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+v=[v for v in d["volumes"] if v["unit"]=="todo" and v["app"]=="todo.todo" and v["name"]=="todo-db"]
+sys.exit(0 if v and v[0]["pool"]=="garrison" and v[0]["used"] > 0 else 1)'; }
+check "the Storage page says where todo's database is" until_true 120 where_is alice
+not_to_bob() { ! where_is bob; }
+check "but not to bob, who is not in todo" not_to_bob
+
 echo "# the user runner's limits"
 gitea_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"name":"escape","auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos"

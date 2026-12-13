@@ -8,44 +8,68 @@ A proposal, not built yet. How storage works now: [kubernetes.md](kubernetes.md)
 - Snapshots: before each redeploy (`deploy-…`), on a schedule by Sanoid (`autosnap_…`), before a restore (`restore-…`), on request (`manual-…`). A restore, requested in Git, copies an environment's data back from one.
 - An app's data stays on the machine that holds it. Snapshots are on the same disk as the data: they help against mistakes and bad deploys, not against a disk that dies.
 
-## Pools by class
+## Pools by kind of disk
 
-Which pools exist, on which machine, on which disks, and of what kind, is a file in Git, `garrison/storage/pools.yaml`, changed by root admins:
+A pool's class is the kind of disk it is made of, which says what it is good for. Its name says which disks: the class for a pool of several, the class and the drive's model for a pool of one. What a person sees on the machine is what they get.
+
+| Class | Disks | For |
+| --- | --- | --- |
+| `nvme` | NVMe SSDs: fast | databases, apps, the platform |
+| `ssd` | SATA SSDs | apps, files used often |
+| `hdd` | hard disks: bulk, cheap per terabyte | media, photos, files, large data, copies |
+
+Which pools exist, on which machine and on which disks is a file in Git, `garrison/storage/pools.yaml`, changed by root admins. Disks are named by their stable ID, which holds the maker and model, so the file says which drive is which:
 
 ```yaml
 pools:
   - machine: main
-    name: fast
-    class: fast              # NVMe: databases, apps
-    layout: mirror           # two disks, either may fail
-    disks: [nvme0n1, nvme1n1]
+    name: nvme-9100pro       # one disk: named after it
+    disks: [nvme-Samsung_SSD_9100_PRO_2TB_S7YANJ0X123456]
   - machine: main
-    name: bulk
-    class: bulk              # hard disks: media, files, large data
+    name: nvme-sn770         # one disk without DRAM: fine for reading, slow on long writes
+    disks: [nvme-WD_Blue_SN770_1TB_23045R800123]
+  - machine: main
+    name: nvme               # several disks: named after their kind
+    layout: mirror           # two disks, either may fail
+    disks: [nvme-Samsung_SSD_990_PRO_2TB_S6Z2NJ0W123456, nvme-WD_BLACK_SN850X_2000GB_23045R800124]
+  - machine: main
+    name: hdd
     layout: raidz1
-    disks: [sda, sdb, sdc]
+    disks: [ata-WDC_WD40EFPX-68C6CN0_WD-WX12D3456789, ata-WDC_WD40EFPX-68C6CN0_WD-WX12D3456790, ata-ST4000VN006-3CW104_ZW60ABCD]
+    label: the big array in the basement   # optional, shown, never part of a path
   - machine: main
     name: backup
-    class: backup            # only receives copies
-    disks: [sdd]
+    class: hdd
+    backup: true             # only receives copies (Copies and backups, below)
+    disks: [usb-WD_Elements_25A3_5758313244...]
 ```
 
+- **The class comes from the disks.** The deployer reads each disk's kind (`/sys/block/<disk>/queue/rotational`, NVMe or not) and refuses a pool whose `class`, given or taken from its name's first part, does not match: an `nvme` pool of hard disks would promise what it cannot keep. A pool of mixed disks has the class of its slowest.
+- **Names.** A pool of one disk is named `<class>-<model>`, as Garrison suggests it from the drive (`nvme-9100pro`, `nvme-sn770`, `hdd-red4tb`): the pool lives and dies with that disk, so the name stays true. A pool of several is named after its class (`nvme`, `hdd`; a second one `hdd2`), as its disks may be replaced by other makes. Names never change: a pool's name is in every dataset's path and in each app volume (OpenEBS keeps it in the StorageClass, each ZFSVolume and PV), and renaming one means stopping every app on that machine. A `label` is free text for people and can change at any time.
+- **What each drive is, shown beside the pool**, everywhere a pool is: the Storage page, the hardware inventory (nodes.md), the feed, and what the agents read. Per drive: make and model; for NVMe the PCIe link it runs at (`/sys/class/nvme/<n>/device/current_link_speed` and `_width`: "PCIe 5 x4", or "PCIe 4 x2" in a slot that slows it); whether it has DRAM, where the model is known; its wear (SMART "percentage used") and health. `nvme-9100pro · Samsung 9100 Pro 2 TB · PCIe 5 x4 · DRAM · 3% worn · 41% used`.
+- **Measured, not as advertised.** When a pool is made, the `zfs` pod runs a short benchmark in a dataset of it (fio, a minute): sustained sequential writes, which show a drive without DRAM falling to a fraction of its speed once its cache is full, and random 4k reads. The results are kept with the pool and shown: `writes 6.8 GB/s, sustained 6.1 · 1.1M IOPS` beside `writes 3.9 GB/s, sustained 0.6 · 380k IOPS`. A root admin can run it again from the Storage page (it slows the pool for that minute).
 - Making a pool erases its disks. The dashboard's Storage page proposes the change to `pools.yaml`; a root admin must also confirm each disk by its name before anything is erased. No agent does it, whatever its grants.
-- The installer's one pool stays as it is, of class `fast`; an installation with one disk needs nothing more.
+- The installer's one pool keeps its name, `garrison`; its class is read from its disk (often `nvme`), and an installation with one disk needs nothing more.
 
-## Volumes choose a class
+## Volumes choose a class, or a pool
 
-A stack's volume says what it needs, not where:
+A stack's volume says what it needs, by class, or names the pool:
 
 ```yaml
 volumes:
-  data:  { path: /var/lib/postgresql/data, size: 2Gi }       # class fast, the default
-  media: { path: /srv/media, size: 500Gi, class: bulk }
+  data:   { path: /var/lib/postgresql/data, size: 2Gi }      # the fastest pool the machine has
+  cache:  { path: /var/cache/app, size: 20Gi, class: nvme }  # any NVMe pool, the fastest first
+  photos: { path: /srv/photos, size: 500Gi, class: hdd }
+  index:  { path: /srv/index, size: 50Gi, pool: nvme-9100pro }
 ```
 
+- Without `class` or `pool`, a volume goes on the fastest pool of its machine (by its measured sustained writes); a share goes on the largest (`hdd` first). Within a class, the fastest measured first.
+- `pool:` names one; the approval check refuses a pool no machine has, or one without room.
 - The deployer puts a new volume on a machine with a pool of its class, as it chooses a machine now (the environment's other volumes, a share it mounts, the most free space).
-- A share's class is `bulk` by default.
-- A volume stays where it is when its class changes in the file: it moves only by a move (below).
+- A volume stays where it is when its class or pool changes in the file: it moves only by a move (below), which the approval check names: "photos is on nvme-9100pro; class hdd takes a move".
+- **Between pools of one machine,** a move is `moves/<name>.yaml` with `to: { pool: hdd }` (or `nvme-sn770`): the same steps as between machines (copied while the app runs, stopped for the last changes only, switched over, the old copy kept as `<dataset>.moved-<time>`), without the network. Asked in words, "put todo's photos on the WD", the commander finds the pool by the drive's model and proposes the file.
+
+**Where is what** (first part built). Each machine's `zfs` pod reports every minute, to Prometheus, the disks of each pool (their stable name, model, kind `nvme`, `ssd`, `hdd` or `file`, and an NVMe's PCIe link as it runs) and each pool's class (`garrison/openebs/zfs-metrics.sh`); `internal/storage` reads them with every app volume and share. The app's Storage page shows the pools with their drives, use and health, and a table of the volumes, filtered by pool; everyone sees the pools and the volumes of their own units, root admins every unit's (`/v1/storage`). The agents' tool `storage` (sentry, commander, operator) answers the same. Not yet: wear and DRAM, the measured speed, `pools.yaml`, moves between pools. The design: the Storage page has a table of every app volume and share: its unit, app and size, its pool, and the drives under it with their link and measured speed: `todo · db · 2 GiB → nvme-9100pro · Samsung 9100 Pro · PCIe 5 x4 · 6.1 GB/s sustained`. Sorted or filtered by pool, it answers "what is on the drive without DRAM?"; the commander and the operator read the same table (a gateway tool), so it can be asked in words too.
 
 ## Copies and backups
 
@@ -53,12 +77,12 @@ What is copied where, how often, and how long it is kept: `garrison/storage/back
 
 ```yaml
 copies:                     # to another disk or machine, with zfs send
-  - what: { class: fast }
+  - what: { class: nvme }
     to: { pool: backup }    # or { machine: second, pool: backup }
     every: 1h
     keep: { hourly: 24, daily: 30 }
 offsite:                    # encrypted, to another place
-  - what: { class: fast }
+  - what: { class: nvme }
     to: s3://bucket/garrison   # its key: a secret of garrison
     every: 1d
     keep: { daily: 30, monthly: 12 }
@@ -203,7 +227,7 @@ On the dashboard, for root admins: the disks each machine has, its pools with th
 
 ## Order
 
-1. Pools by class in `pools.yaml`, volumes by class, the deployer placing them.
+1. Pools by kind of disk (`nvme`, `ssd`, `hdd`) in `pools.yaml`, one-disk pools named after their drive, the drives shown beside them with their link, wear and measured speed, the table of where is what, volumes by class or pool, the deployer placing them, moves between pools of a machine.
 2. Copies to another machine (built, through the Kubernetes API); transfers between the machines' `zfs` pods, WireGuard between machines; copies to a backup pool by class.
 3. Moves (`moves/<name>.yaml`).
 4. Refusals with their ways out, agents told of them, the check's comment and `on_check`, migrations of moves and applies (built); moving a share with its stacks.

@@ -52,6 +52,7 @@ import (
 	"garrison/control-plane/internal/sandbox"
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
+	"garrison/control-plane/internal/storage"
 	"garrison/control-plane/internal/system"
 	"garrison/control-plane/internal/vms"
 )
@@ -1074,6 +1075,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	keycloakURL := fs.String("keycloak", "", "Keycloak's URL, where the setup makes the first root admin (e.g. http://keycloak:8080); empty: no setup")
 	setupToken := fs.String("setup-token-file", "", "the setup's token, which the installer printed in its link; with -keycloak and -deployer, /setup completes the installation")
 	kubeDir := fs.String("kube", "", "where the pod's service account token and CA are (e.g. /run/secrets/kubernetes.io/serviceaccount): the apps' VMs and their screens; empty: none")
+	prometheus := fs.String("prometheus", "", "Prometheus's URL, which says where data is for the Storage page (e.g. http://prometheus:9090); empty: no Storage page")
 	app := fs.String("app", "", "the front end's address (e.g. https://app.garrison.example): the dashboard's pages send people there once they have an account; empty: the dashboard shows them")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
@@ -1110,6 +1112,9 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 			return nil, "", nil, fmt.Errorf("-kube: %w", err)
 		}
 		s.Screens = k
+	}
+	if *prometheus != "" {
+		s.Storage = func(ctx context.Context) (storage.Report, error) { return storage.Read(ctx, nil, *prometheus) }
 	}
 	if *agentsURL != "" {
 		s.Running = home.RemoteRunning(*agentsURL, gateway.ServiceKey(g.Password))

@@ -11,6 +11,7 @@ import (
 
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/storage"
 )
 
 func apiGet(h http.Handler, who, path string, header ...string) *httptest.ResponseRecorder {
@@ -43,6 +44,7 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	s.Providers, s.Snapshots = &fakeProviders{}, &fakeSnapshots{}
 	s.Chats, s.ChatAgents = &events.MemoryChats{}, &fakeChatAgents{}
 	s.Voice = &Voice{TTS: "http://tts.invalid", STT: "http://stt.invalid"}
+	s.Storage = func(context.Context) (storage.Report, error) { return storage.Report{}, nil }
 	h := s.APIHandler("https://app.home.test")
 	w := apiGet(h, "", "/v1/openapi.json")
 	var spec struct {

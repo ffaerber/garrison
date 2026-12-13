@@ -37,6 +37,16 @@ check "Prometheus is not reachable from outside" test "$(web -o /dev/null -w '%{
 check "Loki is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://loki.$DOMAIN/)" = 404
 check "Prometheus and Loki publish no port on the host" bash -c '! (ss -ltn | grep -Eq ":(9090|3100) ")'
 
+echo "# where data is"
+# The test VM's pool is on a disk of its own or a file: either way its
+# kind is known, and the Storage page lists it.
+pool_known() { python3 -c '
+import json,sys
+d=json.loads(sys.argv[1])
+p=[p for p in d["pools"] if p["name"]=="garrison"]
+sys.exit(0 if p and p[0]["class"] in ("nvme","ssd","hdd","file") and p[0]["disks"] and p[0]["size"] > 0 else 1)' "$(api_as alice /v1/storage)"; }
+check "the Storage page lists the pool with its disks" until_true 150 pool_known
+
 echo "# dashboards from Git"
 folder_count() { grafana_api "" "$g/api/search?type=dash-db&folderUIDs=ns-garrison&tag=git" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
 six_dashboards() { [ "$(folder_count)" -ge 7 ]; }

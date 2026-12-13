@@ -184,6 +184,21 @@ func setup(t *testing.T) (*MCP, *fakeGitea) {
 			io.WriteString(w, `{"status":"error","error":"parse error"}`)
 			return
 		}
+		// The storage tool's metrics: a pool on a Samsung, a volume of
+		// homepage, which bob is in, and one of a unit he is not in.
+		switch q := r.URL.Query().Get("query"); {
+		case q == "garrison_zfs_pool_disk_info":
+			io.WriteString(w, `{"status":"success","data":{"result":[{"metric":{"machine":"main","pool":"nvme-9100pro","disk":"nvme0n1","model":"Samsung SSD 9100 PRO 2TB","kind":"nvme","link":"PCIe 5 x4"},"value":[1,"1"]}]}}`)
+			return
+		case strings.HasPrefix(q, "garrison_zfs_dataset_used_bytes"):
+			io.WriteString(w, `{"status":"success","data":{"result":[`+
+				`{"metric":{"machine":"main","dataset":"nvme-9100pro/ns/homepage/stacks/todo/todo.homepage.db","unit":"homepage","kind":"app"},"value":[1,"1024"]},`+
+				`{"metric":{"machine":"main","dataset":"nvme-9100pro/ns/secretlab/stacks/x/x.secretlab.data","unit":"secretlab","kind":"app"},"value":[1,"1024"]}]}}`)
+			return
+		case strings.HasPrefix(q, "garrison_zfs_"):
+			io.WriteString(w, `{"status":"success","data":{"result":[]}}`)
+			return
+		}
 		io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"service":"grafana"},"value":[1,"12.5"]}]}}`)
 	}))
 	t.Cleanup(prom.Close)
@@ -342,6 +357,11 @@ func TestEveryoneMayLook(t *testing.T) {
 	}
 	if text, isErr = callText(t, m, "tok-bob", "query_metrics", map[string]any{"query": "up"}); isErr || !strings.Contains(text, "grafana") {
 		t.Errorf("query_metrics = %q", text)
+	}
+	// storage: every pool with its drive, and only the volumes of bob's units.
+	if text, isErr = callText(t, m, "tok-bob", "storage", map[string]any{}); isErr || !strings.Contains(text, "Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)") ||
+		!strings.Contains(text, "homepage, todo.homepage, db: main/nvme-9100pro") || strings.Contains(text, "secretlab") {
+		t.Errorf("storage = %q", text)
 	}
 	if text, isErr = callText(t, m, "tok-bob", "read_file", map[string]any{"unit": "garrison", "repo": "grafana", "path": "compose.yaml"}); isErr || text != "services: {}\n" {
 		t.Errorf("read_file = %q", text)
