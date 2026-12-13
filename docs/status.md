@@ -74,6 +74,8 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 - Secrets: a unit's admins and root admins set, replace and delete its secrets on the Secrets page (in the app, `https://app.<domain>/secrets`, through the API), which shows names, never values. The API encrypts each value with SOPS for the unit's age key and the installation's recovery key, using their public halves alone, and commits `secrets/<name>.yaml` (and `.sops.yaml`) to config's `main` as the platform's account, the only one that may push there, with the person as author; the feed records it, for the unit's people. The deployer holds the units' keys (`/etc/garrison/sops`, made on first use, mounted only into it), gives the dashboard the public keys, and decrypts a stored secret only for the `main` environment of the stacks that name it, into its Secret with the version on the pods, so a new version restarts them; other environments get generated values. The installer makes the recovery key and prints its private half once.
 - CLI on the host (`garrison`): validates a stack file, claims its hostnames, creates its ZFS datasets and Secrets, and applies it behind Traefik; `system` applies a system stack's `kubernetes.yaml`; `applied` shows what the deployer deployed.
 
+- Releases ([releases.md](releases.md)): `make release VERSION=v1.2.3` makes a release of this checkout (`installer/release.sh`: every `garrison/*` repo's contents, as the installer pushes them, and `release.json` with their checksum). The installer gives every system repo a branch `upstream`, Garrison as installed. Where garrison/config's `releases.yaml` names a source, the deployer looks at start and every 6 hours; a newer version is checked against its checksum, committed onto each repo's `upstream` (keeping the image tags its build set; a repo new in it is created) and proposed as a pull request "Garrison v1.2.3" into main, merged there with the machine's own changes for a root admin; `garrison/control-plane` is tagged with the version, and the feed tells of it (`internal/gitops/releases.go`). Go tests and the scenario `releases`.
+
 ## Differs from the spec for now
 
 | Spec | Now |
@@ -88,8 +90,6 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 | — | Test installs pull Docker Hub images through `mirror.gcr.io` (`REGISTRY_MIRROR`) |
 
 ## Not started
-
-Releases: an installation takes a new version of Garrison as pull requests into its `garrison/*` repos, merged with its own changes, for a root admin to approve ([releases.md](releases.md)).
 
 The install image and joining from the installer: planned in [appliance.md](appliance.md), as is the rest of its step 1 (a VM's console, start and stop).
 

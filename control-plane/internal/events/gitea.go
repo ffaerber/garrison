@@ -31,6 +31,7 @@ const (
 	KindCopy          = "copy"        // a machine's data copied to another
 	KindMirror        = "mirror"      // a repo's copy elsewhere, e.g. on GitHub
 	KindOffsite       = "offsite"     // every machine's data backed up off-site
+	KindRelease       = "release"     // a new version of Garrison, taken as pull requests into garrison's repos
 	KindConflict      = "conflict"    // a pull request that conflicts with its base, and what became of it
 	KindTransfer      = "transfer"    // an app moved from one unit to another
 	KindInterrupted   = "interrupted" // an agent's turn cut off by a restart of the agent service

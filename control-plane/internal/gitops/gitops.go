@@ -60,6 +60,7 @@ type Config struct {
 	Pipe         apply.Pipe      // streams data between machines for moves; apply.NodePipe(Run) if nil
 	Source       apply.Source    // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
 	Restic       Restic          // runs restic; the restic binary if nil
+	Outside      *http.Client    // fetches releases from outside (releases.go); a client of its own if nil
 
 	password string
 	home     string            // HOME for git, holding the .netrc
@@ -86,6 +87,7 @@ type Config struct {
 	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
 	mirrorErr     map[string]string // a mirror's last error put in the feed
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
+	releases      releaseState      // the last look for a release (releases.go)
 }
 
 // record adds e, from the deployer, to the feed, if there is one.
@@ -569,6 +571,7 @@ func (c *Config) Serve(ctx context.Context, interval time.Duration) error {
 			force = false
 		}
 		c.upkeepDue(ctx, time.Now())
+		c.releasesDue(ctx, time.Now())
 		if !hooks.Sleep(ctx, interval, c.Wake) {
 			return nil
 		}
