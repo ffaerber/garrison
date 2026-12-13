@@ -892,7 +892,7 @@ fixture_job() {
       fresh "$s"; rc=$?
       if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
       if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
-      vm_stop "$VM" >/dev/null 2>&1
+      vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1
     } > "$log" 2>&1
     release
     if [ $rc != 0 ]; then
@@ -925,7 +925,7 @@ scenario_job() {
     fresh "$s"; rc=$?
     if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
     [ $rc = 0 ] || service_logs "$s"
-    vm_stop "$VM" >/dev/null 2>&1
+    vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1
   } > "$log" 2>&1
   release
   if [ $rc != 0 ]; then
