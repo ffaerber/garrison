@@ -18,6 +18,11 @@ check "its build account is a member"     test "$(gitea_api "" -o /dev/null -w '
 # its stack the one its README tells the agents to propose.
 render_todo todo app "$tmp/todo-app"
 check "the todo app's source goes to todo/app" installer/push-repo.sh --update todo/app "$tmp/todo-app"
+# Only garrison/* repos have the branch upstream, for releases; an app's
+# default stays main, the branch agents propose to.
+default_main() { gitea_api "" "$api/repos/todo/app" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["default_branch"] != "main")'; }
+check "its default branch is main"     default_main
+check "with no branch upstream"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/app/branches/upstream")" = 404
 # A config repo is there once its files are: members.yaml, on main.
 has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/${1:-todo}/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "todo has its config"            until_true 120 has_config
