@@ -17,10 +17,11 @@ printf 'pools:\n  - machine: %s\n    name: hdd\n    disks: [%s]\n    label: the 
 pr=$(REPO=$gc propose_config pools "A pool for bulk data" "storage/pools.yaml=$tmp/pools.yaml")
 check "alice asks for the pool hdd; another root admin approves; she merges" lands "$pr"
 check "the deployer makes it, with its dataset for apps" until_true 180 zfs list hdd/ns
+pool_made() { in_feed alice "" "e['kind'] == 'pool' and e['status'] == 'ok' and e['title'].startswith('made the pool hdd on $main')"; }
+check "the feed says so, once it is done" until_true 60 pool_made
+# After the feed, as hdd/ns comes a moment before the rest.
 check "and its headroom"                   zfs list hdd/reserved
 check "Sanoid snapshots it"                grep -qF '[hdd/ns]' /etc/sanoid/sanoid.conf
-pool_made() { in_feed alice "" "e['kind'] == 'pool' and e['status'] == 'ok' and e['title'].startswith('made the pool hdd on $main')"; }
-check "the feed says so"                   until_true 60 pool_made
 
 echo "# a pool on a disk the machine does not have"
 printf '  - machine: %s\n    name: ssd-gone\n    disks: [ata-Not_There_123]\n' "$main" >> "$tmp/pools.yaml"

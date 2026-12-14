@@ -78,7 +78,7 @@ check "marked as stopped by her"           bash -c "kubectl --namespace $ns get 
 # A deploy of the stack (a change to it) keeps it stopped.
 sed -i 's/memory: [0-9]*Mi/memory: 320Mi/' "$tmp/desk.yaml"
 check "a change to its stack is deployed"   set_stack todo desk "$tmp/desk.yaml"
-redeployed() { kubectl --namespace "$ns" get vm desk -o yaml | grep -q 'memory: 320Mi'; }
+redeployed() { kubectl --namespace "$ns" get vm desk -o yaml | grep -q 'guest: 320Mi'; }
 check "the deployer applies it"            until_true 300 redeployed
 check "and it stays stopped"               bash -c "[ \"\$(kubectl --namespace $ns get vm desk -o jsonpath='{.spec.runStrategy}')\" = Halted ]"
 check "she starts it again"                test "$(api_send alice POST /v1/apps/todo/desk.todo/vms/desk/start)" = 200
