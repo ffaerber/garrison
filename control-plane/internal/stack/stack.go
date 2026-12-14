@@ -124,6 +124,8 @@ func (v *VM) Cores() int { return max(v.CPUs, 1) }
 type Volume struct {
 	Dataset  string `yaml:"dataset"`
 	Size     string `yaml:"size"`
+	Pool     string `yaml:"pool"`  // the pool to make it on, by name
+	Class    string `yaml:"class"` // or by kind of disk: nvme, ssd, hdd
 	Share    string `yaml:"share"`
 	Readonly bool   `yaml:"readonly"`
 	Path     string `yaml:"path"`

@@ -26,6 +26,17 @@ func (f *zfsFake) run(_ context.Context, _ []string, _ []byte, name string, args
 	f.calls = append(f.calls, call)
 	last := args[len(args)-1]
 	switch {
+	case call == "zfs list -H -o name -t filesystem -d 1":
+		// The pools with Garrison's data, as <pool>/ns.
+		seen := map[string]bool{}
+		var b strings.Builder
+		for d := range f.datasets {
+			if p, rest, ok := strings.Cut(d, "/"); ok && strings.HasPrefix(rest, "ns/") && !seen[p] {
+				seen[p] = true
+				fmt.Fprintf(&b, "%s\n%s/ns\n", p, p)
+			}
+		}
+		return []byte(b.String()), nil
 	case strings.HasPrefix(call, "zfs list -H -p -t snapshot"):
 		var b strings.Builder
 		for i, s := range f.snaps[last] {
@@ -159,6 +170,80 @@ func TestRestoreEnv(t *testing.T) {
 	for _, c := range f.calls {
 		if !strings.HasPrefix(c, "zfs list") && !strings.HasPrefix(c, "kubectl get") {
 			t.Errorf("changed something: %s", c)
+		}
+	}
+}
+
+// An environment with data on two pools: its snapshot is taken in both,
+// and a restore brings each volume back in its own pool.
+func TestSnapshotAndRestoreOnTwoPools(t *testing.T) {
+	StopTimeout = 10 * time.Second
+	s, err := stack.ParseIn([]byte(`entrypoint: web
+services:
+  web:
+    image: "todo:1"
+    port: 8080
+    volumes:
+      db: { dataset: todo-db, size: 2Gi }
+      media: { dataset: media, size: 9Gi, class: hdd }
+environments:
+  main: {}
+`), "homepage", "todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdd := "hdd/ns/homepage/stacks/todo"
+	f := newZFS()
+	f.datasets[hdd] = true
+	f.datasets[hdd+"/todo.homepage.media"] = true
+	ctx := context.Background()
+	if took, err := SnapshotEnv(ctx, f.run, "", s, "main", "deploy-1"); err != nil || !took {
+		t.Fatalf("%v %v", took, err)
+	}
+	for _, ds := range []string{env + "/todo.homepage.todo-db", hdd + "/todo.homepage.media"} {
+		if !slices.Contains(f.snaps[ds], "deploy-1") {
+			t.Errorf("no snapshot of %s: %v", ds, f.snaps)
+		}
+	}
+	if err := RestoreEnv(ctx, f.run, "", s, "main", "deploy-1", "20261113-150405", "c0ffee"); err != nil {
+		t.Fatal(err)
+	}
+	for _, ds := range []string{"garrison/ns/homepage/stacks/todo/todo.homepage.todo-db", "hdd/ns/homepage/stacks/todo/todo.homepage.media"} {
+		if !slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "mount -t zfs "+ds+" ") }) {
+			t.Errorf("%s not restored: %v", ds, f.calls)
+		}
+	}
+	if !slices.Contains(f.snaps[hdd+"/todo.homepage.media"], RestoreSnapshot+"20261113-150405") {
+		t.Errorf("no state before on hdd: %v", f.snaps)
+	}
+	if got, err := Restored(ctx, f.run, "", s, "main"); err != nil || got != "c0ffee" {
+		t.Errorf("Restored = %q %v", got, err)
+	}
+}
+
+// Moving an environment with data in two pools to another machine waits
+// until moves know pools: nothing is copied.
+func TestAMoveOfDataInTwoPoolsIsRefused(t *testing.T) {
+	s := todoStack(t)
+	f := newZFS()
+	f.datasets["hdd/ns/homepage/stacks/todo"] = true
+	run := func(ctx context.Context, env []string, stdin []byte, name string, args ...string) ([]byte, error) {
+		call := name + " " + strings.Join(args, " ")
+		switch {
+		case strings.HasPrefix(call, "kubectl get zfsvolumes"):
+			return []byte(`{"items":[{"metadata":{"name":"todo.homepage.todo-db"},"spec":{"ownerNodeID":"main"}}]}`), nil
+		case strings.HasPrefix(call, "kubectl get pods --namespace garrison"):
+			return []byte("main node-2"), nil
+		}
+		return f.run(ctx, env, stdin, name, args...)
+	}
+	moved, err := MoveEnv(context.Background(), run, nil, "", s, "main", "node-2", "x")
+	if moved || err == nil || !strings.Contains(err.Error(), "more than one pool") {
+		t.Errorf("%v %v", moved, err)
+	}
+	for _, c := range f.calls {
+		if strings.HasPrefix(c, "zfs snapshot") || strings.HasPrefix(c, "zfs send") || strings.HasPrefix(c, "zfs create") {
+			t.Errorf("did %s", c)
 		}
 	}
 }

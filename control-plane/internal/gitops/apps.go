@@ -29,6 +29,7 @@ import (
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
+	"garrison/control-plane/internal/storage"
 )
 
 // App is one deployed environment of an app: a stack of a unit other
@@ -69,7 +70,7 @@ func (c *Config) ingressKey(stack string) string {
 // yet merged, get generated values.
 func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit, cfgDir string) (render.Options, error) {
 	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, IngressKey: c.ingressKey(render.StackName(s, env)),
-		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit)}
+		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit), PoolKinds: c.poolKinds(ctx)}
 	if env != stack.MainEnvironment {
 		return o, nil
 	}
@@ -664,4 +665,30 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 		}
 	}
 	return missing
+}
+
+// poolKinds is the kind of disk of each pool, "<machine>/<pool>": nvme,
+// ssd, hdd or file, as the zfs pods report them to Prometheus; read at
+// most once a minute, nil while not known (apply places new volumes on the
+// installer's pool then, and refuses a class).
+func (c *Config) poolKinds(ctx context.Context) map[string]string {
+	if c.Prometheus == "" {
+		return nil
+	}
+	if c.kinds != nil && time.Since(c.kindsAt) < time.Minute {
+		return c.kinds
+	}
+	r, err := storage.Read(ctx, nil, c.Prometheus)
+	if err != nil {
+		log.Printf("pool kinds: %v", err)
+		return c.kinds
+	}
+	kinds := map[string]string{}
+	for _, p := range r.Pools {
+		if p.Class != "" {
+			kinds[p.Machine+"/"+p.Name] = p.Class
+		}
+	}
+	c.kinds, c.kindsAt = kinds, time.Now()
+	return kinds
 }

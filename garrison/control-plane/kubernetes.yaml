@@ -81,6 +81,7 @@ spec:
             # The units' API keys (secrets apikey-<name>): written here for
             # the agent service's proxy, which adds them to agents' requests.
             - -apikeys=/etc/garrison/apikeys
+            - -prometheus=http://prometheus:9090
             # The installation's CA: it signs each unit's certificate, for
             # its apps at *.<unit>.<domain>.
             - -ca=/etc/garrison/ca

@@ -309,6 +309,7 @@ func deployCmd(args []string) error {
 	logins := fs.String("logins", "", "where to write the units' site logins (secrets login-<name>), for the gateway's browser (e.g. "+etcDir+"/logins); empty: not written")
 	llmKeys := fs.String("llm-keys", "", "where to write the LLM providers' keys that garrison's config keeps, for the agent service (e.g. "+etcDir+"/llm-keys); empty: not written")
 	caDir := fs.String("ca", "", "the installation's CA, ca.crt and ca.key (e.g. "+etcDir+"/ca), which signs each unit's certificate for *.<unit>.<domain>; empty: apps get Traefik's default certificate")
+	promURL := fs.String("prometheus", "", "Prometheus's URL, which knows each pool's kind of disk, for placing new volumes by class (e.g. http://prometheus:9090); empty: they go on the installer's pool")
 	apiKeys := fs.String("apikeys", "", "where to write the units' API keys (secrets apikey-<name>), for the agent service's proxy (e.g. "+etcDir+"/apikeys); empty: not written")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
@@ -328,6 +329,7 @@ func deployCmd(args []string) error {
 		CAFile:       etcDir + "/tls.crt",
 		Org:          agents.PlatformUnit,
 		Apps:         *apps,
+		Prometheus:   *promURL,
 		WorkDir:      *work,
 		Env:          env,
 		// ZFS, rsync and mount on the machine of the data, through its zfs pod.

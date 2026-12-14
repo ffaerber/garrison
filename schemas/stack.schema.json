@@ -188,7 +188,25 @@
             },
             "path": {
               "$ref": "#/$defs/path"
+            },
+            "pool": {
+              "$ref": "#/$defs/label",
+              "description": "The ZFS pool of the machine to keep it on, e.g. nvme-9100pro or hdd (docs/storage.md). Taken when the volume is made: a volume already made stays where it is until it is moved (moves/)."
+            },
+            "class": {
+              "enum": [
+                "nvme",
+                "ssd",
+                "hdd"
+              ],
+              "description": "The kind of disk to keep it on: nvme (fast: databases, apps), ssd, hdd (bulk: media, files); the fastest pool of that kind. Without pool or class, the machine's fastest pool."
             }
+          },
+          "not": {
+            "required": [
+              "pool",
+              "class"
+            ]
           }
         },
         {

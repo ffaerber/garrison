@@ -46,7 +46,7 @@ func TransferEnv(ctx context.Context, run Runner, root string, from, to *stack.S
 	return copyGenerated(ctx, run, from, to, env)
 }
 
-func transferData(ctx context.Context, run Runner, root string, from, to *stack.Stack, env string, datasets map[string]string) error {
+func transferData(ctx context.Context, run Runner, root string, from, to *stack.Stack, env string, datasets map[string]stack.Volume) error {
 	oldName, newName := render.StackName(from, env), render.StackName(to, env)
 	node, err := EnvNode(ctx, run, oldName)
 	if err != nil {
@@ -60,7 +60,6 @@ func transferData(ctx context.Context, run Runner, root string, from, to *stack.
 		return nil
 	}
 	on := WithNode(ctx, node)
-	oldParent, newParent := render.EnvParent(root, from, env), render.EnvParent(root, to, env)
 	names := slices.Sorted(func(yield func(string) bool) {
 		for d := range datasets {
 			if !yield(d) {
@@ -68,22 +67,31 @@ func transferData(ctx context.Context, run Runner, root string, from, to *stack.
 			}
 		}
 	})
-	if exists(on, run, oldParent) {
-		if exists(on, run, newParent) {
-			return fmt.Errorf("%s has data of %s already (%s): move it away first", node, newName, newParent)
-		}
-		if err := EnsureDataset(on, run, "/"+path.Dir(newParent), ""); err != nil {
-			return err
-		}
-		if _, err := run(on, nil, nil, "zfs", "rename", oldParent, newParent); err != nil {
-			return err
-		}
-	}
-	for _, d := range names {
-		was, is := newParent+"/"+render.VolumeName(from, env, d), newParent+"/"+render.VolumeName(to, env, d)
-		if exists(on, run, was) && !exists(on, run, is) {
-			if _, err := run(on, nil, nil, "zfs", "rename", was, is); err != nil {
+	// Its data may be in several pools of the machine: renamed in each.
+	roots := rootsOn(on, run, root)
+	parentOf := map[string]string{} // each volume's new parent
+	for _, r := range roots {
+		oldParent, newParent := render.EnvParent(r, from, env), render.EnvParent(r, to, env)
+		if exists(on, run, oldParent) {
+			if exists(on, run, newParent) {
+				return fmt.Errorf("%s has data of %s already (%s): move it away first", node, newName, newParent)
+			}
+			if err := EnsureDataset(on, run, "/"+path.Dir(newParent), ""); err != nil {
 				return err
+			}
+			if _, err := run(on, nil, nil, "zfs", "rename", oldParent, newParent); err != nil {
+				return err
+			}
+		}
+		for _, d := range names {
+			was, is := newParent+"/"+render.VolumeName(from, env, d), newParent+"/"+render.VolumeName(to, env, d)
+			if exists(on, run, was) && !exists(on, run, is) {
+				if _, err := run(on, nil, nil, "zfs", "rename", was, is); err != nil {
+					return err
+				}
+			}
+			if parentOf[d] == "" && exists(on, run, is) {
+				parentOf[d] = newParent
 			}
 		}
 	}
@@ -107,7 +115,11 @@ func transferData(ctx context.Context, run Runner, root string, from, to *stack.
 		if _, err := run(ctx, nil, nil, "kubectl", "delete", "zfsvolumes.zfs.openebs.io", vol, "--namespace", ZFSVolumes, "--ignore-not-found", "--wait"); err != nil {
 			return err
 		}
-		if err := ensureZFSVolume(on, run, render.VolumeName(to, env, d), newParent, node, datasets[d], false, labels); err != nil {
+		parent := parentOf[d]
+		if parent == "" {
+			parent = render.EnvParent(root, to, env)
+		}
+		if err := ensureZFSVolume(on, run, render.VolumeName(to, env, d), parent, node, datasets[d].Size, false, labels); err != nil {
 			return err
 		}
 	}

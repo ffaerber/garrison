@@ -133,6 +133,13 @@ func MoveEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stack.S
 	}
 	parent := EnvDataset(root, s, env)
 	onFrom, onTo := WithNode(ctx, from), WithNode(ctx, to)
+	// Data in other pools than root's would be left behind: such a move
+	// waits until moves know pools (docs/storage.md).
+	for _, ds := range envDatasets(onFrom, run, root, s, env) {
+		if ds != parent {
+			return false, fmt.Errorf("%s keeps data in more than one pool of %s (%s): moving it to another machine is not possible yet", s.Hostname(env), from, ds)
+		}
+	}
 	if exists(onTo, run, parent) {
 		return false, fmt.Errorf("%s has data of %s already (%s): move it away or destroy it first", to, s.Hostname(env), parent)
 	}

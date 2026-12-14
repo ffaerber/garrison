@@ -2,6 +2,7 @@ package apply
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -22,6 +23,7 @@ type fake struct {
 	volumes  string            // the ZFSVolumes there are, as JSON objects
 	capacity map[string]string // the capacity of each ZFSVolume there is
 	noVMs    bool              // KubeVirt is not installed
+	pools    []string          // the machine's pools besides garrison
 }
 
 func (f *fake) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -32,6 +34,13 @@ func (f *fake) run(_ context.Context, _ []string, stdin []byte, name string, arg
 	}
 	f.stdins = append(f.stdins, string(stdin))
 	switch {
+	case call == "zfs list -H -o name -t filesystem -d 1":
+		// One machine's pools: the installer's, and the others this test has.
+		out := "garrison\ngarrison/ns\n"
+		for _, p := range f.pools {
+			out += p + "\n" + p + "/ns\n"
+		}
+		return []byte(out), nil
 	case strings.HasPrefix(call, "zfs list"):
 		if !f.have[args[len(args)-1]] {
 			return nil, errors.New("not found")
@@ -302,5 +311,72 @@ func TestAStackWithAVM(t *testing.T) {
 	err = Stack(context.Background(), f.run, s, render.Options{Environment: "main", Domain: "example.com"})
 	if err == nil || !strings.Contains(err.Error(), "need KubeVirt") {
 		t.Errorf("deployed without KubeVirt: %v", err)
+	}
+}
+
+// A new volume goes on the pool of the kind of disk it asks for; one made
+// already stays on its pool, whatever the stack says now.
+func TestVolumesOnTheirPools(t *testing.T) {
+	s, err := stack.Parse([]byte(`
+stack: photos
+unit: home
+entrypoint: web
+services:
+  web:
+    image: nginx:1
+    port: 80
+    volumes:
+      db: { dataset: db, size: 1Gi }
+      media: { dataset: media, size: 5Gi, class: hdd }
+      old: { dataset: old, size: 1Gi, class: hdd }
+environments:
+  main: {}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{}, pools: []string{"hdd", "nvme-9100pro"},
+		volumes:  `{"metadata":{"name":"photos.home.old"},"spec":{"ownerNodeID":"main","poolName":"garrison/ns/home/stacks/photos"}}`,
+		capacity: map[string]string{"photos.home.old": "1073741824"}}
+	kinds := map[string]string{"main/garrison": "file", "main/hdd": "hdd", "main/nvme-9100pro": "nvme"}
+	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "main", Domain: "example.com", PoolKinds: kinds}); err != nil {
+		t.Fatal(err)
+	}
+	pool := func(vol string) string {
+		for i, c := range f.calls {
+			if in := f.stdins[i]; strings.HasPrefix(c, "kubectl create") && strings.Contains(in, `"kind":"ZFSVolume"`) && strings.Contains(in, `"name":"`+vol+`"`) {
+				var o struct {
+					Spec struct{ PoolName string } `json:"spec"`
+				}
+				json.Unmarshal([]byte(in), &o)
+				return o.Spec.PoolName
+			}
+		}
+		return ""
+	}
+	if got := pool("photos.home.db"); got != "nvme-9100pro/ns/home/stacks/photos" {
+		t.Errorf("db, the fastest: %q", got)
+	}
+	if got := pool("photos.home.media"); got != "hdd/ns/home/stacks/photos" {
+		t.Errorf("media, on hdd: %q", got)
+	}
+	if got := pool("photos.home.old"); got != "" {
+		t.Errorf("old was made again, on %q", got)
+	}
+	got := strings.Join(f.calls, "\n")
+	for _, want := range []string{"zfs create -p hdd/ns/home/stacks/photos", "zfs create -p nvme-9100pro/ns/home/stacks/photos"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	// The PersistentVolumes name each volume's own pool.
+	pv := false
+	for _, in := range f.stdins {
+		if strings.Contains(in, `"kind":"PersistentVolume"`) && strings.Contains(in, `"name":"photos.home.media"`) {
+			pv = strings.Contains(in, `"openebs.io/poolname":"hdd/ns/home/stacks/photos"`)
+		}
+	}
+	if !pv {
+		t.Error("media's PersistentVolume does not name the pool hdd")
 	}
 }

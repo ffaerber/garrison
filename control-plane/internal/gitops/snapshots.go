@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -62,31 +63,48 @@ func (c *Config) listSnapshots(ctx context.Context) error {
 	if len(nodes) == 0 {
 		nodes = []string{""} // the main machine, before the zfs pods run
 	}
-	all := map[string][]apply.Snap{}
+	out := map[string]EnvSnapshots{}
 	for _, n := range nodes {
 		on := apply.WithNode(ctx, n)
-		if _, err := c.Run(on, nil, nil, "zfs", "list", "-H", "-o", "name", root); err != nil {
-			continue // no app has data there yet
+		// Every pool of the machine with Garrison's data: an environment
+		// with data in several has the same snapshots in each, listed once.
+		pools, err := apply.PoolsOn(on, c.Run)
+		if err != nil || len(pools) == 0 {
+			pools = []string{apply.DefaultPool}
 		}
-		// <root>/<unit>/stacks/<label> are three below root; their
-		// snapshots one more.
-		m, err := apply.ListSnapshots(on, c.Run, root, 4)
-		if err != nil {
-			return err
+		for _, p := range pools {
+			r := strings.TrimPrefix(apply.PoolRoot(p), "/")
+			if p == apply.DefaultPool {
+				r = root
+			}
+			if _, err := c.Run(on, nil, nil, "zfs", "list", "-H", "-o", "name", r); err != nil {
+				continue // no app has data there yet
+			}
+			// <root>/<unit>/stacks/<label> are three below root; their
+			// snapshots one more.
+			m, err := apply.ListSnapshots(on, c.Run, r, 4)
+			if err != nil {
+				return err
+			}
+			for ds, snaps := range m {
+				parts := strings.Split(strings.TrimPrefix(ds, r+"/"), "/")
+				if len(parts) != 3 || parts[1] != "stacks" {
+					continue
+				}
+				// By the environment's stack name, <label>.<unit>, as
+				// list_stacks names it; its datasets' folder is its label.
+				key := parts[2] + "." + parts[0]
+				e := out[key]
+				e.Unit = parts[0]
+				for _, sn := range snaps {
+					if !slices.ContainsFunc(e.Snapshots, func(x apply.Snap) bool { return x.Name == sn.Name }) {
+						e.Snapshots = append(e.Snapshots, sn)
+					}
+				}
+				slices.SortFunc(e.Snapshots, func(a, b apply.Snap) int { return a.Created.Compare(b.Created) })
+				out[key] = e
+			}
 		}
-		for ds, snaps := range m {
-			all[ds] = append(all[ds], snaps...)
-		}
-	}
-	out := map[string]EnvSnapshots{}
-	for ds, snaps := range all {
-		parts := strings.Split(strings.TrimPrefix(ds, root+"/"), "/")
-		if len(parts) != 3 || parts[1] != "stacks" {
-			continue
-		}
-		// By the environment's stack name, <label>.<unit>, as list_stacks
-		// names it; its datasets' folder is its label.
-		out[parts[2]+"."+parts[0]] = EnvSnapshots{Unit: parts[0], Snapshots: snaps}
 	}
 	data, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
