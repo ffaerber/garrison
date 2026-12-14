@@ -57,6 +57,22 @@ def url(name: str) -> str:
 
 # ---------- checks ----------
 
+def attempt(name: str, fn, *args, **kwargs):
+    """Runs fn as a first try that a plainer request may follow: ok if it
+    returns something true; else "retry" with why, not counted as failed.
+    The agents' checks retry once (AGENTS.md); only the retry counts."""
+    try:
+        out = fn(*args, **kwargs)
+        if out is not False and out is not None:
+            print(f"ok    {name}", flush=True)
+            return out
+        why = "not so"
+    except Exception as e:  # noqa: BLE001 - a first try reports every failure
+        why = str(e).strip().splitlines()[0][:300] if str(e).strip() else type(e).__name__
+    print(f"retry {name}: {why}", flush=True)
+    return None
+
+
 def check(name: str, fn, *args, **kwargs):
     """Runs fn; ok if it returns something true, FAIL with why otherwise.
     Returns what fn returned, None on failure."""

@@ -169,10 +169,12 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		err = h.end(err, ctx.Err())
 		end.Err = err
 		tr.end(err, calls)
+		// A change the person is to approve or merge: its card's link is
+		// in the answer, also when the model left it out, and also when
+		// the turn stopped early (out of time or tool calls) after opening
+		// it: the change exists either way.
+		h.addCards()
 		if err == nil {
-			// A change the person is to approve or merge: its card's link
-			// is in the answer, also when the model left it out.
-			h.addCards()
 			s.next.set(chat, h.steps)
 		}
 		return err

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // Docker is the fake daemon. Its containers answer prompts with "echo:
@@ -45,6 +46,10 @@ type Container struct {
 	Running         bool
 	Removed         bool
 	messages        int
+	// busy is a turn Pi still runs, from a prompt "hang", "slow" or
+	// "stubborn": an abort ends a hanging one at once, a slow one a moment
+	// later, a stubborn one never.
+	busy string
 }
 
 func (c *Container) env(k string) string {
@@ -221,12 +226,45 @@ func (d *Docker) attach(w http.ResponseWriter, c *Container) {
 		if dead {
 			return
 		}
+		d.mu.Lock()
+		busy := c.busy
+		d.mu.Unlock()
+		setBusy := func(b string) { d.mu.Lock(); c.busy = b; d.mu.Unlock() }
 		switch cmd.Type {
 		case "get_state":
-			emit(map[string]any{"type": "response", "id": cmd.ID, "command": "get_state", "success": true, "data": map[string]any{"messageCount": n}})
+			emit(map[string]any{"type": "response", "id": cmd.ID, "command": "get_state", "success": true, "data": map[string]any{"messageCount": n, "isStreaming": busy != ""}})
 		case "abort":
 			emit(map[string]any{"type": "response", "id": cmd.ID, "command": "abort", "success": true})
+			switch busy {
+			case "hang":
+				setBusy("")
+				emit(map[string]any{"type": "agent_end", "messages": []any{}})
+			case "slow":
+				go func() {
+					time.Sleep(150 * time.Millisecond)
+					d.mu.Lock()
+					was := c.busy
+					if was == "slow" {
+						c.busy = ""
+					}
+					d.mu.Unlock()
+					if was == "slow" { // aborted twice, it ends once
+						emit(map[string]any{"type": "agent_end", "messages": []any{}})
+					}
+				}()
+			}
 		case "prompt":
+			if busy != "" {
+				emit(map[string]any{"type": "response", "id": cmd.ID, "command": "prompt", "success": false,
+					"error": "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message."})
+				continue
+			}
+			if m := strings.TrimSpace(cmd.Message); m == "hang" || m == "slow" || m == "stubborn" {
+				emit(map[string]any{"type": "response", "id": cmd.ID, "command": "prompt", "success": true})
+				emit(map[string]any{"type": "agent_start"})
+				setBusy(m)
+				continue
+			}
 			emit(map[string]any{"type": "response", "id": cmd.ID, "command": "prompt", "success": true})
 			emit(map[string]any{"type": "agent_start"})
 			answer := "echo: " + cmd.Message

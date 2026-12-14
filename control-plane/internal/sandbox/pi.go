@@ -249,9 +249,54 @@ func (p *Pi) State(ctx context.Context) (State, error) {
 	return s, err
 }
 
+// How long Pi is waited for: a turn whose context ended waits AbortWait
+// for Pi to end it after an abort; a new turn waits up to IdleWait for Pi
+// to end one still running, looking every idlePoll.
+var (
+	AbortWait = 30 * time.Second
+	IdleWait  = time.Minute
+	idlePoll  = 2 * time.Second
+)
+
+// SetIdlePoll sets how often idle looks, for tests.
+func SetIdlePoll(d time.Duration) { idlePoll = d }
+
+// ErrStillRunning is a turn that could not start: Pi still runs an earlier one.
+var ErrStillRunning = errors.New("the previous turn is still running in the sandbox, in a long tool call; ask again in a minute")
+
+// idle makes sure Pi runs no turn. One given up earlier whose tool call
+// outlasted its abort (a long render) is still running: it is aborted
+// again and waited for, up to IdleWait. Otherwise Pi refuses the new
+// message ("Agent is already processing").
+func (p *Pi) idle(ctx context.Context) error {
+	s, err := p.State(ctx)
+	if err != nil || !s.IsStreaming {
+		return nil // a Pi that does not say: as before
+	}
+	abort, cancel := context.WithTimeout(ctx, 10*time.Second)
+	p.Command(abort, map[string]any{"type": "abort"})
+	cancel()
+	deadline := time.Now().Add(IdleWait)
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(idlePoll):
+		}
+		if s, err := p.State(ctx); err == nil && !s.IsStreaming {
+			return nil
+		}
+	}
+	return ErrStillRunning
+}
+
 // Prompt runs one turn: it sends the message and hands each event to on
-// until the agent ends. When ctx ends first, the turn is aborted.
+// until the agent ends. When ctx ends first, the turn is aborted. A turn
+// Pi still runs from before is ended first (idle).
 func (p *Pi) Prompt(ctx context.Context, message string, images []Image, on func(Event)) error {
+	if err := p.idle(ctx); err != nil {
+		return err
+	}
 	// Events left from an aborted turn are not this turn's.
 	for len(p.events) > 0 {
 		<-p.events
@@ -282,7 +327,7 @@ func (p *Pi) Prompt(ctx context.Context, message string, images []Image, on func
 		case <-stop:
 			// Ask Pi to stop, and wait a little for it to end the turn.
 			stop = nil
-			aborted = time.After(30 * time.Second)
+			aborted = time.After(AbortWait)
 			abort, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			p.Command(abort, map[string]any{"type": "abort"})
 			cancel()

@@ -8,7 +8,7 @@ leaving". Run by test/ui/run.sh people.
 
 import yaml
 
-from lib import Person, browser, check, done, gitea, newest_pr, raw, section, until
+from lib import Person, attempt, browser, check, done, gitea, newest_pr, raw, section, until
 
 NS = "todo"
 b = browser()
@@ -56,7 +56,7 @@ print(f"it said: {first[:300]!r}", flush=True)
 check("it asks back, about their roles", lambda: any(w in first.lower() for w in ("admin", "member", "role")))
 check("and proposes nothing yet", lambda: members_pr(before) is None)
 check("told, it goes on", alice.commander, "bob as a member, carol as an admin.")
-pr = check("a pull request on todo/config changes members.yaml, as alice", until, 600, lambda: members_pr(before), every=10)
+pr = attempt("a pull request on todo/config changes members.yaml, as alice", until, 600, lambda: members_pr(before), every=10)
 if not pr:
     print("retry the agent proposed nothing; asking plainly", flush=True)
     alice.commander("Please propose it now: bob under members, carol under admins, alice stays admin.")

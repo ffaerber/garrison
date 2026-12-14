@@ -260,3 +260,35 @@ func TestRepeats(t *testing.T) {
 		t.Error("a nil Repeats counts")
 	}
 }
+
+// TestATurnStillRunningIsEnded: a turn given up whose tool call outlasted
+// its abort is still running in Pi. The next message aborts it again and
+// waits for it to end, rather than Pi refusing it ("Agent is already
+// processing"); one that never ends is a plain error saying so.
+func TestATurnStillRunningIsEnded(t *testing.T) {
+	sandbox.AbortWait = 20 * time.Millisecond
+	sandbox.IdleWait = 2 * time.Second
+	sandbox.SetIdlePoll(20 * time.Millisecond)
+	m, _ := manager(t)
+	w := sandbox.Want{Key: "chat\x00a/b", Agent: "a/b", Person: "alice", Definition: "1"}
+	err := m.Turn(context.Background(), w, sandbox.Run{Token: "kc-token"}, func(s *sandbox.Session) error {
+		prompt := func(msg string, d time.Duration) error {
+			ctx, cancel := context.WithTimeout(context.Background(), d)
+			defer cancel()
+			return s.Pi().Prompt(ctx, msg, nil, func(sandbox.Event) {})
+		}
+		prompt("slow", 50*time.Millisecond) // given up, as a turn out of time is
+		if err := prompt("after a slow one", 10*time.Second); err != nil {
+			t.Errorf("after a turn that ends late: %v", err)
+		}
+		sandbox.IdleWait = 100 * time.Millisecond
+		prompt("stubborn", 50*time.Millisecond)
+		if err := prompt("after one that never ends", 10*time.Second); !errors.Is(err, sandbox.ErrStillRunning) {
+			t.Errorf("after a turn that never ends: %v, want ErrStillRunning", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

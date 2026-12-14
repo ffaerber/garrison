@@ -11,7 +11,7 @@ cannot start without. See docs/scenarios.md,
 
 import re
 
-from lib import Person, browser, check, done, gitea, newest_pr, pr_files, section, until
+from lib import Person, attempt, browser, check, done, gitea, newest_pr, pr_files, section, until
 
 NS, REPO, STACK = "todo", "app", "todo"
 HOST = f"{STACK}.{NS}"  # its address below the domain
@@ -64,7 +64,7 @@ print(f"it said: {first[:300]!r}", flush=True)
 check("it asks which app: todo has two", lambda: asks_back(first, "quotes", "which", "todo"))
 check("and changes nothing yet", lambda: newest(REPO, before) is None and newest("quotes") is None)
 check("told, it goes on", bob.commander, "The todo list, its page.")
-pr = check("a pull request on todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
+pr = attempt("a pull request on todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
 if not pr:
     print("retry nothing proposed yet; asking plainly", flush=True)
     bob.commander("Please propose it now: in todo/app, set the page's background colour (--bg in page.html) to a blue.")
