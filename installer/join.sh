@@ -10,7 +10,8 @@
 #   sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT
 #        [--pool-device DEVICE] [--pool-size SIZE] [--name NAME]
 # NAME is the machine's name (mars), its host name too; by default its host
-# name. No two machines of an installation may share one.
+# name. No two machines of an installation may share one. It is held in
+# MACHINE, as /etc/os-release, read below, sets NAME (to "Ubuntu").
 #
 # Safe to run again: every step checks what already exists.
 set -euo pipefail
@@ -47,7 +48,7 @@ fi
 [ "${1:-}" = --join ] || fail "usage: install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT [--pool-device DEVICE] [--pool-size SIZE] [--name NAME]"
 ADDR=${2:-}
 shift 2 || true
-DOMAIN= TOKEN= FP= POOL_DEVICE= POOL_SIZE=20G NAME=
+DOMAIN= TOKEN= FP= POOL_DEVICE= POOL_SIZE=20G MACHINE=
 while [ $# -gt 0 ]; do
   case $1 in
     --domain)      DOMAIN=${2:-}; shift 2 ;;
@@ -55,7 +56,7 @@ while [ $# -gt 0 ]; do
     --ca-sha256)   FP=${2:-}; shift 2 ;;
     --pool-device) POOL_DEVICE=${2:-}; shift 2 ;;
     --pool-size)   POOL_SIZE=${2:-}; shift 2 ;;
-    --name)        NAME=${2:-}; shift 2 ;;
+    --name)        MACHINE=${2:-}; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
@@ -67,7 +68,7 @@ done
 
 say "Installing ZFS, gVisor and crun"
 . "$ROOT/installer/node.sh"
-[ -z "$NAME" ] || machine_name "$NAME"
+[ -z "$MACHINE" ] || machine_name "$MACHINE"
 # A freshly made machine may still be setting itself up, apt included.
 ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
 node_packages
