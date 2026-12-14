@@ -7,7 +7,7 @@ GO ?= docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/src -w /src
 # container runs as them. Skipped with a local toolchain.
 GO_CACHE_OWNER = docker run --rm -v garrison-gocache:/cache $(GO_IMAGE) chown $(shell id -u):$(shell id -g) /cache
 
-.PHONY: test check build tidy golden cache evals
+.PHONY: test check build tidy golden cache evals release
 cache:
 ifneq ($(GO),go)
 	@$(GO_CACHE_OWNER)
@@ -36,3 +36,9 @@ tidy: cache
 
 golden: cache
 	$(GO) test ./control-plane/internal/render -update
+
+# release: the files of a release of this checkout (docs/releases.md), in
+# bin/release/VERSION/, for `gh release create VERSION bin/release/VERSION/*`.
+release:
+	@test -n "$(VERSION)" || { echo "make release VERSION=v1.2.3" >&2; exit 2; }
+	@installer/release.sh $(VERSION) bin/release/$(VERSION)

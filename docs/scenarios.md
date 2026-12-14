@@ -28,6 +28,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | An app with a volume on a second pool (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
+| `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
@@ -75,6 +76,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
+| Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | full |
 | A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen through the API; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
@@ -428,6 +430,17 @@ Played by `vmwork` (`test/e2e/scenarios/vmwork.sh`), from the fixture `models`.
 1. **The request:** alice asks the operator, in her words, which kernel a freshly installed Ubuntu runs and whether curl is there out of the box, and to throw the machine away afterwards.
 2. **The work:** the agent service's log shows the operator's `vm_start ubuntu` and its `vm_run` in that VM (the retry names the tools); its answer names the kernel's version.
 3. **Gone:** no VM is left in `garrison-vms`.
+
+## A new version of Garrison
+
+Played by `releases` (`test/e2e/scenarios/releases.sh`), from the fixture `login`, without agents.
+
+1. **Ready for releases:** the system repos have their branch `upstream`, made by the installer.
+2. **The machine's own change:** alice changes garrison/grafana's `kubernetes.yaml` (a first line), approved by the local admin.
+3. **The release:** `installer/release.sh v9.0.0` of this checkout, with a line more in grafana's `datasources.yaml` and a new stack `releasetest`, served on the machine as GitHub lays releases out; alice points garrison/config's `releases.yaml` at it, and the deployer, started again, looks.
+4. **Proposed:** a pull request "Garrison v9.0.0" from `upstream` into main in grafana and in `releasetest`, a repo made for it; none in traefik, which did not change; control-plane is tagged v9.0.0; the feed tells of it.
+5. **Merged:** a root admin merges grafana's; main has the release's line and keeps alice's; the deployer deploys it. Merged, the new stack is deployed too.
+6. **Once:** the deployer started again proposes nothing more.
 
 ## A volume on a second pool
 

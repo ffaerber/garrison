@@ -1,0 +1,6 @@
+# Where new versions of Garrison come from (docs/releases.md). The deployer
+# looks at start and every 6 hours; a newer version becomes a pull request
+# "Garrison v1.2.3" into each garrison repo it changes, merged there with
+# this machine's own changes, for a root admin to approve. Without from:,
+# nothing is looked for.
+# from: https://github.com/<owner>/garrison/releases
