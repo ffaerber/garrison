@@ -33,6 +33,7 @@ node_packages() {
   command -v rsync   >/dev/null || need+=(rsync)    # copies a dataset back from a snapshot
   command -v sanoid  >/dev/null || need+=(sanoid)   # scheduled snapshots
   command -v python3 >/dev/null || need+=(python3)
+  command -v smartctl >/dev/null || need+=(smartmontools)   # drives' health (garrison/openebs/zfs-metrics.sh)
   command -v gpg     >/dev/null || need+=(gnupg)    # gVisor's repository key
   command -v crun    >/dev/null || need+=(crun)     # the pods' runtime (see k3s_node)
   if [ ${#need[@]} -gt 0 ]; then

@@ -17,7 +17,7 @@ func prom(t *testing.T, series map[string][]map[string]string, values map[string
 		name, _, _ := strings.Cut(q, "{")
 		var result []any
 		for _, l := range series[name] {
-			v := values[name+"/"+l["dataset"]+l["pool"]]
+			v := values[name+"/"+l["dataset"]+l["pool"]+l["disk"]+l["type"]]
 			if v == "" {
 				v = "1"
 			}
@@ -101,5 +101,67 @@ func TestWhereIsWhat(t *testing.T) {
 	}
 	if strings.Contains(text, "lab") {
 		t.Errorf("lab's volume shown to todo:\n%s", text)
+	}
+}
+
+// A drive that drops off its bus, as pluto's Samsung 990 PRO did: SMART
+// stays perfect, the kernel's errors tell it first, then ZFS loses it.
+func TestADriveThatDropsOut(t *testing.T) {
+	pool := map[string]string{"machine": "pluto", "pool": "chain"}
+	with := func(kv ...string) map[string]string {
+		out := map[string]string{"machine": "pluto", "pool": "chain"}
+		for i := 0; i < len(kv); i += 2 {
+			out[kv[i]] = kv[i+1]
+		}
+		return out
+	}
+	read := func(disk, state, kernel, read string) Pool {
+		t.Helper()
+		url := prom(t, map[string][]map[string]string{
+			"garrison_zfs_pool_size_bytes":     {pool},
+			"garrison_zfs_pool_healthy":        {with("health", "ONLINE")},
+			"garrison_zfs_pool_disk_info":      {with("disk", disk, "model", "Samsung SSD 990 PRO 4TB", "kind", "nvme")},
+			"garrison_zfs_pool_disk_online":    {with("disk", disk, "state", state)},
+			"garrison_zfs_pool_disk_errors":    {with("disk", disk, "type", "read"), with("disk", disk, "type", "write"), with("disk", disk, "type", "checksum")},
+			"garrison_disk_kernel_errors":      {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_healthy":      {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_wear_percent": {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_media_errors": {{"machine": "pluto", "disk": disk}},
+		}, map[string]string{
+			"garrison_zfs_pool_disk_errors/chain" + disk + "read":     read,
+			"garrison_zfs_pool_disk_errors/chain" + disk + "write":    "0",
+			"garrison_zfs_pool_disk_errors/chain" + disk + "checksum": "0",
+			"garrison_disk_kernel_errors/" + disk:                     kernel,
+			"garrison_disk_smart_wear_percent/" + disk:                "6",
+			"garrison_disk_smart_media_errors/" + disk:                "0",
+		})
+		r, err := Read(context.Background(), nil, url)
+		if err != nil || len(r.Pools) != 1 || len(r.Pools[0].Disks) != 1 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		return r.Pools[0]
+	}
+
+	p := read("nvme0n1", "ONLINE", "5", "0")
+	d := p.Disks[0]
+	if d.State != "ONLINE" || d.KernelErrors != 5 || d.Errors != 0 || d.SMART == nil || !d.SMART.Healthy || d.SMART.Wear != 6 || d.SMART.Spare != -1 {
+		t.Fatalf("before: %+v %+v", d, d.SMART)
+	}
+	trouble := strings.Join(d.Trouble(), "; ")
+	if !strings.Contains(trouble, "5 kernel errors") || !strings.Contains(trouble, "nvme_core.default_ps_max_latency_us=0") || strings.Contains(trouble, "SMART") {
+		t.Errorf("before: %s", trouble)
+	}
+	if text := (Report{Pools: []Pool{p}}).Text(); !strings.Contains(text, "trouble with Samsung SSD 990 PRO 4TB (nvme0n1): 5 kernel errors") {
+		t.Errorf("text:\n%s", text)
+	}
+
+	d = read("nvme-Samsung_SSD_990_PRO_4TB_S7DNNJ0X", "REMOVED", "0", "3").Disks[0]
+	trouble = strings.Join(d.Trouble(), "; ")
+	if !strings.HasPrefix(trouble, "REMOVED: the machine lost this drive") || !strings.Contains(trouble, "3 read, write or checksum errors") {
+		t.Errorf("after: %s", trouble)
+	}
+
+	if got := (Disk{State: "ONLINE", SMART: &SMART{Healthy: true, Wear: 6, Spare: 100, Temperature: 49}}).Trouble(); len(got) != 0 {
+		t.Errorf("a healthy drive: %v", got)
 	}
 }

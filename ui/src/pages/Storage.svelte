@@ -13,6 +13,15 @@
   let pools = $derived(data?.pools || []);
   let shown = $derived((data?.volumes || []).filter((v) => !pool || `${v.machine}/${v.pool}` === pool));
   const of = (v) => pools.find((p) => p.machine === v.machine && p.name === v.pool);
+  // smart: what the drive says of itself, where it says it (-1: not).
+  const smart = (d) => {
+    const m = d.smart;
+    if (!m) return '';
+    const parts = [m.healthy ? 'SMART ok' : 'SMART failing'];
+    if (m.wear >= 0) parts.push(`${m.wear}% worn`);
+    if (m.temperature >= 0) parts.push(`${m.temperature} °C`);
+    return ' · ' + parts.join(', ');
+  };
 </script>
 
 <h1>Storage</h1>
@@ -35,9 +44,12 @@
           {/if}
           <ul class="disks">
             {#each p.disks || [] as d (d.disk)}
-              <li data-disk={d.disk}><span>{d.model || d.disk}</span>
-                <span class="meta">{d.kind}{d.link ? ' · ' + d.link : ''}{d.kind !== 'file' ? ' · ' + d.disk : ''}</span>
-                {#if d.id}<code class="id">{d.id}</code>{/if}</li>
+              <li data-disk={d.disk} class:trouble={d.trouble?.length}>
+                <span>{d.model || d.disk}
+                  {#if d.state && d.state !== 'ONLINE'}<span class="status failed" data-testid="disk-state">{d.state.toLowerCase()}</span>{/if}</span>
+                <span class="meta">{d.kind}{d.link ? ' · ' + d.link : ''}{d.kind !== 'file' ? ' · ' + d.disk : ''}{smart(d)}</span>
+                {#if d.id}<code class="id">{d.id}</code>{/if}
+                {#each d.trouble || [] as t}<span class="problem" data-testid="disk-trouble">{t}</span>{/each}</li>
             {:else}
               <li class="muted">No disks known yet: each machine reports them every minute.</li>
             {/each}

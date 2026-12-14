@@ -25,6 +25,28 @@ type Disk struct {
 	Model string `json:"model"` // as the disk says it
 	Kind  string `json:"kind"`  // nvme, ssd, hdd or file
 	Link  string `json:"link"`  // an NVMe's PCIe link as it runs: PCIe 5 x4
+	// State is ZFS's: ONLINE, DEGRADED, FAULTED, REMOVED or UNAVAIL; empty
+	// while not known.
+	State string `json:"state"`
+	// Errors are ZFS's read, write and checksum errors of the disk.
+	Errors int64 `json:"errors"`
+	// KernelErrors are the kernel's I/O errors and NVMe timeouts, resets
+	// and failures since boot: a drive that drops off its bus shows here,
+	// not in SMART.
+	KernelErrors int64  `json:"kernel_errors"`
+	SMART        *SMART `json:"smart,omitempty"` // nil: not read (no smartctl, a file, a sleeping HDD)
+	// Problems is Trouble, for the Storage page; empty when all is well.
+	Problems []string `json:"trouble"`
+}
+
+// SMART is what a drive says of itself; -1 where it does not say.
+type SMART struct {
+	Healthy     bool    `json:"healthy"`
+	Wear        float64 `json:"wear"`  // percent of its rated writes used
+	Spare       float64 `json:"spare"` // NVMe's spare blocks left, percent
+	MediaErrors int64   `json:"media_errors"`
+	ErrorLog    int64   `json:"error_log"`
+	Temperature float64 `json:"temperature"`
 }
 
 // Pool is a ZFS pool of a machine.
@@ -141,6 +163,52 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 		p := pool(l)
 		p.Disks = append(p.Disks, Disk{Disk: l["disk"], ID: l["id"], Model: l["model"], Kind: l["kind"], Link: l["link"]})
 	}
+	// each calls f with every disk of a machine's pools named so.
+	each := func(l map[string]string, f func(*Disk)) {
+		for _, p := range pools {
+			if p.Machine != l["machine"] || (l["pool"] != "" && p.Name != l["pool"]) {
+				continue
+			}
+			for i := range p.Disks {
+				if p.Disks[i].Disk == l["disk"] {
+					f(&p.Disks[i])
+				}
+			}
+		}
+	}
+	for _, s := range get("garrison_zfs_pool_disk_online") {
+		each(s.Labels, func(d *Disk) { d.State = s.Labels["state"] })
+	}
+	for _, s := range get("garrison_zfs_pool_disk_errors") {
+		each(s.Labels, func(d *Disk) { d.Errors += int64(s.Value) })
+	}
+	for _, s := range get("garrison_disk_kernel_errors") {
+		each(s.Labels, func(d *Disk) { d.KernelErrors = int64(s.Value) })
+	}
+	smart := func(d *Disk) *SMART {
+		if d.SMART == nil {
+			d.SMART = &SMART{Wear: -1, Spare: -1, MediaErrors: -1, ErrorLog: -1, Temperature: -1}
+		}
+		return d.SMART
+	}
+	for _, s := range get("garrison_disk_smart_healthy") {
+		each(s.Labels, func(d *Disk) { smart(d).Healthy = s.Value == 1 })
+	}
+	for name, set := range map[string]func(*SMART, float64){
+		"wear_percent":        func(m *SMART, v float64) { m.Wear = v },
+		"spare_percent":       func(m *SMART, v float64) { m.Spare = v },
+		"media_errors":        func(m *SMART, v float64) { m.MediaErrors = int64(v) },
+		"error_log_entries":   func(m *SMART, v float64) { m.ErrorLog = int64(v) },
+		"temperature_celsius": func(m *SMART, v float64) { m.Temperature = v },
+	} {
+		for _, s := range get("garrison_disk_smart_" + name) {
+			each(s.Labels, func(d *Disk) {
+				if d.SMART != nil {
+					set(d.SMART, s.Value)
+				}
+			})
+		}
+	}
 	quota := map[string]int64{}
 	for _, s := range get(`garrison_zfs_dataset_quota_bytes{kind=~"app|share"}`) {
 		quota[s.Labels["machine"]+"/"+s.Labels["dataset"]] = int64(s.Value)
@@ -157,6 +225,9 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 	}
 	for _, p := range pools {
 		slices.SortFunc(p.Disks, func(a, b Disk) int { return strings.Compare(a.Disk, b.Disk) })
+		for i := range p.Disks {
+			p.Disks[i].Problems = p.Disks[i].Trouble()
+		}
 		r.Pools = append(r.Pools, *p)
 	}
 	slices.SortFunc(r.Pools, func(a, b Pool) int { return strings.Compare(a.Machine+"/"+a.Name, b.Machine+"/"+b.Name) })
@@ -238,6 +309,47 @@ func (p Pool) Drives() string {
 	return strings.Join(order, ", ")
 }
 
+// Trouble says in plain words what is wrong with the disk, nothing when
+// all is well: its state in ZFS first, then errors, then what SMART says.
+func (d Disk) Trouble() []string {
+	var t []string
+	switch d.State {
+	case "", "ONLINE":
+	case "REMOVED", "UNAVAIL":
+		t = append(t, d.State+": the machine lost this drive; often one that dropped off its bus, back after a power cycle (then zpool clear and a scrub)")
+	default:
+		t = append(t, d.State+" in ZFS")
+	}
+	if d.Errors > 0 {
+		t = append(t, fmt.Sprintf("%d read, write or checksum errors in ZFS", d.Errors))
+	}
+	if d.KernelErrors > 0 {
+		msg := fmt.Sprintf("%d kernel errors since boot", d.KernelErrors)
+		if d.Kind == "nvme" {
+			msg += " (timeouts, resets or I/O errors: an NVMe drive that drops out is often fixed by disabling its power saving, nvme_core.default_ps_max_latency_us=0 pcie_aspm=off)"
+		}
+		t = append(t, msg)
+	}
+	if m := d.SMART; m != nil {
+		if !m.Healthy {
+			t = append(t, "SMART says it is failing")
+		}
+		if m.MediaErrors > 0 {
+			t = append(t, fmt.Sprintf("%d media errors in SMART", m.MediaErrors))
+		}
+		if m.Wear >= 90 {
+			t = append(t, fmt.Sprintf("%.0f%% of its rated writes used", m.Wear))
+		}
+		if m.Spare >= 0 && m.Spare <= 10 {
+			t = append(t, fmt.Sprintf("%.0f%% spare blocks left", m.Spare))
+		}
+		if m.Temperature >= 70 {
+			t = append(t, fmt.Sprintf("%.0f °C", m.Temperature))
+		}
+	}
+	return t
+}
+
 // Size writes bytes for people: 1.5 GiB.
 func Size(b int64) string {
 	const unit = 1024
@@ -262,6 +374,15 @@ func (r Report) Text() string {
 	}
 	for _, p := range r.Pools {
 		fmt.Fprintf(&b, "  %s/%s: %s, %s, %s of %s used, %s\n", p.Machine, p.Name, p.Class, p.Drives(), Size(p.Allocated), Size(p.Size), p.Health)
+		for _, d := range p.Disks {
+			if t := d.Trouble(); len(t) > 0 {
+				name := d.Model
+				if name == "" {
+					name = d.Disk
+				}
+				fmt.Fprintf(&b, "    trouble with %s (%s): %s\n", name, d.Disk, strings.Join(t, "; "))
+			}
+		}
 	}
 	b.WriteString("Volumes (unit, app or share, volume: machine/pool, used of quota):\n")
 	if len(r.Volumes) == 0 {

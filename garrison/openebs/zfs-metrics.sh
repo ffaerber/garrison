@@ -17,6 +17,23 @@
 #       name in /dev/disk/by-id (which holds make and model), kind nvme,
 #       ssd, hdd or file, link an NVMe's PCIe link as it runs ("PCIe 5 x4")
 #   garrison_zfs_pool_class{machine,pool,class}         1: the kind of its slowest disk
+#   garrison_zfs_pool_disk_online{machine,pool,disk,state}  1 if ZFS has the disk
+#       ONLINE; its state (DEGRADED, FAULTED, REMOVED, UNAVAIL) in the label.
+#       A disk that vanished is named by its /dev/disk/by-id name.
+#   garrison_zfs_pool_disk_errors{machine,pool,disk,type}  ZFS's read, write
+#       and checksum errors of the disk, since the pool was imported or cleared
+#   garrison_disk_kernel_errors{machine,disk}   the kernel's complaints about
+#       the disk since boot: I/O errors, and an NVMe controller's timeouts,
+#       resets and failures. A drive that drops off the bus (a Samsung 990
+#       PRO waking badly from a power-saving state) shows here while its SMART
+#       still looks perfect.
+#   garrison_disk_smart_healthy{machine,disk}   1 if SMART says PASSED; every
+#       10 minutes, with smartctl on the machine, a sleeping HDD not woken
+#   garrison_disk_smart_{wear_percent,spare_percent,media_errors,error_log_entries,temperature_celsius}{machine,disk}
+#       what SMART says, where the drive tells it: wear is NVMe's
+#       Percentage Used or a SATA SSD's Wear_Leveling_Count; media errors
+#       NVMe's Media and Data Integrity Errors or a disk's reallocated,
+#       pending and uncorrectable sectors
 #   garrison_zfs_metrics_updated_seconds{machine}
 set -u
 OUT=${OUT:-/metrics}
@@ -52,29 +69,45 @@ datasets() {
     }'
 }
 
-# disks: "pool<TAB>disk<TAB>id<TAB>model<TAB>kind<TAB>link" per disk of each
-# pool, read on the host: its devices from zpool's verbose list, each
-# partition traced to its disk, the disk's stable name, model and kind from
-# /dev/disk/by-id and /sys.
+# disks: "pool<TAB>disk<TAB>id<TAB>model<TAB>kind<TAB>link<TAB>state<TAB>read<TAB>write<TAB>cksum"
+# per disk of each pool, read on the host: its devices with their state and
+# errors from zpool status, each partition traced to its disk, the disk's
+# stable name, model and kind from /dev/disk/by-id and /sys. A device that
+# vanished keeps the name ZFS knows it by ("was /dev/..." for one ZFS no
+# longer finds).
 disks() {
   host sh -c '
-    zpool list -v -H -P 2>/dev/null | awk -F"\t" "/^[^\t]/ { p = \$1 } /^\t/ && \$2 ~ /^\// { print p \"\t\" \$2 }" |
-    while IFS="	" read -r pool dev; do
+    zpool status -P -p 2>/dev/null | awk "
+      /^ *pool: / { p = \$2; next }
+      /^config:/ { c = 1; next }
+      /^errors:/ { c = 0; next }
+      c && NF >= 5 {
+        d = \$1
+        if (d !~ /^\//) { d = \"\"; for (i = 6; i < NF; i++) if (\$i == \"was\") d = \$(i + 1) }
+        if (d ~ /^\//) print p \"\t\" d \"\t\" \$2 \"\t\" \$3 \"\t\" \$4 \"\t\" \$5
+      }" |
+    while IFS="	" read -r pool dev state r w c; do
       real=$(readlink -f "$dev")
       case $real in
         /dev/*) ;;
-        *) printf "%s\t%s\t\ta file on the system disk\tfile\t\n" "$pool" "$dev"; continue ;;
+        *) printf "%s\t%s\t\ta file on the system disk\tfile\t\t%s\t%s\t%s\t%s\n" "$pool" "$dev" "$state" "$r" "$w" "$c"; continue ;;
       esac
       name=${real#/dev/}
-      disk=$name
+      disk=$name id= model= link=
+      if [ ! -e "/sys/class/block/$name" ]; then
+        # Gone from the machine: named as ZFS knew it.
+        id=$(basename "$dev" | sed "s/-part[0-9]*$//")
+        disk=$id
+        case $id in nvme*) kind=nvme ;; *) kind=ssd ;; esac
+        printf "%s\t%s\t%s\t\t%s\t\t%s\t%s\t%s\t%s\n" "$pool" "$disk" "$id" "$kind" "$state" "$r" "$w" "$c"
+        continue
+      fi
       [ -e "/sys/class/block/$name/partition" ] && disk=$(basename "$(dirname "$(readlink -f "/sys/class/block/$name")")")
-      id=
       for l in /dev/disk/by-id/*; do
         case $l in *-part[0-9]*|*/wwn-*|*/nvme-eui.*|*/nvme-nvme.*|*_[0-9]) continue ;; esac
         [ "$(readlink -f "$l")" = "/dev/$disk" ] && { id=${l##*/}; break; }
       done
       model=$(cat "/sys/block/$disk/device/model" 2>/dev/null | sed "s/  *$//")
-      link=
       case $disk in
         nvme*) kind=nvme
           speed=$(cut -d" " -f1 "/sys/block/$disk/device/device/current_link_speed" 2>/dev/null)
@@ -83,18 +116,80 @@ disks() {
           [ -n "$gen" ] && link="PCIe $gen x$width" ;;
         *) [ "$(cat "/sys/block/$disk/queue/rotational" 2>/dev/null)" = 1 ] && kind=hdd || kind=ssd ;;
       esac
-      printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$pool" "$disk" "$id" "$model" "$kind" "$link"
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" "$pool" "$disk" "$id" "$model" "$kind" "$link" "$state" "$r" "$w" "$c"
     done'
+}
+
+# kernel_errors DISK...: "disk<TAB>count" per disk, of the kernel's log
+# since boot: I/O errors on the disk or its partitions, and an NVMe
+# controller's timeouts, resets, aborts and failures (nvme0 for nvme0n1);
+# then the devices and controllers the log names that are none of DISK.
+kernel_errors() {
+  host dmesg 2>/dev/null | awk -v disks="$*" '
+    BEGIN { n = split(disks, d, " ") }
+    {
+      line = $0
+      if (match(line, /I\/O error, dev [a-z0-9]+/)) { dev = substr(line, RSTART + 15, RLENGTH - 15); io[dev]++ }
+      if (match(line, /nvme nvme[0-9]+: /) && line ~ /timeout|reset|[Ff]ail|down|Removing|Disabling|abort/) {
+        ctl = substr(line, RSTART + 5, RLENGTH - 7); nv[ctl]++
+      }
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        c = 0
+        for (dev in io) if (dev == d[i] || dev ~ ("^" d[i] "p?[0-9]+$")) { c += io[dev]; done[dev] = 1 }
+        if (d[i] ~ /^nvme[0-9]+n[0-9]+$/) { ctl = d[i]; sub(/n[0-9]+$/, "", ctl); c += nv[ctl]; done[ctl] = 1 }
+        print d[i] "\t" c
+      }
+      # A drive gone from its pool is listed by its stable name: what the
+      # kernel said of it stays here, under its device or controller.
+      for (dev in io) if (!(dev in done)) print dev "\t" io[dev]
+      for (ctl in nv) if (!(ctl in done)) print ctl "\t" nv[ctl]
+    }'
+}
+
+# smart DISK: "disk<TAB>healthy<TAB>wear<TAB>spare<TAB>media<TAB>log<TAB>temp"
+# from smartctl on the host, empty where the drive does not say; nothing
+# without smartctl, or for a sleeping HDD (-n standby: not woken for it).
+smart() {
+  host sh -c "command -v smartctl >/dev/null && smartctl -n standby -H -A /dev/$1" 2>/dev/null | awk -v disk="$1" '
+    /overall-health|Health Status/ { h = ($0 ~ /PASSED|OK/) ? 1 : 0 }
+    /^Percentage Used:/ { w = $3 + 0 }
+    /^Available Spare:/ { s = $3 + 0 }
+    /^Media and Data Integrity Errors:/ { m = $NF + 0 }
+    /^Error Information Log Entries:/ { l = $NF + 0 }
+    /^Temperature:/ { t = $2 + 0 }
+    $2 == "Reallocated_Sector_Ct" || $2 == "Current_Pending_Sector" || $2 == "Offline_Uncorrectable" { m += $10; seen = 1 }
+    $2 == "Wear_Leveling_Count" { w = 100 - $4 }
+    $2 == "Temperature_Celsius" && t == "" { t = $10 + 0 }
+    END { if (h != "") print disk "\t" h "\t" w "\t" s "\t" m "\t" l "\t" t }'
+}
+
+# smart_all: smart for every disk of the pools, every 10 minutes; in
+# between, and while a disk sleeps, what it said last.
+smart_all() {
+  for d in $(printf '%s\n' "$DISKS" | awk -F'\t' '$5 != "file" && NF >= 5 { print $2 }' | sort -u); do
+    if [ $((ROUND % 10)) = 0 ] || [ ! -s "$OUT/.smart-$d" ]; then
+      r=$(smart "$d")
+      [ -n "$r" ] && printf '%s\n' "$r" > "$OUT/.smart-$d"
+    fi
+    cat "$OUT/.smart-$d" 2>/dev/null
+  done
 }
 
 # esc: a label value with its backslashes and quotes escaped.
 esc() { sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
 mkdir -p "$OUT"
+ROUND=0
 while :; do
   POOLS=$(host zpool list -Hp -o name,size,alloc,free,frag,health 2>/dev/null)
   DATASETS=$(host zfs list -Hp -t filesystem -o name,used,avail,usedbysnapshots,quota 2>/dev/null)
   DISKS=$(disks)
+  DEVS=$(printf '%s\n' "$DISKS" | awk -F'\t' '$5 != "file" && NF >= 5 { print $2 }' | sort -u)
+  # shellcheck disable=SC2086
+  KERNEL=$(kernel_errors $DEVS)
+  SMART=$(smart_all)
   if [ -n "$POOLS" ]; then
     {
       pools '$2' | family garrison_zfs_pool_size_bytes "Size of the ZFS pool."
@@ -111,6 +206,25 @@ while :; do
           NF >= 5 { if (!($1 in c) || rank[$5] < rank[c[$1]]) c[$1] = $5 }
           END { for (p in c) print "{machine=\"" m "\",pool=\"" p "\",class=\"" c[p] "\"} 1" }' |
         family garrison_zfs_pool_class "1: a pool's class, the kind of its slowest disk."
+      printf '%s\n' "$DISKS" | esc | awk -F'\t' -v m="$NODE_NAME" 'NF >= 7 {
+          print "{machine=\"" m "\",pool=\"" $1 "\",disk=\"" $2 "\",state=\"" $7 "\"} " ($7 == "ONLINE" ? 1 : 0) }' |
+        family garrison_zfs_pool_disk_online "1 if ZFS has the pool's disk ONLINE; its state in the label."
+      printf '%s\n' "$DISKS" | esc | awk -F'\t' -v m="$NODE_NAME" 'NF >= 10 {
+          l = "{machine=\"" m "\",pool=\"" $1 "\",disk=\"" $2 "\",type="
+          print l "\"read\"} " $8; print l "\"write\"} " $9; print l "\"checksum\"} " $10 }' |
+        family garrison_zfs_pool_disk_errors "ZFS's read, write and checksum errors of a pool's disk."
+      printf '%s\n' "$KERNEL" | awk -F'\t' -v m="$NODE_NAME" 'NF == 2 { print "{machine=\"" m "\",disk=\"" $1 "\"} " $2 }' |
+        family garrison_disk_kernel_errors "The kernel's I/O errors and NVMe timeouts, resets and failures of a disk since boot."
+      smart_metric() {
+        printf '%s\n' "$SMART" | awk -F'\t' -v m="$NODE_NAME" -v f="$1" 'NF >= 2 && $f != "" { print "{machine=\"" m "\",disk=\"" $1 "\"} " $f }' |
+          family "garrison_disk_smart_$2" "$3"
+      }
+      smart_metric 2 healthy "1 if the disk's SMART self-assessment says PASSED."
+      smart_metric 3 wear_percent "How much of its rated writes the drive has used, as SMART says."
+      smart_metric 4 spare_percent "The NVMe drive's spare blocks left."
+      smart_metric 5 media_errors "Media errors: NVMe's media and data integrity errors, or a disk's bad sectors."
+      smart_metric 6 error_log_entries "Entries in the NVMe drive's error log."
+      smart_metric 7 temperature_celsius "The drive's temperature."
       datasets 2 | family garrison_zfs_dataset_used_bytes "Space a dataset uses, with its children and snapshots."
       datasets 3 | family garrison_zfs_dataset_available_bytes "Space a dataset may still use: its quota's rest, or the pool's."
       datasets 4 | family garrison_zfs_dataset_snapshots_bytes "Space only a dataset's snapshots hold."
@@ -118,5 +232,6 @@ while :; do
       echo "{machine=\"$NODE_NAME\"} $(date +%s)" | family garrison_zfs_metrics_updated_seconds "When these ZFS metrics were written."
     } > "$OUT/zfs.prom.tmp" && mv "$OUT/zfs.prom.tmp" "$OUT/zfs.prom"
   fi
+  ROUND=$((ROUND + 1))
   sleep 60
 done
