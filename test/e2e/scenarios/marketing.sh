@@ -97,7 +97,9 @@ since=$(last_pr app)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Take a screenshot of https://example.org/ and put it into the repo app as docs/screenshots/example.png." marketing)
 check "a page outside Garrison is not shot" test -z "$(newest_pr app bob "$since")"
-check "the gateway refused every try"      refused_only "$at" bob screenshot "only pages at"
+# Every try refused as invalid: outside Garrison, or a call the agent got
+# wrong on its way (a missing unit); none shot.
+check "the gateway refused every try"      refused_only "$at" bob screenshot "invalid request"
 check "the feed shows bob the refusals"    until_true 60 home_login bob
 check "among the problems"                 in_feed bob view=problems "e['kind'] == 'screenshot' and e['status'] == 'refused' and e['agent'] == 'todo/marketing' and e['actor'] == 'bob'"
 
