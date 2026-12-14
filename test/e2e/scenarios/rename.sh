@@ -1,0 +1,45 @@
+# shellcheck shell=bash
+# rename: the main machine gets a new name after the installation, as a
+# request in garrison/config a root admin approves (docs/nodes.md, "Names").
+# The whole platform restarts under the new name; todo keeps its data.
+section_rename() {
+echo "# a new name for the main machine"
+local old new=saturn rows
+old=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
+todos() { in_app todo.todo db psql -U todo -d todo -tAc 'select count(*) from todos' 2>/dev/null | tr -d '[:space:]'; }
+rows=$(todos)
+check "todo has its todos before"          test "${rows:-0}" -ge 1
+
+printf 'from: %s\nto: Saturn\n' "$old" > "$tmp/bad.yaml"
+refused() { ! set_config garrison machines/renames/bad.yaml "$tmp/bad.yaml" >/dev/null 2>&1; }
+check "a name that cannot be a machine's is refused" refused
+
+printf 'from: %s\nto: %s\n' "$old" "$new" > "$tmp/rename.yaml"
+check "alice asks for it, a root admin approves" set_config garrison machines/renames/saturn.yaml "$tmp/rename.yaml"
+
+has_node() { kubectl get node "$1" >/dev/null 2>&1; }
+ready() { kubectl wait --for=condition=Ready "node/$new" --timeout 5s >/dev/null 2>&1; }
+gone() { ! has_node "$old"; }
+check "the machine comes back as $new"     until_true 600 ready
+check "and the old name is gone"           until_true 600 gone
+check "its host name is $new"              test "$(hostname)" = "$new"
+check "k3s keeps the name"                 grep -qx "node-name: $new" /etc/rancher/k3s/config.yaml
+
+echo "# everything back, on the new name"
+platform_up() { [ "$(web -o /dev/null -w '%{http_code}' "https://api.$DOMAIN/v1/openapi.json")" = 200 ]; }
+check "the platform answers again"         until_true 600 platform_up
+owners() { kubectl get zfsvolumes.zfs.openebs.io --namespace garrison --output jsonpath='{range .items[*]}{.spec.ownerNodeID}{"\n"}{end}' | sort -u; }
+owners_new() { [ "$(owners)" = "$new" ]; }
+check "every volume names the new machine" until_true 120 owners_new
+bound() { [ -z "$(kubectl get persistentvolumeclaims --all-namespaces --output jsonpath='{range .items[?(@.status.phase!="Bound")]}{.metadata.name}{"\n"}{end}')" ]; }
+check "every claim is bound again"         until_true 300 bound
+same_rows() { [ "$(todos)" = "$rows" ]; }
+check "todo has the same todos"            until_true 300 same_rows
+check "todo answers"                       status_is 302 todo.todo / 300
+on_new() { api_as alice /v1/storage | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+sys.exit(0 if d["pools"] and all(p["machine"]==sys.argv[1] for p in d["pools"]) else 1)' "$new"; }
+check "the Storage page names $new"        until_true 300 on_new
+check "the feed tells of it"               in_feed_soon alice "" 120 'e["kind"] == "rename" and e["status"] == "ok" and "saturn" in e["title"]'
+}

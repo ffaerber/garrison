@@ -47,8 +47,10 @@ Garrison is young and built in the open. It works today on one machine or a few,
 On a fresh Ubuntu machine (26.04), as root:
 
 ```
-sudo ./install.sh --answers my.env
+sudo ./install.sh --answers my.env --name pluto
 ```
+
+`--name` gives the machine its name, its host name too (otherwise it keeps its host name); renaming it later is a request in Git ([docs/nodes.md](docs/nodes.md), "Names").
 
 The installer ends with a link to finish the setup in the browser. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 

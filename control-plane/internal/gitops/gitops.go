@@ -80,6 +80,8 @@ type Config struct {
 	snapsListed   time.Time         // when snapshots.json was last written
 	restoreTried  map[string]bool   // stack@commit of restore requests carried out or failed
 	moveTried     map[string]bool   // stack@commit of move requests tried
+	renamed       map[string]bool   // rename requests done, by file@commit (renames.go)
+	renameErr     map[string]string // a rename's last error put in the feed
 	transferTried map[string]bool   // <unit>/<request>@commit of transfer requests tried
 	migrated      map[string]bool   // <unit>/<migration>@commit of migrations run
 	copies        copyState         // the copies between machines, when each last ran
@@ -518,6 +520,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	}
 	// Copies of each machine's data on another, as garrison's config says.
 	if c.Apps && checkouts["config"] != "" {
+		c.renameMachines(ctx, checkouts["config"])
 		c.copyMachines(ctx, checkouts["config"])
 		c.backUpOffsite(ctx, checkouts["config"])
 	}

@@ -11,6 +11,7 @@ local node main
 main=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
 node=$(kubectl get nodes --selector '!node-role.kubernetes.io/control-plane' --output jsonpath='{.items[0].metadata.name}')
 check "a second machine joined"            test -n "$node"
+check "by the name it was given"           test "$node" = node2
 ready() { kubectl wait --for=condition=Ready "node/$node" --timeout 5s >/dev/null 2>&1; }
 check "it is ready"                        until_true 180 ready
 # on_node COMMAND...: runs COMMAND on the second machine, in the zfs pod

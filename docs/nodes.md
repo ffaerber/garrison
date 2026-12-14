@@ -12,8 +12,8 @@ The new machine runs Ubuntu 26.04 and reaches the main one on ports 443 (the reg
    sudo ./install.sh --join-command
    ```
 
-   It prints `sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT`. The token lets a machine into the cluster: treat it as a password.
-2. On the new machine, with this repository checked out, run that command. Add `--pool-device /dev/sdX` to make its pool on a disk of its own (otherwise a sparse file of `--pool-size`, 20G by default, on the root disk).
+   It prints `sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT`, and the names the machines have already. The token lets a machine into the cluster: treat it as a password.
+2. On the new machine, with this repository checked out, run that command. Add `--name mars` to name it (see "Names"; otherwise its host name), and `--pool-device /dev/sdX` to make its pool on a disk of its own (otherwise a sparse file of `--pool-size`, 20G by default, on the root disk).
 
 The script (`installer/join.sh`):
 - checks the certificate of the main machine against the fingerprint;
@@ -23,6 +23,21 @@ The script (`installer/join.sh`):
 - joins as a k3s agent.
 
 Running it again changes only what differs. On the main machine, `kubectl get nodes` lists the new machine; once it is Ready, it takes work.
+
+## Names
+
+Each machine has a name: its host name, and the node's name in Kubernetes, which the Storage page, alerts, `moves/` (`to: mars`) and `storage/copies.yaml` use. Lowercase letters, digits and hyphens, starting with a letter, at most 63 long: `pluto`, `mars`, `node-2`.
+
+**At install:** `sudo ./install.sh --answers my.env --name pluto` (or `MACHINE_NAME=pluto` in the answers file), and `--name mars` on a machine that joins. The installer sets the host name (`hostnamectl`, `/etc/hosts`; cloud-init leaves a name changed so alone) and k3s's `node-name`. Without `--name`, a machine is called by its host name. Joining with a name another machine has is refused, saying so.
+
+**Later:** a machine keeps the name it was installed with, also when its host name changes (a cloned test VM gets a new one): Garrison does not follow the host name. To rename a machine, a root admin approves a request in garrison/config, `machines/renames/<any>.yaml`:
+
+```yaml
+from: node2
+to: mars
+```
+
+The approval check refuses a name that cannot be a machine's, or two requests for one name. Once merged, the deployer (`internal/gitops/renames.go`, `internal/apply/rename.go`) tells the machine its new name through its zfs pod: host name, `/etc/hosts` and k3s's `node-name`; k3s restarts and registers it as a new node, as Kubernetes cannot rename one. Once that node is ready, every volume on the machine is pointed at it (its ZFSVolume's owner; its PersistentVolume and claim made again over the same dataset, as a PV's machine cannot change), and the old node goes, with its k3s password and ZFSNode. Nothing is copied: the data stays where it is. What runs on the machine stops meanwhile, a minute or two; renaming the main machine restarts the whole platform, the deployer included, which goes on where it was. The feed records the start and the end, and names `storage/copies.yaml` if it still uses the old name. Running the installer again on a machine asked for an old name refuses, pointing here. Tested in the scenario `rename` (the main machine).
 
 ## What runs where
 

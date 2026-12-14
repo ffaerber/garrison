@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Garrison installer. See docs/spec.md, "Installation".
 #
-#   sudo ./install.sh --answers FILE
+#   sudo ./install.sh --answers FILE [--name NAME]
+#                                      NAME: this machine's name (pluto), its
+#                                      host name too; by default its host name
 #   sudo ./install.sh --join-command   on this machine: how another one joins
 #   sudo ./install.sh --join ...       on another machine (installer/join.sh, docs/nodes.md)
 #
@@ -17,10 +19,11 @@ say()  { printf '\n==> [%dm%02ds] %s\n' $((SECONDS / 60)) $((SECONDS % 60)) "$*"
 fail() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 # ---------- arguments and answers ----------
-ANSWERS=
+ANSWERS= NAME_ARG=
 while [ $# -gt 0 ]; do
   case $1 in
     --answers) ANSWERS=${2:-}; shift 2 ;;
+    --name)    NAME_ARG=${2:-}; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
@@ -32,6 +35,8 @@ done
 [ -r "$ANSWERS" ] || fail "cannot read answers file $ANSWERS"
 
 DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= POOL_DEVICE= POOL_SIZE=20G REGISTRY_MIRROR=
+# MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
+MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
 LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 # shellcheck disable=SC1090
@@ -39,6 +44,7 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 # The time zone routines' schedules are read in; the machine's by default.
 [ -n "$TIMEZONE" ] || TIMEZONE=$(timedatectl show -p Timezone --value 2>/dev/null || true)
 [ -n "$TIMEZONE" ] || TIMEZONE=UTC
+[ -z "$NAME_ARG" ] || MACHINE_NAME=$NAME_ARG
 [ -n "$DOMAIN" ] || fail "answers file must set DOMAIN"
 [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL="$ADMIN_USER@$DOMAIN"
 case $TLS_MODE in
@@ -50,6 +56,7 @@ esac
 # ---------- packages ----------
 say "Installing Docker and ZFS"
 . "$ROOT/installer/node.sh"
+[ -z "$MACHINE_NAME" ] || machine_name "$MACHINE_NAME"
 extra=()
 command -v docker  >/dev/null || extra+=(docker.io)
 command -v git     >/dev/null || extra+=(git)

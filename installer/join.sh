@@ -8,7 +8,9 @@
 #   sudo ./install.sh --join-command
 # On the new machine, with this repository checked out:
 #   sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT
-#        [--pool-device DEVICE] [--pool-size SIZE]
+#        [--pool-device DEVICE] [--pool-size SIZE] [--name NAME]
+# NAME is the machine's name (mars), its host name too; by default its host
+# name. No two machines of an installation may share one.
 #
 # Safe to run again: every step checks what already exists.
 set -euo pipefail
@@ -36,14 +38,16 @@ if [ "${1:-}" = --join-command ]; then
   # trusts it only if it has this fingerprint.
   fp=$(openssl x509 -in "$ETC/tls.crt" -noout -fingerprint -sha256 | cut -d= -f2)
   echo "sudo ./install.sh --join $addr --domain $domain --token $token --ca-sha256 $fp"
+  # The names taken, beside the command: a new machine needs one of its own.
+  echo "Add --name NAME to name the new machine; taken already: $(k3s kubectl get nodes --output jsonpath='{.items[*].metadata.name}' 2>/dev/null | sed 's/ /, /g')" >&2
   exit 0
 fi
 
 # ---------- on the new machine ----------
-[ "${1:-}" = --join ] || fail "usage: install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT [--pool-device DEVICE] [--pool-size SIZE]"
+[ "${1:-}" = --join ] || fail "usage: install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT [--pool-device DEVICE] [--pool-size SIZE] [--name NAME]"
 ADDR=${2:-}
 shift 2 || true
-DOMAIN= TOKEN= FP= POOL_DEVICE= POOL_SIZE=20G
+DOMAIN= TOKEN= FP= POOL_DEVICE= POOL_SIZE=20G NAME=
 while [ $# -gt 0 ]; do
   case $1 in
     --domain)      DOMAIN=${2:-}; shift 2 ;;
@@ -51,6 +55,7 @@ while [ $# -gt 0 ]; do
     --ca-sha256)   FP=${2:-}; shift 2 ;;
     --pool-device) POOL_DEVICE=${2:-}; shift 2 ;;
     --pool-size)   POOL_SIZE=${2:-}; shift 2 ;;
+    --name)        NAME=${2:-}; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
@@ -62,6 +67,7 @@ done
 
 say "Installing ZFS, gVisor and crun"
 . "$ROOT/installer/node.sh"
+[ -z "$NAME" ] || machine_name "$NAME"
 # A freshly made machine may still be setting itself up, apt included.
 ! command -v cloud-init >/dev/null || cloud-init status --wait >/dev/null 2>&1 || true
 node_packages
@@ -85,8 +91,19 @@ sanoid_datasets "$POOL/ns"
 say "Joining the cluster"
 k3s_node agent "$DOMAIN" "$ETC/tls.crt" "server: https://$ADDR:6443" "token: $TOKEN"
 deadline=$((SECONDS + 300))
+since=$(date '+%Y-%m-%d %H:%M:%S')
 until systemctl is-active --quiet k3s-agent; do
   [ $SECONDS -lt $deadline ] || fail "k3s-agent did not start within 5 minutes; see journalctl -u k3s-agent"
+  sleep 3
+done
+# The server refuses a name another machine has: k3s says so in its log,
+# and the agent tries again for ever.
+deadline=$((SECONDS + 30))
+while [ $SECONDS -lt $deadline ]; do
+  if journalctl -u k3s-agent --since "$since" --no-pager 2>/dev/null | grep -q 'duplicate hostname'; then
+    systemctl stop k3s-agent
+    fail "another machine of $DOMAIN is called $(sed -n 's/^node-name: //p' /etc/rancher/k3s/config.yaml) already: run this again with --name and a name of its own"
+  fi
   sleep 3
 done
 
