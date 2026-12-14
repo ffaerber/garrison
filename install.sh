@@ -120,6 +120,13 @@ zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE"
 for ds in system system/postgres system/gitea system/gitea-runner; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
+# Room for the platform: Git, sign-in and deploys keep working on a full
+# pool, so it can be fixed through Garrison. Set where none is; a root
+# admin may change it (docs/storage.md, "Space").
+for r in system/postgres:1G system/gitea:2G; do
+  [ "$(zfs get -Hp -o value reservation "$POOL/${r%%:*}")" != 0 ] || zfs set reservation="${r#*:}" "$POOL/${r%%:*}"
+done
+every_headroom
 sanoid_datasets "$POOL/system" "$POOL/ns"
 
 # ---------- secrets ----------
@@ -338,6 +345,11 @@ done
   fi
   echo "[worker.oci]"
   echo "  max-parallelism = 2"
+  # Its cache lives on the system disk: kept to a fifth of it, and pruned
+  # while less than 15% is free (docs/storage.md, "Space").
+  echo "  gc = true"
+  echo "  maxUsedSpace = \"20%\""
+  echo "  minFreeSpace = \"15%\""
 } > "$ETC/buildkitd.toml"
 install -D -m 755 "$ROOT/host/buildkit.sh" /usr/local/lib/garrison/buildkit.sh
 cat > /etc/systemd/system/garrison-buildkit.service <<UNIT

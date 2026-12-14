@@ -57,7 +57,10 @@ type Pool struct {
 	Health    string `json:"health"`
 	Size      int64  `json:"size"`
 	Allocated int64  `json:"allocated"`
-	Disks     []Disk `json:"disks"`
+	// Reserved is room kept free for the pool's headroom and the platform
+	// (docs/storage.md, "Space"); apps cannot take it.
+	Reserved int64  `json:"reserved"`
+	Disks    []Disk `json:"disks"`
 }
 
 // Volume is an app environment's volume or a unit's share, and where it is.
@@ -69,8 +72,10 @@ type Volume struct {
 	Machine string `json:"machine"`
 	Pool    string `json:"pool"`
 	Dataset string `json:"dataset"`
-	Used    int64  `json:"used"`
-	Quota   int64  `json:"quota"` // 0: none
+	Used    int64  `json:"used"`      // with its snapshots
+	Live    int64  `json:"live"`      // its data alone, what the quota caps
+	Snaps   int64  `json:"snapshots"` // what only its snapshots hold
+	Quota   int64  `json:"quota"`     // its size; 0: none
 }
 
 // Report is where everything is.
@@ -209,15 +214,29 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 			})
 		}
 	}
-	quota := map[string]int64{}
-	for _, s := range get(`garrison_zfs_dataset_quota_bytes{kind=~"app|share"}`) {
-		quota[s.Labels["machine"]+"/"+s.Labels["dataset"]] = int64(s.Value)
+	of := func(metric string) map[string]int64 {
+		m := map[string]int64{}
+		for _, s := range get(metric + `{kind=~"app|share"}`) {
+			m[s.Labels["machine"]+"/"+s.Labels["dataset"]] = int64(s.Value)
+		}
+		return m
 	}
+	quota, live, snaps := of("garrison_zfs_dataset_quota_bytes"), of("garrison_zfs_dataset_live_bytes"), of("garrison_zfs_dataset_snapshots_bytes")
 	for _, s := range get(`garrison_zfs_dataset_used_bytes{kind=~"app|share"}`) {
 		if v, ok := volume(s.Labels); ok {
-			v.Used = int64(s.Value)
-			v.Quota = quota[v.Machine+"/"+v.Dataset]
+			k := v.Machine + "/" + v.Dataset
+			v.Used, v.Quota, v.Snaps = int64(s.Value), quota[k], snaps[k]
+			v.Live = v.Used - v.Snaps
+			if n, ok := live[k]; ok {
+				v.Live = n
+			}
 			r.Volumes = append(r.Volumes, v)
+		}
+	}
+	for _, s := range get("garrison_zfs_dataset_reserved_bytes") {
+		name, _, _ := strings.Cut(s.Labels["dataset"], "/")
+		if p := pools[s.Labels["machine"]+"/"+name]; p != nil {
+			p.Reserved += int64(s.Value)
 		}
 	}
 	if err != nil {
@@ -373,7 +392,11 @@ func (r Report) Text() string {
 		b.WriteString("  none known yet: the zfs pods report every minute\n")
 	}
 	for _, p := range r.Pools {
-		fmt.Fprintf(&b, "  %s/%s: %s, %s, %s of %s used, %s\n", p.Machine, p.Name, p.Class, p.Drives(), Size(p.Allocated), Size(p.Size), p.Health)
+		fmt.Fprintf(&b, "  %s/%s: %s, %s, %s of %s used", p.Machine, p.Name, p.Class, p.Drives(), Size(p.Allocated), Size(p.Size))
+		if p.Reserved > 0 {
+			fmt.Fprintf(&b, " (%s kept free for headroom and the platform)", Size(p.Reserved))
+		}
+		fmt.Fprintf(&b, ", %s\n", p.Health)
 		for _, d := range p.Disks {
 			if t := d.Trouble(); len(t) > 0 {
 				name := d.Model
@@ -384,7 +407,7 @@ func (r Report) Text() string {
 			}
 		}
 	}
-	b.WriteString("Volumes (unit, app or share, volume: machine/pool, used of quota):\n")
+	b.WriteString("Volumes (unit, app or share, volume: machine/pool, its data of its size, and its snapshots apart):\n")
 	if len(r.Volumes) == 0 {
 		b.WriteString("  none\n")
 	}
@@ -397,7 +420,11 @@ func (r Report) Text() string {
 		if v.Quota > 0 {
 			q = "of " + Size(v.Quota)
 		}
-		fmt.Fprintf(&b, "  %s, %s, %s: %s/%s, %s %s\n", v.Unit, what, v.Name, v.Machine, v.Pool, Size(v.Used), q)
+		fmt.Fprintf(&b, "  %s, %s, %s: %s/%s, %s %s", v.Unit, what, v.Name, v.Machine, v.Pool, Size(v.Live), q)
+		if v.Snaps > 0 {
+			fmt.Fprintf(&b, ", snapshots %s", Size(v.Snaps))
+		}
+		b.WriteString("\n")
 	}
 	return b.String()
 }

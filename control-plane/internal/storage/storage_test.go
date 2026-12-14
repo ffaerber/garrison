@@ -46,6 +46,7 @@ func TestWhereIsWhat(t *testing.T) {
 	share := map[string]string{"machine": "main", "dataset": "hdd/ns/todo/shares/todo.shares.photos", "unit": "todo", "kind": "share"}
 	other := map[string]string{"machine": "main", "dataset": "hdd/ns/lab/stacks/x/x.lab.data", "unit": "lab", "kind": "app"}
 	parent := map[string]string{"machine": "main", "dataset": "hdd/ns/lab/stacks/x", "unit": "lab", "kind": "app"}
+	headroom := map[string]string{"machine": "main", "dataset": "nvme-9100pro/reserved", "unit": "", "kind": "other"}
 	url := prom(t, map[string][]map[string]string{
 		"garrison_zfs_pool_size_bytes":      {fast, slow},
 		"garrison_zfs_pool_allocated_bytes": {fast, slow},
@@ -56,18 +57,24 @@ func TestWhereIsWhat(t *testing.T) {
 			with(slow, "disk", "sda", "model", "WDC WD40EFPX", "kind", "hdd"),
 			with(slow, "disk", "sdb", "model", "WDC WD40EFPX", "kind", "hdd"),
 		},
-		"garrison_zfs_dataset_used_bytes":  {app, share, other, parent},
-		"garrison_zfs_dataset_quota_bytes": {app},
+		"garrison_zfs_dataset_used_bytes":      {app, share, other, parent},
+		"garrison_zfs_dataset_quota_bytes":     {app},
+		"garrison_zfs_dataset_live_bytes":      {app},
+		"garrison_zfs_dataset_snapshots_bytes": {app},
+		"garrison_zfs_dataset_reserved_bytes":  {headroom},
 	}, map[string]string{
-		"garrison_zfs_pool_size_bytes/nvme-9100pro":                                      "2000000000000",
-		"garrison_zfs_dataset_used_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":  "1610612736",
-		"garrison_zfs_dataset_quota_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db": "2147483648",
+		"garrison_zfs_dataset_live_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":      "1073741824",
+		"garrison_zfs_dataset_snapshots_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db": "536870912",
+		"garrison_zfs_dataset_reserved_bytes/nvme-9100pro/reserved":                          "200000000000",
+		"garrison_zfs_pool_size_bytes/nvme-9100pro":                                          "2000000000000",
+		"garrison_zfs_dataset_used_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":      "1610612736",
+		"garrison_zfs_dataset_quota_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":     "2147483648",
 	})
 	r, err := Read(context.Background(), nil, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Pools) != 2 || r.Pools[0].Name != "hdd" || r.Pools[0].Health != "DEGRADED" {
+	if len(r.Pools) != 2 || r.Pools[0].Name != "hdd" || r.Pools[0].Health != "DEGRADED" || r.Pools[1].Reserved != 200000000000 {
 		t.Fatalf("pools %+v", r.Pools)
 	}
 	if got := r.Pools[0].Drives(); got != "WDC WD40EFPX (hdd) ×2" {
@@ -80,7 +87,7 @@ func TestWhereIsWhat(t *testing.T) {
 		t.Fatalf("volumes %+v", r.Volumes)
 	}
 	db := r.Volumes[2]
-	if db.App != "desk.todo" || db.Name != "db" || db.Pool != "nvme-9100pro" || db.Used != 1610612736 || db.Quota != 2147483648 {
+	if db.App != "desk.todo" || db.Name != "db" || db.Pool != "nvme-9100pro" || db.Used != 1610612736 || db.Live != 1073741824 || db.Snaps != 536870912 || db.Quota != 2147483648 {
 		t.Errorf("db %+v", db)
 	}
 	if sh := r.Volumes[1]; sh.Kind != "share" || sh.Name != "photos" || sh.Pool != "hdd" {
@@ -94,7 +101,7 @@ func TestWhereIsWhat(t *testing.T) {
 		t.Errorf("no units: %+v", none)
 	}
 	text := mine.Text()
-	for _, want := range []string{"main/nvme-9100pro: nvme, Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "todo, desk.todo, db: main/nvme-9100pro, 1.5 GiB of 2.0 GiB", "todo, share, photos: main/hdd"} {
+	for _, want := range []string{"main/nvme-9100pro: nvme, Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "todo, desk.todo, db: main/nvme-9100pro, 1.0 GiB of 2.0 GiB, snapshots 512.0 MiB", "kept free for headroom and the platform", "todo, share, photos: main/hdd"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}

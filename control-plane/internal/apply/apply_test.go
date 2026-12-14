@@ -183,20 +183,21 @@ func TestStack(t *testing.T) {
 }
 
 // A volume whose size changed keeps its machine and gets the new size as its
-// ZFSVolume's capacity and its dataset's quota, smaller too; one of the same
+// ZFSVolume's capacity and its dataset's limits, smaller too; one of the same
 // size is left alone.
 func TestAVolumeChangesItsSize(t *testing.T) {
 	s := jellyfin(t)
-	f := &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{},
+	f := &fake{have: map[string]bool{"garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config": true}, secrets: map[string]string{}, stdin: map[string]string{},
 		volumes:  `{"metadata":{"name":"dev-jellyfin.media.jellyfin-config"},"spec":{"ownerNodeID":"main"}},{"metadata":{"name":"media.shares.media-library"},"spec":{"ownerNodeID":"main"}}`,
-		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "1073741824", "media.shares.media-library": "1099511627776"}}
+		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "1073741824 refquota", "media.shares.media-library": "1099511627776 refquota"}}
 	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "dev", Domain: "example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(f.calls, "\n")
 	for _, want := range []string{
-		"zfs set quota=5G garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config",
-		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.media.jellyfin-config --namespace garrison --type merge --patch {"spec":{"capacity":"5368709120"}}`,
+		// Live data up to its size; snapshots apart.
+		"zfs set refquota=5368709120 quota=none garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config",
+		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.media.jellyfin-config --namespace garrison --type merge --patch {"metadata":{"labels":{"garrison.io/limits":"refquota"}},"spec":{"capacity":"5368709120"}}`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -207,6 +208,25 @@ func TestAVolumeChangesItsSize(t *testing.T) {
 	}
 	if pv := f.ofKind("PersistentVolume"); !strings.Contains(pv, `"capacity":{"storage":"5Gi"}`) || !strings.Contains(pv, `"values":["main"]`) {
 		t.Errorf("the PersistentVolume: %s", pv)
+	}
+}
+
+// A volume made before limits (no LimitsLabel) gets them at its size; one
+// whose dataset OpenEBS has not made yet waits for the next deploy.
+func TestAVolumeGetsItsLimits(t *testing.T) {
+	s := jellyfin(t)
+	f := &fake{have: map[string]bool{"garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config": true}, secrets: map[string]string{}, stdin: map[string]string{},
+		volumes:  `{"metadata":{"name":"dev-jellyfin.media.jellyfin-config"},"spec":{"ownerNodeID":"main"}},{"metadata":{"name":"media.shares.media-library"},"spec":{"ownerNodeID":"main"}}`,
+		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "5368709120", "media.shares.media-library": "1099511627776"}}
+	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "dev", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(f.calls, "\n")
+	if !strings.Contains(got, "zfs set refquota=5368709120 quota=none garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config") {
+		t.Errorf("no limits for the volume:\n%s", got)
+	}
+	if strings.Contains(got, "zfs set refquota=1099511627776") {
+		t.Errorf("limits for a dataset not there yet:\n%s", got)
 	}
 }
 

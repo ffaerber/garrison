@@ -40,7 +40,7 @@
           </div>
           {#if p.size}
             <div class="use" title="{bytes(p.allocated)} of {bytes(p.size)}"><i style="width: {Math.min(100, (100 * p.allocated) / p.size)}%"></i></div>
-            <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used</div>
+            <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used{#if p.reserved}, {bytes(p.reserved)} of it kept free for headroom and the platform{/if}</div>
           {/if}
           <ul class="disks">
             {#each p.disks || [] as d (d.disk)}
@@ -72,7 +72,7 @@
   </div>
   <div class="panel table-wrap">
     <table class="where">
-      <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Used</th></tr></thead>
+      <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Data</th><th class="num">Snapshots</th></tr></thead>
       <tbody>
         {#each shown as v (v.machine + v.dataset)}
           <tr data-volume="{v.unit}/{v.app || 'share'}/{v.name}">
@@ -81,10 +81,11 @@
             <td><b>{v.name}</b></td>
             <td>{v.machine}/{v.pool}</td>
             <td class="muted">{drives(of(v))}</td>
-            <td class="num">{bytes(v.used)}{v.quota ? ' of ' + bytes(v.quota) : ''}</td>
+            <td class="num" class:full={v.quota && v.live / v.quota > 0.9}>{bytes(v.live ?? v.used)}{v.quota ? ' of ' + bytes(v.quota) : ''}</td>
+            <td class="num muted">{v.snapshots ? bytes(v.snapshots) : ''}</td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="empty">No data of yours here.</td></tr>
+          <tr><td colspan="7" class="empty">No data of yours here.</td></tr>
         {/each}
       </tbody>
     </table>

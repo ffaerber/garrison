@@ -8,7 +8,11 @@
 #   garrison_zfs_pool_{size,allocated,free}_bytes{machine,pool}
 #   garrison_zfs_pool_fragmentation_percent{machine,pool}
 #   garrison_zfs_pool_healthy{machine,pool,health}       1 if ONLINE
-#   garrison_zfs_dataset_{used,available,snapshots,quota}_bytes{machine,dataset,unit,kind}
+#   garrison_zfs_dataset_{used,available,snapshots,live,quota,reserved}_bytes{machine,dataset,unit,kind}
+#       live: its own data, without snapshots and children; quota: its
+#       refquota (a volume's size, live data alone) if set, else its quota;
+#       reserved: room kept for it (reservation or refreservation), as the
+#       pool's headroom (<pool>/reserved) and the platform's datasets have
 #       kind: app (an environment's data), share, moved (an old copy left
 #       by a move), copy (another machine's data, <pool>/copies/<machine>/ns/...),
 #       other; unit: from garrison/ns/<unit>/... or the copy's ns/<unit>; quota 0: none
@@ -35,6 +39,12 @@
 #       NVMe's Media and Data Integrity Errors or a disk's reallocated,
 #       pending and uncorrectable sectors
 #   garrison_zfs_metrics_updated_seconds{machine}
+#
+# It also keeps the snapshots of each volume (a dataset under <pool>/ns
+# with a refquota, its size) to SNAPSHOT_ROOM times its size: past that,
+# its oldest snapshot goes, one a minute (prune). A volume's size caps its
+# live data alone, so snapshots never stop an app's writes; this keeps them
+# from filling the pool (docs/storage.md, "Space").
 set -u
 OUT=${OUT:-/metrics}
 host() { nsenter -t 1 -m -- "$@"; }
@@ -53,7 +63,8 @@ pools() {
 }
 
 # datasets FIELD: "{labels} value" per dataset, the value from FIELD of
-# zfs list (2 used, 3 available, 4 snapshots, 5 quota).
+# zfs list (2 used, 3 available, 4 snapshots, 7 live), or q its limit
+# (refquota, else quota) or r what is reserved for it.
 datasets() {
   printf '%s\n' "$DATASETS" | awk -F'\t' -v m="$NODE_NAME" -v f="$1" '
     NF >= 5 {
@@ -65,7 +76,10 @@ datasets() {
       else if ($1 ~ /\.moved-/) kind = "moved"
       else if ($1 ~ /\/stacks\//) kind = "app"
       else if ($1 ~ /\/shares\//) kind = "share"
-      print "{machine=\"" m "\",dataset=\"" $1 "\",unit=\"" unit "\",kind=\"" kind "\"} " $f
+      v = $f
+      if (f == "q") v = ($6 > 0) ? $6 : $5
+      if (f == "r") v = ($8 > $9) ? $8 : $9
+      print "{machine=\"" m "\",dataset=\"" $1 "\",unit=\"" unit "\",kind=\"" kind "\"} " v
     }'
 }
 
@@ -177,6 +191,20 @@ smart_all() {
   done
 }
 
+# prune: drops the oldest snapshot of each volume whose snapshots hold more
+# than SNAPSHOT_ROOM (1: as much as its size) times its refquota.
+prune() {
+  printf '%s\n' "$DATASETS" | awk -F'\t' -v room="${SNAPSHOT_ROOM:-1}" '
+    NF >= 7 && $1 ~ /\/ns\// && $6 > 0 && $4 > $6 * room { print $1 }' |
+  while read -r ds; do
+    old=$(host zfs list -H -t snapshot -o name -s creation -d 1 "$ds" 2>/dev/null | head -n 1)
+    [ -n "$old" ] || continue
+    if host zfs destroy "$old"; then
+      echo "zfs-metrics: dropped the snapshot $old: the snapshots of $ds held more than its size"
+    fi
+  done
+}
+
 # esc: a label value with its backslashes and quotes escaped.
 esc() { sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
@@ -184,8 +212,9 @@ mkdir -p "$OUT"
 ROUND=0
 while :; do
   POOLS=$(host zpool list -Hp -o name,size,alloc,free,frag,health 2>/dev/null)
-  DATASETS=$(host zfs list -Hp -t filesystem -o name,used,avail,usedbysnapshots,quota 2>/dev/null)
+  DATASETS=$(host zfs list -Hp -t filesystem -o name,used,avail,usedbysnapshots,quota,refquota,usedbydataset,reservation,refreservation 2>/dev/null)
   DISKS=$(disks)
+  [ -z "$DATASETS" ] || prune
   DEVS=$(printf '%s\n' "$DISKS" | awk -F'\t' '$5 != "file" && NF >= 5 { print $2 }' | sort -u)
   # shellcheck disable=SC2086
   KERNEL=$(kernel_errors $DEVS)
@@ -228,7 +257,9 @@ while :; do
       datasets 2 | family garrison_zfs_dataset_used_bytes "Space a dataset uses, with its children and snapshots."
       datasets 3 | family garrison_zfs_dataset_available_bytes "Space a dataset may still use: its quota's rest, or the pool's."
       datasets 4 | family garrison_zfs_dataset_snapshots_bytes "Space only a dataset's snapshots hold."
-      datasets 5 | family garrison_zfs_dataset_quota_bytes "A dataset's quota; 0 for none."
+      datasets 7 | family garrison_zfs_dataset_live_bytes "Space a dataset's own data uses, without its snapshots and children."
+      datasets q | family garrison_zfs_dataset_quota_bytes "A dataset's limit: its refquota (live data) if set, else its quota; 0 for none."
+      datasets r | family garrison_zfs_dataset_reserved_bytes "Room kept for a dataset: its reservation or refreservation; 0 for none."
       echo "{machine=\"$NODE_NAME\"} $(date +%s)" | family garrison_zfs_metrics_updated_seconds "When these ZFS metrics were written."
     } > "$OUT/zfs.prom.tmp" && mv "$OUT/zfs.prom.tmp" "$OUT/zfs.prom"
   fi

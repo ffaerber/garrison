@@ -114,6 +114,27 @@ groups:
       # stuck, a loop, all tool calls used, out of time, an error) more
       # often than they should, on some traffic. Most often after a change
       # of its prompt, skills or model in garrison/config.
+      - alert: DiskFullWithinADay
+        # At the rate of the last six hours. A pool's room is its top
+        # dataset's: what its headroom and the platform's reservations leave.
+        expr: |
+          predict_linear(garrison_zfs_dataset_available_bytes{kind="other",dataset!~".+/.+"}[6h], 86400) < 0
+          or predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype=~"ext4|xfs|btrfs|zfs"}[6h], 86400) < 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ with $labels.dataset }}The pool {{ . }}{{ else }}The system disk{{ end }} will be full within a day"
+          description: "At the rate of the last six hours, {{ with $labels.dataset }}the pool {{ . }} on {{ $labels.machine }}{{ else }}the system disk of {{ $labels.instance }}{{ end }} will be full within a day. The Storage page shows what grows; make room before it stops writes (docs/storage.md, \"Space\")."
+      - alert: VolumeAlmostFull
+        # A volume's live data near its size: its unit grows it by pull
+        # request (stacks/<app>.yaml, the volume's size) before the app
+        # cannot write. Its snapshots do not count (refquota).
+        expr: garrison_zfs_dataset_live_bytes{kind=~"app|share"} / (garrison_zfs_dataset_quota_bytes{kind=~"app|share"} > 0) > 0.9
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "A volume of {{ $labels.unit }} is {{ $value | humanizePercentage }} full"
+          description: "The dataset {{ $labels.dataset }} on {{ $labels.machine }}, of the unit {{ $labels.unit }}, holds {{ $value | humanizePercentage }} of its size. Give it a bigger size in its stack file, by pull request, before the app cannot write."
       - alert: AgentTurnProblems
         expr: |
           (

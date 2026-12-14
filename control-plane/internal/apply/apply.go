@@ -226,7 +226,7 @@ func ensureSecret(ctx context.Context, run Runner, ns, name string) error {
 }
 
 // EnsureDataset creates the ZFS dataset mounted at path if it is missing and,
-// if size is set, sets its quota. The dataset name is the path without the
+// if size is set, sets its limits (setLimits). The dataset name is the path without the
 // leading slash.
 func EnsureDataset(ctx context.Context, run Runner, path, size string) error {
 	dataset := strings.TrimPrefix(path, "/")
@@ -238,7 +238,5 @@ func EnsureDataset(ctx context.Context, run Runner, path, size string) error {
 	if size == "" {
 		return nil
 	}
-	// ZFS spells 5Gi as 5G; both mean powers of 1024.
-	_, err := run(ctx, nil, nil, "zfs", "set", "quota="+strings.TrimSuffix(size, "i"), dataset)
-	return err
+	return setLimits(ctx, run, dataset, size)
 }
