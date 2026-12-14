@@ -67,13 +67,21 @@ func (c *Config) moves(ctx context.Context, ns, cfgDir string, stacks map[string
 		log.Printf("apps: moving %s from %s to %s, as %s asks", app.Stack, node, m.To, at)
 		ev := events.Event{Kind: events.KindMove, Status: events.StatusRunning, Unit: ns, Commit: id,
 			Title: fmt.Sprintf("moving %s with its data from %s to %s, as %s asks", app.Stack, node, m.To, rel), Key: "move:" + app.Stack + "@" + id}
+		if m.From == stack.FromCopy {
+			ev.Title = fmt.Sprintf("bringing %s back on %s from its copy of %s's data, as %s asks", app.Stack, m.To, node, rel)
+		}
 		c.record(ctx, ev)
 		pipe := c.Pipe
 		if pipe == nil {
 			pipe = apply.NodePipe(c.Run)
 		}
 		started := time.Now()
-		moved, err := apply.MoveEnv(ctx, c.Run, pipe, "", s, m.Environment, m.To, apply.SnapshotStamp(started))
+		moved, snapshot := false, ""
+		if m.From == stack.FromCopy {
+			snapshot, moved, err = apply.RecoverEnv(ctx, c.Run, pipe, "", s, m.Environment, m.To)
+		} else {
+			moved, err = apply.MoveEnv(ctx, c.Run, pipe, "", s, m.Environment, m.To, apply.SnapshotStamp(started))
+		}
 		c.snapsChanged = true
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", at, err))
@@ -96,6 +104,9 @@ func (c *Config) moves(ctx context.Context, ns, cfgDir string, stacks map[string
 		} else if err == nil {
 			ev.Status = events.StatusOK
 			ev.Title = fmt.Sprintf("moved %s with its data from %s to %s in %s, stopped only for the last copy", app.Stack, node, m.To, time.Since(started).Round(time.Second))
+			if m.From == stack.FromCopy {
+				ev.Title = fmt.Sprintf("brought %s back on %s from the copy of %s's data, as it was at its snapshot %s", app.Stack, m.To, node, snapshot)
+			}
 		}
 		c.record(ctx, ev)
 	}

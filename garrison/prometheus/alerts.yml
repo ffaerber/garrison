@@ -57,11 +57,94 @@ groups:
         annotations:
           summary: "{{ $labels.mountpoint }} has {{ $value | humanizePercentage }} free"
           description: "The filesystem {{ $labels.mountpoint }} ({{ $labels.device }}) on {{ $labels.instance }} is more than 90% full."
+      # From the zfs DaemonSet's metrics (garrison/openebs/zfs-metrics.sh).
+      # A pool not ONLINE has lost a disk or its redundancy; one whose only
+      # disk is gone is SUSPENDED, and every app with a volume on it hangs.
+      - alert: ZfsPoolNotOnline
+        expr: garrison_zfs_pool_healthy == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The pool {{ $labels.pool }} on {{ $labels.machine }} is {{ $labels.health }}"
+          description: "ZFS has the pool {{ $labels.pool }} on {{ $labels.machine }} {{ $labels.health }}, not ONLINE. The Storage page (and the tool storage) shows which of its disks is the cause. Apps with volumes on it may hang until it is back."
+      - alert: ZfsDiskNotOnline
+        expr: garrison_zfs_pool_disk_online == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "The disk {{ $labels.disk }} of {{ $labels.pool }} on {{ $labels.machine }} is {{ $labels.state }}"
+          description: "ZFS has the disk {{ $labels.disk }} of the pool {{ $labels.pool }} on {{ $labels.machine }} {{ $labels.state }}. REMOVED or UNAVAIL: the machine lost it, often a drive that dropped off its bus; it may come back with a power cycle, then `zpool clear {{ $labels.pool }}` and a scrub. FAULTED: too many errors."
+      - alert: ZfsDiskErrors
+        expr: increase(garrison_zfs_pool_disk_errors[30m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.disk }} of {{ $labels.pool }} on {{ $labels.machine }} had {{ $labels.type }} errors"
+          description: "ZFS counted new {{ $labels.type }} errors on the disk {{ $labels.disk }} of {{ $labels.pool }} on {{ $labels.machine }} in the last 30 minutes. Checksum errors with a healthy SMART often mean a cable or the controller; ZFS repairs them where the pool has a copy."
+      # The kernel's log, not SMART: a drive that drops off the bus (an NVMe
+      # controller that times out and is reset, often one waking badly from a
+      # power-saving state) looks perfect to SMART.
+      - alert: DiskKernelErrors
+        expr: increase(garrison_disk_kernel_errors[30m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "The kernel had trouble with {{ $labels.disk }} on {{ $labels.machine }}"
+          description: "The kernel logged I/O errors, or NVMe timeouts, resets or failures, for {{ $labels.disk }} on {{ $labels.machine }} in the last 30 minutes ({{ $value }}), whatever SMART says. An NVMe drive that keeps dropping out is often fixed by disabling its power-saving states (the kernel options nvme_core.default_ps_max_latency_us=0 pcie_aspm=off); if it still drops out, it is a case for the warranty."
+      - alert: DiskSmartFailing
+        expr: garrison_disk_smart_healthy == 0 or increase(garrison_disk_smart_media_errors[1h]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "SMART says {{ $labels.disk }} on {{ $labels.machine }} is failing"
+          description: "The drive {{ $labels.disk }} on {{ $labels.machine }} fails its SMART self-assessment, or counts new media errors (bad blocks or sectors). Its data should move to another drive soon."
+      - alert: DiskWornOut
+        expr: garrison_disk_smart_wear_percent >= 90 or garrison_disk_smart_spare_percent <= 10
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.disk }} on {{ $labels.machine }} is near the end of its life"
+          description: "The drive {{ $labels.disk }} on {{ $labels.machine }} has used 90% or more of its rated writes, or has 10% or less of its spare blocks left, as SMART says."
+      - alert: DiskHot
+        expr: garrison_disk_smart_temperature_celsius >= 70
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.disk }} on {{ $labels.machine }} is at {{ $value }} °C"
+          description: "The drive {{ $labels.disk }} on {{ $labels.machine }} has been at 70 °C or more for 15 minutes; it slows itself down and wears faster. A heatsink or airflow helps."
       # From the agent service's metrics: an agent's turns end with a
       # problem (no answer, an announcement with nothing done after it,
       # stuck, a loop, all tool calls used, out of time, an error) more
       # often than they should, on some traffic. Most often after a change
       # of its prompt, skills or model in garrison/config.
+      - alert: DiskFullWithinADay
+        # At the rate of the last six hours. A pool's room is its top
+        # dataset's: what its headroom and the platform's reservations leave.
+        expr: |
+          predict_linear(garrison_zfs_dataset_available_bytes{kind="other",dataset!~".+/.+"}[6h], 86400) < 0
+          or predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype=~"ext4|xfs|btrfs|zfs"}[6h], 86400) < 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ with $labels.dataset }}The pool {{ . }}{{ else }}The system disk{{ end }} will be full within a day"
+          description: "At the rate of the last six hours, {{ with $labels.dataset }}the pool {{ . }} on {{ $labels.machine }}{{ else }}the system disk of {{ $labels.instance }}{{ end }} will be full within a day. The Storage page shows what grows; make room before it stops writes (docs/storage.md, \"Space\")."
+      - alert: VolumeAlmostFull
+        # A volume's live data near its size: its unit grows it by pull
+        # request (stacks/<app>.yaml, the volume's size) before the app
+        # cannot write. Its snapshots do not count (refquota).
+        expr: garrison_zfs_dataset_live_bytes{kind=~"app|share"} / (garrison_zfs_dataset_quota_bytes{kind=~"app|share"} > 0) > 0.9
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "A volume of {{ $labels.unit }} is {{ $value | humanizePercentage }} full"
+          description: "The dataset {{ $labels.dataset }} on {{ $labels.machine }}, of the unit {{ $labels.unit }}, holds {{ $value | humanizePercentage }} of its size. Give it a bigger size in its stack file, by pull request, before the app cannot write."
+      - alert: CopyLate
+        # A copy of a machine's data to another (storage/copies.yaml) that
+        # has not succeeded for three of its turns: the feed's failed
+        # copies say why, or a machine was away.
+        expr: time() - garrison_copy_last_success_seconds > 3 * garrison_copy_every_seconds
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.from }}'s data was not copied to {{ $labels.to }} for three turns"
+          description: "The copy of {{ $labels.from }}'s data to the pool {{ $labels.pool }} of {{ $labels.to }} last succeeded {{ $value | humanizeDuration }} ago. The feed's failed copies say why; until one succeeds, the data has no fresh copy elsewhere."
       - alert: AgentTurnProblems
         expr: |
           (

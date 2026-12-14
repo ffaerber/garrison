@@ -4,6 +4,7 @@
 package kube
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -88,9 +89,23 @@ func (c *Client) at(path string) *url.URL {
 
 // Get reads path at the API server, as the service account.
 func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.at(path).String(), nil)
+	return c.do(ctx, http.MethodGet, path, "", nil)
+}
+
+// do sends a request to the API server as the service account, with body
+// of the content type ctype, and returns the answer's body; an error for
+// any answer but 200.
+func (c *Client) do(ctx context.Context, method, path, ctype string, body []byte) ([]byte, error) {
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.at(path).String(), rd)
 	if err != nil {
 		return nil, err
+	}
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
 	}
 	token, err := os.ReadFile(c.TokenFile)
 	if err != nil {
@@ -102,14 +117,14 @@ func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	out, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s: %.200s", path, resp.Status, body)
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted {
+		return nil, fmt.Errorf("%s %s: %s: %.200s", method, path, resp.Status, out)
 	}
-	return body, nil
+	return out, nil
 }
 
 // VM is a virtual machine (KubeVirt) as the apps list it.
@@ -120,6 +135,42 @@ type VM struct {
 	// Provisioning (while CDI copies its disk in), ErrorUnschedulable...
 	Status string `json:"status"`
 	Ready  bool   `json:"ready"`
+	// Stopped is who stopped it in the app, and when ("alice
+	// 2026-12-14T10:00:00Z"); empty if it was not. The deployer keeps such a
+	// VM stopped (StoppedAnnotation) until it is started again.
+	Stopped string `json:"stopped,omitempty"`
+}
+
+// StoppedAnnotation marks a VM a person stopped: the deployer keeps it
+// halted at every deploy until someone starts it again.
+const StoppedAnnotation = "garrison.io/stopped"
+
+// VMActions are what a person may do with a VM in the app.
+var VMActions = []string{"start", "stop", "restart"}
+
+// VMAction starts, stops or restarts the VM ns/vm, for by, through
+// KubeVirt's subresources. Stop marks it (StoppedAnnotation), start
+// unmarks it, before KubeVirt is told.
+func (c *Client) VMAction(ctx context.Context, ns, vm, action, by string, now time.Time) error {
+	path := "/apis/kubevirt.io/v1/namespaces/" + url.PathEscape(ns) + "/virtualmachines/" + url.PathEscape(vm)
+	var mark any
+	switch action {
+	case "stop":
+		mark = by + " " + now.UTC().Format(time.RFC3339)
+	case "start":
+		mark = nil
+	case "restart":
+	default:
+		return fmt.Errorf("no such action %q", action)
+	}
+	if action != "restart" {
+		patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]any{StoppedAnnotation: mark}}})
+		if _, err := c.do(ctx, http.MethodPatch, path, "application/merge-patch+json", patch); err != nil {
+			return err
+		}
+	}
+	_, err := c.do(ctx, http.MethodPut, "/apis/subresources.kubevirt.io/v1/namespaces/"+url.PathEscape(ns)+"/virtualmachines/"+url.PathEscape(vm)+"/"+action, "application/json", []byte("{}"))
+	return err
 }
 
 // VMs are the VMs of every namespace; none where KubeVirt is not installed.
@@ -133,8 +184,11 @@ func (c *Client) VMs(ctx context.Context) ([]VM, error) {
 	}
 	var list struct {
 		Items []struct {
-			Metadata struct{ Name, Namespace string }
-			Status   struct {
+			Metadata struct {
+				Name, Namespace string
+				Annotations     map[string]string
+			}
+			Status struct {
 				PrintableStatus string
 				Ready           bool
 			}
@@ -145,9 +199,17 @@ func (c *Client) VMs(ctx context.Context) ([]VM, error) {
 	}
 	var out []VM
 	for _, v := range list.Items {
-		out = append(out, VM{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name, Status: v.Status.PrintableStatus, Ready: v.Status.Ready})
+		out = append(out, VM{Namespace: v.Metadata.Namespace, Name: v.Metadata.Name, Status: v.Status.PrintableStatus, Ready: v.Status.Ready,
+			Stopped: v.Metadata.Annotations[StoppedAnnotation]})
 	}
 	return out, nil
+}
+
+// Console is the VM's serial console over a WebSocket (subprotocol
+// plain.kubevirt.io: the bytes as they are), passed on as the service
+// account.
+func (c *Client) Console(ns, vm string) http.Handler {
+	return c.Proxy("/apis/subresources.kubevirt.io/v1/namespaces/" + url.PathEscape(ns) + "/virtualmachineinstances/" + url.PathEscape(vm) + "/console")
 }
 
 // Screen is the VM's screen, KubeVirt's VNC over a WebSocket (subprotocol

@@ -60,6 +60,7 @@ node_packages() {
   command -v rsync   >/dev/null || need+=(rsync)    # copies a dataset back from a snapshot
   command -v sanoid  >/dev/null || need+=(sanoid)   # scheduled snapshots
   command -v python3 >/dev/null || need+=(python3)
+  command -v smartctl >/dev/null || need+=(smartmontools)   # drives' health (garrison/openebs/zfs-metrics.sh)
   command -v gpg     >/dev/null || need+=(gnupg)    # gVisor's repository key
   command -v crun    >/dev/null || need+=(crun)     # the pods' runtime (see k3s_node)
   if [ ${#need[@]} -gt 0 ]; then
@@ -83,7 +84,10 @@ node_packages() {
 # k3s_node ROLE DOMAIN CA [CONFIG...]: installs k3s as ROLE (server, with
 # k3s's own Traefik left out, or agent) with Garrison's settings and the
 # given lines of config.yaml, e.g. "server: https://..." for an agent.
-# containerd trusts CA (a file) for Gitea's registry at git.DOMAIN.
+# containerd trusts CA (a file) for Gitea's registry at git.DOMAIN. The
+# kubelet removes unused images once the system disk is 75% full, down to
+# 60% (Kubernetes's defaults: 85 and 80), leaving room for the rest of it
+# (docs/storage.md, "Space").
 k3s_node() {
   local role=$1 domain=$2 ca=$3; shift 3
   local unit=k3s; [ "$role" = server ] || unit=k3s-agent
@@ -138,7 +142,7 @@ k3s_node() {
   # a large image from a slow registry held up every other image, the
   # platform's own too, until the installer gave up.
   local config
-  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\nkubelet-arg: ["serialize-image-pulls=false"]\n' "$node_name"; [ -z "$labels" ] || printf '%s\n' "$labels"; [ $# -eq 0 ] || printf '%s\n' "$@")
+  config=$(printf '# Written by the Garrison installer; changes are overwritten.\ndefault-runtime: crun\nnode-name: %s\nkubelet-arg: ["serialize-image-pulls=false", "image-gc-high-threshold=75", "image-gc-low-threshold=60"]\n' "$node_name"; [ -z "$labels" ] || printf '%s\n' "$labels"; [ $# -eq 0 ] || printf '%s\n' "$@")
   if [ "$(cat /etc/rancher/k3s/config.yaml 2>/dev/null)" != "$config" ]; then
     (umask 077; printf '%s\n' "$config" > /etc/rancher/k3s/config.yaml)
     restart=1
@@ -178,22 +182,52 @@ nvidia_gpu() {
   fi
 }
 
-# zfs_pool POOL DEVICE SIZE: makes the pool POOL on DEVICE, or without one
-# on a sparse file of SIZE on the root disk, and its dataset ns, which
-# holds the units' data.
+# zfs_pool POOL DEVICE SIZE [ERASE]: makes the pool POOL on DEVICE, or
+# without one on a sparse file of SIZE on the root disk, and its dataset
+# ns, which holds the units' data. ERASE, the device's stable name as the
+# setup screen had it typed, lets it erase what the device holds first.
 zfs_pool() {
-  local pool=$1 device=$2 size=$3 vdev
+  local pool=$1 device=$2 size=$3 erase=${4:-} vdev force=()
   if ! zpool list "$pool" >/dev/null 2>&1; then
     if [ -n "$device" ]; then
       vdev=$device
+      if [ -n "$erase" ] && [ "${device##*/}" = "$erase" ]; then
+        wipefs -a "$(readlink -f "$device")" >/dev/null
+        force=(-f)
+      fi
     else
       vdev=/var/lib/garrison/pool.img
       mkdir -p /var/lib/garrison
       [ -e "$vdev" ] || truncate -s "$size" "$vdev"
     fi
-    zpool create -o ashift=12 -O compression=lz4 -O atime=off -m "/$pool" "$pool" "$vdev"
+    zpool create "${force[@]}" -o ashift=12 -O compression=lz4 -O atime=off -m "/$pool" "$pool" "$vdev"
   fi
   zfs list "$pool/ns" >/dev/null 2>&1 || zfs create "$pool/ns"
+  headroom "$pool"
+}
+
+# headroom POOL: an empty dataset POOL/reserved holding a tenth of the pool,
+# at least 1G, so nothing fills it to the last byte: ZFS needs room even to
+# delete. To get out of a full pool, a root admin lowers it (zfs set
+# refreservation=1G POOL/reserved), deletes, and sets it back; the
+# installer sets it again only where none is (docs/storage.md, "Space").
+headroom() {
+  local pool=$1 size
+  zfs list "$pool/reserved" >/dev/null 2>&1 && return 0
+  size=$(( $(zpool list -Hp -o size "$pool") / 10 ))
+  [ "$size" -ge 1073741824 ] || size=1073741824
+  zfs create -o canmount=off -o mountpoint=none -o refreservation="$size" "$pool/reserved"
+}
+
+# every_headroom: headroom on every pool of the machine, as a pool made
+# later for apps' data (docs/storage.md) gets it when the installer runs
+# again.
+every_headroom() {
+  local pool
+  for pool in $(zpool list -H -o name 2>/dev/null); do
+    zfs list "$pool/ns" >/dev/null 2>&1 && headroom "$pool"
+  done
+  return 0
 }
 
 # sanoid_datasets DATASET...: scheduled snapshots of the datasets and all

@@ -13,6 +13,15 @@
   let pools = $derived(data?.pools || []);
   let shown = $derived((data?.volumes || []).filter((v) => !pool || `${v.machine}/${v.pool}` === pool));
   const of = (v) => pools.find((p) => p.machine === v.machine && p.name === v.pool);
+  // smart: what the drive says of itself, where it says it (-1: not).
+  const smart = (d) => {
+    const m = d.smart;
+    if (!m) return '';
+    const parts = [m.healthy ? 'SMART ok' : 'SMART failing'];
+    if (m.wear >= 0) parts.push(`${m.wear}% worn`);
+    if (m.temperature >= 0) parts.push(`${m.temperature} °C`);
+    return ' · ' + parts.join(', ');
+  };
 </script>
 
 <h1>Storage</h1>
@@ -31,13 +40,17 @@
           </div>
           {#if p.size}
             <div class="use" title="{bytes(p.allocated)} of {bytes(p.size)}"><i style="width: {Math.min(100, (100 * p.allocated) / p.size)}%"></i></div>
-            <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used</div>
+            <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used{#if p.reserved}, {bytes(p.reserved)} of it kept free for headroom and the platform{/if}</div>
           {/if}
+          {#if p.risk}<div class="risk">At risk: {p.risk}</div>{/if}
           <ul class="disks">
             {#each p.disks || [] as d (d.disk)}
-              <li data-disk={d.disk}><span>{d.model || d.disk}</span>
-                <span class="meta">{d.kind}{d.link ? ' · ' + d.link : ''}{d.kind !== 'file' ? ' · ' + d.disk : ''}</span>
-                {#if d.id}<code class="id">{d.id}</code>{/if}</li>
+              <li data-disk={d.disk} class:trouble={d.trouble?.length}>
+                <span>{d.model || d.disk}
+                  {#if d.state && d.state !== 'ONLINE'}<span class="status failed" data-testid="disk-state">{d.state.toLowerCase()}</span>{/if}</span>
+                <span class="meta">{d.kind}{d.link ? ' · ' + d.link : ''}{d.kind !== 'file' ? ' · ' + d.disk : ''}{smart(d)}</span>
+                {#if d.id}<code class="id">{d.id}</code>{/if}
+                {#each d.trouble || [] as t}<span class="problem" data-testid="disk-trouble">{t}</span>{/each}</li>
             {:else}
               <li class="muted">No disks known yet: each machine reports them every minute.</li>
             {/each}
@@ -60,7 +73,7 @@
   </div>
   <div class="panel table-wrap">
     <table class="where">
-      <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Used</th></tr></thead>
+      <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Data</th><th class="num">Snapshots</th></tr></thead>
       <tbody>
         {#each shown as v (v.machine + v.dataset)}
           <tr data-volume="{v.unit}/{v.app || 'share'}/{v.name}">
@@ -69,10 +82,11 @@
             <td><b>{v.name}</b></td>
             <td>{v.machine}/{v.pool}</td>
             <td class="muted">{drives(of(v))}</td>
-            <td class="num">{bytes(v.used)}{v.quota ? ' of ' + bytes(v.quota) : ''}</td>
+            <td class="num" class:full={v.quota && v.live / v.quota > 0.9}>{bytes(v.live ?? v.used)}{v.quota ? ' of ' + bytes(v.quota) : ''}</td>
+            <td class="num muted">{v.snapshots ? bytes(v.snapshots) : ''}</td>
           </tr>
         {:else}
-          <tr><td colspan="6" class="empty">No data of yours here.</td></tr>
+          <tr><td colspan="7" class="empty">No data of yours here.</td></tr>
         {/each}
       </tbody>
     </table>

@@ -21,7 +21,14 @@ type Move struct {
 	Stack       string `yaml:"stack"`       // config/stacks/<stack>.yaml
 	Environment string `yaml:"environment"` // main if empty
 	To          string `yaml:"to"`          // the machine, as Kubernetes names its node
+	// From is where the data comes from: its machine ("", a move), or
+	// "copy": the newest copy of it on To, when its machine is gone or
+	// down (apply.RecoverEnv; docs/storage.md, "Back from a copy").
+	From string `yaml:"from,omitempty"`
 }
+
+// FromCopy is Move.From for data brought back from a copy.
+const FromCopy = "copy"
 
 // nodeName is a Kubernetes node's name.
 var nodeName = regexp.MustCompile(`^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$`)
@@ -48,6 +55,9 @@ func ParseMove(data []byte) (*Move, error) {
 	}
 	if !nodeName.MatchString(m.To) {
 		why = append(why, fmt.Errorf("to must name a machine, as the dashboard lists them"))
+	}
+	if m.From != "" && m.From != FromCopy {
+		why = append(why, fmt.Errorf("from is copy, to bring the data back from its copy on the machine to; or nothing, to move it from where it is"))
 	}
 	return &m, errors.Join(why...)
 }

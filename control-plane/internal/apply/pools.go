@@ -42,8 +42,10 @@ func PoolsOn(ctx context.Context, run Runner) ([]string, error) {
 
 // choosePool picks the pool on node for a new volume v among pools, with
 // kinds the kind of disk of each pool by "<machine>/<pool>" (unknown ones
-// count as the slowest).
-func choosePool(node string, pools []string, kinds map[string]string, v stack.Volume) (string, error) {
+// count as the slowest). A pool in trouble (a drive that dropped out,
+// errors, SMART failing) is passed over for one without that fits, even a
+// slower one; it is chosen only if no other fits, or the volume names it.
+func choosePool(node string, pools []string, kinds, trouble map[string]string, v stack.Volume) (string, error) {
 	describe := func() string {
 		var each []string
 		for _, p := range pools {
@@ -70,7 +72,17 @@ func choosePool(node string, pools []string, kinds map[string]string, v stack.Vo
 		if v.Class != "" && (!known || k != v.Class) {
 			continue
 		}
-		if best == "" || better(p, best, kinds[node+"/"+p], kinds[node+"/"+best]) {
+		if best == "" {
+			best = p
+			continue
+		}
+		if tp, tb := trouble[node+"/"+p] != "", trouble[node+"/"+best] != ""; tp != tb {
+			if !tp {
+				best = p
+			}
+			continue
+		}
+		if better(p, best, kinds[node+"/"+p], kinds[node+"/"+best]) {
 			best = p
 		}
 	}

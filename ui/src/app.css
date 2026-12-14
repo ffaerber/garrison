@@ -220,6 +220,7 @@ button.ask.on { background: var(--chip); }
 
 /* A VM's screen: noVNC's canvas, scaled to the width. */
 .screen { height: 70vh; min-height: 300px; padding: 0; overflow: hidden; background: #000; }
+.console { padding: 8px; background: #000; min-height: 420px; }
 
 /* The Storage page: pools as cards with their drives, then where each
    volume is. */
@@ -233,6 +234,10 @@ button.ask.on { background: var(--chip); }
 .disks { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .disks li { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .disks .id { font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.disks li.trouble { border-left: 3px solid var(--failed); padding-left: 8px; }
+.where td.full { color: var(--failed); font-weight: 600; }
+.disks .problem { font-size: 13px; color: var(--failed); }
+.risk { font-size: 13px; color: var(--waiting); margin: 4px 0; }
 .table-wrap { overflow-x: auto; }
 table.where { border-collapse: collapse; width: 100%; font-size: 14px; }
 .where th, .where td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }

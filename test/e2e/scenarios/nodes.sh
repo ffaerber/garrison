@@ -51,7 +51,7 @@ web_node() { kubectl --namespace app-todo-notes get pods --selector garrison.io/
 on_second() { [ "$(web_node)" = "$node" ]; }
 check "it runs on the second machine"      until_true 240 on_second
 check "its dataset is on that machine's pool" on_node zfs list "$ds/notes.todo.html"
-check "with its size as quota"             test "$(on_node zfs get -H -o value quota "$ds/notes.todo.html")" = 1G
+check "with its size as refquota"          test "$(on_node zfs get -H -o value refquota "$ds/notes.todo.html")" = 1G
 check "not on the main machine's"          bash -c "! zfs list $ds/notes.todo.html >/dev/null 2>&1"
 write() { printf '%s\n' "$1" | in_app notes.todo web sh -c 'cat > /usr/share/nginx/html/index.html'; }
 check "alice's page goes into its data"    write 'kept on the second machine'
@@ -113,7 +113,7 @@ check "alice asks to move notes to the main machine" set_config todo moves/notes
 check "the feed says it moved"             until_true 300 moved_ok notes.todo "$main"
 check "it runs on the main machine"        until_true 240 on_main
 check "its dataset is on the main machine's pool" zfs list "$ds/notes.todo.html"
-check "with its size as quota"             test "$(zfs get -H -o value quota "$ds/notes.todo.html")" = 1G
+check "with its size as refquota"          test "$(zfs get -H -o value refquota "$ds/notes.todo.html")" = 1G
 check "and its snapshots"                  bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
 check "her page came along"                until_true 180 says_notes 'kept on the second machine'
 old_kept() { on_node zfs list -H -o name | grep -q "^$ds\.moved-[0-9-]*/notes.todo.html$"; }
@@ -363,4 +363,23 @@ check "the old copy from the move, on the main machine" until_true 240 prom_has 
 check "the copies are on the dashboard, by unit" until_true 240 prom_has "garrison_zfs_dataset_used_bytes{machine=\"$main\",kind=\"copy\",unit=\"todo\"}"
 check "the pools are healthy"              prom_has "min(garrison_zfs_pool_healthy) == 1"
 check "Grafana has the Storage dashboard"  test "$(grafana_api "" -o /dev/null -w '%{http_code}' "$g/api/dashboards/uid/garrison-storage")" = 200
+
+echo "# the second machine dies: notes comes back on the main one from its copy"
+# The main machine keeps a copy of the second's data (copies, above). The
+# second stops, as a machine that died would; a move with from: copy
+# brings notes back from that copy (docs/storage.md, "Back from a copy").
+copy_of_notes() { zfs list "garrison/copies/$node/ns/todo/stacks/notes/notes.todo.html"; }
+check "the main machine keeps a copy of notes' page" until_true 600 copy_of_notes
+printf 'stack: notes\nto: %s\nfrom: copy\n' "$main" > "$tmp/move.yaml"
+on_node systemctl stop k3s-agent >/dev/null 2>&1 || true
+down() { ! ready; }
+check "the second machine is down"         until_true 180 down
+check "alice asks for notes back from its copy" set_config todo moves/notes.yaml "$tmp/move.yaml"
+back_ok() { in_feed alice ns=todo "e['kind'] == 'move' and e['status'] == 'ok' and e['title'].startswith('brought notes.todo back on $main')"; }
+check "the feed says it is back, and from which snapshot" until_true 300 back_ok
+check "its page's dataset is on the main machine" zfs list "$ds/notes.todo.html"
+check "the copy stays as it was"           copy_of_notes
+check "her page answers from there"        until_true 300 says_notes 'moved to the main machine'
+on_node systemctl start k3s-agent >/dev/null 2>&1 || true
+check "the second machine comes back"      until_true 300 ready
 }

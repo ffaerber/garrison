@@ -17,7 +17,7 @@ func prom(t *testing.T, series map[string][]map[string]string, values map[string
 		name, _, _ := strings.Cut(q, "{")
 		var result []any
 		for _, l := range series[name] {
-			v := values[name+"/"+l["dataset"]+l["pool"]]
+			v := values[name+"/"+l["dataset"]+l["pool"]+l["disk"]+l["type"]]
 			if v == "" {
 				v = "1"
 			}
@@ -46,6 +46,7 @@ func TestWhereIsWhat(t *testing.T) {
 	share := map[string]string{"machine": "main", "dataset": "hdd/ns/todo/shares/todo.shares.photos", "unit": "todo", "kind": "share"}
 	other := map[string]string{"machine": "main", "dataset": "hdd/ns/lab/stacks/x/x.lab.data", "unit": "lab", "kind": "app"}
 	parent := map[string]string{"machine": "main", "dataset": "hdd/ns/lab/stacks/x", "unit": "lab", "kind": "app"}
+	headroom := map[string]string{"machine": "main", "dataset": "nvme-9100pro/reserved", "unit": "", "kind": "other"}
 	url := prom(t, map[string][]map[string]string{
 		"garrison_zfs_pool_size_bytes":      {fast, slow},
 		"garrison_zfs_pool_allocated_bytes": {fast, slow},
@@ -56,19 +57,28 @@ func TestWhereIsWhat(t *testing.T) {
 			with(slow, "disk", "sda", "model", "WDC WD40EFPX", "kind", "hdd"),
 			with(slow, "disk", "sdb", "model", "WDC WD40EFPX", "kind", "hdd"),
 		},
-		"garrison_zfs_dataset_used_bytes":  {app, share, other, parent},
-		"garrison_zfs_dataset_quota_bytes": {app},
+		"garrison_zfs_dataset_used_bytes":      {app, share, other, parent},
+		"garrison_zfs_dataset_quota_bytes":     {app},
+		"garrison_zfs_dataset_live_bytes":      {app},
+		"garrison_zfs_dataset_snapshots_bytes": {app},
+		"garrison_zfs_dataset_reserved_bytes":  {headroom},
 	}, map[string]string{
-		"garrison_zfs_pool_size_bytes/nvme-9100pro":                                      "2000000000000",
-		"garrison_zfs_dataset_used_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":  "1610612736",
-		"garrison_zfs_dataset_quota_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db": "2147483648",
+		"garrison_zfs_dataset_live_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":      "1073741824",
+		"garrison_zfs_dataset_snapshots_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db": "536870912",
+		"garrison_zfs_dataset_reserved_bytes/nvme-9100pro/reserved":                          "200000000000",
+		"garrison_zfs_pool_size_bytes/nvme-9100pro":                                          "2000000000000",
+		"garrison_zfs_dataset_used_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":      "1610612736",
+		"garrison_zfs_dataset_quota_bytes/nvme-9100pro/ns/todo/stacks/desk/desk.todo.db":     "2147483648",
 	})
 	r, err := Read(context.Background(), nil, url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(r.Pools) != 2 || r.Pools[0].Name != "hdd" || r.Pools[0].Health != "DEGRADED" {
+	if len(r.Pools) != 2 || r.Pools[0].Name != "hdd" || r.Pools[0].Health != "DEGRADED" || r.Pools[1].Reserved != 200000000000 {
 		t.Fatalf("pools %+v", r.Pools)
+	}
+	if r.Pools[0].Risk != "" || !strings.Contains(r.Pools[1].Risk, "copies to another machine take only the pool garrison") {
+		t.Errorf("risks: hdd %q, nvme %q", r.Pools[0].Risk, r.Pools[1].Risk)
 	}
 	if got := r.Pools[0].Drives(); got != "WDC WD40EFPX (hdd) ×2" {
 		t.Errorf("hdd drives: %s", got)
@@ -80,7 +90,7 @@ func TestWhereIsWhat(t *testing.T) {
 		t.Fatalf("volumes %+v", r.Volumes)
 	}
 	db := r.Volumes[2]
-	if db.App != "desk.todo" || db.Name != "db" || db.Pool != "nvme-9100pro" || db.Used != 1610612736 || db.Quota != 2147483648 {
+	if db.App != "desk.todo" || db.Name != "db" || db.Pool != "nvme-9100pro" || db.Used != 1610612736 || db.Live != 1073741824 || db.Snaps != 536870912 || db.Quota != 2147483648 {
 		t.Errorf("db %+v", db)
 	}
 	if sh := r.Volumes[1]; sh.Kind != "share" || sh.Name != "photos" || sh.Pool != "hdd" {
@@ -94,12 +104,93 @@ func TestWhereIsWhat(t *testing.T) {
 		t.Errorf("no units: %+v", none)
 	}
 	text := mine.Text()
-	for _, want := range []string{"main/nvme-9100pro: nvme, Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "todo, desk.todo, db: main/nvme-9100pro, 1.5 GiB of 2.0 GiB", "todo, share, photos: main/hdd"} {
+	for _, want := range []string{"main/nvme-9100pro: nvme, Samsung SSD 9100 PRO 2TB (nvme, PCIe 5 x4)", "todo, desk.todo, db: main/nvme-9100pro, 1.0 GiB of 2.0 GiB, snapshots 512.0 MiB", "kept free for headroom and the platform", "todo, share, photos: main/hdd"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in\n%s", want, text)
 		}
 	}
 	if strings.Contains(text, "lab") {
 		t.Errorf("lab's volume shown to todo:\n%s", text)
+	}
+}
+
+// A drive that drops off its bus, as pluto's Samsung 990 PRO did: SMART
+// stays perfect, the kernel's errors tell it first, then ZFS loses it.
+func TestADriveThatDropsOut(t *testing.T) {
+	pool := map[string]string{"machine": "pluto", "pool": "chain"}
+	with := func(kv ...string) map[string]string {
+		out := map[string]string{"machine": "pluto", "pool": "chain"}
+		for i := 0; i < len(kv); i += 2 {
+			out[kv[i]] = kv[i+1]
+		}
+		return out
+	}
+	read := func(disk, state, kernel, read string) Pool {
+		t.Helper()
+		url := prom(t, map[string][]map[string]string{
+			"garrison_zfs_pool_size_bytes":     {pool},
+			"garrison_zfs_pool_healthy":        {with("health", "ONLINE")},
+			"garrison_zfs_pool_disk_info":      {with("disk", disk, "model", "Samsung SSD 990 PRO 4TB", "kind", "nvme")},
+			"garrison_zfs_pool_disk_online":    {with("disk", disk, "state", state)},
+			"garrison_zfs_pool_disk_errors":    {with("disk", disk, "type", "read"), with("disk", disk, "type", "write"), with("disk", disk, "type", "checksum")},
+			"garrison_disk_kernel_errors":      {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_healthy":      {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_wear_percent": {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_smart_media_errors": {{"machine": "pluto", "disk": disk}},
+		}, map[string]string{
+			"garrison_zfs_pool_disk_errors/chain" + disk + "read":     read,
+			"garrison_zfs_pool_disk_errors/chain" + disk + "write":    "0",
+			"garrison_zfs_pool_disk_errors/chain" + disk + "checksum": "0",
+			"garrison_disk_kernel_errors/" + disk:                     kernel,
+			"garrison_disk_smart_wear_percent/" + disk:                "6",
+			"garrison_disk_smart_media_errors/" + disk:                "0",
+		})
+		r, err := Read(context.Background(), nil, url)
+		if err != nil || len(r.Pools) != 1 || len(r.Pools[0].Disks) != 1 {
+			t.Fatalf("%+v %v", r, err)
+		}
+		return r.Pools[0]
+	}
+
+	p := read("nvme0n1", "ONLINE", "5", "0")
+	d := p.Disks[0]
+	if d.State != "ONLINE" || d.KernelErrors != 5 || d.Errors != 0 || d.SMART == nil || !d.SMART.Healthy || d.SMART.Wear != 6 || d.SMART.Spare != -1 {
+		t.Fatalf("before: %+v %+v", d, d.SMART)
+	}
+	trouble := strings.Join(d.Trouble(), "; ")
+	if !strings.Contains(trouble, "5 kernel errors") || !strings.Contains(trouble, "nvme_core.default_ps_max_latency_us=0") || strings.Contains(trouble, "SMART") {
+		t.Errorf("before: %s", trouble)
+	}
+	if text := (Report{Pools: []Pool{p}}).Text(); !strings.Contains(text, "trouble with Samsung SSD 990 PRO 4TB (nvme0n1): 5 kernel errors") {
+		t.Errorf("text:\n%s", text)
+	}
+
+	d = read("nvme-Samsung_SSD_990_PRO_4TB_S7DNNJ0X", "REMOVED", "0", "3").Disks[0]
+	trouble = strings.Join(d.Trouble(), "; ")
+	if !strings.HasPrefix(trouble, "REMOVED: the machine lost this drive") || !strings.Contains(trouble, "3 read, write or checksum errors") {
+		t.Errorf("after: %s", trouble)
+	}
+
+	if got := (Disk{State: "ONLINE", SMART: &SMART{Healthy: true, Wear: 6, Spare: 100, Temperature: 49}}).Trouble(); len(got) != 0 {
+		t.Errorf("a healthy drive: %v", got)
+	}
+}
+
+// The installer's pool of one disk is at risk until another machine keeps
+// a copy of it; a pool of two disks is not; a pool in trouble says why.
+func TestPoolRisk(t *testing.T) {
+	one := Pool{Name: "garrison", Disks: []Disk{{Disk: "nvme0n1"}}}
+	if r := one.risk(false); !strings.Contains(r, "storage/copies.yaml") {
+		t.Errorf("no copy: %q", r)
+	}
+	if r := one.risk(true); r != "" {
+		t.Errorf("copied: %q", r)
+	}
+	if r := (Pool{Name: "hdd", Disks: []Disk{{Disk: "sda"}, {Disk: "sdb"}}}).risk(false); r != "" {
+		t.Errorf("two disks: %q", r)
+	}
+	lost := Pool{Name: "chain", Health: "DEGRADED", Disks: []Disk{{Disk: "nvme1n1", Model: "Samsung SSD 990 PRO 2TB", State: "REMOVED"}}}
+	if tr := strings.Join(lost.Trouble(), "; "); !strings.Contains(tr, "the pool is DEGRADED") || !strings.Contains(tr, "Samsung SSD 990 PRO 2TB: REMOVED") {
+		t.Errorf("trouble: %s", tr)
 	}
 }

@@ -14,6 +14,14 @@
   }
   $effect(() => { load(); });
 
+  async function act(a, vm, action) {
+    busy = vm.name;
+    error = notice = '';
+    try { notice = (await post(`/v1/apps/${a.unit}/${a.stack}/vms/${vm.name}/${action}`)).message; } catch (e) { error = `The VM did not ${action}: ` + e.message; }
+    busy = '';
+    setTimeout(load, 2000);
+  }
+
   async function snapshot(a) {
     busy = a.stack;
     error = notice = '';
@@ -43,7 +51,14 @@
               <div class="meta" data-vm={vm.name}>
                 <span>VM <b>{vm.name}</b></span>
                 <span class="status {vm.ready ? 'ok' : 'running'}">{vm.status.toLowerCase()}</span>
-                {#if a.screen && vm.ready}<a href="/apps/{a.unit}/{a.stack}/vms/{vm.name}" data-testid="vm-screen">Screen</a>{/if}
+                {#if vm.stopped}<span class="muted" title="It stays stopped across deploys until started.">stopped by {vm.stopped.split(' ')[0]}</span>{/if}
+                {#if a.screen && vm.ready}<a href="/apps/{a.unit}/{a.stack}/vms/{vm.name}" data-testid="vm-screen">Screen</a>
+                  <a href="/apps/{a.unit}/{a.stack}/vms/{vm.name}/console" data-testid="vm-console">Console</a>{/if}
+                {#if a.screen}
+                  {#if vm.status === 'Stopped'}<button class="small" disabled={busy === vm.name} onclick={() => act(a, vm, 'start')} data-testid="vm-start">Start</button>
+                  {:else}<button class="small" disabled={busy === vm.name} onclick={() => act(a, vm, 'stop')} data-testid="vm-stop">Stop</button>
+                    <button class="small" disabled={busy === vm.name} onclick={() => act(a, vm, 'restart')} data-testid="vm-restart">Restart</button>{/if}
+                {/if}
               </div>
             {/each}
           </div>

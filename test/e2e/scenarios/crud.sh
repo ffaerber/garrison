@@ -217,11 +217,11 @@ check "alice adds the app crud"            change_config $ns "" stacks/crud.yaml
 check "the deployer deploys it"            until_true 300 applied_app $ns/crud@main
 check "it answers at crud.<unit>.<domain>" until_true 120 says crud.$ns 'Name: first'
 check "it claims its hostname"             claimed crud.$ns
-check "with a dataset of its own"          test "$(zfs get -H -o value quota $ds/crud.$ns.data)" = 1G
+check "with a dataset of its own"          test "$(zfs get -H -o value refquota $ds/crud.$ns.data)" = 1G
 check "and a generated secret"             app_secret crud.$ns token
 check "alice changes its setting and size" change_config $ns "" stacks/crud.yaml="$(stack_yaml s2 second 2Gi)"
 check "it is deployed again"               until_true 300 says crud.$ns 'Name: second'
-check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value quota '$ds'/crud.'$ns'.data)" = 2G ]'
+check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value refquota '$ds'/crud.'$ns'.data)" = 2G ]'
 check "its data was snapshotted first"     bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
 check "a restore of an app that does not exist fails the check" refused_by_check $ns "" restores/nothing.yaml="$(put_file r0 'stack: nothing\nsnapshot: deploy-1\n')"
 check "alice removes the app"              change_config $ns "" stacks/crud.yaml=-

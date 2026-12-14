@@ -100,7 +100,12 @@ check "alice does not see it"              bash -c '! grep -q "Fix the bike" <<<
 alice_todo=$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')
 bob_api -o /dev/null -X POST "https://todo.todo.$DOMAIN/todos/$alice_todo/delete"
 check "he cannot delete hers"              grep -q 'Water the plants' <<<"$(todo_api todo.todo "https://todo.todo.$DOMAIN/api/todos")"
-check "its database has its own dataset"   test "$(zfs get -H -o value quota garrison/ns/todo/stacks/todo/todo.todo.todo-db)" = 2G
+check "its database has its own dataset, its size capping its data" test "$(zfs get -H -o value refquota garrison/ns/todo/stacks/todo/todo.todo.todo-db)" = 2G
+# Snapshots apart (docs/storage.md, "Space"): no quota, once the deployer
+# has looked again; the zfs pod keeps them to the volume's size.
+limited() { [ "$(zfs get -H -o value quota garrison/ns/todo/stacks/todo/todo.todo.todo-db)" = none ] &&
+  [ "$(kubectl --namespace garrison get zfsvolumes.zfs.openebs.io todo.todo.todo-db --output 'jsonpath={.metadata.labels.garrison\.io/limits}')" = refquota ]; }
+check "and its snapshots do not count against it" until_true 120 limited
 check "its password is a generated secret" app_secret todo.todo db-password
 todo_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=todo")" = 200 ] && grep -q '"id":"todo/coder"' "$tmp/api-alice.json"; }
 check "alice may talk to todo's agents in the app" until_true 120 todo_agents

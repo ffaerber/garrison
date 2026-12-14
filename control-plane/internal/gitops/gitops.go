@@ -85,6 +85,7 @@ type Config struct {
 	transferTried map[string]bool   // <unit>/<request>@commit of transfer requests tried
 	migrated      map[string]bool   // <unit>/<migration>@commit of migrations run
 	copies        copyState         // the copies between machines, when each last ran
+	pools         map[string]string // machine/pool -> the spec last made or refused (pools.go)
 	offsite       offsite           // the off-site backups, when each last ran
 	certs         unitCerts         // the units' certificates
 	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
@@ -92,6 +93,7 @@ type Config struct {
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
 	releases      releaseState      // the last look for a release (releases.go)
 	kinds         map[string]string // the pools' kinds of disk, "<machine>/<pool>" (poolKinds)
+	trouble       map[string]string // what is wrong with each pool, "<machine>/<pool>" (poolKinds)
 	kindsAt       time.Time         // when they were read
 }
 
@@ -521,6 +523,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	// Copies of each machine's data on another, as garrison's config says.
 	if c.Apps && checkouts["config"] != "" {
 		c.renameMachines(ctx, checkouts["config"])
+		c.makePools(ctx, checkouts["config"])
 		c.copyMachines(ctx, checkouts["config"])
 		c.backUpOffsite(ctx, checkouts["config"])
 	}

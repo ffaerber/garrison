@@ -83,6 +83,7 @@ export function route(path) {
   if ((m = path.match(/^\/u\/([a-z0-9-]+)\/([a-z0-9-]+)$/))) return { page: 'talk', unit: m[1], agent: m[2] };
   if (['/apps', '/storage', '/people', '/secrets', '/models'].includes(path)) return { page: path.slice(1) };
   if ((m = path.match(/^\/apps\/([a-z0-9-]+)\/([a-z0-9.-]+)\/vms\/([a-z0-9-]+)$/))) return { page: 'screen', unit: m[1], stack: m[2], vm: m[3] };
+  if ((m = path.match(/^\/apps\/([a-z0-9-]+)\/([a-z0-9.-]+)\/vms\/([a-z0-9-]+)\/console$/))) return { page: 'console', unit: m[1], stack: m[2], vm: m[3] };
   if (path === '/agents') return { page: 'agents', agent: '' };
   if ((m = path.match(/^\/agents\/([^/]+)\/([^/]+)$/))) return { page: 'agents', agent: `${m[1]}/${m[2]}` };
   if ((m = path.match(/^\/runs\/(\d+)$/))) return { page: 'run', id: +m[1] };
@@ -95,6 +96,11 @@ export function route(path) {
 // (https://api.<domain>): wss:// on the same name.
 export function screenURL(base, unit, stack, vm) {
   return base.replace(/^http/, 'ws') + `/v1/apps/${encodeURIComponent(unit)}/${encodeURIComponent(stack)}/vms/${encodeURIComponent(vm)}/screen`;
+}
+
+// consoleURL is the WebSocket of a VM's serial console, as screenURL.
+export function consoleURL(base, unit, stack, vm) {
+  return base.replace(/^http/, 'ws') + `/v1/apps/${encodeURIComponent(unit)}/${encodeURIComponent(stack)}/vms/${encodeURIComponent(vm)}/console`;
 }
 
 // diffSummary says in words how much a diff changes: "2 files, 5 lines

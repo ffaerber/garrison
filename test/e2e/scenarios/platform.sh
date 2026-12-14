@@ -46,6 +46,23 @@ d=json.loads(sys.argv[1])
 p=[p for p in d["pools"] if p["name"]=="garrison"]
 sys.exit(0 if p and p[0]["class"] in ("nvme","ssd","hdd","file") and p[0]["disks"] and p[0]["size"] > 0 else 1)' "$(api_as alice /v1/storage)"; }
 check "the Storage page lists the pool with its disks" until_true 150 pool_known
+# Each disk's state, as ZFS has it, and no trouble on a fresh machine.
+disks_well() { python3 -c '
+import json,sys
+d=json.loads(sys.argv[1])
+p=[p for p in d["pools"] if p["name"]=="garrison"]
+sys.exit(0 if p and all(x["state"]=="ONLINE" and not x["trouble"] for x in p[0]["disks"]) else 1)' "$(api_as alice /v1/storage)"; }
+check "with each disk ONLINE and no trouble"  until_true 150 disks_well
+check "the machine has smartctl for its drives' health" command -v smartctl
+check "Prometheus has the alerts for lost and failing drives" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q ZfsDiskNotOnline"
+# Space (docs/storage.md): headroom no app can take, room for the platform.
+check "the pool keeps a tenth free as headroom" bash -c '[ "$(zfs get -Hp -o value refreservation garrison/reserved)" -ge $(( $(zpool list -Hp -o size garrison) / 10 )) ]'
+check "and room for Git and Postgres"      bash -c '[ "$(zfs get -H -o value reservation garrison/system/gitea)" = 2G ] && [ "$(zfs get -H -o value reservation garrison/system/postgres)" = 1G ]'
+check "Prometheus warns before a disk or a volume fills" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q DiskFullWithinADay.*VolumeAlmostFull"
+check "and when a copy to another machine is late" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q CopyLate"
+reserved_shown() { python3 -c 'import json,sys; p=json.loads(sys.argv[1])["pools"]; sys.exit(0 if p and p[0].get("reserved",0) > 0 else 1)' "$(api_as alice /v1/storage)"; }
+check "the Storage page counts what is kept free" until_true 150 reserved_shown
+check "BuildKit keeps its cache to a share of the system disk" grep -q maxUsedSpace "$ETC/buildkitd.toml"
 
 echo "# dashboards from Git"
 folder_count() { grafana_api "" "$g/api/search?type=dash-db&folderUIDs=ns-garrison&tag=git" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }
@@ -108,7 +125,7 @@ check "an edit made in Grafana is put back" until_true 120 title_back
 echo "# deploying a stack"
 check "the CLI deploys hello (main)"      $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/hello.yaml
 check "hello is reachable at its hostname" status_is 200 hello.demo /
-check "hello got its dataset with a quota" test "$(zfs get -H -o value quota garrison/ns/demo/stacks/hello/hello.demo.hello-data)" = 1G
+check "hello got its dataset with its size as refquota" test "$(zfs get -H -o value refquota garrison/ns/demo/stacks/hello/hello.demo.hello-data)" = 1G
 check "hello's dataset is mounted in the container" \
   bash -c "$(declare -f app_claim app_ns); app_claim hello.demo web data-hello-data hello.demo.hello-data /data"
 check "hello got a generated secret"       app_secret hello.demo hello-token

@@ -102,7 +102,7 @@
 
   $effect(() => {
     const names = { inbox: 'Inbox', event: 'Event', change: 'Change', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
-      people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat', screen: 'Screen' };
+      people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat', screen: 'Screen', console: 'Console' };
     document.title = (names[where.page] ? names[where.page] + ' · ' : '') + 'Garrison';
   });
 </script>
@@ -115,7 +115,7 @@
       <a href="/inbox" class:on={where.page === 'inbox' || where.page === 'change'}>Inbox{#if count}<b class="count" data-testid="inbox-count">{count > 9 ? '9+' : count}</b>{/if}</a>
       <a href="/units" class:on={where.page === 'units' || where.page === 'talk'}>Units</a>
       <a href="/agents" class:on={where.page === 'agents' || where.page === 'run'}>Agents</a>
-      <a href="/apps" class:on={where.page === 'apps' || where.page === 'screen'}>Apps</a>
+      <a href="/apps" class:on={where.page === 'apps' || where.page === 'screen' || where.page === 'console'}>Apps</a>
       <a href="/storage" class:on={where.page === 'storage'}>Storage</a>
       <a href="/people" class:on={where.page === 'people'}>People</a>
       <a href="/secrets" class:on={where.page === 'secrets'}>Secrets</a>
@@ -143,6 +143,11 @@
     <Apps />
   {:else if where.page === 'storage'}
     <Storage />
+  {:else if where.page === 'console'}
+    <!-- xterm.js only where a console is opened. -->
+    {#await import('./pages/Console.svelte') then { default: Console }}
+      {#key where.unit + where.stack + where.vm}<Console unit={where.unit} stack={where.stack} vm={where.vm} />{/key}
+    {/await}
   {:else if where.page === 'screen'}
     <!-- noVNC only where a screen is opened: it is most of the app's size. -->
     {#await import('./pages/Screen.svelte') then { default: Screen }}

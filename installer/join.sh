@@ -86,6 +86,7 @@ registry_hosts "$ROOT"
 
 say "Setting up the ZFS pool"
 zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE"
+every_headroom
 sanoid_datasets "$POOL/ns"
 
 say "Joining the cluster"

@@ -31,10 +31,20 @@ done
 [ "$(id -u)" = 0 ] || fail "run as root (sudo)"
 . /etc/os-release
 [ "${ID:-}" = ubuntu ] || fail "only Ubuntu is supported"
-[ -n "$ANSWERS" ] || fail "the setup wizard is not built yet; pass --answers FILE (see test/answers)"
+# Without an answers file, the setup screen asks for them on the console
+# (installer/setup.sh), as Proxmox's installer does.
+if [ -z "$ANSWERS" ]; then
+  [ -t 0 ] || fail "pass --answers FILE (see test/answers), or run on a terminal for the setup screen"
+  mkdir -p /etc/garrison && chmod 700 /etc/garrison
+  ANSWERS=/etc/garrison/answers.env
+  bash "$ROOT/installer/setup.sh" --out "$ANSWERS" || fail "the setup was left; nothing was changed"
+fi
 [ -r "$ANSWERS" ] || fail "cannot read answers file $ANSWERS"
 
 DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= POOL_DEVICE= POOL_SIZE=20G REGISTRY_MIRROR=
+# POOL_ERASE: POOL_DEVICE's stable name, typed in the setup screen to erase
+# what it holds; without it, a disk that holds anything is not used.
+POOL_ERASE=
 # MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
 MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
@@ -123,10 +133,17 @@ docker_net garrison-builds 10.200.0.0/24
 
 # ---------- storage ----------
 say "Setting up the ZFS pool"
-zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE"
+zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
 for ds in system system/postgres system/gitea system/gitea-runner; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
+# Room for the platform: Git, sign-in and deploys keep working on a full
+# pool, so it can be fixed through Garrison. Set where none is; a root
+# admin may change it (docs/storage.md, "Space").
+for r in system/postgres:1G system/gitea:2G; do
+  [ "$(zfs get -Hp -o value reservation "$POOL/${r%%:*}")" != 0 ] || zfs set reservation="${r#*:}" "$POOL/${r%%:*}"
+done
+every_headroom
 sanoid_datasets "$POOL/system" "$POOL/ns"
 
 # ---------- secrets ----------
@@ -345,6 +362,11 @@ done
   fi
   echo "[worker.oci]"
   echo "  max-parallelism = 2"
+  # Its cache lives on the system disk: kept to a fifth of it, and pruned
+  # while less than 15% is free (docs/storage.md, "Space").
+  echo "  gc = true"
+  echo "  maxUsedSpace = \"20%\""
+  echo "  minFreeSpace = \"15%\""
 } > "$ETC/buildkitd.toml"
 install -D -m 755 "$ROOT/host/buildkit.sh" /usr/local/lib/garrison/buildkit.sh
 cat > /etc/systemd/system/garrison-buildkit.service <<UNIT

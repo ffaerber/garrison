@@ -26,7 +26,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
-| `pools` | An app with a volume on a second pool (no agents) |
+| `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
@@ -57,7 +57,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
 | The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
 | The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | quick, full |
-| Volumes on pools: a second pool, a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | full |
+| Volumes on pools: a second pool asked for in `pools.yaml` (one refused by the check, one on a missing disk refused by the deployer), a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | full |
 | Where data is: the Storage page's pools with their disks, todo's database on its pool, not shown to bob | `platform`, `deploy` | quick |
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
 | An app from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed) | `deploy` | quick |
@@ -77,7 +77,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
 | Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | full |
-| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen through the API; gone with its stack, its disks kept | `vms` | full |
+| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen and serial console through the API, stopped and started from the app and kept stopped across a deploy; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
@@ -85,7 +85,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
 | Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
-| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
+| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
 **Not tested end to end** (each with the reason, or a Go test only):
 
@@ -421,7 +421,8 @@ Played by `vms` (`test/e2e/scenarios/vms.sh`), from the fixture `deploy`, withou
 3. **Its disks:** CDI copies the image into `root`; both disks are claims bound to the stack's datasets (`garrison/ns/todo/stacks/desk/desk.todo.root`, `...data`).
 4. **It runs:** the VM runs, with hardware virtualization, boots to a login on its serial console, and sees its second disk (`vdb`).
 5. **Its screen:** the Apps page lists it, running, with its screen for alice; she opens the screen as the front end does, a WebSocket through Traefik and the API carrying KubeVirt's VNC (`test/e2e/vnc_check.py`), which greets her and still answers after 75 seconds; from another site's page the API refuses it.
-6. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
+6. **Its console, stop and start:** alice opens its serial console as the front end does (`test/e2e/console_check.py`), and it asks for a login. She stops it from the API: it stops, marked as stopped by her; a change to its stack is deployed and it stays stopped (`runStrategy: Halted`); she starts it, it runs, and the mark is gone. bob, of no unit of it, cannot stop it.
+7. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
 
 ## An agent's throwaway VM
 
@@ -446,10 +447,11 @@ Played by `releases` (`test/e2e/scenarios/releases.sh`), from the fixture `login
 
 Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, without agents.
 
-1. **A second pool:** the machine gets a pool `hdd`, from a file in the test VM (which kind of disk it is cannot be faked here), with `hdd/ns` for apps' data.
-2. **The app:** alice adds `gallery`, whose `html` volume names no pool and whose `photos` volume names `hdd`. The deployer puts `html` on the installer's pool and `photos` on `hdd`, with its quota; a file written in the app lands there.
-3. **Where it is:** the Storage page lists `photos` on `hdd` and `html` on `garrison`.
-4. **Snapshots and restore:** alice's snapshot is taken in both pools; the photo deleted comes back with a restore.
+1. **A second pool, asked for in Git:** alice, a root admin, proposes `storage/pools.yaml` in garrison/config. A mirror of one disk is refused by the approval check. A pool `hdd` on one disk, a file in the test VM (its kind cannot be faked here), is approved by another root admin; the deployer makes it with `hdd/ns` for apps' data, its headroom and its Sanoid entry, and the feed says so.
+2. **A disk the machine lacks:** a pool on a disk not there is approved and merged; the feed says the disk is not there, and no pool is made.
+3. **The app:** alice adds `gallery`, whose `html` volume names no pool and whose `photos` volume names `hdd`. The deployer puts `html` on the installer's pool and `photos` on `hdd`, with its size as refquota; a file written in the app lands there.
+4. **Where it is:** the Storage page lists `photos` on `hdd` and `html` on `garrison`.
+5. **Snapshots and restore:** alice's snapshot is taken in both pools; the photo deleted comes back with a restore.
 
 ## A machine renamed
 

@@ -49,6 +49,9 @@ func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) er
 	if o.MainAddress == "" {
 		o.MainAddress = MainAddress(ctx, run)
 	}
+	if s.HasVMs() && o.Halted == nil {
+		o.Halted = haltedVMs(ctx, run, render.Namespace(s, o.Environment))
+	}
 	manifests, err := render.Kubernetes(s, o)
 	if err != nil {
 		return err
@@ -117,6 +120,27 @@ func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) er
 	}
 	_, err = run(ctx, nil, manifests, "kubectl", args...)
 	return err
+}
+
+// StoppedAnnotation marks a VM a person stopped in the app (kube's, which
+// sets it): it stays halted at every deploy until started again.
+const StoppedAnnotation = "garrison.io/stopped"
+
+// haltedVMs are the VMs of the namespace ns a person stopped; none if they
+// cannot be read (a namespace not made yet, KubeVirt missing).
+func haltedVMs(ctx context.Context, run Runner, ns string) map[string]bool {
+	out, err := run(ctx, nil, nil, "kubectl", "get", "virtualmachines.kubevirt.io", "--namespace", ns, "--output",
+		`jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.annotations.garrison\.io/stopped}{"\n"}{end}`)
+	if err != nil {
+		return nil
+	}
+	halted := map[string]bool{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if name, by, _ := strings.Cut(line, " "); name != "" && strings.TrimSpace(by) != "" {
+			halted[name] = true
+		}
+	}
+	return halted
 }
 
 // VMKind is the kind of a VM service's object, and VMCRD its definition.
@@ -226,7 +250,7 @@ func ensureSecret(ctx context.Context, run Runner, ns, name string) error {
 }
 
 // EnsureDataset creates the ZFS dataset mounted at path if it is missing and,
-// if size is set, sets its quota. The dataset name is the path without the
+// if size is set, sets its limits (setLimits). The dataset name is the path without the
 // leading slash.
 func EnsureDataset(ctx context.Context, run Runner, path, size string) error {
 	dataset := strings.TrimPrefix(path, "/")
@@ -238,7 +262,5 @@ func EnsureDataset(ctx context.Context, run Runner, path, size string) error {
 	if size == "" {
 		return nil
 	}
-	// ZFS spells 5Gi as 5G; both mean powers of 1024.
-	_, err := run(ctx, nil, nil, "zfs", "set", "quota="+strings.TrimSuffix(size, "i"), dataset)
-	return err
+	return setLimits(ctx, run, dataset, size)
 }

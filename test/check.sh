@@ -27,6 +27,9 @@ for s in $(sed -n 's/^STEPS=(\(.*\))$/\1/p' test/vm/steps.sh); do
   grep -q "^section_$s()" "$f" || fail "$f defines no section_$s"
 done
 
+echo "# the setup screen, on a fake machine"
+bash test/setup_test.sh || fail "test/setup_test.sh"
+
 echo "# the front end's tests (ui/)"
 if command -v node >/dev/null; then node --test ui/test/*.test.js >/dev/null 2>&1 || fail "ui: node --test ui/test (npm run check in ui/)"
 else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:22-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi

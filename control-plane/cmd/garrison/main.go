@@ -391,7 +391,7 @@ func deployCmd(args []string) error {
 		}
 		wake := &hooks.Wake{}
 		c.Wake = wake.Subscribe()
-		cluster := &health.Kubernetes{Run: apply.Exec, More: c.UpkeepMetrics}
+		cluster := &health.Kubernetes{Run: apply.Exec, More: func() string { return c.UpkeepMetrics() + c.CopyMetrics() }}
 		extra := map[string]http.Handler{
 			"GET /metrics": cluster.Handler(),
 			// The dashboard's Apps page: every address and what runs behind it.

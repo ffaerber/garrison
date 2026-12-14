@@ -52,6 +52,8 @@ sudo ./install.sh --answers my.env --name pluto
 
 `--name` gives the machine its name, its host name too (otherwise it keeps its host name); renaming it later is a request in Git ([docs/nodes.md](docs/nodes.md), "Names").
 
+Without `--answers`, on a terminal, `sudo ./install.sh` asks on a setup screen: the machine's name, the domain, the first admin's email and the disk for the pool, and writes the answers file itself ([docs/appliance.md](docs/appliance.md), "The install image").
+
 The installer ends with a link to finish the setup in the browser. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 
 ## Learn more

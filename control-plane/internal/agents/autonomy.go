@@ -95,6 +95,8 @@ func PeopleDecide(file string) string {
 		return "who decides"
 	case file == ".sops.yaml" || strings.HasPrefix(file, "secrets/"):
 		return "its secrets"
+	case file == "storage/pools.yaml":
+		return "what erases disks"
 	case strings.HasPrefix(file, "restores/") || strings.HasPrefix(file, "moves/") ||
 		strings.HasPrefix(file, "migrations/") || strings.HasPrefix(file, "transfers/") ||
 		strings.HasPrefix(file, "machines/"):

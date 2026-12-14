@@ -1,17 +1,34 @@
 # shellcheck shell=bash
-# pools: a machine with a second pool, and an app that keeps one volume on
-# it (docs/storage.md, "Volumes choose a class, or a pool"). The second pool
-# is a file in the test VM: what kind of disk it is cannot be faked here,
-# so the stack names the pool.
+# pools: a machine with a second pool, asked for in Git, and an app that
+# keeps one volume on it (docs/storage.md, "Pools by kind of disk" and
+# "Volumes choose a class, or a pool"). The pool's disk is a file in the
+# test VM: what kind of disk it is cannot be faked here, so its kind is not
+# checked (Go tests do: TestMakePool), and the stack names the pool.
 section_pools() {
-echo "# a second pool"
-local img=/var/lib/garrison-test-hdd.img gp=garrison/ns/todo/stacks/gallery hp=hdd/ns/todo/stacks/gallery
-if ! zpool list hdd >/dev/null 2>&1; then
-  truncate -s 3G "$img"
-  zpool create -m none hdd "$img"
-fi
-zfs list hdd/ns >/dev/null 2>&1 || zfs create -o mountpoint=none hdd/ns
-check "the machine has the pool hdd for apps' data" zfs list hdd/ns
+echo "# a second pool, asked for in Git"
+local disk=/var/lib/garrison/disks/hdd-1.img gp=garrison/ns/todo/stacks/gallery hp=hdd/ns/todo/stacks/gallery main bad pr
+main=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output 'jsonpath={.items[0].metadata.name}')
+mkdir -p /var/lib/garrison/disks && { [ -e "$disk" ] || truncate -s 3G "$disk"; }
+printf 'pools:\n  - machine: %s\n    name: hdd\n    layout: mirror\n    disks: [%s]\n' "$main" "$disk" > "$tmp/pools.yaml"
+bad=$(REPO=$gc propose_config pools-bad "A mirror of one disk" "storage/pools.yaml=$tmp/pools.yaml")
+check "a mirror of one disk is refused by the approval check" until_true 120 gc_approval_is "$bad" failure
+gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/pulls/$bad"
+printf 'pools:\n  - machine: %s\n    name: hdd\n    disks: [%s]\n    label: the test disk\n' "$main" "$disk" > "$tmp/pools.yaml"
+pr=$(REPO=$gc propose_config pools "A pool for bulk data" "storage/pools.yaml=$tmp/pools.yaml")
+check "alice asks for the pool hdd; another root admin approves; she merges" lands "$pr"
+check "the deployer makes it, with its dataset for apps" until_true 180 zfs list hdd/ns
+check "and its headroom"                   zfs list hdd/reserved
+check "Sanoid snapshots it"                grep -qF '[hdd/ns]' /etc/sanoid/sanoid.conf
+pool_made() { in_feed alice "" "e['kind'] == 'pool' and e['status'] == 'ok' and e['title'].startswith('made the pool hdd on $main')"; }
+check "the feed says so"                   until_true 60 pool_made
+
+echo "# a pool on a disk the machine does not have"
+printf '  - machine: %s\n    name: ssd-gone\n    disks: [ata-Not_There_123]\n' "$main" >> "$tmp/pools.yaml"
+pr=$(REPO=$gc propose_config pools-gone "A pool on a missing disk" "storage/pools.yaml=$tmp/pools.yaml")
+check "alice asks for one; it is approved and merged" lands "$pr"
+gone() { in_feed alice "" "e['kind'] == 'pool' and e['status'] == 'failed' and 'no such disk' in e.get('detail', '')"; }
+check "the feed says the disk is not there" until_true 120 gone
+check "and no pool is made"                bash -c '! zpool list ssd-gone >/dev/null 2>&1'
 
 echo "# an app with a volume on each pool"
 printf 'entrypoint: web\nservices:\n  web:\n    image: nginx:1.29-alpine\n    port: 80\n    volumes:\n      html: { dataset: html, size: 1Gi, path: /usr/share/nginx/html }\n      photos: { dataset: photos, size: 1Gi, pool: hdd, path: /photos }\nenvironments:\n  main: {}\n' > "$tmp/gallery.yaml"
@@ -19,7 +36,7 @@ check "alice adds the app gallery"         set_stack todo gallery "$tmp/gallery.
 check "the deployer deploys it"            until_true 300 applied_app todo/gallery@main
 check "its page is on the installer's pool" zfs list "$gp/gallery.todo.html"
 check "its photos on hdd"                  zfs list "$hp/gallery.todo.photos"
-check "with its size as quota"             test "$(zfs get -H -o value quota "$hp/gallery.todo.photos")" = 1G
+check "with its size as refquota"          test "$(zfs get -H -o value refquota "$hp/gallery.todo.photos")" = 1G
 check "not on the other pool"              bash -c "! zfs list $gp/gallery.todo.photos >/dev/null 2>&1"
 running() { [ "$(kubectl --namespace app-todo-gallery get pods --field-selector status.phase=Running --output name | wc -l)" -ge 1 ]; }
 until_true 180 running
