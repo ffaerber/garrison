@@ -468,14 +468,19 @@ func ensureZFSVolume(ctx context.Context, run Runner, name, parent, node, size s
 			"--type", "merge", "--patch", `{"metadata":{"labels":{"`+LimitsLabel+`":"refquota"}},"spec":{"capacity":"`+capacity+`"}}`)
 		return err
 	}
-	// OpenEBS makes the dataset with refquota at capacity; the next deploy
-	// checks it (setLimits) and adds LimitsLabel.
+	// OpenEBS makes the dataset with refquota at capacity and no quota,
+	// the limits of setLimits: it is marked LimitsLabel from the start, as
+	// the next deploy may be a long time off.
+	marked := map[string]string{LimitsLabel: "refquota"}
+	for k, v := range labels {
+		marked[k] = v
+	}
 	spec := map[string]any{"capacity": strconv.FormatInt(n, 10), "fsType": "zfs", "ownerNodeID": node, "poolName": parent, "volumeType": "DATASET", "quotaType": "refquota"}
 	if shared {
 		spec["shared"] = "yes"
 	}
 	obj, err := json.Marshal(map[string]any{"apiVersion": "zfs.openebs.io/v1", "kind": "ZFSVolume",
-		"metadata": map[string]any{"name": name, "namespace": ZFSVolumes, "labels": labels}, "spec": spec})
+		"metadata": map[string]any{"name": name, "namespace": ZFSVolumes, "labels": marked}, "spec": spec})
 	if err != nil {
 		return err
 	}

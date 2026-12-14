@@ -147,7 +147,7 @@ func TestStack(t *testing.T) {
 		}
 	}
 	if len(zv) != 2 || !strings.Contains(zv[0], `"name":"dev-jellyfin.media.jellyfin-config"`) || !strings.Contains(zv[0], `"ownerNodeID":"node-2"`) ||
-		!strings.Contains(zv[0], `"poolName":"garrison/ns/media/stacks/dev-jellyfin"`) || !strings.Contains(zv[0], `"capacity":"5368709120"`) {
+		!strings.Contains(zv[0], `"poolName":"garrison/ns/media/stacks/dev-jellyfin"`) || !strings.Contains(zv[0], `"capacity":"5368709120"`) || !strings.Contains(zv[0], `"garrison.io/limits":"refquota"`) {
 		t.Errorf("ZFSVolumes: %v", zv)
 	}
 	if !strings.Contains(zv[1], `"name":"media.shares.media-library"`) || !strings.Contains(zv[1], `"shared":"yes"`) {
