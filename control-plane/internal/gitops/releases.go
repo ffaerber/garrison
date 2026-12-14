@@ -34,6 +34,9 @@ const (
 	ReleasesFile   = "releases.yaml"
 	UpstreamBranch = "upstream"
 	ReleaseEvery   = 6 * time.Hour
+	// ReleaseRetry is how soon a look that failed is tried again: a pod
+	// just started may find Gitea refusing it for its first seconds.
+	ReleaseRetry = time.Minute
 	// ReleaseRepo is the repo whose tags say which release was last taken.
 	ReleaseRepo = "control-plane"
 	// releaseMax is the largest repos.tar.gz taken, packed and unpacked.
@@ -139,7 +142,8 @@ type releaseState struct {
 }
 
 // releasesDue looks for a release when ReleaseEvery has passed since the
-// last look, and at start.
+// last look, and at start; a look that failed is tried again after
+// ReleaseRetry, and the feed is told of the same failure once.
 func (c *Config) releasesDue(ctx context.Context, now time.Time) {
 	if !c.releases.looked.IsZero() && now.Sub(c.releases.looked) < ReleaseEvery {
 		return
@@ -147,6 +151,7 @@ func (c *Config) releasesDue(ctx context.Context, now time.Time) {
 	c.releases.looked = now
 	if err := c.takeRelease(ctx); err != nil {
 		log.Printf("releases: %v", err)
+		c.releases.looked = now.Add(ReleaseRetry - ReleaseEvery)
 		if err.Error() != c.releases.failed {
 			c.releases.failed = err.Error()
 			c.record(ctx, events.Event{Kind: events.KindRelease, Status: events.StatusFailed, Repo: ReleaseRepo,

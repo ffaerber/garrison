@@ -311,15 +311,26 @@ func TestWhatIsNotTaken(t *testing.T) {
 		t.Errorf("the same version: %v %v", f.pushed, err)
 	}
 	f.tags = nil
+	sum := f.release.SHA256
 	f.release.SHA256 = strings.Repeat("0", 64)
 	if err := c.takeRelease(context.Background()); err == nil || !strings.Contains(err.Error(), "sha256") || len(f.pushed) > 0 {
 		t.Errorf("a wrong checksum: %v %v", f.pushed, err)
 	}
-	// releasesDue tells the feed once, not at every look.
+	// releasesDue tells the feed once, not at every look, and tries a
+	// failed look again soon.
 	now := time.Now()
 	c.releasesDue(context.Background(), now)
-	c.releasesDue(context.Background(), now.Add(time.Hour)) // too soon: no look
-	c.releasesDue(context.Background(), now.Add(ReleaseEvery))
+	c.releasesDue(context.Background(), now.Add(ReleaseRetry/2)) // too soon: no look
+	c.releasesDue(context.Background(), now.Add(ReleaseRetry))
+	f.release.SHA256 = sum
+	c.releasesDue(context.Background(), now.Add(ReleaseRetry*3/2)) // too soon: no look
+	if len(f.pushed) > 0 {
+		t.Errorf("looked again too soon: %v", f.pushed)
+	}
+	c.releasesDue(context.Background(), now.Add(2*ReleaseRetry))
+	if len(f.pushed) == 0 {
+		t.Error("a failed look is not tried again")
+	}
 	failed := 0
 	for _, e := range f.events {
 		if e.Status == events.StatusFailed {
