@@ -31,10 +31,20 @@ done
 [ "$(id -u)" = 0 ] || fail "run as root (sudo)"
 . /etc/os-release
 [ "${ID:-}" = ubuntu ] || fail "only Ubuntu is supported"
-[ -n "$ANSWERS" ] || fail "the setup wizard is not built yet; pass --answers FILE (see test/answers)"
+# Without an answers file, the setup screen asks for them on the console
+# (installer/setup.sh), as Proxmox's installer does.
+if [ -z "$ANSWERS" ]; then
+  [ -t 0 ] || fail "pass --answers FILE (see test/answers), or run on a terminal for the setup screen"
+  mkdir -p /etc/garrison && chmod 700 /etc/garrison
+  ANSWERS=/etc/garrison/answers.env
+  bash "$ROOT/installer/setup.sh" --out "$ANSWERS" || fail "the setup was left; nothing was changed"
+fi
 [ -r "$ANSWERS" ] || fail "cannot read answers file $ANSWERS"
 
 DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= POOL_DEVICE= POOL_SIZE=20G REGISTRY_MIRROR=
+# POOL_ERASE: POOL_DEVICE's stable name, typed in the setup screen to erase
+# what it holds; without it, a disk that holds anything is not used.
+POOL_ERASE=
 # MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
 MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
@@ -123,7 +133,7 @@ docker_net garrison-builds 10.200.0.0/24
 
 # ---------- storage ----------
 say "Setting up the ZFS pool"
-zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE"
+zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
 for ds in system system/postgres system/gitea system/gitea-runner; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done

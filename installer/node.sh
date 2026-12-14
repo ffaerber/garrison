@@ -182,20 +182,25 @@ nvidia_gpu() {
   fi
 }
 
-# zfs_pool POOL DEVICE SIZE: makes the pool POOL on DEVICE, or without one
-# on a sparse file of SIZE on the root disk, and its dataset ns, which
-# holds the units' data.
+# zfs_pool POOL DEVICE SIZE [ERASE]: makes the pool POOL on DEVICE, or
+# without one on a sparse file of SIZE on the root disk, and its dataset
+# ns, which holds the units' data. ERASE, the device's stable name as the
+# setup screen had it typed, lets it erase what the device holds first.
 zfs_pool() {
-  local pool=$1 device=$2 size=$3 vdev
+  local pool=$1 device=$2 size=$3 erase=${4:-} vdev force=()
   if ! zpool list "$pool" >/dev/null 2>&1; then
     if [ -n "$device" ]; then
       vdev=$device
+      if [ -n "$erase" ] && [ "${device##*/}" = "$erase" ]; then
+        wipefs -a "$(readlink -f "$device")" >/dev/null
+        force=(-f)
+      fi
     else
       vdev=/var/lib/garrison/pool.img
       mkdir -p /var/lib/garrison
       [ -e "$vdev" ] || truncate -s "$size" "$vdev"
     fi
-    zpool create -o ashift=12 -O compression=lz4 -O atime=off -m "/$pool" "$pool" "$vdev"
+    zpool create "${force[@]}" -o ashift=12 -O compression=lz4 -O atime=off -m "/$pool" "$pool" "$vdev"
   fi
   zfs list "$pool/ns" >/dev/null 2>&1 || zfs create "$pool/ns"
   headroom "$pool"
