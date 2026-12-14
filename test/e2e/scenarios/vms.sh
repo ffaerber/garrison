@@ -68,6 +68,25 @@ check "alice opens its screen, and it holds past a minute" screen
 other_site() { [ "$(api_as alice /v1/apps/todo/desk.todo/vms/desk/screen -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' -H 'Upgrade: websocket' -H 'Connection: Upgrade')" = 403 ]; }
 check "but not from another site's page"   other_site
 
+echo "# its console, and stopping and starting it, in the app"
+console_ws() { python3 test/e2e/console_check.py "api.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/console "https://app.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" "login:" 120; }
+check "alice opens its serial console, and it asks for a login" console_ws
+check "she stops it"                       test "$(api_send alice POST /v1/apps/todo/desk.todo/vms/desk/stop)" = 200
+stopped() { [ "$(kubectl --namespace "$ns" get vm desk -o jsonpath='{.status.printableStatus}')" = Stopped ]; }
+check "it stops"                           until_true 300 stopped
+check "marked as stopped by her"           bash -c "kubectl --namespace $ns get vm desk -o jsonpath='{.metadata.annotations.garrison\.io/stopped}' | grep -q '^alice '"
+# A deploy of the stack (a change to it) keeps it stopped.
+sed -i 's/memory: [0-9]*Mi/memory: 320Mi/' "$tmp/desk.yaml"
+check "a change to its stack is deployed"   set_stack todo desk "$tmp/desk.yaml"
+redeployed() { kubectl --namespace "$ns" get vm desk -o yaml | grep -q 'memory: 320Mi'; }
+check "the deployer applies it"            until_true 300 redeployed
+check "and it stays stopped"               bash -c "[ \"\$(kubectl --namespace $ns get vm desk -o jsonpath='{.spec.runStrategy}')\" = Halted ]"
+check "she starts it again"                test "$(api_send alice POST /v1/apps/todo/desk.todo/vms/desk/start)" = 200
+check "it runs"                            until_true 600 running
+check "no longer marked"                   bash -c "[ -z \"\$(kubectl --namespace $ns get vm desk -o jsonpath='{.metadata.annotations.garrison\.io/stopped}')\" ]"
+not_bobs() { [ "$(api_send bob POST /v1/apps/todo/desk.todo/vms/desk/stop)" = 404 ]; }
+check "bob, of no unit of it, cannot stop it" not_bobs
+
 echo "# and gone again"
 check "alice removes it"                   set_stack todo desk -
 vm_gone() { ! kubectl --namespace "$ns" get virtualmachine desk >/dev/null 2>&1; }

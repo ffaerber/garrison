@@ -84,6 +84,17 @@ type Options struct {
 	// drive that dropped out, errors, SMART failing (storage.Pool.Trouble).
 	// A new volume goes on a pool without trouble where one fits.
 	PoolTrouble map[string]string
+	// Halted are the VM services a person stopped in the app, by name
+	// (kube.StoppedAnnotation): they stay stopped at this deploy.
+	Halted map[string]bool
+}
+
+// runStrategy is KubeVirt's for a VM: Always, or Halted if stopped.
+func runStrategy(halted bool) string {
+	if halted {
+		return "Halted"
+	}
+	return "Always"
 }
 
 // Cert is a certificate, followed by its CA's, and its key; PEM.
@@ -261,7 +272,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		if svc.VM != nil {
 			// A VM in place of a container: its pod (virt-launcher) carries
 			// the same labels, so the Service and Ingress below reach it.
-			objs = append(objs, vmObject(name, ns, svc, labels(LabelService, name)))
+			objs = append(objs, vmObject(name, ns, svc, labels(LabelService, name), o.Halted[name]))
 		} else {
 			var envVars []object
 			vars := map[string]string{}
@@ -455,10 +466,11 @@ func dataVolumeObject(name, ns, url string, claim object, labels map[string]stri
 				"volumeName": spec["volumeName"], "resources": spec["resources"]}}}
 }
 
-// vmObject is the KubeVirt VirtualMachine of a VM service, always running:
-// its disks are its volumes' claims, the boot disk first, and cloud-init's
-// user data a NoCloud disk after them.
-func vmObject(name, ns string, svc stack.Service, labels map[string]string) object {
+// vmObject is the KubeVirt VirtualMachine of a VM service, running unless
+// halted (a person stopped it in the app): its disks are its volumes'
+// claims, the boot disk first, and cloud-init's user data a NoCloud disk
+// after them.
+func vmObject(name, ns string, svc stack.Service, labels map[string]string, halted bool) object {
 	vm := svc.VM
 	memory := svc.Resources.Memory
 	if memory == "" {
@@ -489,7 +501,7 @@ func vmObject(name, ns string, svc stack.Service, labels map[string]string) obje
 	disks = append(disks, object{"name": "cloudinit", "disk": object{"bus": "virtio"}})
 	volumes = append(volumes, object{"name": "cloudinit", "cloudInitNoCloud": object{"userData": userData}})
 	return object{"apiVersion": "kubevirt.io/v1", "kind": "VirtualMachine", "metadata": meta(name, ns, labels, nil),
-		"spec": object{"runStrategy": "Always", "template": object{
+		"spec": object{"runStrategy": runStrategy(halted), "template": object{
 			"metadata": object{"labels": labels, "annotations": VMPodAnnotations()},
 			"spec": object{
 				"domain": object{

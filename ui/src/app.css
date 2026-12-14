@@ -220,6 +220,7 @@ button.ask.on { background: var(--chip); }
 
 /* A VM's screen: noVNC's canvas, scaled to the width. */
 .screen { height: 70vh; min-height: 300px; padding: 0; overflow: hidden; background: #000; }
+.console { padding: 8px; background: #000; min-height: 420px; }
 
 /* The Storage page: pools as cards with their drives, then where each
    volume is. */

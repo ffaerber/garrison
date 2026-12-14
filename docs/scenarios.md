@@ -77,7 +77,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
 | Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | full |
-| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen through the API; gone with its stack, its disks kept | `vms` | full |
+| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen and serial console through the API, stopped and started from the app and kept stopped across a deploy; gone with its stack, its disks kept | `vms` | full |
 | A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
@@ -421,7 +421,8 @@ Played by `vms` (`test/e2e/scenarios/vms.sh`), from the fixture `deploy`, withou
 3. **Its disks:** CDI copies the image into `root`; both disks are claims bound to the stack's datasets (`garrison/ns/todo/stacks/desk/desk.todo.root`, `...data`).
 4. **It runs:** the VM runs, with hardware virtualization, boots to a login on its serial console, and sees its second disk (`vdb`).
 5. **Its screen:** the Apps page lists it, running, with its screen for alice; she opens the screen as the front end does, a WebSocket through Traefik and the API carrying KubeVirt's VNC (`test/e2e/vnc_check.py`), which greets her and still answers after 75 seconds; from another site's page the API refuses it.
-6. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
+6. **Its console, stop and start:** alice opens its serial console as the front end does (`test/e2e/console_check.py`), and it asks for a login. She stops it from the API: it stops, marked as stopped by her; a change to its stack is deployed and it stays stopped (`runStrategy: Halted`); she starts it, it runs, and the mark is gone. bob, of no unit of it, cannot stop it.
+7. **Gone again:** alice removes the stack; the VM is gone, its disks stay, as an app's data do.
 
 ## An agent's throwaway VM
 

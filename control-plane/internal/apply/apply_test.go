@@ -23,6 +23,7 @@ type fake struct {
 	volumes  string            // the ZFSVolumes there are, as JSON objects
 	capacity map[string]string // the capacity of each ZFSVolume there is
 	noVMs    bool              // KubeVirt is not installed
+	vms      string            // the namespace's VMs: "<name> <stopped by>" lines
 	pools    []string          // the machine's pools besides garrison
 }
 
@@ -59,6 +60,8 @@ func (f *fake) run(_ context.Context, _ []string, stdin []byte, name string, arg
 	case strings.HasPrefix(call, "kubectl get zfsnodes"):
 		return []byte(`{"items":[{"metadata":{"name":"main"},"pools":[{"name":"garrison","free":"9Gi"}]},
  {"metadata":{"name":"node-2"},"pools":[{"name":"garrison","free":"31457280Ki"}]}]}`), nil
+	case strings.HasPrefix(call, "kubectl get virtualmachines.kubevirt.io "):
+		return []byte(f.vms), nil
 	case call == "kubectl get crd virtualmachines.kubevirt.io" && f.noVMs:
 		return nil, errors.New("NotFound")
 	case strings.HasPrefix(call, "kubectl get persistentvolume "):
@@ -325,6 +328,18 @@ func TestAStackWithAVM(t *testing.T) {
 	}
 	if n := strings.Count(strings.Join(f.stdins, "\n"), `"kind":"ZFSVolume"`); n != 2 {
 		t.Errorf("%d ZFSVolumes, want the VM's two disks", n)
+	}
+
+	if strings.Contains(strings.Join(f.stdins, "\n"), "runStrategy: Halted") {
+		t.Error("a VM nobody stopped is halted")
+	}
+	// One a person stopped in the app stays stopped at the next deploy.
+	f = &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{}, vms: "desk alice 2026-12-14T10:00:00Z\n"}
+	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "main", Domain: "example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(f.stdins, "\n"), "runStrategy: Halted") {
+		t.Error("a VM stopped in the app was started again")
 	}
 
 	f = &fake{have: map[string]bool{}, secrets: map[string]string{}, stdin: map[string]string{}, noVMs: true}
