@@ -451,6 +451,15 @@ Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, wi
 3. **Where it is:** the Storage page lists `photos` on `hdd` and `html` on `garrison`.
 4. **Snapshots and restore:** alice's snapshot is taken in both pools; the photo deleted comes back with a restore.
 
+## A machine renamed
+
+Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents.
+
+1. **Refused:** a request whose new name cannot be a machine's (`Saturn`) fails the approval check.
+2. **Asked and approved:** alice adds `machines/renames/saturn.yaml` to garrison/config (`from:` the main machine, `to: saturn`); a root admin approves it.
+3. **Renamed:** the machine comes back as `saturn` and the old node is gone; its host name and k3s's `node-name` say `saturn`.
+4. **Everything back:** the platform answers, every ZFSVolume names `saturn`, every claim is bound again, todo has the same todos and answers; the Storage page names `saturn`; the feed tells of the rename.
+
 ## A power loss
 
 Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, without agents. `steps.sh` resets the VM as a power loss would (no shutdown) and, unlike after a snapshot's boot, does not settle it: a machine at home gets no help either.
