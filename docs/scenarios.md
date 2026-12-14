@@ -85,7 +85,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
 | Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
-| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, off-site, mirrors, the Storage dashboard | `nodes` | full |
+| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
 **Not tested end to end** (each with the reason, or a Go test only):
 

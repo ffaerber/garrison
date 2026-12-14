@@ -135,6 +135,16 @@ groups:
         annotations:
           summary: "A volume of {{ $labels.unit }} is {{ $value | humanizePercentage }} full"
           description: "The dataset {{ $labels.dataset }} on {{ $labels.machine }}, of the unit {{ $labels.unit }}, holds {{ $value | humanizePercentage }} of its size. Give it a bigger size in its stack file, by pull request, before the app cannot write."
+      - alert: CopyLate
+        # A copy of a machine's data to another (storage/copies.yaml) that
+        # has not succeeded for three of its turns: the feed's failed
+        # copies say why, or a machine was away.
+        expr: time() - garrison_copy_last_success_seconds > 3 * garrison_copy_every_seconds
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.from }}'s data was not copied to {{ $labels.to }} for three turns"
+          description: "The copy of {{ $labels.from }}'s data to the pool {{ $labels.pool }} of {{ $labels.to }} last succeeded {{ $value | humanizeDuration }} ago. The feed's failed copies say why; until one succeeds, the data has no fresh copy elsewhere."
       - alert: AgentTurnProblems
         expr: |
           (

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,53 @@ type copyState struct {
 	last    map[string]time.Time
 	running map[string]bool
 	loaded  bool
+	// asked is each copy copies.yaml asks for now, with how often, and
+	// since when the deployer knows it (for one never made yet).
+	asked map[string]askedCopy
+}
+
+// askedCopy is a copy copies.yaml asks for: how often, and since when.
+type askedCopy struct {
+	Every time.Duration
+	Since time.Time
+}
+
+// CopyMetrics are, for each copy copies.yaml asks for, when it last
+// succeeded (or, never yet, since when it is asked for) and how often it
+// is to run, in Prometheus's text format, for the deployer's /metrics:
+// the alert CopyLate fires when one is three turns late.
+func (c *Config) CopyMetrics() string {
+	st := &c.copies
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	keys := make([]string, 0, len(st.asked))
+	for k := range st.asked {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	b.WriteString("# HELP garrison_copy_last_success_seconds When a copy of a machine's data to another last succeeded; since when it is asked for if never.\n# TYPE garrison_copy_last_success_seconds gauge\n")
+	for _, k := range keys {
+		from, to, pool := copyLabels(k)
+		at := st.last[k]
+		if at.IsZero() {
+			at = st.asked[k].Since
+		}
+		fmt.Fprintf(&b, "garrison_copy_last_success_seconds{from=%q,to=%q,pool=%q} %d\n", from, to, pool, at.Unix())
+	}
+	b.WriteString("# HELP garrison_copy_every_seconds How often a copy is to run (storage/copies.yaml).\n# TYPE garrison_copy_every_seconds gauge\n")
+	for _, k := range keys {
+		from, to, pool := copyLabels(k)
+		fmt.Fprintf(&b, "garrison_copy_every_seconds{from=%q,to=%q,pool=%q} %d\n", from, to, pool, int64(st.asked[k].Every.Seconds()))
+	}
+	return b.String()
+}
+
+// copyLabels splits a copy's key, "<from>-><to>/<pool>".
+func copyLabels(key string) (from, to, pool string) {
+	from, rest, _ := strings.Cut(key, "->")
+	to, pool, _ = strings.Cut(rest, "/")
+	return from, to, pool
 }
 
 // copyMachines starts the copies storage/copies.yaml of garrison's config
@@ -61,6 +109,8 @@ func (c *Config) copyMachines(ctx context.Context, cfgDir string) {
 		}
 	}
 	now := time.Now()
+	asked := map[string]askedCopy{}
+	defer func() { st.asked = asked }()
 	for _, cp := range cs.Copies {
 		if !slices.Contains(nodes, cp.To.Machine) {
 			log.Printf("copies: there is no machine %s with a pool to copy to", cp.To.Machine)
@@ -76,6 +126,11 @@ func (c *Config) copyMachines(ctx context.Context, cfgDir string) {
 		}
 		for _, f := range from {
 			key := fmt.Sprintf("%s->%s/%s", f, cp.To.Machine, cp.To.Pool)
+			since := now
+			if a, ok := st.asked[key]; ok {
+				since = a.Since
+			}
+			asked[key] = askedCopy{Every: cp.Every, Since: since}
 			if st.running[key] || now.Sub(st.last[key]) < cp.Every || !slices.Contains(nodes, f) {
 				continue
 			}
