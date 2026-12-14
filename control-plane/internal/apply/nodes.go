@@ -34,9 +34,10 @@ func NodeOf(ctx context.Context) string {
 }
 
 // onHost are the commands that run on the machine of the data.
-var onHost = map[string]bool{"zfs": true, "rsync": true, "mount": true, "umount": true, "mkdir": true}
+var onHost = map[string]bool{"zfs": true, "zpool": true, "rsync": true, "mount": true, "umount": true, "mkdir": true, "sh": true}
 
-// NodeExec returns a Runner that runs zfs, rsync, mount, umount and mkdir on
+// NodeExec returns a Runner that runs zfs, zpool, rsync, mount, umount, mkdir
+// and sh (MakePool's script) on
 // the machine the context names (WithNode), or on the main one, in the host's
 // namespaces: `kubectl exec` into the zfs pod there, then nsenter into the
 // host's first process. Everything else runs with run.

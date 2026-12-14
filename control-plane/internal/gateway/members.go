@@ -963,6 +963,11 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			} else if why != "" {
 				problems = append(problems, why)
 			}
+			if why, err := g.poolsProblem(ctx, pr.Head.SHA); err != nil {
+				return err
+			} else if why != "" {
+				problems = append(problems, why)
+			}
 			if why, err := g.offsiteProblem(ctx, pr.Head.SHA); err != nil {
 				return err
 			} else if why != "" {
@@ -1109,6 +1114,22 @@ func (g *Gitea) copiesProblem(ctx context.Context, ref string) (string, error) {
 	}
 	if _, err := stack.ParseCopies([]byte(data)); err != nil {
 		return stack.CopiesFile + ": " + err.Error(), nil
+	}
+	return "", nil
+}
+
+// poolsProblem is what is wrong with garrison's storage/pools.yaml at ref,
+// the machines' pools; "" if nothing, or if there is none.
+func (g *Gitea) poolsProblem(ctx context.Context, ref string) (string, error) {
+	data, err := (configFiles{g: g, ns: PlatformUnit, ref: ref}).Read(ctx, stack.PoolsFile)
+	if errors.Is(err, agents.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := stack.ParsePools([]byte(data)); err != nil {
+		return stack.PoolsFile + ": " + err.Error(), nil
 	}
 	return "", nil
 }
