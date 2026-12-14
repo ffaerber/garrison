@@ -22,6 +22,33 @@ apt-get() {
   command apt-get -o DPkg::Lock::Timeout=600 "$@"
 }
 
+# machine_name_ok NAME: whether NAME may name a machine: a host name of
+# lowercase letters, digits and hyphens, starting with a letter, at most 63
+# long, as Kubernetes names its node and DNS a host.
+machine_name_ok() { [[ $1 =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
+
+# machine_name NAME: the machine is called NAME: its host name, and the
+# name Garrison knows it by (k3s's node-name, which k3s_node keeps from then
+# on). One Garrison knows by another name keeps it here: renaming it is a
+# request in garrison/config that a root admin approves, as the apps whose
+# data it holds stop for it (docs/nodes.md, "Names").
+machine_name() {
+  local name=$1 known
+  machine_name_ok "$name" ||
+    fail "--name $name: a machine's name is lowercase letters, digits and hyphens, starting with a letter, at most 63 long (pluto, node-2)"
+  known=$(sed -n 's/^node-name: //p' /etc/rancher/k3s/config.yaml 2>/dev/null || true)
+  if [ -n "$known" ] && [ "$known" != "$name" ]; then
+    fail "this machine is $known in Garrison. To call it $name, ask for it in garrison/config: machines/renames/$name.yaml with 'from: $known' and 'to: $name' (docs/nodes.md, \"Names\")"
+  fi
+  [ "$(hostname)" = "$name" ] || hostnamectl set-hostname "$name"
+  # Ubuntu names the machine in /etc/hosts too, for sudo and others.
+  if grep -q '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
+    sed -i -E "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1 $name/" /etc/hosts
+  else
+    printf '127.0.1.1 %s\n' "$name" >> /etc/hosts
+  fi
+}
+
 # node_packages [PACKAGE...]: installs what a machine needs, and the given
 # packages, and gVisor (runsc) from its own repository.
 node_packages() {

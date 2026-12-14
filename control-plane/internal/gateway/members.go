@@ -968,6 +968,11 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			} else if why != "" {
 				problems = append(problems, why)
 			}
+			if why, err := g.renamesProblem(ctx, pr.Head.SHA); err != nil {
+				return err
+			} else if why != "" {
+				problems = append(problems, why)
+			}
 			if why, err := g.offsiteProblem(ctx, pr.Head.SHA); err != nil {
 				return err
 			} else if why != "" {
@@ -1132,6 +1137,43 @@ func (g *Gitea) poolsProblem(ctx context.Context, ref string) (string, error) {
 		return stack.PoolsFile + ": " + err.Error(), nil
 	}
 	return "", nil
+}
+
+// renamesProblem is what is wrong with garrison's machines/renames/*.yaml
+// at ref, the machines to rename: names that cannot be a machine's, or two
+// requests for one name; "" if nothing. Whether the machine exists the
+// deployer finds, and says in the feed.
+func (g *Gitea) renamesProblem(ctx context.Context, ref string) (string, error) {
+	f := configFiles{g: g, ns: PlatformUnit, ref: ref}
+	list, err := f.List(ctx, stack.RenameDir)
+	if errors.Is(err, agents.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var why []string
+	to := map[string]string{}
+	for _, e := range list {
+		if e.Type != "file" || !strings.HasSuffix(e.Name, ".yaml") {
+			continue
+		}
+		rel := stack.RenameDir + "/" + e.Name
+		data, err := f.Read(ctx, rel)
+		if err != nil {
+			return "", err
+		}
+		r, err := stack.ParseRename([]byte(data))
+		if err != nil {
+			why = append(why, rel+": "+err.Error())
+			continue
+		}
+		if other, ok := to[r.To]; ok {
+			why = append(why, fmt.Sprintf("%s and %s both name a machine %s", other, rel, r.To))
+		}
+		to[r.To] = rel
+	}
+	return strings.Join(why, "; "), nil
 }
 
 // offsiteProblem is what is wrong with garrison's storage/offsite.yaml at

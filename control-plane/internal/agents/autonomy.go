@@ -98,7 +98,8 @@ func PeopleDecide(file string) string {
 	case file == "storage/pools.yaml":
 		return "what erases disks"
 	case strings.HasPrefix(file, "restores/") || strings.HasPrefix(file, "moves/") ||
-		strings.HasPrefix(file, "migrations/") || strings.HasPrefix(file, "transfers/"):
+		strings.HasPrefix(file, "migrations/") || strings.HasPrefix(file, "transfers/") ||
+		strings.HasPrefix(file, "machines/"):
 		return "what stops apps or moves their data"
 	}
 	return ""

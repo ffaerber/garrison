@@ -27,6 +27,7 @@ const (
 	KindRestore       = "restore"
 	KindSnapshot      = "snapshot"    // a snapshot someone asked for
 	KindMove          = "move"        // an environment moved to another machine
+	KindRename        = "rename"      // a machine renamed
 	KindMigration     = "migration"   // a migration's steps, in order
 	KindCopy          = "copy"        // a machine's data copied to another
 	KindPool          = "pool"        // a pool made on a machine's disks, or refused
