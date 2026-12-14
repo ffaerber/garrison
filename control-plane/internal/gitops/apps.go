@@ -70,7 +70,8 @@ func (c *Config) ingressKey(stack string) string {
 // yet merged, get generated values.
 func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit, cfgDir string) (render.Options, error) {
 	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, IngressKey: c.ingressKey(render.StackName(s, env)),
-		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit), PoolKinds: c.poolKinds(ctx)}
+		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit)}
+	o.PoolKinds, o.PoolTrouble = c.poolKinds(ctx)
 	if env != stack.MainEnvironment {
 		return o, nil
 	}
@@ -671,24 +672,27 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 // ssd, hdd or file, as the zfs pods report them to Prometheus; read at
 // most once a minute, nil while not known (apply places new volumes on the
 // installer's pool then, and refuses a class).
-func (c *Config) poolKinds(ctx context.Context) map[string]string {
+func (c *Config) poolKinds(ctx context.Context) (kinds, trouble map[string]string) {
 	if c.Prometheus == "" {
-		return nil
+		return nil, nil
 	}
 	if c.kinds != nil && time.Since(c.kindsAt) < time.Minute {
-		return c.kinds
+		return c.kinds, c.trouble
 	}
 	r, err := storage.Read(ctx, nil, c.Prometheus)
 	if err != nil {
 		log.Printf("pool kinds: %v", err)
-		return c.kinds
+		return c.kinds, c.trouble
 	}
-	kinds := map[string]string{}
+	kinds, trouble = map[string]string{}, map[string]string{}
 	for _, p := range r.Pools {
 		if p.Class != "" {
 			kinds[p.Machine+"/"+p.Name] = p.Class
 		}
+		if t := p.Trouble(); len(t) > 0 {
+			trouble[p.Machine+"/"+p.Name] = strings.Join(t, "; ")
+		}
 	}
-	c.kinds, c.kindsAt = kinds, time.Now()
-	return kinds
+	c.kinds, c.trouble, c.kindsAt = kinds, trouble, time.Now()
+	return kinds, trouble
 }

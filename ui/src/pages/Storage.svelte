@@ -42,6 +42,7 @@
             <div class="use" title="{bytes(p.allocated)} of {bytes(p.size)}"><i style="width: {Math.min(100, (100 * p.allocated) / p.size)}%"></i></div>
             <div class="meta">{bytes(p.allocated)} of {bytes(p.size)} used{#if p.reserved}, {bytes(p.reserved)} of it kept free for headroom and the platform{/if}</div>
           {/if}
+          {#if p.risk}<div class="risk">At risk: {p.risk}</div>{/if}
           <ul class="disks">
             {#each p.disks || [] as d (d.disk)}
               <li data-disk={d.disk} class:trouble={d.trouble?.length}>

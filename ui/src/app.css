@@ -236,6 +236,7 @@ button.ask.on { background: var(--chip); }
 .disks li.trouble { border-left: 3px solid var(--failed); padding-left: 8px; }
 .where td.full { color: var(--failed); font-weight: 600; }
 .disks .problem { font-size: 13px; color: var(--failed); }
+.risk { font-size: 13px; color: var(--waiting); margin: 4px 0; }
 .table-wrap { overflow-x: auto; }
 table.where { border-collapse: collapse; width: 100%; font-size: 14px; }
 .where th, .where td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }

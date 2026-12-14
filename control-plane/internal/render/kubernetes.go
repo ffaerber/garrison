@@ -80,6 +80,10 @@ type Options struct {
 	// nvme, ssd, hdd or file, for placing new volumes (apply); nil when not
 	// known.
 	PoolKinds map[string]string
+	// PoolTrouble is what is wrong with a pool, by "<machine>/<pool>": a
+	// drive that dropped out, errors, SMART failing (storage.Pool.Trouble).
+	// A new volume goes on a pool without trouble where one fits.
+	PoolTrouble map[string]string
 }
 
 // Cert is a certificate, followed by its CA's, and its key; PEM.

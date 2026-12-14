@@ -61,6 +61,9 @@ type Pool struct {
 	// (docs/storage.md, "Space"); apps cannot take it.
 	Reserved int64  `json:"reserved"`
 	Disks    []Disk `json:"disks"`
+	// Risk says, in plain words, what is lost if one drive fails: a pool of
+	// one disk with no copy of its data on another machine. Empty if none.
+	Risk string `json:"risk,omitempty"`
 }
 
 // Volume is an app environment's volume or a unit's share, and where it is.
@@ -242,11 +245,20 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 	if err != nil {
 		return Report{}, err
 	}
+	// Machines whose data another machine keeps a copy of: datasets
+	// <pool>/copies/<machine>/... there (storage/copies.yaml).
+	copied := map[string]bool{}
+	for _, s := range get(`garrison_zfs_dataset_used_bytes{kind="copy"}`) {
+		if parts := strings.Split(s.Labels["dataset"], "/"); len(parts) >= 3 && parts[1] == "copies" && parts[2] != s.Labels["machine"] {
+			copied[parts[2]] = true
+		}
+	}
 	for _, p := range pools {
 		slices.SortFunc(p.Disks, func(a, b Disk) int { return strings.Compare(a.Disk, b.Disk) })
 		for i := range p.Disks {
 			p.Disks[i].Problems = p.Disks[i].Trouble()
 		}
+		p.Risk = p.risk(copied[p.Machine])
 		r.Pools = append(r.Pools, *p)
 	}
 	slices.SortFunc(r.Pools, func(a, b Pool) int { return strings.Compare(a.Machine+"/"+a.Name, b.Machine+"/"+b.Name) })
@@ -328,6 +340,44 @@ func (p Pool) Drives() string {
 	return strings.Join(order, ", ")
 }
 
+// InstallerPool is the pool the installer makes, the only one copies take.
+const InstallerPool = "garrison"
+
+// risk is the pool's Risk; copied tells whether another machine keeps a
+// copy of its machine's data, which copies take from the installer's pool
+// only.
+func (p Pool) risk(copied bool) string {
+	if len(p.Disks) != 1 {
+		return ""
+	}
+	switch {
+	case p.Name == InstallerPool && copied:
+		return ""
+	case p.Name == InstallerPool:
+		return "one disk, and no copy of its data on another machine: if the drive fails, its data is gone. Copies to another machine: storage/copies.yaml"
+	}
+	return "one disk, and copies to another machine take only the pool " + InstallerPool + ": if the drive fails, its data is gone. A mirror needs a second disk (storage/pools.yaml)"
+}
+
+// Trouble is what is wrong with the pool, in plain words: its health if
+// not ONLINE, and each disk's trouble. Empty if all is well.
+func (p Pool) Trouble() []string {
+	var t []string
+	if p.Health != "" && p.Health != "ONLINE" {
+		t = append(t, "the pool is "+p.Health)
+	}
+	for _, d := range p.Disks {
+		name := d.Model
+		if name == "" {
+			name = d.Disk
+		}
+		for _, why := range d.Trouble() {
+			t = append(t, name+": "+why)
+		}
+	}
+	return t
+}
+
 // Trouble says in plain words what is wrong with the disk, nothing when
 // all is well: its state in ZFS first, then errors, then what SMART says.
 func (d Disk) Trouble() []string {
@@ -397,6 +447,9 @@ func (r Report) Text() string {
 			fmt.Fprintf(&b, " (%s kept free for headroom and the platform)", Size(p.Reserved))
 		}
 		fmt.Fprintf(&b, ", %s\n", p.Health)
+		if p.Risk != "" {
+			fmt.Fprintf(&b, "    at risk: %s\n", p.Risk)
+		}
 		for _, d := range p.Disks {
 			if t := d.Trouble(); len(t) > 0 {
 				name := d.Model

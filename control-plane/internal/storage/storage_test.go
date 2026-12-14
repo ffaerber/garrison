@@ -77,6 +77,9 @@ func TestWhereIsWhat(t *testing.T) {
 	if len(r.Pools) != 2 || r.Pools[0].Name != "hdd" || r.Pools[0].Health != "DEGRADED" || r.Pools[1].Reserved != 200000000000 {
 		t.Fatalf("pools %+v", r.Pools)
 	}
+	if r.Pools[0].Risk != "" || !strings.Contains(r.Pools[1].Risk, "copies to another machine take only the pool garrison") {
+		t.Errorf("risks: hdd %q, nvme %q", r.Pools[0].Risk, r.Pools[1].Risk)
+	}
 	if got := r.Pools[0].Drives(); got != "WDC WD40EFPX (hdd) ×2" {
 		t.Errorf("hdd drives: %s", got)
 	}
@@ -170,5 +173,24 @@ func TestADriveThatDropsOut(t *testing.T) {
 
 	if got := (Disk{State: "ONLINE", SMART: &SMART{Healthy: true, Wear: 6, Spare: 100, Temperature: 49}}).Trouble(); len(got) != 0 {
 		t.Errorf("a healthy drive: %v", got)
+	}
+}
+
+// The installer's pool of one disk is at risk until another machine keeps
+// a copy of it; a pool of two disks is not; a pool in trouble says why.
+func TestPoolRisk(t *testing.T) {
+	one := Pool{Name: "garrison", Disks: []Disk{{Disk: "nvme0n1"}}}
+	if r := one.risk(false); !strings.Contains(r, "storage/copies.yaml") {
+		t.Errorf("no copy: %q", r)
+	}
+	if r := one.risk(true); r != "" {
+		t.Errorf("copied: %q", r)
+	}
+	if r := (Pool{Name: "hdd", Disks: []Disk{{Disk: "sda"}, {Disk: "sdb"}}}).risk(false); r != "" {
+		t.Errorf("two disks: %q", r)
+	}
+	lost := Pool{Name: "chain", Health: "DEGRADED", Disks: []Disk{{Disk: "nvme1n1", Model: "Samsung SSD 990 PRO 2TB", State: "REMOVED"}}}
+	if tr := strings.Join(lost.Trouble(), "; "); !strings.Contains(tr, "the pool is DEGRADED") || !strings.Contains(tr, "Samsung SSD 990 PRO 2TB: REMOVED") {
+		t.Errorf("trouble: %s", tr)
 	}
 }

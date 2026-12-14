@@ -293,7 +293,7 @@ func ensureVolumes(ctx context.Context, run Runner, s *stack.Stack, o render.Opt
 						return err
 					}
 				}
-				p, err := choosePool(node, pools, o.PoolKinds, datasets[d])
+				p, err := choosePool(node, pools, o.PoolKinds, o.PoolTrouble, datasets[d])
 				if err != nil {
 					return err
 				}

@@ -91,6 +91,7 @@ type Config struct {
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
 	releases      releaseState      // the last look for a release (releases.go)
 	kinds         map[string]string // the pools' kinds of disk, "<machine>/<pool>" (poolKinds)
+	trouble       map[string]string // what is wrong with each pool, "<machine>/<pool>" (poolKinds)
 	kindsAt       time.Time         // when they were read
 }
 
