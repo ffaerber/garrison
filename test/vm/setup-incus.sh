@@ -2,9 +2,13 @@
 # test/vm/setup-incus.sh [POOL_SIZE]: sets up Incus on this computer for the
 # test VMs (test/vm/vm.sh), once; run again, it leaves what exists. It
 # installs Incus and the ZFS tools, and makes
-#   - the storage pool `default`: ZFS in a file of POOL_SIZE (300GiB), so a
-#     VM copied from a snapshot is a ZFS clone, made at once, with no
-#     repartitioning on a computer whose disk is ext4;
+#   - the storage pool `default`: ZFS in a file of POOL_SIZE (300GiB), with
+#     no repartitioning on a computer whose disk is ext4. A VM copied from
+#     another is based on the image they both came from (zfs.clone_copy
+#     rebase), not a clone of the other: as a clone, it kept the VM it was
+#     copied from, deleted, below Incus's `deleted`; vm_restore copies the
+#     trunk's VM from its snapshot at every run, and the deleted VMs piled
+#     up, a generation each, until the pool was full;
 #   - the bridge `incusbr0`, 10.98.0.1/24, with NAT;
 #   - the profile `default`, a VM's disk on that pool and a NIC on it;
 #   - ZFS's cache (ARC) at most 4 GiB: by default it may take most of the
@@ -27,6 +31,8 @@ echo "$arc" | sudo tee /sys/module/zfs/parameters/zfs_arc_max >/dev/null
 if ! sudo incus storage show default >/dev/null 2>&1; then
   sudo incus storage create default zfs size="$size"
 fi
+[ "$(sudo incus storage get default zfs.clone_copy)" = rebase ] ||
+  sudo incus storage set default zfs.clone_copy=rebase
 if ! sudo incus network show incusbr0 >/dev/null 2>&1; then
   sudo incus network create incusbr0 ipv4.address=10.98.0.1/24 ipv4.nat=true ipv6.address=none
 fi

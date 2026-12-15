@@ -47,7 +47,7 @@ list=$(pool_disks)
 grep -q $'^nvme-Samsung_SSD_990_PRO_2TB_S6Z\tnvme\t2000398934016\tSamsung SSD 990 PRO 2TB\tempty$' <<<"$list" || fail "the 990 PRO, empty: $list"
 grep -q $'^ata-WDC_WD40EFPX_WX1\thdd\t.*\tdata$' <<<"$list" || fail "the hard disk, holding data: $list"
 grep -q "SN580" <<<"$list" && fail "the system disk is offered: $list"
-name_ok pluto && ! name_ok Pluto && ! name_ok 2fast || fail "machine names"
+name_ok catterick && ! name_ok Catterick && ! name_ok 2fast || fail "machine names"
 domain_ok home.example && ! domain_ok home && ! domain_ok 'a b.example' || fail "domains"
 
 # The questions on stdin: name, domain, email, the disk by number, yes.

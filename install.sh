@@ -2,7 +2,7 @@
 # Garrison installer. See docs/spec.md, "Installation".
 #
 #   sudo ./install.sh --answers FILE [--name NAME]
-#                                      NAME: this machine's name (pluto), its
+#                                      NAME: this machine's name (catterick), its
 #                                      host name too; by default its host name
 #   sudo ./install.sh --join-command   on this machine: how another one joins
 #   sudo ./install.sh --join ...       on another machine (installer/join.sh, docs/nodes.md)

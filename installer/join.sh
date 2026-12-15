@@ -9,7 +9,7 @@
 # On the new machine, with this repository checked out:
 #   sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT
 #        [--pool-device DEVICE] [--pool-size SIZE] [--name NAME]
-# NAME is the machine's name (catterick), its host name too; by default its host
+# NAME is the machine's name (aldershot), its host name too; by default its host
 # name. No two machines of an installation may share one. It is held in
 # MACHINE, as /etc/os-release, read below, sets NAME (to "Ubuntu").
 #
