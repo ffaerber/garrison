@@ -213,6 +213,11 @@ has_secret setup-token || put_secret setup-token < "$ETC/setup-token"
 # covers one level only. tls.crt is the certificate followed by the CA, so
 # what trusts that file trusts the CA too. An installation from before the
 # CA had a self-signed tls.crt: it is made again, signed.
+#
+# With Let's Encrypt, tls.crt names neither <domain> nor *.<domain>: Traefik
+# serves it to a client that names no host (joining, installer/join.sh)
+# and asks the ACME server for no name a certificate it holds covers, its
+# default one included. It is made again when the mode changes.
 mkdir -p "$ETC/ca"
 chmod 700 "$ETC/ca"
 if [ ! -s "$ETC/ca/ca.key" ]; then
@@ -221,11 +226,23 @@ if [ ! -s "$ETC/ca/ca.key" ]; then
     -keyout "$ETC/ca/ca.key" -out "$ETC/ca/ca.crt" 2>/dev/null)
   rm -f "$ETC/tls.crt" "$ETC/tls.key"
 fi
+names_domain() { openssl x509 -in "$ETC/tls.crt" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:\*\.$DOMAIN"; }
+if [ -s "$ETC/tls.crt" ]; then
+  want=yes has=no
+  [ "$TLS_MODE" != letsencrypt ] || want=no
+  ! names_domain || has=yes
+  [ "$want" = "$has" ] || rm -f "$ETC/tls.crt" "$ETC/tls.key"
+fi
 if [ ! -s "$ETC/tls.crt" ]; then
   (umask 077
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$DOMAIN" \
+    if [ "$TLS_MODE" = letsencrypt ]; then
+      cn="Garrison of $DOMAIN" ext='basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n'
+    else
+      cn=$DOMAIN ext="subjectAltName=DNS:$DOMAIN,DNS:*.$DOMAIN\\nbasicConstraints=CA:FALSE\\nkeyUsage=critical,digitalSignature\\nextendedKeyUsage=serverAuth\\n"
+    fi
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$cn" \
       -keyout "$ETC/tls.key" -out "$ETC/ca/domain.csr" 2>/dev/null
-    printf 'subjectAltName=DNS:%s,DNS:*.%s\nbasicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n' "$DOMAIN" "$DOMAIN" > "$ETC/ca/domain.ext"
+    printf "$ext" > "$ETC/ca/domain.ext"
     openssl x509 -req -in "$ETC/ca/domain.csr" -CA "$ETC/ca/ca.crt" -CAkey "$ETC/ca/ca.key" -CAcreateserial \
       -days 825 -extfile "$ETC/ca/domain.ext" -out "$ETC/ca/domain.crt" 2>/dev/null
     cat "$ETC/ca/domain.crt" "$ETC/ca/ca.crt" > "$ETC/tls.crt")
@@ -420,6 +437,16 @@ for name in $BOOTSTRAP; do
   say "Deploying $name"
   garrison system -wait 0 "$dir" || fail "stack $name was not applied"
   wait_stack "$name"
+  # With Let's Encrypt, nothing else has a certificate for the platform's
+  # names: the stacks after Traefik wait for it.
+  if [ "$name" = traefik ] && [ "$TLS_MODE" = letsencrypt ]; then
+    say "Waiting for the certificate of $DOMAIN and *.$DOMAIN from $ACME_SERVER"
+    for i in $(seq 120); do
+      curl -s -o /dev/null --cacert "$ETC/trust.crt" --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/" && break
+      [ "$i" -lt 120 ] || fail "no certificate for $DOMAIN from $ACME_SERVER after 10 minutes: see 'kubectl -n garrison logs deploy/traefik' (the DNS provider's credentials, $ACME_DNS_ENV?)"
+      sleep 5
+    done
+  fi
   # Optional step that needs the running service, e.g. creating accounts.
   if [ -x "$dir/configure.sh" ]; then
     "$dir/configure.sh"
@@ -521,7 +548,7 @@ cat <<MSG
   Grafana   https://grafana.$DOMAIN
   Platform  $ADMIN_USER, Garrison's own account (password in $ETC/admin-password);
             people get accounts of their own, the first one in the setup
-  TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER); until it comes, $ETC/tls.crt" || echo "self-signed; certificate in $ETC/tls.crt")
+  TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER); $ETC/tls.crt, without names, for joining" || echo "self-signed; certificate in $ETC/tls.crt")
 
   Complete the setup in your browser: the first root admin, the AI providers
   and the default model. Until then, the agents have no model to think with.
