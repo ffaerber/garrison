@@ -19,12 +19,14 @@ unpack "$img/pebble-challtestsrv:2.10.3" "$dir/dns"
 unpack "$img/pebble:2.10.3" "$dir/pebble"
 # Every name is this machine; TXT records are what the exec script sets.
 systemd-run --quiet --unit garrison-test-pebble-dns "$dir/dns/app" \
-  -defaultIPv4 127.0.0.1 -defaultIPv6 "" -dns01 :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+  -defaultIPv4 127.0.0.1 -defaultIPv6 "" -dnsserver :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh ""
 systemd-run --quiet --unit garrison-test-pebble --working-directory "$dir/pebble" \
   --setenv PEBBLE_VA_NOSLEEP=1 --setenv PEBBLE_WFE_NONCEREJECT=0 \
   "$dir/pebble/app" -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053
 pebble_up() { curl -sk -o /dev/null https://localhost:14000/dir && curl -sk -o "$dir/roots.pem" https://localhost:15000/roots/0 && grep -q CERTIFICATE "$dir/roots.pem"; }
 check "Pebble answers"                     until_true 120 pebble_up
+dns_up() { curl -sf -o /dev/null --data '{"host":"probe.test.","value":"x"}' http://127.0.0.1:8055/set-txt; }
+check "and its DNS server"                 until_true 60 dns_up
 # The certificate of Pebble's own API, which Traefik's ACME client trusts.
 cp "$dir/pebble/test/certs/pebble.minica.pem" "$data/pebble.minica.pem"
 # lego's exec provider: present or cleanup FQDN VALUE.
