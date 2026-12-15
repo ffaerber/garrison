@@ -407,7 +407,14 @@ if [ -x "$ROOT/bin/garrison" ]; then
 fi
 command -v garrison >/dev/null || fail "garrison binary missing: run 'make build' first"
 
-export DOMAIN ADMIN_USER ADMIN_EMAIL ETC SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_TLS
+# The stacks' ${VAR}s are filled in from the environment here and from
+# install.env in the deployer: every setting of install.env is exported, so
+# both render them alike. Else the deployer's first apply changed Traefik,
+# whose restart closed port 443 under the deployer's first fetch.
+set -a
+. "$ETC/install.env"
+set +a
+export ETC
 for name in $BOOTSTRAP; do
   dir=$ROOT/garrison/$name
   say "Deploying $name"
