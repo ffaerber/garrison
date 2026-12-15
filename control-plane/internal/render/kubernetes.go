@@ -21,6 +21,9 @@ import (
 const (
 	TraefikEntrypoint = "websecure" // HTTPS entry point with the wildcard certificate
 	SSOMiddleware     = "sso@file"  // forward-auth middleware backed by Keycloak
+	// SSOPublicMiddleware is the one of the realm public, where anyone may
+	// sign up (signin: public).
+	SSOPublicMiddleware = "sso-public@file"
 	// PullSecret is the Secret pods pull the installation's images with;
 	// the deployer copies it into each app's namespace.
 	PullSecret = "registry-pull"
@@ -275,7 +278,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		svc := s.Services[name]
 		routed := s.ServiceHostname(o.Environment, name)
 		key := ""
-		if routed != "" && env.Private {
+		if routed != "" && env.SignedIn() {
 			key = o.IngressKey
 		}
 		if svc.VM != nil {
@@ -392,8 +395,11 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			continue
 		}
 		ingressAnn := map[string]string{"traefik.ingress.kubernetes.io/router.entrypoints": TraefikEntrypoint}
-		if env.Private {
+		if env.SignedIn() {
 			mw := SSOMiddleware
+			if !env.Private {
+				mw = SSOPublicMiddleware
+			}
 			if key != "" {
 				objs = append(objs, object{"apiVersion": "traefik.io/v1alpha1", "kind": "Middleware",
 					"metadata": meta(name+"-ingress", ns, labels(), nil),

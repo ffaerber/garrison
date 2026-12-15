@@ -157,7 +157,18 @@ func (v Volume) MountPath(name string) string {
 type Environment struct {
 	Hostname string `yaml:"hostname"`
 	Private  bool   `yaml:"private"`
+	// Signin public puts the environment behind the realm public's sign-in,
+	// where anyone may sign up (docs/public.md), in place of Garrison's
+	// people's (Private).
+	Signin string `yaml:"signin,omitempty"`
 }
+
+// SigninPublic is Signin for the realm public, where anyone may sign up.
+const SigninPublic = "public"
+
+// SignedIn tells whether the environment is behind a sign-in, Garrison's
+// (Private) or the public realm's.
+func (e Environment) SignedIn() bool { return e.Private || e.Signin == SigninPublic }
 
 var compiled = sync.OnceValue(func() *jsonschema.Schema {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.Stack))
@@ -324,6 +335,9 @@ func (s *Stack) check() error {
 	for _, env := range s.EnvironmentNames() {
 		if previewName.MatchString(env) {
 			fail("environment %q: pr-<number> are the previews of pull requests; name the branch otherwise", env)
+		}
+		if e := s.Environments[env]; e.Private && e.Signin == SigninPublic {
+			fail("environment %q: private is for Garrison's people, signin: public for anyone who signs up; not both", env)
 		}
 		want := s.Hostname(env)
 		if got := s.Environments[env].Hostname; got != "" && got != want {

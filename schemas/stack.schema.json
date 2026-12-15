@@ -245,7 +245,11 @@
         },
         "private": {
           "type": "boolean",
-          "description": "Put the environment behind the Keycloak login."
+          "description": "Put the environment behind the Keycloak login, for Garrison's people."
+        },
+        "signin": {
+          "enum": ["public"],
+          "description": "public: put the environment behind the sign-in of the realm public, where anyone may sign up with a confirmed email address. Not with private."
         }
       }
     }

@@ -63,3 +63,26 @@ http:
           - X-Auth-Request-User
           - X-Auth-Request-Email
           - X-Auth-Request-Preferred-Username
+    # Sign-in for environments with `signin: public`: the realm public's
+    # login proxy, where anyone may sign up (docs/public.md). The app gets
+    # the same headers as with sso; Authorization is dropped all the same.
+    sso-public:
+      chain:
+        middlewares: [sso-public-check, sso-drop-token]
+    sso-public-check:
+      forwardAuth:
+        address: http://sso-public.garrison.svc.cluster.local:4180/
+        addAuthCookiesToResponse: [_garrison_public, _garrison_public_0, _garrison_public_1, _garrison_public_2, _garrison_public_3]
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
+    # Sign-ups to the realm public (keycloak-signup): thirty requests an hour
+    # from one address, ten at once; a sign-up takes two or three (the
+    # form, sending it, a mistake). Traefik is on the host's network, so it
+    # sees the visitor's own address.
+    signup-limit:
+      rateLimit:
+        average: 30
+        period: 1h
+        burst: 10

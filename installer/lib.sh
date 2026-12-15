@@ -11,11 +11,12 @@ in_pod() {
 
 # has_secret NAME: whether the Secret exists in the namespace garrison.
 has_secret() { kubectl --namespace garrison get secret "$1" >/dev/null 2>&1; }
-# put_secret NAME: makes the Secret NAME from stdin, one key of the same name,
-# which a pod's projected volume mounts at /run/secrets/NAME.
+# put_secret NAME: makes the Secret NAME from stdin, or replaces it, one key
+# of the same name, which a pod's projected volume mounts at
+# /run/secrets/NAME.
 put_secret() {
   local f; f=$(mktemp); cat > "$f"
-  kubectl --namespace garrison create secret generic "$1" --from-file="$1=$f" >/dev/null
+  kubectl --namespace garrison create secret generic "$1" --from-file="$1=$f" --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
   rm -f "$f"
 }
 

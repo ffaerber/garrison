@@ -27,6 +27,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
+| `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -471,6 +472,16 @@ Played by `letsencrypt` (`test/e2e/scenarios/letsencrypt.sh`), from the fixture 
 2. **The platform's certificate:** Traefik serves `git.<domain>` with Pebble's certificate for `<domain>` and `*.<domain>`, verified with `trust.crt`, and keeps it (`acme.json`). Asked without a name, it still serves the installation's own, which a joining machine checks.
 3. **The unit's:** todo's app gets one for `todo.<domain>` and `*.todo.<domain>`, from Pebble too; the deployer, restarted with the new mode, deployed todo again with an ingress that asks Traefik's resolver.
 4. **Everything still works:** alice signs in and the API names her (Keycloak's certificate is Pebble's now); todo answers, verified.
+
+## Someone from outside signs up
+
+Played by `signup` (`test/e2e/scenarios/signup.sh`), from the fixture `deploy`, without agents. Mailpit, on the machine, is the mail server; Keycloak is told of it as the installer would with `SMTP_*` in its answers.
+
+1. **Mail:** Keycloak sends through Mailpit; the realm `public` answers.
+2. **An app for anyone:** alice adds `stacks/shop.yaml` to todo (`traefik/whoami`, which shows the request's headers) with `signin: public`. Without a session it sends a visitor to the realm `public`'s sign-in, which offers to sign up.
+3. **Signing up:** a stranger signs up with her address and a password, is asked to confirm it, gets the mail with its link and follows it; the app then gets her address in `X-Auth-Request-Email`, with the ingress key.
+4. **Apart from Garrison:** `app.<domain>` still asks her to sign in to Garrison's realm, Gitea has no account of hers, and alice's Garrison session counts nothing at the shop.
+5. **Guarded:** forty sign-up requests from one address in a row get some 429s, and the realm lets anyone delete their account.
 
 ## A power loss
 

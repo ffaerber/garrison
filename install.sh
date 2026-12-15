@@ -55,6 +55,11 @@ POOL_ERASE=
 # challenge with; ACME_DNS_CHECKS=off skips that check (a test's DNS server
 # answers no SOA); ACME_EMAIL the account's, the admin's by default.
 ACME_DNS_PROVIDER= ACME_DNS_ENV= ACME_SERVER= ACME_ROOTS= ACME_DNS_RESOLVERS= ACME_DNS_CHECKS= ACME_EMAIL=
+# Outgoing mail, for Keycloak: the public realm's sign-ups confirm their
+# address, and anyone there may reset a forgotten password. SMTP_TLS is
+# starttls, ssl or none; SMTP_PASSWORD is kept only as the Secret
+# smtp-password. Without SMTP_HOST, Garrison sends no mail.
+SMTP_HOST= SMTP_PORT=587 SMTP_FROM= SMTP_USER= SMTP_PASSWORD= SMTP_TLS=starttls
 # MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
 MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
@@ -67,6 +72,8 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 [ -z "$NAME_ARG" ] || MACHINE_NAME=$NAME_ARG
 [ -n "$DOMAIN" ] || fail "answers file must set DOMAIN"
 [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL="$ADMIN_USER@$DOMAIN"
+[ -n "$SMTP_FROM" ] || SMTP_FROM="garrison@$DOMAIN"
+case $SMTP_TLS in starttls|ssl|none) ;; *) fail "unknown SMTP_TLS: $SMTP_TLS (starttls, ssl or none)" ;; esac
 case $TLS_MODE in
   selfsigned) ;;
   letsencrypt)
@@ -168,11 +175,19 @@ chmod 700 "$ETC"
 # Kubernetes Secrets in the namespace garrison, one key each named like the
 # Secret: a pod mounts the ones it needs at /run/secrets/<name>.
 . "$ROOT/installer/lib.sh"
-for s in postgres-password keycloak-db-password gitea-db-password grafana-db-password garrison-db-password alerts-token gitea-oidc-secret sso-oidc-secret grafana-oidc-secret searxng-secret-key; do
+for s in postgres-password keycloak-db-password gitea-db-password grafana-db-password garrison-db-password alerts-token gitea-oidc-secret sso-oidc-secret sso-public-oidc-secret grafana-oidc-secret searxng-secret-key; do
   has_secret "$s" || openssl rand -hex 32 | tr -d '\n' | put_secret "$s"
 done
-# The login proxy needs a cookie secret of exactly 32 bytes.
-has_secret sso-cookie-secret || openssl rand -hex 16 | tr -d '\n' | put_secret sso-cookie-secret
+# The login proxies need a cookie secret of exactly 32 bytes.
+for s in sso-cookie-secret sso-public-cookie-secret; do
+  has_secret "$s" || openssl rand -hex 16 | tr -d '\n' | put_secret "$s"
+done
+# The mail server's password, which Keycloak reads; empty without one.
+if [ -n "$SMTP_PASSWORD" ]; then
+  printf '%s' "$SMTP_PASSWORD" | put_secret smtp-password
+elif ! has_secret smtp-password || [ -z "$SMTP_HOST" ]; then
+  printf '' | put_secret smtp-password
+fi
 # Secrets of stacks Garrison no longer has, on an installation from before:
 # Open WebUI's, the chat before the app's.
 kubectl --namespace garrison delete secret openwebui-oidc-secret openwebui-secret-key --ignore-not-found >/dev/null
@@ -253,6 +268,11 @@ ACME_EMAIL=$ACME_EMAIL
 ACME_DNS_PROVIDER=$ACME_DNS_PROVIDER
 ACME_DNS_RESOLVERS=$ACME_DNS_RESOLVERS
 ACME_DNS_CHECKS=$ACME_DNS_CHECKS
+SMTP_HOST=$SMTP_HOST
+SMTP_PORT=$SMTP_PORT
+SMTP_FROM=$SMTP_FROM
+SMTP_USER=$SMTP_USER
+SMTP_TLS=$SMTP_TLS
 ADMIN_USER=$ADMIN_USER
 ADMIN_EMAIL=$ADMIN_EMAIL
 LLM_BASE_URL=$LLM_BASE_URL
@@ -387,7 +407,7 @@ if [ -x "$ROOT/bin/garrison" ]; then
 fi
 command -v garrison >/dev/null || fail "garrison binary missing: run 'make build' first"
 
-export DOMAIN ADMIN_USER ADMIN_EMAIL ETC
+export DOMAIN ADMIN_USER ADMIN_EMAIL ETC SMTP_HOST SMTP_PORT SMTP_FROM SMTP_USER SMTP_TLS
 for name in $BOOTSTRAP; do
   dir=$ROOT/garrison/$name
   say "Deploying $name"

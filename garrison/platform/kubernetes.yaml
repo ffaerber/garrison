@@ -151,8 +151,8 @@ spec:
     - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison-sandboxes } } }]
       ports: [{ port: 8071 }, { port: 8072 }]
 ---
-# The login proxy waits for Keycloak's realm before it starts (its init
-# container asks Keycloak directly); it signs people in through Traefik.
+# The login proxies wait for Keycloak's realm before they start (their init
+# container asks Keycloak directly); they sign people in through Traefik.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -161,7 +161,7 @@ spec:
   podSelector: { matchLabels: { app: keycloak } }
   policyTypes: [Ingress]
   ingress:
-    - from: [{ podSelector: { matchLabels: { app: sso } } }]
+    - from: [{ podSelector: { matchLabels: { app: sso } } }, { podSelector: { matchLabels: { app: sso-public } } }]
       ports: [{ port: 8080 }]
 
 # ---------- the agents' sandboxes ----------

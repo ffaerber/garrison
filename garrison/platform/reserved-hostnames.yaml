@@ -2,6 +2,7 @@
 reserved:
   - keycloak
   - sso       # login proxy
+  - signin    # the realm public's login proxy
   - git       # Gitea
   - grafana
   - ntfy

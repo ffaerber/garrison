@@ -290,3 +290,17 @@ func TestVolumePoolOrClass(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 }
+
+// An environment is for Garrison's people or for anyone who signs up, not both.
+func TestPrivateOrPublicSignin(t *testing.T) {
+	if _, err := Parse([]byte("stack: shop\nunit: u\nentrypoint: web\nservices:\n  web: { image: \"shop:1\", port: 8080 }\nenvironments:\n  main: { signin: public }\n")); err != nil {
+		t.Errorf("signin: public refused: %v", err)
+	}
+	_, err := Parse([]byte("stack: shop\nunit: u\nentrypoint: web\nservices:\n  web: { image: \"shop:1\", port: 8080 }\nenvironments:\n  main: { private: true, signin: public }\n"))
+	if err == nil || !strings.Contains(err.Error(), "not both") {
+		t.Errorf("both taken: %v", err)
+	}
+	if _, err := Parse([]byte("stack: shop\nunit: u\nentrypoint: web\nservices:\n  web: { image: \"shop:1\", port: 8080 }\nenvironments:\n  main: { signin: everyone }\n")); err == nil {
+		t.Error("signin: everyone taken")
+	}
+}

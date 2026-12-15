@@ -69,3 +69,41 @@ if [ -z "$user" ]; then
   user=$(id_of users -q "username=$ADMIN_USER" -q exact=true)
 fi
 kc update "users/$user/groups/$group" -r "$realm" -s "realm=$realm" -s "userId=$user" -s "groupId=$group" -n
+
+# smtp: the realm's outgoing mail, from install.env's SMTP_*; none without
+# SMTP_HOST.
+smtp() {
+  if [ -z "${SMTP_HOST:-}" ]; then
+    kc update "realms/$realm" -s 'smtpServer={}'
+    return
+  fi
+  local auth=false
+  [ -z "${SMTP_USER:-}" ] || auth=true
+  kc update "realms/$realm" -s "smtpServer.host=$SMTP_HOST" -s "smtpServer.port=$SMTP_PORT" \
+    -s "smtpServer.from=$SMTP_FROM" -s "smtpServer.fromDisplayName=Garrison ($DOMAIN)" \
+    -s "smtpServer.starttls=$([ "$SMTP_TLS" = starttls ] && echo true || echo false)" \
+    -s "smtpServer.ssl=$([ "$SMTP_TLS" = ssl ] && echo true || echo false)" \
+    -s "smtpServer.auth=$auth" -s "smtpServer.user=${SMTP_USER:-}" -s "smtpServer.password=$(</run/secrets/smtp-password)"
+}
+smtp
+
+# ---------- the realm public ----------
+# Anyone may sign up here, for the apps whose environment asks for it
+# (signin: public; docs/public.md). Its people are not Garrison's: they
+# never reach Gitea, the agents, the units or the app, which know only the
+# realm garrison. A sign-up confirms its address by mail, so without
+# outgoing mail nobody can sign up; a forgotten password is reset by mail;
+# anyone may delete their account in Keycloak's account page.
+realm=public
+kc get "realms/$realm" >/dev/null 2>&1 ||
+  kc create realms -s "realm=$realm" -s enabled=true -s "displayName=$DOMAIN" >/dev/null
+mail=false
+[ -z "${SMTP_HOST:-}" ] || mail=true
+# Guessing passwords: ten tries, then a growing wait.
+kc update "realms/$realm" -s "registrationAllowed=$mail" -s "verifyEmail=$mail" -s "resetPasswordAllowed=$mail" \
+  -s registrationEmailAsUsername=true -s loginWithEmailAllowed=true -s duplicateEmailsAllowed=false -s rememberMe=true \
+  -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=10
+smtp
+kc update authentication/required-actions/delete_account -r "$realm" -s enabled=true
+kc add-roles -r "$realm" --rname "default-roles-$realm" --cclientid account --rolename delete-account
+client sso-public sso-public-oidc-secret "https://signin.$DOMAIN/oauth2/callback"

@@ -93,3 +93,82 @@ spec:
               - secret: { name: sso-oidc-secret }
               - secret: { name: sso-cookie-secret }
               - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }
+---
+# The login proxy of the realm public, where anyone may sign up: the check
+# for environments with `signin: public` (the middleware sso-public@file),
+# at signin.<domain>. Its session is a cookie of its own: a session of one
+# realm never counts for the other's apps.
+apiVersion: v1
+kind: Service
+metadata:
+  name: sso-public
+spec:
+  selector: { app: sso-public }
+  ports: [{ name: http, port: 4180 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sso-public
+  annotations:
+    garrison.io/unlisted: "true"
+spec:
+  rules:
+    - host: signin.${DOMAIN}
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: sso-public, port: { name: http } } } }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sso-public
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: sso-public } }
+  template:
+    metadata:
+      labels: { app: sso-public }
+    spec:
+      automountServiceAccountToken: false
+      # As sso's: it starts once its realm answers.
+      initContainers:
+        - name: wait-for-keycloak
+          image: curlimages/curl:8.20.0
+          command: [sh, -c, "until curl -sf -o /dev/null http://keycloak.garrison.svc.cluster.local:8080/realms/public/.well-known/openid-configuration && curl -sf -o /dev/null --cacert /run/secrets/tls.crt https://keycloak.${DOMAIN}/realms/public/.well-known/openid-configuration; do sleep 2; done"]
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.13.0
+          env:
+            - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
+            - { name: OAUTH2_PROXY_PROVIDER, value: oidc }
+            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://keycloak.${DOMAIN}/realms/public" }
+            - { name: OAUTH2_PROXY_PROVIDER_CA_FILES, value: /run/secrets/tls.crt }
+            - { name: OAUTH2_PROXY_CLIENT_ID, value: sso-public }
+            - { name: OAUTH2_PROXY_CLIENT_SECRET_FILE, value: /run/secrets/sso-public-oidc-secret }
+            - { name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256 }
+            - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://signin.${DOMAIN}/oauth2/callback" }
+            - { name: OAUTH2_PROXY_COOKIE_NAME, value: _garrison_public }
+            - { name: OAUTH2_PROXY_COOKIE_SECRET_FILE, value: /run/secrets/sso-public-cookie-secret }
+            - { name: OAUTH2_PROXY_COOKIE_DOMAINS, value: ".${DOMAIN}" }
+            - { name: OAUTH2_PROXY_WHITELIST_DOMAINS, value: ".${DOMAIN}" }
+            - { name: OAUTH2_PROXY_EMAIL_DOMAINS, value: "*" }
+            # Only addresses the person confirmed by mail.
+            - { name: OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL, value: "false" }
+            - { name: OAUTH2_PROXY_UPSTREAMS, value: "static://202" }
+            - { name: OAUTH2_PROXY_REVERSE_PROXY, value: "true" }
+            - { name: OAUTH2_PROXY_SET_XAUTHREQUEST, value: "true" }
+            - { name: OAUTH2_PROXY_COOKIE_REFRESH, value: "1m" }
+            - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
+          ports: [{ containerPort: 4180 }]
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
+          readinessProbe:
+            httpGet: { path: /ping, port: 4180 }
+            periodSeconds: 5
+      volumes:
+        - name: secrets
+          projected:
+            sources:
+              - secret: { name: sso-public-oidc-secret }
+              - secret: { name: sso-public-cookie-secret }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }

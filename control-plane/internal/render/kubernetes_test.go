@@ -281,3 +281,22 @@ func TestIngressesAskForTheUnitsCertificate(t *testing.T) {
 		t.Errorf("an ingress names a Secret:\n%s", out)
 	}
 }
+
+// With signin: public, the routes are behind the realm public's sign-in,
+// with the ingress key as for a private environment.
+func TestPublicSigninEnvironments(t *testing.T) {
+	s, err := stack.Parse([]byte("stack: shop\nunit: homepage\nentrypoint: web\nservices:\n  web: { image: \"shop:1\", port: 8080 }\nenvironments:\n  main: { signin: public }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Kubernetes(s, Options{Environment: "main", Domain: "example.com", IngressKey: "abc123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "router.middlewares: sso-public@file,app-homepage-shop-web-ingress@kubernetescrd") {
+		t.Errorf("not behind the public sign-in with its key:\n%s", out)
+	}
+	if strings.Contains(string(out), "sso@file") {
+		t.Errorf("behind Garrison's people's sign-in:\n%s", out)
+	}
+}
