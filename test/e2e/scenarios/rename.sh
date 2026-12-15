@@ -26,8 +26,11 @@ check "its host name is $new"              test "$(hostname)" = "$new"
 check "k3s keeps the name"                 grep -qx "node-name: $new" /etc/rancher/k3s/config.yaml
 
 echo "# everything back, on the new name"
-# The API is behind the sign-in: asked as alice, it names her.
-platform_up() { grep -q '"person":"alice"' <<<"$(api_as alice /v1/me)"; }
+# The API is behind the sign-in: asked as alice, it names her. Her session
+# did not outlive the restart (its token is refreshed every minute, which
+# failed while Keycloak was away): until it answers, she signs in again.
+rm -f "$tmp/home-alice.jar"
+platform_up() { grep -q '"person":"alice"' <<<"$(api_as alice /v1/me)" || { rm -f "$tmp/home-alice.jar"; return 1; }; }
 check "the platform answers again"         until_true 600 platform_up
 owners() { kubectl get zfsvolumes.zfs.openebs.io --namespace garrison --output jsonpath='{range .items[*]}{.spec.ownerNodeID}{"\n"}{end}' | sort -u; }
 owners_new() { [ "$(owners)" = "$new" ]; }

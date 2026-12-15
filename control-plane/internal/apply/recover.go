@@ -43,7 +43,7 @@ func RecoverEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stac
 	if from == to {
 		return "", false, fmt.Errorf("%s's data is on %s already", s.Hostname(env), to)
 	}
-	if nodeReady(ctx, run, from) {
+	if NodeReady(ctx, run, from) {
 		return "", false, fmt.Errorf("%s is up, with %s's live data: move it instead (a move without from: copy), which takes the data as it is now", from, s.Hostname(env))
 	}
 	parent := EnvDataset(root, s, env)
@@ -119,8 +119,8 @@ func RecoverEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stac
 	return snapshot, true, nil
 }
 
-// nodeReady tells whether the machine node is there and Ready.
-func nodeReady(ctx context.Context, run Runner, node string) bool {
+// NodeReady tells whether the machine node is there and Ready.
+func NodeReady(ctx context.Context, run Runner, node string) bool {
 	out, err := run(ctx, nil, nil, "kubectl", "get", "node", node, "--output", `jsonpath={.status.conditions[?(@.type=="Ready")].status}`)
 	return err == nil && strings.TrimSpace(string(out)) == "True"
 }

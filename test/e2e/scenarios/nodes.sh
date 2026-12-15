@@ -371,7 +371,10 @@ echo "# the second machine dies: notes comes back on the main one from its copy"
 copy_of_notes() { zfs list "garrison/copies/$node/ns/todo/stacks/notes/notes.todo.html"; }
 check "the main machine keeps a copy of notes' page" until_true 600 copy_of_notes
 printf 'stack: notes\nto: %s\nfrom: copy\n' "$main" > "$tmp/move.yaml"
-on_node systemctl stop k3s-agent >/dev/null 2>&1 || true
+# Once k3s-agent is stopped, nothing reaches the machine through
+# Kubernetes (on_node is an exec in a pod there): a timer on it starts the
+# agent again, after the checks below have had their time.
+on_node sh -c 'systemd-run --unit garrison-test-revive --on-active=480 systemctl start k3s-agent && systemctl stop k3s-agent' >/dev/null 2>&1 || true
 down() { ! ready; }
 check "the second machine is down"         until_true 180 down
 check "alice asks for notes back from its copy" set_config todo moves/notes.yaml "$tmp/move.yaml"
@@ -379,7 +382,11 @@ back_ok() { in_feed alice ns=todo "e['kind'] == 'move' and e['status'] == 'ok' a
 check "the feed says it is back, and from which snapshot" until_true 300 back_ok
 check "its page's dataset is on the main machine" zfs list "$ds/notes.todo.html"
 check "the copy stays as it was"           copy_of_notes
-check "her page answers from there"        until_true 300 says_notes 'moved to the main machine'
-on_node systemctl start k3s-agent >/dev/null 2>&1 || true
-check "the second machine comes back"      until_true 300 ready
+# notes_here: her page answers on the main machine; else what it answers.
+notes_here() {
+  until_true 300 says_notes 'moved to the main machine' && return
+  echo "it answers: $(req notes.todo "https://notes.todo.$DOMAIN/" -w ' (%{http_code})' 2>&1 | head -c 300)"; return 1
+}
+check "her page answers from there"        notes_here
+check "the second machine comes back"      until_true 600 ready
 }
