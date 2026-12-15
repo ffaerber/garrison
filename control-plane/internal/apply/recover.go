@@ -87,16 +87,25 @@ func RecoverEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stac
 		return "", false, fmt.Errorf("bringing %s back from %s: %w", parent, snap, err)
 	}
 	snapshot = strings.TrimPrefix(snap, src+"@")
-
-	// Its pods were on the machine that is gone: Kubernetes never hears
-	// they ended, and their claims stay in use until they are deleted.
-	ns := render.Namespace(s, env)
-	run(ctx, nil, nil, "kubectl", "delete", "pods", "--all", "--namespace", ns, "--force", "--grace-period", "0", "--ignore-not-found")
 	names := make([]string, 0, len(datasets))
 	for d := range datasets {
 		names = append(names, d)
 	}
 	slices.Sort(names)
+	// The copy's datasets were received without their mountpoint (they
+	// inherit none there, CopyMachine); OpenEBS mounts a volume into its
+	// pods only as a legacy one. Else it set a mountpoint of its own, and
+	// nginx in the pod was refused its own files until the machine rebooted.
+	for _, d := range names {
+		if _, err := run(onTo, nil, nil, "zfs", "set", "mountpoint=legacy", parent+"/"+render.VolumeName(s, env, d)); err != nil {
+			return snapshot, false, fmt.Errorf("the data is back on %s, but not ready for its pods: %w", to, err)
+		}
+	}
+
+	// Its pods were on the machine that is gone: Kubernetes never hears
+	// they ended, and their claims stay in use until they are deleted.
+	ns := render.Namespace(s, env)
+	run(ctx, nil, nil, "kubectl", "delete", "pods", "--all", "--namespace", ns, "--force", "--grace-period", "0", "--ignore-not-found")
 	var errs []error
 	for _, d := range names {
 		vol := render.VolumeName(s, env, d)
