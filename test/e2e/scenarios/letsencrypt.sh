@@ -9,16 +9,24 @@ section_letsencrypt() {
 echo "# Pebble and its DNS server on this machine"
 local data=/garrison/system/traefik dir=/etc/garrison/acme-test img=ghcr.io/letsencrypt
 mkdir -p "$data" "$dir"
-docker rm -f pebble pebble-dns >/dev/null 2>&1 || true
+# Both run as the host's processes, not in Docker: the installer restarts
+# Docker when the trusted roots change, and Pebble started again would
+# have new roots. Their images hold one static binary each, /app.
+# unpack IMAGE DIR: the image's files into DIR.
+unpack() { local c; c=$(docker create "$1") && mkdir -p "$2" && docker export "$c" | tar -x -C "$2"; docker rm "$c" >/dev/null; }
+systemctl stop garrison-test-pebble garrison-test-pebble-dns >/dev/null 2>&1 || true
+unpack "$img/pebble-challtestsrv:2.10.3" "$dir/dns"
+unpack "$img/pebble:2.10.3" "$dir/pebble"
 # Every name is this machine; TXT records are what the exec script sets.
-docker run -d --name pebble-dns --network host "$img/pebble-challtestsrv:2.10.3" \
-  -defaultIPv4 127.0.0.1 -defaultIPv6 "" -dns01 :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh "" >/dev/null
-docker run -d --name pebble --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 "$img/pebble:2.10.3" \
-  -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053 >/dev/null
+systemd-run --quiet --unit garrison-test-pebble-dns "$dir/dns/app" \
+  -defaultIPv4 127.0.0.1 -defaultIPv6 "" -dns01 :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh ""
+systemd-run --quiet --unit garrison-test-pebble --working-directory "$dir/pebble" \
+  --setenv PEBBLE_VA_NOSLEEP=1 --setenv PEBBLE_WFE_NONCEREJECT=0 \
+  "$dir/pebble/app" -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053
 pebble_up() { curl -sk -o /dev/null https://localhost:14000/dir && curl -sk -o "$dir/roots.pem" https://localhost:15000/roots/0 && grep -q CERTIFICATE "$dir/roots.pem"; }
 check "Pebble answers"                     until_true 120 pebble_up
 # The certificate of Pebble's own API, which Traefik's ACME client trusts.
-docker cp pebble:/test/certs/pebble.minica.pem "$data/pebble.minica.pem"
+cp "$dir/pebble/test/certs/pebble.minica.pem" "$data/pebble.minica.pem"
 # lego's exec provider: present or cleanup FQDN VALUE.
 cat > "$data/challtest.sh" <<'SH'
 #!/bin/sh
@@ -64,5 +72,5 @@ check "alice signs in; the API names her"  until_true 300 me
 resolver() { [ "$(kubectl --namespace app-todo-todo get ingress --output 'jsonpath={.items[0].metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver}')" = acme ]; }
 check "the deployer deploys todo again, asking for it" until_true 300 resolver
 check "todo answers, verified"             bash -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' --cacert $TRUST --resolve todo.todo.$DOMAIN:443:127.0.0.1 https://todo.todo.$DOMAIN/)\" != 000 ]"
-docker rm -f pebble pebble-dns >/dev/null 2>&1 || true
+systemctl stop garrison-test-pebble garrison-test-pebble-dns >/dev/null 2>&1 || true
 }
