@@ -27,7 +27,10 @@ type copyState struct {
 	mu      sync.Mutex
 	last    map[string]time.Time
 	running map[string]bool
-	loaded  bool
+	// tried is when each copy last started, in this run of the deployer:
+	// one that failed waits as long as one that worked.
+	tried  map[string]time.Time
+	loaded bool
 	// asked is each copy copies.yaml asks for now, with how often, and
 	// since when the deployer knows it (for one never made yet).
 	asked map[string]askedCopy
@@ -103,7 +106,7 @@ func (c *Config) copyMachines(ctx context.Context, cfgDir string) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !st.loaded {
-		st.last, st.running, st.loaded = map[string]time.Time{}, map[string]bool{}, true
+		st.last, st.running, st.tried, st.loaded = map[string]time.Time{}, map[string]bool{}, map[string]time.Time{}, true
 		if b, err := os.ReadFile(filepath.Join(c.WorkDir, copiesState)); err == nil {
 			json.Unmarshal(b, &st.last)
 		}
@@ -131,10 +134,15 @@ func (c *Config) copyMachines(ctx context.Context, cfgDir string) {
 				since = a.Since
 			}
 			asked[key] = askedCopy{Every: cp.Every, Since: since}
-			if st.running[key] || now.Sub(st.last[key]) < cp.Every || !slices.Contains(nodes, f) {
+			if st.running[key] || now.Sub(st.last[key]) < cp.Every || now.Sub(st.tried[key]) < cp.Every || !slices.Contains(nodes, f) {
 				continue
 			}
-			st.running[key] = true
+			// Not while either machine is down: a copy would snapshot the
+			// data and fail to send it. CopyLate tells when that lasts.
+			if !apply.NodeReady(ctx, c.Run, f) || !apply.NodeReady(ctx, c.Run, cp.To.Machine) {
+				continue
+			}
+			st.running[key], st.tried[key] = true, now
 			go c.copyOne(ctx, key, f, cp)
 		}
 	}
