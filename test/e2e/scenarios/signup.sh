@@ -5,7 +5,7 @@
 # is the mail server Keycloak sends through.
 section_signup() {
 echo "# outgoing mail, through Mailpit"
-local ip shop="shop.todo" jar=$tmp/stranger.jar who=stranger@example.org pw=Strang3r-pass-$RANDOM
+local ip shop="shop.todo" action signup jar=$tmp/stranger.jar who=stranger@example.org pw=Strang3r-pass-$RANDOM
 ip=$(hostname -I | awk '{print $1}')
 docker rm -f mailpit >/dev/null 2>&1 || true
 docker run -d --name mailpit --network host axllent/mailpit:v1.34.1 >/dev/null
@@ -21,7 +21,8 @@ echo "# an app for anyone who signs up"
 printf 'entrypoint: web\nservices:\n  web: { image: "traefik/whoami:v1.12.0", port: 80 }\nenvironments:\n  main: { signin: public }\n' > "$tmp/shop.yaml"
 check "alice adds shop to todo, signin: public" set_config todo stacks/shop.yaml "$tmp/shop.yaml"
 # to_public: the app sends someone without a session to the realm public.
-to_public() { req "$shop" "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/public/"; }
+# web, not req: the redirects go to other names of the installation.
+to_public() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/public/"; }
 check "without a session, it sends her to the realm public's sign-in" until_true 300 to_public
 check "which offers to sign up"            grep -q 'login-actions/registration' "$tmp/shop.html"
 
@@ -42,12 +43,12 @@ body=json.load(urllib.request.urlopen("http://127.0.0.1:8025/api/v1/message/"+m[
 print(re.search(r"https://\S+action-token\S+", body).group(0))'; }
 check "the mail comes, with its link"      until_true 120 link
 web -L -c "$jar" -b "$jar" -o "$tmp/shop.html" "$(link)"
-in_shop() { req "$shop" "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" && grep -qi "X-Auth-Request-Email: $who" "$tmp/shop.html"; }
+in_shop() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" && grep -qi "X-Auth-Request-Email: $who" "$tmp/shop.html"; }
 check "the app knows her, by her address"  until_true 60 in_shop
 check "with the ingress key, so it may believe it" grep -qi '^X-Garrison-Ingress: [0-9a-f]' "$tmp/shop.html"
 
 echo "# she is not one of Garrison's people, nor they hers"
-garrison_page() { req app "https://app.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/garrison/"; }
+garrison_page() { web "https://app.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/garrison/"; }
 check "the app at app.<domain> still asks her to sign in to Garrison" garrison_page
 no_gitea() { ! gitea_api "" "$api/users/search?q=stranger" | grep -q "$who"; }
 check "Gitea has no account of hers"       no_gitea

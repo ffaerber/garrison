@@ -13,8 +13,16 @@ docker rm -f pebble pebble-dns >/dev/null 2>&1 || true
 # Every name is this machine; TXT records are what the exec script sets.
 docker run -d --name pebble-dns --network host "$img/pebble-challtestsrv:2.10.3" \
   -defaultIPv4 127.0.0.1 -defaultIPv6 "" -dns01 :8053 -management :8055 -http01 "" -https01 "" -tlsalpn01 "" -doh "" >/dev/null
-docker run -d --name pebble --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 "$img/pebble:2.10.3" \
-  -config test/config/pebble-config.json -dnsserver 127.0.0.1:8053 >/dev/null
+# Its test settings, but on every address: Traefik asks localhost, which
+# is ::1 first, and the image's settings listen on IPv4 only.
+cat > "$dir/pebble.json" <<'JSON'
+{ "pebble": { "listenAddress": ":14000", "managementListenAddress": ":15000",
+  "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+  "httpPort": 5002, "tlsPort": 5001, "ocspResponderURL": "", "externalAccountBindingRequired": false,
+  "keyAlgorithm": "ecdsa", "profiles": { "default": { "description": "default", "validityPeriod": 7776000 } } } }
+JSON
+docker run -d --name pebble --network host -e PEBBLE_VA_NOSLEEP=1 -e PEBBLE_WFE_NONCEREJECT=0 -v "$dir/pebble.json:/pebble.json:ro" \
+  "$img/pebble:2.10.3" -config /pebble.json -dnsserver 127.0.0.1:8053 >/dev/null
 pebble_up() { curl -sk -o /dev/null https://localhost:14000/dir && curl -sk -o "$dir/roots.pem" https://localhost:15000/roots/0 && grep -q CERTIFICATE "$dir/roots.pem"; }
 check "Pebble answers"                     until_true 120 pebble_up
 # The certificate of Pebble's own API, which Traefik's ACME client trusts.
