@@ -13,5 +13,5 @@ exec docker run --rm --name garrison-buildkit --privileged \
   --add-host "git.$DOMAIN:host-gateway" \
   -v garrison-buildkit:/var/lib/buildkit \
   -v /etc/garrison/buildkitd.toml:/etc/buildkit/buildkitd.toml:ro \
-  -v /etc/garrison/tls.crt:/etc/garrison/ca.crt:ro \
+  -v /etc/garrison/trust.crt:/etc/garrison/ca.crt:ro \
   moby/buildkit:v0.34.1 --addr tcp://0.0.0.0:1234

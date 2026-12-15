@@ -2,6 +2,10 @@
 
 . /etc/garrison/install.env
 ETC=/etc/garrison
+# What the installation is trusted with: its own certificate and CA, and
+# with Let's Encrypt the roots it issues under (install.sh).
+TRUST=$ETC/trust.crt
+[ -s "$TRUST" ] || TRUST=$ETC/tls.crt
 STACKS=test/e2e/stacks
 CTL="garrison"
 failed=0
@@ -15,7 +19,7 @@ check() {
 }
 
 # curl a hostname of the installation, verifying the installed certificate.
-req() { local host=$1; shift; curl -sS --max-time 10 --cacert "$ETC/tls.crt" --resolve "$host.$DOMAIN:443:127.0.0.1" "$@"; }
+req() { local host=$1; shift; curl -sS --max-time 10 --cacert "$TRUST" --resolve "$host.$DOMAIN:443:127.0.0.1" "$@"; }
 
 # Poll until a URL returns the wanted status code.
 status_is() {
@@ -32,7 +36,7 @@ status_is() {
 web() {
   # Every name of the installation is this machine, at any depth: the
   # platform's (git.<domain>) and the apps' (<name>.<unit>.<domain>).
-  curl -sS --max-time 20 --cacert "$ETC/tls.crt" --connect-to "::127.0.0.1:" "$@"
+  curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@"
 }
 
 # sso_login JAR URL PASSWORD OUT [USER]: open URL, fill in the Keycloak login form
@@ -152,7 +156,7 @@ while time.time() < deadline:
     curl.wait()
     time.sleep(1)
 print("no such event within %ds; the last of %d that came: %s" % (secs, len(seen), " | ".join(seen[-5:]) or "none"))
-sys.exit(1)' "$cond" "$after" "$secs" "https://$DOMAIN/api/stream?$q" "$ETC/tls.crt" "$tmp/home-$who.jar"
+sys.exit(1)' "$cond" "$after" "$secs" "https://$DOMAIN/api/stream?$q" "$TRUST" "$tmp/home-$who.jar"
 }
 # in_feed_soon WHO QUERY SECONDS CONDITION: WHO's feed (with QUERY) holds
 # an event for which CONDITION holds, or gets one within SECONDS: asked once,
@@ -281,7 +285,7 @@ while True:
             if isinstance(e, dict) and "id" in e:
                 with open(out, "a") as f: f.write(json.dumps(e) + "\n")
     curl.wait()
-    time.sleep(1)' "$mark" "https://$DOMAIN/api/stream" "$ETC/tls.crt" "$tmp/home-$who.jar" "$f" >/dev/null 2>&1 &
+    time.sleep(1)' "$mark" "https://$DOMAIN/api/stream" "$TRUST" "$tmp/home-$who.jar" "$f" >/dev/null 2>&1 &
   echo $! > "$f.pid"
   # It follows once the stream said how far it is.
   until_true 30 grep -q '"upto"' "$f"
@@ -477,7 +481,7 @@ stack_objects() { kubectl --namespace garrison get all --selector "garrison.io/s
 smoke_running() { [ "$(kubectl --namespace garrison get deployment smoke -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 1 ]; }
 smoke_gone()    { [ -z "$(stack_objects smoke)" ]; }
 deployer_image() { kubectl --namespace garrison get deployment deployer -o jsonpath='{.spec.template.spec.containers[0].image}'; }
-json() { curl -sS --max-time 20 --cacert "$ETC/tls.crt" --resolve "git.$DOMAIN:443:127.0.0.1" -u "$ADMIN_USER:$PASSWORD" "$@"; }
+json() { curl -sS --max-time 20 --cacert "$TRUST" --resolve "git.$DOMAIN:443:127.0.0.1" -u "$ADMIN_USER:$PASSWORD" "$@"; }
 # grafana_api USER ARGS...: call Grafana with a signed-in person's session, or,
 # with "", as the local installer account.
 grafana_api() {

@@ -13,7 +13,12 @@ Answers file keys (shell `KEY=value`):
 | Key | Meaning | Default |
 | --- | --- | --- |
 | `DOMAIN` | Installation domain | required |
-| `TLS_MODE` | `selfsigned`; `letsencrypt` is not built | `selfsigned` |
+| `TLS_MODE` | `selfsigned`, or `letsencrypt`: certificates from an ACME server by DNS challenge (below) | `selfsigned` |
+| `ACME_DNS_PROVIDER` | With `letsencrypt`: the DNS provider's name as Traefik knows it (its documentation, "DNS providers"), e.g. `namecheap` | required then |
+| `ACME_DNS_ENV` | A file of the provider's credentials, `KEY=value` lines as Traefik names them (e.g. `NAMECHEAP_API_USER`, `NAMECHEAP_API_KEY`); kept only as the Secret `acme-dns` | none |
+| `ACME_SERVER`, `ACME_EMAIL` | The ACME directory, and the account's address | Let's Encrypt's, `ADMIN_EMAIL` |
+| `ACME_ROOTS` | The roots the ACME server issues under, if not Let's Encrypt's (a test's Pebble) | Let's Encrypt's, from Ubuntu's store |
+| `ACME_DNS_RESOLVERS`, `ACME_DNS_CHECKS` | Name servers (`host:port`, comma-separated) to see the challenge at; `off` skips that check (only for a test's DNS server) | the system's; checked |
 | `ADMIN_USER`, `ADMIN_EMAIL` | First admin account | `admin`, `admin@<domain>` |
 | `ADMIN_PASSWORD` | Admin password | generated |
 | `POOL_DEVICE` | Device for the ZFS pool | a sparse file on the root disk |
@@ -23,6 +28,8 @@ Answers file keys (shell `KEY=value`):
 | `REGISTRY_MIRROR` | Pull-through mirror for Docker Hub images, e.g. `https://mirror.gcr.io` | none |
 
 The installer keeps its state in `/etc/garrison` (root only): the admin password, the TLS certificate and key, the build token, and `install.env`.
+
+**Let's Encrypt.** With `TLS_MODE=letsencrypt`, Traefik gets the certificates itself (`garrison/traefik`), by DNS challenge, so the machine needs no open port for it and wildcards work: one for `<domain>` and `*.<domain>`, the platform's names, and one per unit for `<unit>.<domain>` and `*.<unit>.<domain>`, which the apps' ingresses ask for (a wildcard covers one level only). They are kept in `/garrison/system/traefik/acme.json` and renewed by Traefik. Until one comes, and for anything else, Traefik serves the installation's own certificate, signed by its CA, as with `selfsigned`; asked without a name it always does, which is what a joining machine checks the fingerprint of. What the installation's parts trust is `trust.crt` (the Secret `tls`, which pods mount as `tls.crt`, and `/etc/garrison/trust.crt` on the host): its own certificate and CA and, with Let's Encrypt, the roots it issues under. Running the installer again with other answers switches the mode. Tested with Pebble, Let's Encrypt's test server (the scenario `letsencrypt`); with Let's Encrypt itself and a real DNS provider, not yet.
 
 | Script | Does |
 | --- | --- |

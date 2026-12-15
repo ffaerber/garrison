@@ -255,3 +255,29 @@ func TestIngressesNameTheUnitsCertificate(t *testing.T) {
 		t.Error("the key is in the manifests")
 	}
 }
+
+// With Let's Encrypt, every ingress asks Traefik's resolver for the unit's
+// certificate, of the same names, and names no Secret.
+func TestIngressesAskForTheUnitsCertificate(t *testing.T) {
+	s, err := stack.ParseIn([]byte("entrypoint: web\nservices:\n  web: { image: x/y:1, port: 80 }\n  api: { image: x/api:1, port: 81, public: api }\nenvironments:\n  main: {}\n"), "animalfacts", "filebrowser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := Kubernetes(s, Options{Environment: "main", Domain: "garrison.test", CertResolver: ACMEResolver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"traefik.ingress.kubernetes.io/router.tls.certresolver: " + ACMEResolver,
+		"traefik.ingress.kubernetes.io/router.tls.domains.0.main: animalfacts.garrison.test",
+		"traefik.ingress.kubernetes.io/router.tls.domains.0.sans: '*.animalfacts.garrison.test'",
+		"- hosts:\n        - filebrowser-api.animalfacts.garrison.test\n",
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains(string(out), "secretName") {
+		t.Errorf("an ingress names a Secret:\n%s", out)
+	}
+}

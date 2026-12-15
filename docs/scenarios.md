@@ -27,6 +27,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
+| `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
@@ -94,9 +95,9 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Routines `on_check`, `on_event` | Go tests (`agentapi`); no scenario starts one yet |
 | An agent calling a service with an API key | Go test of the proxy; `platform` checks only that the key reaches the agent service |
 | Mirrors pushing, off-site with credentials | no target in the VMs that takes a push or needs a login: `nodes` checks the mirror is set up, and off-site to a restic server without one |
-| Running the installer again, upgrading an install from before the CA | not yet |
+| Running the installer again, upgrading an install from before the CA | `letsencrypt` runs it again, to switch the certificates; an upgrade from before the CA not yet |
 | The main machine rebooting, a machine leaving | `nodes` reboots the second machine only |
-| GPUs, Let's Encrypt | the VMs have no GPU and no public address |
+| GPUs, Let's Encrypt itself | the VMs have no GPU and no public address: `letsencrypt` uses Pebble, its test server, and a DNS provider's API is lego's exec provider there |
 | The manual demo `newsdemo` | by hand only (`test/e2e/manual/`): its results depend on the day's news |
 
 ## 1. Alice adds carol as admin and bob as member
@@ -461,6 +462,15 @@ Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, 
 2. **Asked and approved:** alice adds `machines/renames/saturn.yaml` to garrison/config (`from:` the main machine, `to: saturn`); a root admin approves it.
 3. **Renamed:** the machine comes back as `saturn` and the old node is gone; its host name and k3s's `node-name` say `saturn`.
 4. **Everything back:** the platform answers, every ZFSVolume names `saturn`, every claim is bound again, todo has the same todos and answers; the Storage page names `saturn`; the feed tells of the rename.
+
+## Certificates from Let's Encrypt
+
+Played by `letsencrypt` (`test/e2e/scenarios/letsencrypt.sh`), from the fixture `deploy`, without agents. Let's Encrypt cannot reach a test VM: Pebble, its test server, runs on the machine with its DNS server (pebble-challtestsrv), where Traefik's ACME client puts the challenges through lego's exec provider, as it would through a DNS provider's API.
+
+1. **Switched:** the installer runs again with `TLS_MODE=letsencrypt` and Pebble's directory, roots and DNS server; `install.env` says so, what the installation trusts (`trust.crt`) holds Pebble's root, and the provider's credentials are the Secret `acme-dns`.
+2. **The platform's certificate:** Traefik serves `git.<domain>` with Pebble's certificate for `<domain>` and `*.<domain>`, verified with `trust.crt`, and keeps it (`acme.json`). Asked without a name, it still serves the installation's own, which a joining machine checks.
+3. **The unit's:** todo's app gets one for `todo.<domain>` and `*.todo.<domain>`, from Pebble too; the deployer, restarted with the new mode, deployed todo again with an ingress that asks Traefik's resolver.
+4. **Everything still works:** alice signs in and the API names her (Keycloak's certificate is Pebble's now); todo answers, verified.
 
 ## A power loss
 

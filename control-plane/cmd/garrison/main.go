@@ -326,7 +326,7 @@ func deployCmd(args []string) error {
 		GiteaURL:     *gitea,
 		User:         vars["ADMIN_USER"],
 		PasswordFile: *passwordFile,
-		CAFile:       etcDir + "/tls.crt",
+		CAFile:       etcDir + "/trust.crt",
 		Org:          agents.PlatformUnit,
 		Apps:         *apps,
 		Prometheus:   *promURL,
@@ -334,6 +334,9 @@ func deployCmd(args []string) error {
 		Env:          env,
 		// ZFS, rsync and mount on the machine of the data, through its zfs pod.
 		Run: apply.NodeExec(apply.Exec),
+	}
+	if vars["TLS_MODE"] == "letsencrypt" {
+		c.CertResolver = render.ACMEResolver
 	}
 	var keys *secrets.Keys
 	if *keysDir != "" {

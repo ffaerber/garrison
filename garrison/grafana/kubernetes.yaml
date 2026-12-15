@@ -91,4 +91,4 @@ spec:
               - secret: { name: grafana-db-password }
               - secret: { name: grafana-oidc-secret }
               - secret: { name: admin-password }
-              - secret: { name: tls, items: [{ key: tls.crt, path: tls.crt }] }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }

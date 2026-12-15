@@ -57,6 +57,7 @@ type Config struct {
 	LoginsDir    string          // where the gateway's browser reads the units' site logins (secrets login-*); empty: not written
 	APIKeysDir   string          // where the agent service reads the units' API keys (secrets apikey-*); empty: not written
 	CADir        string          // the installation's CA (ca.crt, ca.key), which signs each unit's certificate; empty: none
+	CertResolver string          // Traefik's ACME resolver, which gets each unit's certificate in place of CADir (TLS_MODE letsencrypt); empty: none
 	Pipe         apply.Pipe      // streams data between machines for moves; apply.NodePipe(Run) if nil
 	Source       apply.Source    // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
 	Restic       Restic          // runs restic; the restic binary if nil

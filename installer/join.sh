@@ -78,8 +78,11 @@ mkdir -p "$ETC"
 printf '# Written by installer/join.sh.\nDOMAIN=%s\nMAIN_ADDRESS=%s\n' "$DOMAIN" "$ADDR" > "$ETC/node.env"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-openssl s_client -connect "$ADDR:443" -servername "git.$DOMAIN" </dev/null 2>/dev/null | openssl x509 > "$work/tls.crt" 2>/dev/null ||
-  fail "cannot fetch the certificate of git.$DOMAIN from $ADDR:443"
+# Asked without a name, Traefik serves the installation's own certificate,
+# also where Let's Encrypt's serve its names (TLS_MODE letsencrypt); those
+# the system's store trusts already.
+openssl s_client -connect "$ADDR:443" -noservername </dev/null 2>/dev/null | openssl x509 > "$work/tls.crt" 2>/dev/null ||
+  fail "cannot fetch the installation's certificate from $ADDR:443"
 got=$(openssl x509 -in "$work/tls.crt" -noout -fingerprint -sha256 | cut -d= -f2)
 [ "$got" = "$FP" ] || fail "the certificate at $ADDR:443 has the fingerprint $got, not $FP: not joining"
 install -m 644 "$work/tls.crt" "$ETC/tls.crt"

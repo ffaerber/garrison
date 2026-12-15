@@ -76,6 +76,11 @@ type Options struct {
 	// (certs.CA.Unit): the ingresses name it, and apply makes it the
 	// Secret TLSSecret of the namespace. nil: Traefik's default certificate.
 	TLS *Cert
+	// CertResolver is Traefik's ACME certificate resolver (TLS_MODE
+	// letsencrypt): the ingresses ask it for the unit's certificate, of
+	// <unit>.<domain> and *.<unit>.<domain>, the same names as TLS's, and TLS is
+	// not used. Empty: TLS.
+	CertResolver string
 	// PoolKinds is the kind of disk of each pool, by "<machine>/<pool>":
 	// nvme, ssd, hdd or file, for placing new volumes (apply); nil when not
 	// known.
@@ -99,6 +104,10 @@ func runStrategy(halted bool) string {
 
 // Cert is a certificate, followed by its CA's, and its key; PEM.
 type Cert struct{ Chain, Key []byte }
+
+// ACMEResolver is Traefik's certificate resolver (garrison/traefik) with
+// TLS_MODE letsencrypt.
+const ACMEResolver = "acme"
 
 // TLSSecret is the Secret of an environment's namespace that holds its
 // unit's certificate.
@@ -396,7 +405,21 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		ingSpec := object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
 			"path": "/", "pathType": "Prefix",
 			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}
-		if o.TLS != nil {
+		switch {
+		case o.CertResolver != "":
+			// One certificate per unit, as with TLS: Traefik asks for it once
+			// and serves it to every app of the unit.
+			main, sans := s.Unit+"."+o.Domain, "*."+s.Unit+"."+o.Domain
+			if s.Unit == "" {
+				main, sans = routed+"."+o.Domain, ""
+			}
+			ingressAnn["traefik.ingress.kubernetes.io/router.tls.certresolver"] = o.CertResolver
+			ingressAnn["traefik.ingress.kubernetes.io/router.tls.domains.0.main"] = main
+			if sans != "" {
+				ingressAnn["traefik.ingress.kubernetes.io/router.tls.domains.0.sans"] = sans
+			}
+			ingSpec["tls"] = []object{{"hosts": []string{routed + "." + o.Domain}}}
+		case o.TLS != nil:
 			ingSpec["tls"] = []object{{"hosts": []string{routed + "." + o.Domain}, "secretName": TLSSecret}}
 		}
 		objs = append(objs, object{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",

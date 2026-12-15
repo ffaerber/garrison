@@ -58,7 +58,7 @@ The installer (`sudo ./install.sh --answers my.env`; the answers file sets at le
 2. **The AI providers:** each OpenAI-compatible API the agents think with (an inference server on the network, Ollama's cloud, OpenRouter, Anthropic), with its key, tested by listing its models.
 3. **The default model:** every agent uses it, in every unit; tested with a question, then saved to `llm/` of `garrison/config`. Later, on the dashboard's Models page, a root admin adds providers and puts single agents on another model.
 
-Then `https://<domain>/` is the dashboard, `https://chat.<domain>` the team chat, `https://git.<domain>` Gitea, all behind Keycloak. People join by a link from the dashboard's People page, sent by whoever made it (Garrison sends no mail); a link into a unit proposes them in its `members.yaml`. A forgotten password is reset the same way. Let's Encrypt is not built yet: installs use a self-signed certificate.
+Then `https://<domain>/` is the dashboard, `https://chat.<domain>` the team chat, `https://git.<domain>` Gitea, all behind Keycloak. People join by a link from the dashboard's People page, sent by whoever made it (Garrison sends no mail); a link into a unit proposes them in its `members.yaml`. A forgotten password is reset the same way. Installs use a self-signed certificate, or Let's Encrypt's by DNS challenge (`TLS_MODE=letsencrypt`, installer/README.md).
 
 ### This repository
 

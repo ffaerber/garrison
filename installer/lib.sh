@@ -49,12 +49,12 @@ gitea_session() {
 }
 # gitea_api METHOD PATH [JSON | @FILE]: prints the HTTP status; the body goes to $GITEA_WORK/body.
 gitea_api() {
-  curl -sS -o "$GITEA_WORK/body" -w '%{http_code}' --netrc-file "$GITEA_WORK/.netrc" --cacert "$ETC/tls.crt" \
+  curl -sS -o "$GITEA_WORK/body" -w '%{http_code}' --netrc-file "$GITEA_WORK/.netrc" --cacert "$ETC/trust.crt" \
     --resolve "git.$DOMAIN:443:127.0.0.1" -X "$1" "https://git.$DOMAIN/api/v1$2" \
     ${3:+-H 'Content-Type: application/json' --data-binary "$3"}
 }
 gitea_git() {
   HOME=$GITEA_WORK GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-    git -c http.sslCAInfo="$ETC/tls.crt" -c "http.curloptResolve=git.$DOMAIN:443:127.0.0.1" \
+    git -c http.sslCAInfo="$ETC/trust.crt" -c "http.curloptResolve=git.$DOMAIN:443:127.0.0.1" \
         -c user.name="Garrison installer" -c user.email="$ADMIN_EMAIL" "$@"
 }

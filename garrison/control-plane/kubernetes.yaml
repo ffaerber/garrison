@@ -47,6 +47,8 @@ spec:
   template:
     metadata:
       labels: { app: deployer, garrison.io/net: system }
+      # It reads TLS_MODE (install.env) when it starts: a new one restarts it.
+      annotations: { garrison.io/tls-mode: "${TLS_MODE}" }
     spec:
       automountServiceAccountToken: false
       serviceAccountName: deployer
@@ -209,7 +211,7 @@ spec:
             sources:
               - secret: { name: admin-password }
               - secret: { name: garrison-db-password }
-              - secret: { name: tls, items: [{ key: tls.crt, path: tls.crt }] }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }
               # The service account's token, where clients look for it, in this
               # volume: Kubernetes cannot add its own mount below /run/secrets.
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
@@ -306,7 +308,7 @@ spec:
               - secret: { name: admin-password }
               - secret: { name: garrison-db-password }
               - secret: { name: alerts-token }
-              - secret: { name: tls, items: [{ key: tls.crt, path: tls.crt }] }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }
               # The service account's token, where kubectl looks for it, in this
               # volume: Kubernetes cannot add its own mount below /run/secrets.
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }

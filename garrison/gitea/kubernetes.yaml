@@ -88,4 +88,4 @@ spec:
             sources:
               - secret: { name: gitea-db-password }
               - secret: { name: gitea-oidc-secret }
-              - secret: { name: tls, items: [{ key: tls.crt, path: tls.crt }] }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }

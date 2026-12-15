@@ -92,4 +92,4 @@ spec:
             sources:
               - secret: { name: sso-oidc-secret }
               - secret: { name: sso-cookie-secret }
-              - secret: { name: tls, items: [{ key: tls.crt, path: tls.crt }] }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }

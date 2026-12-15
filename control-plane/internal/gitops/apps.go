@@ -70,7 +70,10 @@ func (c *Config) ingressKey(stack string) string {
 // yet merged, get generated values.
 func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit, cfgDir string) (render.Options, error) {
 	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, IngressKey: c.ingressKey(render.StackName(s, env)),
-		Members: unitPeople(cfgDir), TLS: c.unitCert(s.Unit)}
+		Members: unitPeople(cfgDir), CertResolver: c.CertResolver}
+	if c.CertResolver == "" {
+		o.TLS = c.unitCert(s.Unit)
+	}
 	o.PoolKinds, o.PoolTrouble = c.poolKinds(ctx)
 	if env != stack.MainEnvironment {
 		return o, nil
@@ -444,7 +447,9 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 			}
 			data = append(data, []byte("\x00shares:"+shareSig(s))...)
 			// A new certificate of the unit redeploys its apps, which name it.
-			if crt := c.unitCert(ns); crt != nil {
+			if c.CertResolver != "" {
+				data = append(data, []byte("\x00acme:"+c.CertResolver)...)
+			} else if crt := c.unitCert(ns); crt != nil {
 				data = append(data, []byte("\x00tls:"+certs.Sum(crt.Chain))...)
 			}
 			// A stack that names {{members}} redeploys when they change.

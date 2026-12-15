@@ -96,6 +96,48 @@ spec:
       containers:
         - name: traefik
           image: traefik:v3.6
+          # With TLS_MODE letsencrypt, the certificates of the installation's
+          # names come from an ACME server (Let's Encrypt) by DNS challenge:
+          # <domain> and *.<domain> for the platform, on the entry point;
+          # <unit>.<domain> and *.<unit>.<domain> per unit, which the apps'
+          # ingresses ask for (render, CertResolver). Traefik takes its static
+          # settings from the command line alone, so these are added there
+          # only then. Until a certificate comes, and for any other name,
+          # Traefik serves the installation's own (dynamic.yaml).
+          command:
+            - sh
+            - -c
+            - |
+              if [ "$TLS_MODE" = letsencrypt ]; then
+                set -- "$@" \
+                  --certificatesresolvers.acme.acme.email="$ACME_EMAIL" \
+                  --certificatesresolvers.acme.acme.caserver="$ACME_SERVER" \
+                  --certificatesresolvers.acme.acme.storage=/data/acme.json \
+                  --certificatesresolvers.acme.acme.dnschallenge.provider="$ACME_DNS_PROVIDER" \
+                  --entrypoints.websecure.http.tls.certresolver=acme \
+                  --entrypoints.websecure.http.tls.domains[0].main="$DOMAIN" \
+                  --entrypoints.websecure.http.tls.domains[0].sans="*.$DOMAIN"
+                # The name servers that must see the challenge before the
+                # ACME server is told to look; the system's by default.
+                [ -z "$ACME_DNS_RESOLVERS" ] || set -- "$@" --certificatesresolvers.acme.acme.dnschallenge.resolvers="$ACME_DNS_RESOLVERS"
+                # Not checked at all: only for a test's DNS server.
+                [ "$ACME_DNS_CHECKS" != off ] || set -- "$@" --certificatesresolvers.acme.acme.dnschallenge.propagation.disableChecks=true
+              fi
+              exec traefik "$@"
+            - traefik
+          env:
+            - { name: DOMAIN, value: "${DOMAIN}" }
+            - { name: TLS_MODE, value: "${TLS_MODE}" }
+            - { name: ACME_EMAIL, value: "${ACME_EMAIL}" }
+            - { name: ACME_SERVER, value: "${ACME_SERVER}" }
+            - { name: ACME_DNS_PROVIDER, value: "${ACME_DNS_PROVIDER}" }
+            - { name: ACME_DNS_RESOLVERS, value: "${ACME_DNS_RESOLVERS}" }
+            - { name: ACME_DNS_CHECKS, value: "${ACME_DNS_CHECKS}" }
+          # The DNS provider's credentials, as its variables (Traefik's
+          # documentation, "DNS providers"); the installer makes the Secret
+          # from ACME_DNS_ENV. None with a self-signed certificate.
+          envFrom:
+            - secretRef: { name: acme-dns, optional: true }
           args:
             - --providers.kubernetesingress.ingressclass=traefik
             # For Middleware objects, each used in its own namespace, and the
@@ -122,6 +164,8 @@ spec:
           volumeMounts:
             - { name: files, mountPath: /etc/traefik, readOnly: true }
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            # The ACME account and the certificates it got (acme.json).
+            - { name: data, mountPath: /data }
           readinessProbe:
             httpGet: { path: /ping, port: 8082 }
             periodSeconds: 5
@@ -132,6 +176,7 @@ spec:
             failureThreshold: 6
       volumes:
         - { name: files, configMap: { name: traefik-files } }
+        - { name: data, hostPath: { path: /garrison/system/traefik, type: DirectoryOrCreate } }
         - name: secrets
           projected:
             sources:

@@ -45,6 +45,16 @@ DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= POOL_D
 # POOL_ERASE: POOL_DEVICE's stable name, typed in the setup screen to erase
 # what it holds; without it, a disk that holds anything is not used.
 POOL_ERASE=
+# Let's Encrypt (TLS_MODE=letsencrypt), by DNS challenge, through Traefik
+# (garrison/traefik): ACME_DNS_PROVIDER is the DNS provider's name as
+# Traefik knows it (e.g. namecheap), ACME_DNS_ENV a file of its credentials
+# as KEY=VALUE lines, which becomes the Secret acme-dns. ACME_SERVER is the
+# ACME directory, Let's Encrypt's by default; ACME_ROOTS a file of the root
+# certificates it issues under, if not Let's Encrypt's (a test's Pebble);
+# ACME_DNS_RESOLVERS name servers (host:port, comma-separated) to check the
+# challenge with; ACME_DNS_CHECKS=off skips that check (a test's DNS server
+# answers no SOA); ACME_EMAIL the account's, the admin's by default.
+ACME_DNS_PROVIDER= ACME_DNS_ENV= ACME_SERVER= ACME_ROOTS= ACME_DNS_RESOLVERS= ACME_DNS_CHECKS= ACME_EMAIL=
 # MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
 MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
@@ -59,7 +69,12 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL="$ADMIN_USER@$DOMAIN"
 case $TLS_MODE in
   selfsigned) ;;
-  letsencrypt) fail "TLS_MODE=letsencrypt (DNS challenge) is not built yet; use selfsigned" ;;
+  letsencrypt)
+    [ -n "$ACME_DNS_PROVIDER" ] || fail "TLS_MODE=letsencrypt needs ACME_DNS_PROVIDER, the DNS provider's name as Traefik knows it (e.g. namecheap)"
+    [ -z "$ACME_DNS_ENV" ] || [ -r "$ACME_DNS_ENV" ] || fail "cannot read ACME_DNS_ENV $ACME_DNS_ENV"
+    [ -z "$ACME_ROOTS" ] || [ -r "$ACME_ROOTS" ] || fail "cannot read ACME_ROOTS $ACME_ROOTS"
+    [ -n "$ACME_SERVER" ] || ACME_SERVER=https://acme-v02.api.letsencrypt.org/directory
+    [ -n "$ACME_EMAIL" ] || ACME_EMAIL=$ADMIN_EMAIL ;;
   *) fail "unknown TLS_MODE: $TLS_MODE" ;;
 esac
 
@@ -108,7 +123,7 @@ docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' | grep -qw ru
 # the pipelines' runners and BuildKit. Other machines join as k3s agents
 # (installer/join.sh).
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-k3s_node server "$DOMAIN" "$ETC/tls.crt"
+k3s_node server "$DOMAIN" "$ETC/trust.crt"
 say "Waiting for Kubernetes"
 deadline=$((SECONDS + 300))
 until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --all --timeout=10s >/dev/null 2>&1; do
@@ -134,7 +149,7 @@ docker_net garrison-builds 10.200.0.0/24
 # ---------- storage ----------
 say "Setting up the ZFS pool"
 zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
-for ds in system system/postgres system/gitea system/gitea-runner; do
+for ds in system system/postgres system/gitea system/gitea-runner system/traefik; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
 # Room for the platform: Git, sign-in and deploys keep working on a full
@@ -201,16 +216,43 @@ if [ ! -s "$ETC/tls.crt" ]; then
     cat "$ETC/ca/domain.crt" "$ETC/ca/ca.crt" > "$ETC/tls.crt")
   chmod 644 "$ETC/tls.crt"
 fi
-# One Secret of type tls, keys tls.crt and tls.key: Traefik's default
-# certificate; other pods mount only tls.crt, to trust it. Made again when
-# the files are new.
-if ! has_secret tls || [ "$(kubectl --namespace garrison get secret tls --output 'jsonpath={.data.tls\.crt}' | base64 -d)" != "$(cat "$ETC/tls.crt")" ]; then
-  kubectl --namespace garrison create secret tls tls --cert "$ETC/tls.crt" --key "$ETC/tls.key" --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
+# What the installation's parts trust (trust.crt): its own certificate and
+# CA, and with Let's Encrypt the roots it issues under, as Traefik then
+# serves those certificates. Let's Encrypt's are in Ubuntu's store.
+trust=$(cat "$ETC/tls.crt")
+if [ "$TLS_MODE" = letsencrypt ]; then
+  if [ -n "$ACME_ROOTS" ]; then
+    roots=$(cat "$ACME_ROOTS")
+  else
+    roots=$(cat /usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt /usr/share/ca-certificates/mozilla/ISRG_Root_X2.crt) ||
+      fail "Let's Encrypt's roots (ISRG Root X1, X2) are not in /usr/share/ca-certificates/mozilla: install ca-certificates"
+  fi
+  trust=$(printf '%s\n%s' "$trust" "$roots")
+fi
+printf '%s\n' "$trust" > "$ETC/trust.crt.new" && chmod 644 "$ETC/trust.crt.new" && mv "$ETC/trust.crt.new" "$ETC/trust.crt"
+# One Secret of type tls: tls.crt and tls.key, Traefik's default
+# certificate, and trust.crt, which other pods mount, as tls.crt, to trust
+# the installation. Made again when the files are new.
+if ! has_secret tls || [ "$(kubectl --namespace garrison get secret tls --output 'jsonpath={.data.tls\.crt}' | base64 -d)" != "$(cat "$ETC/tls.crt")" ] ||
+  [ "$(kubectl --namespace garrison get secret tls --output 'jsonpath={.data.trust\.crt}' | base64 -d)" != "$(cat "$ETC/trust.crt")" ]; then
+  kubectl --namespace garrison create secret generic tls --type kubernetes.io/tls --from-file "tls.crt=$ETC/tls.crt" \
+    --from-file "tls.key=$ETC/tls.key" --from-file "trust.crt=$ETC/trust.crt" --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
+fi
+# The DNS provider's credentials, for Traefik: only with Let's Encrypt.
+if [ "$TLS_MODE" = letsencrypt ] && [ -n "$ACME_DNS_ENV" ]; then
+  kubectl --namespace garrison create secret generic acme-dns --from-env-file "$ACME_DNS_ENV" --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
+else
+  kubectl --namespace garrison delete secret acme-dns --ignore-not-found >/dev/null
 fi
 
 cat > "$ETC/install.env" <<ENV
 DOMAIN=$DOMAIN
 TLS_MODE=$TLS_MODE
+ACME_SERVER=$ACME_SERVER
+ACME_EMAIL=$ACME_EMAIL
+ACME_DNS_PROVIDER=$ACME_DNS_PROVIDER
+ACME_DNS_RESOLVERS=$ACME_DNS_RESOLVERS
+ACME_DNS_CHECKS=$ACME_DNS_CHECKS
 ADMIN_USER=$ADMIN_USER
 ADMIN_EMAIL=$ADMIN_EMAIL
 LLM_BASE_URL=$LLM_BASE_URL
@@ -254,12 +296,21 @@ if [ -e /etc/systemd/system/garrison-repair.service ]; then
   systemctl disable garrison-repair >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/garrison-repair.service /usr/local/lib/garrison/repair-services.sh
 fi
-install -D -m 644 "$ETC/tls.crt" "/etc/docker/certs.d/git.$DOMAIN/ca.crt"
+install -D -m 644 "$ETC/trust.crt" "/etc/docker/certs.d/git.$DOMAIN/ca.crt"
 # With the containerd image store, Docker fetches registry tokens without
 # certs.d, so a self-signed certificate must also be in the system's trust
-# store. Docker reads that store when it starts.
+# store, and so must an ACME server's own roots (ACME_ROOTS). Docker reads
+# that store when it starts.
+store=
 if [ "$TLS_MODE" = selfsigned ] && ! cmp -s "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt; then
   install -D -m 644 "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt
+  store=new
+fi
+if [ "$TLS_MODE" = letsencrypt ] && [ -n "$ACME_ROOTS" ] && ! cmp -s "$ACME_ROOTS" /usr/local/share/ca-certificates/garrison-acme.crt; then
+  install -D -m 644 "$ACME_ROOTS" /usr/local/share/ca-certificates/garrison-acme.crt
+  store=new
+fi
+if [ -n "$store" ]; then
   update-ca-certificates >/dev/null 2>&1
   systemctl restart docker
 fi
@@ -443,7 +494,7 @@ cat <<MSG
   Grafana   https://grafana.$DOMAIN
   Platform  $ADMIN_USER, Garrison's own account (password in $ETC/admin-password);
             people get accounts of their own, the first one in the setup
-  TLS       self-signed; certificate in $ETC/tls.crt
+  TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER); until it comes, $ETC/tls.crt" || echo "self-signed; certificate in $ETC/tls.crt")
 
   Complete the setup in your browser: the first root admin, the AI providers
   and the default model. Until then, the agents have no model to think with.
