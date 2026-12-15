@@ -10,8 +10,8 @@ if [ -b /dev/loop40 ]; then
   check "the pool is on the machine's drive" bash -c 'zpool list -v -H -P garrison | grep -q "/dev/loop40"'
 fi
 check "Keycloak serves OIDC discovery over valid TLS" status_is 200 keycloak /realms/master/.well-known/openid-configuration 300
-check "Keycloak issuer uses the public hostname" \
-  bash -c "$(declare -f req); ETC=$ETC DOMAIN=$DOMAIN; req keycloak https://keycloak.$DOMAIN/realms/master/.well-known/openid-configuration | grep -q '\"issuer\":\"https://keycloak.$DOMAIN/realms/master\"'"
+public_issuer() { req keycloak "https://keycloak.$DOMAIN/realms/master/.well-known/openid-configuration" | grep -q "\"issuer\":\"https://keycloak.$DOMAIN/realms/master\""; }
+check "Keycloak issuer uses the public hostname" public_issuer
 check "Gitea is healthy over valid TLS"    status_is 200 git /api/healthz
 login=$(req git -u "$ADMIN_USER:$(cat $ETC/admin-password)" "https://git.$DOMAIN/api/v1/user" 2>&1)
 check "Gitea admin can log in and is admin" grep -q '"is_admin":true' <<<"$login"

@@ -100,7 +100,7 @@ for f in sorted(glob.glob("garrison/grafana/dashboards/*.json")):
 sys.exit(bad > 0)
 PY
 }
-check "every panel's query runs"           queries_run "$g" "$PASSWORD" installer "$(declare -f web); ETC=$ETC; DOMAIN=$DOMAIN"
+check "every panel's query runs"           queries_run "$g" "$PASSWORD" installer "$(declare -f web); ETC=$ETC; TRUST=$TRUST; DOMAIN=$DOMAIN"
 prom_has() { grafana_api "" "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$1")" | grep -q '"value":\['; }
 check "the overview shows the machine's CPU" until_true 120 prom_has '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))'
 check "the stack dashboard shows grafana's services" until_true 120 prom_has 'sum by (service) (rate(container_cpu_usage_seconds_total{container!=""}[5m]) * on (namespace, pod) group_left (service) garrison_pod_info{stack="grafana"})'

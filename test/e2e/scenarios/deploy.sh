@@ -135,7 +135,7 @@ until_true 900 pipeline_done "$fixed"
 [ "$(pipeline "$fixed")" = success ] || pipeline_logs "$fixed"
 check "the fix passes the pipeline"        pipeline_is "$fixed" success
 check "the deployer deploys it"          until_true 300 deployed main "$fixed"
-check "the todo survived the redeploy"     until_true 120 bash -c "$(declare -f web todo_api); ETC=$ETC DOMAIN=$DOMAIN tmp=$tmp; todo_api todo.todo https://todo.todo.$DOMAIN/api/todos | grep -q 'Water the plants'"
+check "the todo survived the redeploy"     until_true 120 bash -c "$(declare -f web todo_api); ETC=$ETC TRUST=$TRUST DOMAIN=$DOMAIN tmp=$tmp; todo_api todo.todo https://todo.todo.$DOMAIN/api/todos | grep -q 'Water the plants'"
 
 echo "# snapshots and restore"
 todo_ds=garrison/ns/todo/stacks/todo
