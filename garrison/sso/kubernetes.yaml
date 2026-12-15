@@ -32,6 +32,7 @@ spec:
   template:
     metadata:
       labels: { app: sso }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
       automountServiceAccountToken: false
       # It exits when Keycloak's realm does not answer, and Kubernetes then
@@ -128,6 +129,7 @@ spec:
   template:
     metadata:
       labels: { app: sso-public }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
       automountServiceAccountToken: false
       # As sso's: it starts once its realm answers.

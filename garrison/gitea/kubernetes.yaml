@@ -29,6 +29,7 @@ spec:
   template:
     metadata:
       labels: { app: gitea, garrison.io/net: system }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
       automountServiceAccountToken: false
       containers:

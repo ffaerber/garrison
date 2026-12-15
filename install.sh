@@ -277,9 +277,13 @@ else
   kubectl --namespace garrison delete secret acme-dns --ignore-not-found >/dev/null
 fi
 
+# TRUST_HASH: what the installation trusts, in the pods that mount it
+# (garrison.io/trust): they read it at start, and start again when it
+# changes, as with another TLS_MODE.
 cat > "$ETC/install.env" <<ENV
 DOMAIN=$DOMAIN
 TLS_MODE=$TLS_MODE
+TRUST_HASH=$(sha256sum "$ETC/trust.crt" | cut -c1-12)
 ACME_SERVER=$ACME_SERVER
 ACME_EMAIL=$ACME_EMAIL
 ACME_DNS_PROVIDER=$ACME_DNS_PROVIDER
