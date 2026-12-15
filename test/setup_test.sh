@@ -53,18 +53,18 @@ domain_ok home.example && ! domain_ok home && ! domain_ok 'a b.example' || fail 
 # The questions on stdin: name, domain, email, the disk by number, yes.
 out=$dir/answers.env
 # The disks are listed by name: 1 the hard disk, 2 the 990 PRO, 3 a file.
-PLAIN=1 bash installer/setup.sh --out "$out" <<<$'mars\nhome.example\n\n2\ny\n' >/dev/null 2>&1 || fail "the screens did not end"
-grep -qx 'MACHINE_NAME=mars' "$out" && grep -qx 'DOMAIN=home.example' "$out" && grep -qx 'ADMIN_EMAIL=admin@home.example' "$out" &&
+PLAIN=1 bash installer/setup.sh --out "$out" <<<$'catterick\nhome.example\n\n2\ny\n' >/dev/null 2>&1 || fail "the screens did not end"
+grep -qx 'MACHINE_NAME=catterick' "$out" && grep -qx 'DOMAIN=home.example' "$out" && grep -qx 'ADMIN_EMAIL=admin@home.example' "$out" &&
   grep -qx "POOL_DEVICE=$BYID/nvme-Samsung_SSD_990_PRO_2TB_S6Z" "$out" && grep -qx 'POOL_ERASE=' "$out" || fail "answers: $(cat "$out" 2>/dev/null)"
 # The disk holding data: not typed, back to the start; typed, erased.
 rm -f "$out"
-PLAIN=1 bash installer/setup.sh --out "$out" <<<$'mars\nhome.example\n\n1\n\nmars\nhome.example\n\n1\nata-WDC_WD40EFPX_WX1\ny\n' >/dev/null 2>&1 || fail "the screens with a disk holding data did not end"
+PLAIN=1 bash installer/setup.sh --out "$out" <<<$'catterick\nhome.example\n\n1\n\ncatterick\nhome.example\n\n1\nata-WDC_WD40EFPX_WX1\ny\n' >/dev/null 2>&1 || fail "the screens with a disk holding data did not end"
 grep -qx "POOL_ERASE=ata-WDC_WD40EFPX_WX1" "$out" || fail "the hard disk, erased by name: $(cat "$out" 2>/dev/null)"
 # No disk: a file on the system disk.
-PLAIN=1 bash installer/setup.sh --out "$out" <<<$'mars\nhome.example\nme@home.example\n3\ny\n' >/dev/null 2>&1
+PLAIN=1 bash installer/setup.sh --out "$out" <<<$'catterick\nhome.example\nme@home.example\n3\ny\n' >/dev/null 2>&1
 grep -qx 'POOL_DEVICE=' "$out" && grep -qx 'ADMIN_EMAIL=me@home.example' "$out" || fail "a file on the system disk: $(cat "$out" 2>/dev/null)"
 # A name that cannot be a machine's is asked again.
-PLAIN=1 bash installer/setup.sh --out "$out" <<<$'Mars!\nmars\nhome.example\n\n3\ny\n' >/dev/null 2>&1
-grep -qx 'MACHINE_NAME=mars' "$out" || fail "a bad name asked again: $(cat "$out" 2>/dev/null)"
+PLAIN=1 bash installer/setup.sh --out "$out" <<<$'Catterick!\ncatterick\nhome.example\n\n3\ny\n' >/dev/null 2>&1
+grep -qx 'MACHINE_NAME=catterick' "$out" || fail "a bad name asked again: $(cat "$out" 2>/dev/null)"
 
 exit $((failed > 0))
