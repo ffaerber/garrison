@@ -43,6 +43,9 @@ func TestRecoverEnv(t *testing.T) {
 	if !slices.Contains(m.calls, want) {
 		t.Errorf("no %q in:\n%s", want, strings.Join(m.calls, "\n"))
 	}
+	if legacy := "node2: zfs set mountpoint=legacy " + env + "/todo.homepage.todo-db"; !slices.Contains(m.calls, legacy) {
+		t.Errorf("no %q, so OpenEBS does not mount it into the pods:\n%s", legacy, strings.Join(m.calls, "\n"))
+	}
 	if !m.ds["node2"][env+"/todo.homepage.todo-db"] || m.owner != "node2" {
 		t.Errorf("on node2: %v, owner %s", m.ds["node2"], m.owner)
 	}
