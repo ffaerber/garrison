@@ -13,7 +13,7 @@ The new machine runs Ubuntu 26.04 and reaches the main one on ports 443 (the reg
    ```
 
    It prints `sudo ./install.sh --join ADDRESS --domain DOMAIN --token TOKEN --ca-sha256 FINGERPRINT`, and the names the machines have already. The token lets a machine into the cluster: treat it as a password.
-2. On the new machine, with this repository checked out, run that command. Add `--name catterick` to name it (see "Names"; otherwise its host name), and `--pool-device /dev/sdX` to make its pool on a disk of its own (otherwise a sparse file of `--pool-size`, 20G by default, on the root disk).
+2. On the new machine, with this repository checked out, run that command. Add `--name aldershot` to name it (see "Names"; otherwise its host name), and `--pool-device /dev/sdX` to make its pool on a disk of its own (otherwise a sparse file of `--pool-size`, 20G by default, on the root disk).
 
 The script (`installer/join.sh`):
 - checks the certificate of the main machine against the fingerprint;
@@ -26,15 +26,15 @@ Running it again changes only what differs. On the main machine, `kubectl get no
 
 ## Names
 
-Each machine has a name: its host name, and the node's name in Kubernetes, which the Storage page, alerts, `moves/` (`to: catterick`) and `storage/copies.yaml` use. Lowercase letters, digits and hyphens, starting with a letter, at most 63 long: `pluto`, `catterick`, `node-2`.
+Each machine has a name: its host name, and the node's name in Kubernetes, which the Storage page, alerts, `moves/` (`to: aldershot`) and `storage/copies.yaml` use. Lowercase letters, digits and hyphens, starting with a letter, at most 63 long: `catterick`, `aldershot`, `node-2`.
 
-**At install:** `sudo ./install.sh --answers my.env --name pluto` (or `MACHINE_NAME=pluto` in the answers file), and `--name catterick` on a machine that joins. The installer sets the host name (`hostnamectl`, `/etc/hosts`; cloud-init leaves a name changed so alone) and k3s's `node-name`. Without `--name`, a machine is called by its host name. Joining with a name another machine has is refused, saying so.
+**At install:** `sudo ./install.sh --answers my.env --name catterick` (or `MACHINE_NAME=catterick` in the answers file), and `--name aldershot` on a machine that joins. The installer sets the host name (`hostnamectl`, `/etc/hosts`; cloud-init leaves a name changed so alone) and k3s's `node-name`. Without `--name`, a machine is called by its host name. Joining with a name another machine has is refused, saying so.
 
 **Later:** a machine keeps the name it was installed with, also when its host name changes (a cloned test VM gets a new one): Garrison does not follow the host name. To rename a machine, a root admin approves a request in garrison/config, `machines/renames/<any>.yaml`:
 
 ```yaml
 from: node2
-to: catterick
+to: aldershot
 ```
 
 The approval check refuses a name that cannot be a machine's, or two requests for one name. Once merged, the deployer (`internal/gitops/renames.go`, `internal/apply/rename.go`) tells the machine its new name through its zfs pod: host name, `/etc/hosts` and k3s's `node-name`; k3s restarts and registers it as a new node, as Kubernetes cannot rename one. Once that node is ready, every volume on the machine is pointed at it (its ZFSVolume's owner; its PersistentVolume and claim made again over the same dataset, as a PV's machine cannot change), and the old node goes, with its k3s password and ZFSNode. Nothing is copied: the data stays where it is. What runs on the machine stops meanwhile, a minute or two; renaming the main machine restarts the whole platform, the deployer included, which goes on where it was. The feed records the start and the end, and names `storage/copies.yaml` if it still uses the old name. Running the installer again on a machine asked for an old name refuses, pointing here. Tested in the scenario `rename` (the main machine).
@@ -66,7 +66,7 @@ The rest is a design (and beyond machines, sensors and other devices: [devices.m
 **What changed is told (to do).** At every boot, and every few minutes after (for what is plugged in while it runs: USB sticks, disks), each machine takes stock of its hardware: CPUs and memory, disks (by their IDs, size, model, SMART health) and the pools on them, GPUs, USB devices, network interfaces with their links, and the kernel. A container of the node's DaemonSet (the `zfs` pod's, which already reads the host) writes it as the machine's inventory; the deployer keeps the last one of each machine (Postgres) and compares.
 
 - **A reboot is told:** when, after how long down, and why where it can tell (an update, a power loss: no clean shutdown in the journal).
-- **Every difference is told:** a disk added or gone, a pool degraded, memory or CPUs changed, a GPU found or lost (or its driver), a USB device plugged in or out, a link up or down or slower. As a system message in the commander's chat of each root admin, and a post in garrison's feed: `pluto: a new disk, WD Red 4 TB (ata-WDC_WD40EFRX-…), not in a pool`, `catterick: the Zigbee stick is gone; zigbee2mqtt in home needs it`.
+- **Every difference is told:** a disk added or gone, a pool degraded, memory or CPUs changed, a GPU found or lost (or its driver), a USB device plugged in or out, a link up or down or slower. As a system message in the commander's chat of each root admin, and a post in garrison's feed: `catterick: a new disk, WD Red 4 TB (ata-WDC_WD40EFRX-…), not in a pool`, `aldershot: the Zigbee stick is gone; zigbee2mqtt in home needs it`.
 - **What needs a person is offered, never done:** a new disk to add to a pool or make a new one of (as a change to `pools.yaml`, storage.md), a GPU whose driver is missing, apps that now cannot run for lack of what they need. The commander proposes; a root admin approves.
 - **A disk gone or failing is an alert,** not only a message (`ZpoolDegraded`, SMART), as it may cost data.
 - Labels follow the inventory: what a machine has becomes its node's labels (above), so the scheduler sees new hardware at once.

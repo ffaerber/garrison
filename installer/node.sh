@@ -35,7 +35,7 @@ machine_name_ok() { [[ $1 =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; }
 machine_name() {
   local name=$1 known
   machine_name_ok "$name" ||
-    fail "--name $name: a machine's name is lowercase letters, digits and hyphens, starting with a letter, at most 63 long (pluto, node-2)"
+    fail "--name $name: a machine's name is lowercase letters, digits and hyphens, starting with a letter, at most 63 long (catterick, node-2)"
   known=$(sed -n 's/^node-name: //p' /etc/rancher/k3s/config.yaml 2>/dev/null || true)
   if [ -n "$known" ] && [ "$known" != "$name" ]; then
     fail "this machine is $known in Garrison. To call it $name, ask for it in garrison/config: machines/renames/$name.yaml with 'from: $known' and 'to: $name' (docs/nodes.md, \"Names\")"

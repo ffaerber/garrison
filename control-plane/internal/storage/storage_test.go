@@ -114,12 +114,12 @@ func TestWhereIsWhat(t *testing.T) {
 	}
 }
 
-// A drive that drops off its bus, as pluto's Samsung 990 PRO did: SMART
+// A drive that drops off its bus, as a Samsung 990 PRO did in production: SMART
 // stays perfect, the kernel's errors tell it first, then ZFS loses it.
 func TestADriveThatDropsOut(t *testing.T) {
-	pool := map[string]string{"machine": "pluto", "pool": "chain"}
+	pool := map[string]string{"machine": "catterick", "pool": "chain"}
 	with := func(kv ...string) map[string]string {
-		out := map[string]string{"machine": "pluto", "pool": "chain"}
+		out := map[string]string{"machine": "catterick", "pool": "chain"}
 		for i := 0; i < len(kv); i += 2 {
 			out[kv[i]] = kv[i+1]
 		}
@@ -133,10 +133,10 @@ func TestADriveThatDropsOut(t *testing.T) {
 			"garrison_zfs_pool_disk_info":      {with("disk", disk, "model", "Samsung SSD 990 PRO 4TB", "kind", "nvme")},
 			"garrison_zfs_pool_disk_online":    {with("disk", disk, "state", state)},
 			"garrison_zfs_pool_disk_errors":    {with("disk", disk, "type", "read"), with("disk", disk, "type", "write"), with("disk", disk, "type", "checksum")},
-			"garrison_disk_kernel_errors":      {{"machine": "pluto", "disk": disk}},
-			"garrison_disk_smart_healthy":      {{"machine": "pluto", "disk": disk}},
-			"garrison_disk_smart_wear_percent": {{"machine": "pluto", "disk": disk}},
-			"garrison_disk_smart_media_errors": {{"machine": "pluto", "disk": disk}},
+			"garrison_disk_kernel_errors":      {{"machine": "catterick", "disk": disk}},
+			"garrison_disk_smart_healthy":      {{"machine": "catterick", "disk": disk}},
+			"garrison_disk_smart_wear_percent": {{"machine": "catterick", "disk": disk}},
+			"garrison_disk_smart_media_errors": {{"machine": "catterick", "disk": disk}},
 		}, map[string]string{
 			"garrison_zfs_pool_disk_errors/chain" + disk + "read":     read,
 			"garrison_zfs_pool_disk_errors/chain" + disk + "write":    "0",

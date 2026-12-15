@@ -47,7 +47,7 @@ Garrison is young and built in the open. It works today on one machine or a few,
 On a fresh Ubuntu machine (26.04), as root:
 
 ```
-sudo ./install.sh --answers my.env --name pluto
+sudo ./install.sh --answers my.env --name catterick
 ```
 
 `--name` gives the machine its name, its host name too (otherwise it keeps its host name); renaming it later is a request in Git ([docs/nodes.md](docs/nodes.md), "Names").
