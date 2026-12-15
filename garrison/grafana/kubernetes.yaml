@@ -36,7 +36,7 @@ spec:
   template:
     metadata:
       labels: { app: grafana, garrison.io/net: system }
-      annotations: { garrison.io/config-hash: "${CONFIG_HASH}" }
+      annotations: { garrison.io/trust: "${TRUST_HASH}", garrison.io/config-hash: "${CONFIG_HASH}" }
     spec:
       automountServiceAccountToken: false
       containers:

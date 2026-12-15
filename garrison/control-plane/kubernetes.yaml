@@ -177,6 +177,7 @@ spec:
   template:
     metadata:
       labels: { app: gateway, garrison.io/net: system }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
       automountServiceAccountToken: false
       serviceAccountName: gateway
@@ -264,6 +265,7 @@ spec:
   template:
     metadata:
       labels: { app: agents, garrison.io/net: system }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
       serviceAccountName: agents
       automountServiceAccountToken: false
