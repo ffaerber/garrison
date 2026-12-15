@@ -14,6 +14,21 @@ http:
       rule: PathPrefix(`/metrics`)
       service: prometheus@internal
       middlewares: [pods-only]
+    # With TLS_MODE letsencrypt, the platform's certificate, for <domain> and
+    # *.<domain>: this router only asks the ACME resolver for it (Traefik's
+    # templates, from its environment); Traefik then serves it to every name
+    # it covers. Set on the entry point instead, it was never asked for.
+{{- if eq (env "TLS_MODE") "letsencrypt" }}
+    platform-certificate:
+      entryPoints: [websecure]
+      rule: Host(`garrison-certificate.{{ env "DOMAIN" }}`)
+      service: noop@internal
+      tls:
+        certResolver: acme
+        domains:
+          - main: '{{ env "DOMAIN" }}'
+            sans: ['*.{{ env "DOMAIN" }}']
+{{- end }}
   middlewares:
     pods-only:
       ipAllowList:
