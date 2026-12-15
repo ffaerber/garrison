@@ -5,7 +5,7 @@
 # answers file install.sh reads to FILE. install.sh runs it when given no
 # --answers, on a terminal. Its screens, in order:
 #
-#   1. The machine's name: its host name for now (pluto, mars).
+#   1. The machine's name: its host name for now (pluto, catterick).
 #   2. The domain its addresses are under (home.example: app.home.example).
 #   3. The first admin's email.
 #   4. The disk for the ZFS pool: each whole disk not in use, by model,
@@ -117,7 +117,7 @@ screens() {
   NAME=$(hostname -s 2>/dev/null | tr 'A-Z' 'a-z'); DOMAIN= EMAIL= DISK= SIZE=20G ERASE=
   while :; do
     while :; do
-      NAME=$(ask "1/5  The machine's name: lowercase letters, digits and hyphens (pluto, mars). It becomes its host name." "$NAME") || exit 1
+      NAME=$(ask "1/5  The machine's name: lowercase letters, digits and hyphens (pluto, catterick). It becomes its host name." "$NAME") || exit 1
       name_ok "$NAME" && break
       say "\"$NAME\" cannot be a machine's name: lowercase letters, digits and hyphens, starting with a letter."
     done

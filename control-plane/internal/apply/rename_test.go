@@ -124,40 +124,40 @@ func TestRenameMachine(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 
-	step, err := RenameMachine(ctx, c.run, "node2", "mars", now)
+	step, err := RenameMachine(ctx, c.run, "node2", "catterick", now)
 	if err != nil || step != RenameStarted || len(c.scripts) != 1 {
 		t.Fatalf("first: %s %v %d", step, err, len(c.scripts))
 	}
-	for _, want := range []string{`from=node2 to=mars`, `hostnamectl set-hostname "$to"`, `node-name: $to/`, "systemd-run"} {
+	for _, want := range []string{`from=node2 to=catterick`, `hostnamectl set-hostname "$to"`, `node-name: $to/`, "systemd-run"} {
 		if !strings.Contains(c.scripts[0], want) {
 			t.Errorf("the script lacks %q:\n%s", want, c.scripts[0])
 		}
 	}
-	if c.nodes["node2"].renaming != "mars 1800000000" {
+	if c.nodes["node2"].renaming != "catterick 1800000000" {
 		t.Errorf("not marked: %q", c.nodes["node2"].renaming)
 	}
 
 	// The machine restarts: not told again while it may still come back.
-	if step, err := RenameMachine(ctx, c.run, "node2", "mars", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.scripts) != 1 {
+	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.scripts) != 1 {
 		t.Fatalf("waiting: %s %v %d", step, err, len(c.scripts))
 	}
 	// Back under its new name, not ready yet.
-	c.nodes["mars"] = node{}
-	if step, err := RenameMachine(ctx, c.run, "node2", "mars", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
+	c.nodes["catterick"] = node{}
+	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
 		t.Fatalf("not ready: %s %v", step, err)
 	}
-	c.nodes["mars"] = node{ready: true}
-	if step, err := RenameMachine(ctx, c.run, "node2", "mars", now.Add(3*time.Minute)); err != nil || step != RenameDone {
+	c.nodes["catterick"] = node{ready: true}
+	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("done: %s %v\n%s", step, err, strings.Join(c.ran, "\n"))
 	}
 	if _, ok := c.nodes["node2"]; ok {
 		t.Error("the old node is still there")
 	}
-	if c.zfsOwn["pvc-db"] != "mars" || c.zfsOwn["pvc-other"] != "garrison-k3s" {
+	if c.zfsOwn["pvc-db"] != "catterick" || c.zfsOwn["pvc-other"] != "garrison-k3s" {
 		t.Errorf("owners: %v", c.zfsOwn)
 	}
 	pv := c.pvs["pvc-db"]
-	if !pinnedTo(pv, "mars") || pinnedTo(pv, "node2") || str(pv, "metadata", "uid") != "" || pv["status"] != nil {
+	if !pinnedTo(pv, "catterick") || pinnedTo(pv, "node2") || str(pv, "metadata", "uid") != "" || pv["status"] != nil {
 		t.Errorf("pv made again: %v", pv)
 	}
 	if ref := pv["spec"].(map[string]any)["claimRef"].(map[string]any); ref["uid"] != nil || ref["name"] != "data-db" {
@@ -180,7 +180,7 @@ func TestRenameMachine(t *testing.T) {
 
 	// Again, as after a deployer restart: nothing more to do.
 	c.ran = nil
-	if step, err := RenameMachine(ctx, c.run, "node2", "mars", now.Add(4*time.Minute)); err != nil || step != RenameDone {
+	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(4*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("again: %s %v", step, err)
 	}
 	if strings.Contains(strings.Join(c.ran, "\n"), "create") {
