@@ -367,12 +367,13 @@ step_iso() {
   local i
   # The first boot's installer: up to 40 minutes.
   for i in $(seq 240); do
-    in_vm test -e /etc/garrison/installed && break
+    # /etc/garrison is root's alone.
+    in_vm sudo test -e /etc/garrison/installed && break
     in_vm systemctl is-failed --quiet garrison-firstboot && break
     sleep 10
   done
   in_vm sudo tail -n 40 /var/log/garrison-install.log || true
-  in_vm test -e /etc/garrison/installed || { echo "Garrison's first boot did not install it" >&2; return 1; }
+  in_vm sudo test -e /etc/garrison/installed || { echo "Garrison's first boot did not install it" >&2; return 1; }
   sync_repo
   smoke iso
 }
