@@ -26,7 +26,8 @@ for try in 1 2 3; do
   echo "building the browser's image failed; trying again" >&2
   sleep 10
 done
-docker run --rm -e GARRISON_IP="$(hostname -I | cut -d' ' -f1)" -v "$PWD:/ui:ro" -v "$out:/out" -w /ui \
+# test/apps: what the people of the scenarios ask the agents to make.
+docker run --rm -e GARRISON_IP="$(hostname -I | cut -d' ' -f1)" -v "$PWD:/ui:ro" -v "$PWD/../apps:/apps:ro" -v "$out:/out" -w /ui \
   -e OUT=/out -e DOMAIN="$DOMAIN" -e TIMEZONE="${TIMEZONE:-UTC}" -e ADMIN_USER="$ADMIN_USER" \
   -e ADMIN_PASSWORD="$(cat /etc/garrison/admin-password)" -e PASSWORD="${TEST_PASSWORD:-12345678}" \
   -e UI_PART -e UI_SITE -e SEE_WHO -e SEE_PAGE -e SEE_TEXT \

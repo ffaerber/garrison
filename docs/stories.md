@@ -26,7 +26,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 
 1. To the commander, in its panel beside every page of the app: *"I want a todo app for my team."*
 2. The commander asks where it belongs (one of her units, or a new one, naming them) and hands the work to the operator, in her own chat with it, with a link.
-3. There, the operator asks what it needs (the name; anything it would otherwise guess), makes the repo from the template and proposes its stack.
+3. There, the operator asks what it needs (the name; anything it would otherwise guess), makes the repo from a template (for an app of its own, `web`, which the coder then writes) and proposes its stack.
 4. On the dashboard, Waiting for you shows the change, in plain words ("an app todo at todo.<unit>.<domain>, with a database"). She opens it (the window), approves (if someone else wrote it) and merges.
 5. The feed shows the build, then the deploy. The app answers at its address, behind the sign-in; she adds a todo.
 

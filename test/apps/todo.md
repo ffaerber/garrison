@@ -1,0 +1,9 @@
+Make a todo app for the unit todo, and put it online as todo.
+
+- The repo todo/app, from the template web: an empty Go web app behind the sign-in, with Postgres. Write the app in it; keep what the template's README says to keep (the sign-in and its ingress key, changes from this site only, the health check, the tests in the pipeline).
+- Everyone has a list of their own: what alice adds, bob does not see, and he may not tick or delete it.
+- The page, page.html: the heading `<h1>Todo</h1>`; the background a CSS variable on :root, exactly `--bg: #f6f7f9;`, used as the body's background; a form `<form method="post" action="/todos">` with an input `name="title"` and a button, which adds a todo; the person's todos in `<ul id="todos">`, one `<li>` each with its title, a form posting to `/todos/{id}/toggle` with a `<button class="tick">`, and one posting to `/todos/{id}/delete`; a done todo's `<li>` has the class `done`. The page works without JavaScript.
+- An API for the same, as JSON: `GET /api/todos`, the person's todos, oldest first, `[]` when there are none; `POST /api/todos` with `{"title": "..."}`, which answers 201 with the new todo; `POST /api/todos/{id}/toggle`, which answers the todo; `DELETE /api/todos/{id}`, which answers 204. A todo is `{"id": 1, "title": "Milk", "done": false, "created_by": "alice", "created_at": "..."}` (created_by is who signed in). Another person's todo answers 404. A title is 1 to 200 characters.
+- The todos in Postgres, in a table the app creates at start.
+- Tests for the above, in main_test.go, so the pipeline runs them.
+- Its stack, stacks/todo.yaml in todo/config, as the template's README shows it (Postgres with its volume and password; the volume's dataset todo-db, 2Gi), with the environments main and dev, both private; and the branch dev of todo/app, made from main once the app is there.

@@ -569,10 +569,28 @@ print(ids[0])' "$tmp/api-$1.json" "$3" && return 0
 # ---------- sections ----------
 # system: the stacks the installer deploys are up and safe.
 
-# render_todo NS REPO DIR: the template todo as create_repo writes it into
-# NS/REPO, in DIR (NAME.tmpl as NAME, the placeholders filled in), and the
-# stack its README says to propose, in DIR.stack.yaml.
-render_todo() { render_app todo "$@"; }
+# app_by_agents UNIT PERSON BRIEF READY [ROUNDS]: PERSON asks for an app in
+# words, the file BRIEF (test/apps/), and the unit's agents write, merge and
+# deploy it, as a unit with the human in the loop off does. READY is a
+# command that says what is still missing, one line each, and succeeds
+# once the app is there; while it fails, PERSON says so and asks again, up
+# to ROUNDS times (2). Each round waits up to 40 minutes. Garrison has no
+# example app of its own: its agents make them.
+app_by_agents() {
+  local ns=$1 who=$2 brief=$3 ready=$4 rounds=${5:-2} r missing
+  ASK_WAIT=1800 ask_agent "$ns" "$who" "$(cat "$brief")
+You have everything you need; do not ask back. Tell me when it is online." >/dev/null
+  for r in $(seq 0 "$rounds"); do
+    until_true 2400 "$ready" && return 0
+    missing=$("$ready" 2>&1 | head -n 20)
+    echo "      round $r, still missing: $missing"
+    [ "$r" -lt "$rounds" ] || break
+    ASK_WAIT=1800 ask_agent "$ns" "$who" "It is not done yet. What I see:
+$missing
+Please finish it as I asked, then tell me." >/dev/null
+  done
+  return 1
+}
 # render_app TEMPLATE UNIT REPO DIR: the app template as create_repo writes it
 # for UNIT/REPO, into DIR, and the stack its README shows into DIR.stack.yaml.
 render_app() {

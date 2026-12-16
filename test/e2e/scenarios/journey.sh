@@ -38,18 +38,23 @@ check "alice signs in to the app"          until_true 120 home_login alice
 echo "# alice has the operator make the unit and the repo"
 # In alice's words, as someone who does not know Garrison would ask; the
 # retry below says it in Garrison's (docs/scenarios.md, "Ask as people do").
-answer=$(ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example. Go ahead, no need to ask me anything.")
+# Garrison has no example app: its agents write the todo list, in a unit
+# new enough that they decide by themselves.
+answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example: a page headed Todo, on a light grey background (#f6f7f9), where we add todos and tick them off. Go ahead, no need to ask me anything.")
 lab_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/lab")" = 200 ]; }
-example_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/page.html")" = 200 ]; }
+# example_made: the todo list is written, on main: its page has the heading.
+example_made() { gitea_api "" -f "$lab/example/raw/page.html?ref=main" | grep -qiE '<h1[^>]*>[[:space:]]*Todo'; }
+until_true 1200 example_made
 if ! lab_made || ! example_made; then
-  printf 'retry the operator did not do both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent garrison alice "Please go ahead now: create_unit lab if it is missing, then create_repo example in lab with template todo.")
+  printf 'retry the agents did not do both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
+  answer=$(ASK_WAIT=1800 ask_agent garrison alice "Please go ahead now: create_unit lab if it is missing, create_repo example in lab with template web, and have the coder write the todo list in it: page.html headed <h1>Todo</h1>, with --bg: #f6f7f9, a form to add a todo and a button to tick one off, the todos in Postgres.")
+  until_true 1800 example_made
 fi
 check "it makes the unit lab, as alice" lab_made
-check "and the repo lab/example from the template" example_made
+check "and the todo list lab/example, written by the agents" example_made
 check "with its pipeline"                  test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/.gitea/workflows/pipeline.yaml")" = 200
-started_by() { gitea_api "" "$lab/example/commits?sha=main&limit=1" | python3 -c 'import json,sys; print((json.load(sys.stdin)[0].get("author") or {}).get("login", ""))'; }
-check "written as alice"                   test "$(started_by)" = alice
+started_first() { gitea_api "" "$lab/example/commits?sha=main&limit=50" | python3 -c 'import json,sys; c=json.load(sys.stdin); print((c[-1].get("author") or {}).get("login", ""))'; }
+check "started as alice"                   test "$(started_first)" = alice
 # lab_said TEXT...: an agent told alice every TEXT, in a chat of hers.
 lab_said() { said_to alice "$@"; }
 # The unit is new: the commander welcomes alice where units are made, with
@@ -107,8 +112,9 @@ check "the operator tells alice that it is merged" until_true 120 lab_said "lab/
 deployed() { garrison applied | grep -q "^app lab/example@$1 $2 "; }
 check "the deployer deploys main"          until_true 600 deployed main example.lab
 shows() { page "$1" | grep -qF -- "$2"; }
-check "https://example.lab.$DOMAIN shows the todo list" until_true 300 shows example.lab "<h1>Todo</h1>"
-check "on its light grey"                  shows example.lab "--bg: #f6f7f9"
+heading() { page "$1" | grep -qiE '<h1[^>]*>[[:space:]]*Todo'; }
+check "https://example.lab.$DOMAIN shows the todo list" until_true 300 heading example.lab
+check "on its light grey"                  shows example.lab "#f6f7f9"
 check "the operator says there that it is live" until_true 120 lab_said "lab/config#${spr:-0}" "is live: https://example.lab.$DOMAIN"
 
 echo "# alice makes the branch dev in Gitea; it deploys at dev-example"
@@ -118,14 +124,14 @@ echo "# alice makes the branch dev in Gitea; it deploys at dev-example"
 # pushes and merges in its repos freely.
 check "alice makes dev from main"          make_branch alice "$lab/example" dev
 check "the deployer deploys dev"           until_true 900 deployed dev dev-example.lab
-check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 shows dev-example.lab "<h1>Todo</h1>"
+check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 heading dev-example.lab
 
 echo "# alice has the operator, about lab, change the background on dev"
 answer=$(ask_agent lab alice "In the dev copy of our todo list example, make the background dark green, #2e7d32. Only there for now, and nothing else. Go ahead, no need to ask me anything.")
 cpr=$(lab_pr example alice dev page.html)
 if [ -z "$cpr" ]; then
   printf 'retry the operator proposed no change; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent lab alice "Please propose it now: page.html of lab/example on branch dev, with --bg: #2e7d32 instead of --bg: #f6f7f9, as a pull request with base dev.")
+  answer=$(ask_agent lab alice "Please propose it now: page.html of lab/example on branch dev, with the background #2e7d32 instead of #f6f7f9, as a pull request with base dev.")
   cpr=$(lab_pr example alice dev page.html)
 fi
 check "it proposes it for dev, as alice"   test -n "$cpr"
@@ -133,7 +139,7 @@ changed() { gitea_api "" "$lab/example/pulls/${cpr:-0}/files" | python3 -c 'impo
 check "changing page.html alone"           changed
 check "alice merges it into dev in Gitea"  test "$(lab_merge example "${cpr:-0}")" = 200
 check "dev-example turns green"            until_true 900 shows dev-example.lab "#2e7d32"
-check "example, on main, is still grey"    shows example.lab "--bg: #f6f7f9"
+check "example, on main, is still grey"    shows example.lab "#f6f7f9"
 
 echo "# alice proposes dev for main and merges it in Gitea"
 mpr=$(gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"dev","base":"main","title":"Green background"}' "$lab/example/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])')

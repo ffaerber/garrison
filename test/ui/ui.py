@@ -12,32 +12,34 @@ from zoneinfo import ZoneInfo
 from lib import (APP, DOMAIN, GIT, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
                  raw, runs_of, section, until)
 
-# The app is the template todo: the repo REPO, deployed as the stack STACK
-# of the unit, at https://STACK.<unit>.<domain> (HOST), as the deploy step of
-# the VM test does it.
+# The app is todo's, which its agents write as alice asks
+# (test/apps/todo.md): the repo REPO, deployed as the stack STACK of the
+# unit, at https://STACK.<unit>.<domain> (HOST). Garrison has no example app.
 NS = os.environ.get("UI_UNIT", "todo")
 REPO, STACK = os.environ.get("UI_REPO", "app"), os.environ.get("UI_STACK", "todo")
 HOST = f"{STACK}.{NS}"  # the app's name below the domain: <stack>.<unit>
 HEADING = "<h1>Todo</h1>"
 GREEN = "rgb(46, 125, 50)"  # #2e7d32
-GREY = "rgb(246, 247, 249)"  # #f6f7f9, the template's --bg
+GREY = "rgb(246, 247, 249)"  # #f6f7f9, the --bg alice asks for
+# What alice asks for, but the branch dev, which she makes herself below.
+BRIEF = open("/apps/todo.md").read().replace("; and the branch dev of todo/app, made from main once the app is there", "")
 ZONE = ZoneInfo(os.environ.get("TIMEZONE") or "UTC")
 
 b = browser()
 alice, bob, admin = Person(b, "alice"), Person(b, "bob"), Person(b, os.environ["ADMIN_USER"], os.environ["ADMIN_PASSWORD"])
 
 
-def retry(person, ask, again, found):
+def retry(person, ask, again, found, wait=300):
     """Asks the commander, beside every page, which hands the work on; if
-    found() has nothing after a while, asks again more plainly, as a person
-    would. Returns what found() returns."""
+    found() has nothing after wait seconds, asks again more plainly, as a
+    person would. Returns what found() returns."""
     answer = person.commander(ask, True)
     try:
-        return until(300, found, every=10)
+        return until(wait, found, every=10)
     except AssertionError:
         print(f"retry it was not done; it said: {answer[:300]!r}", flush=True)
         person.commander(again)
-        return until(300, found, every=10)
+        return until(wait, found, every=10)
 
 
 section("people sign in through Keycloak")
@@ -109,13 +111,21 @@ check(f"it is in {NS}'s config, encrypted", lambda: "ENC[" in (raw(NS, "config",
 alice.snap("secrets")
 
 section(f"alice has the commander make the todo app in {NS}; alone in {NS}, she merges it")
-stack_pr = check("the operator makes the repo from the template and proposes the stack", retry, alice,
-                 f"Make the repo {REPO} in {NS} from the template todo, then propose its stack stacks/{STACK}.yaml in {NS}/config "
-                 "as its README says, with the environments main and dev. You have everything you need; do not ask back.",
-                 f"Please do it now: create_repo {REPO} in {NS} with template todo if it is missing, then propose stacks/{STACK}.yaml in "
-                 f"{NS}/config with propose_change: the yaml block of the README.md of {NS}/{REPO}, as it is.",
+# The human in the loop is on: the coder's code comes as a proposal too.
+code_pr = check("the coder writes the app, as a proposal", retry, alice,
+                BRIEF + "\nYou have everything you need; do not ask back.",
+                f"Please do it now: create_repo {REPO} in {NS} with template web if it is missing, and have the coder propose "
+                f"the app in it as I described, with page.html headed {HEADING}.",
+                lambda: newest_pr(NS, REPO, "alice", file="page.html"), wait=1800)
+check("its page is the todo list",
+      lambda: HEADING in (raw(NS, REPO, "page.html", ref=gitea(f"/repos/{NS}/{REPO}/pulls/{code_pr or 0}")["head"]["sha"]) or ""))
+check("alice merges it", alice.merge, NS, REPO, code_pr or 0)
+stack_pr = check("the operator proposes the stack", retry, alice,
+                 f"Now propose the stack of {NS}/{REPO}, stacks/{STACK}.yaml in {NS}/config, as its README says, with the "
+                 "environments main and dev, its database's volume the dataset todo-db. Do not ask back.",
+                 f"Please propose stacks/{STACK}.yaml in {NS}/config now with propose_change: the yaml block of the README.md "
+                 f"of {NS}/{REPO}, with source {REPO}.",
                  lambda: newest_pr(NS, "config", "alice", file=f"stacks/{STACK}.yaml"))
-check("the repo has the template's todo app", lambda: HEADING in (raw(NS, REPO, "page.html") or ""))
 # alice is the unit's only person: nobody else could approve, so her own needs no other approval.
 check(f"as {NS}'s only person, her own passes the approval check", until, 60, lambda: approval(NS, stack_pr or 0) == "success")
 

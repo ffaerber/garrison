@@ -14,20 +14,49 @@ check "alice creates the unit todo" bash -c "[ $code = 201 ] || [ $code = 422 ]"
 has_build_account() { gitea_api "" "$api/orgs/todo/actions/secrets" | grep -q '"name":"REGISTRY_TOKEN"'; }
 check "the unit gets its build account" until_true 150 has_build_account
 check "its build account is a member"     test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/todo/members/todo-builder")" = 204
-# The app is the template todo, as create_repo writes it for todo/app, and
-# its stack the one its README tells the agents to propose.
-render_todo todo app "$tmp/todo-app"
-check "the todo app's source goes to todo/app" installer/push-repo.sh --update todo/app "$tmp/todo-app"
+check "alice signs in to the app"           until_true 120 home_login alice
 # Only garrison/* repos have the branch upstream, for releases; an app's
 # default stays main, the branch agents propose to.
 default_main() { gitea_api "" "$api/repos/todo/app" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["default_branch"] != "main")'; }
-check "its default branch is main"     default_main
-check "with no branch upstream"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/app/branches/upstream")" = 404
 # A config repo is there once its files are: members.yaml, on main.
 has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/${1:-todo}/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "todo has its config"            until_true 120 has_config
 starts_off() { gitea_api "" -f "$api/repos/todo/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
 check "a new unit starts with the human in the loop off" starts_off
+
+up() { [ "$(web -b "$tmp/$1.jar" -o /dev/null -w '%{http_code}' "https://$1.$DOMAIN/healthz")" = 200 ]; }
+# app_login HOST: signs alice in to an app once Traefik routes its hostname,
+# which happens a few seconds after the deployer deploys it.
+app_login() {
+  status_is 302 "$1" / 120 >/dev/null || return 1
+  sso_login "$tmp/$1.jar" "https://$1.$DOMAIN/" "$TEST_PASSWORD" "$tmp/$1.html" alice >/dev/null 2>&1
+  up "$1"
+}
+echo "# the agents make the todo app"
+# Garrison has no example app: alice asks for one in words
+# (test/apps/todo.md), and with the human in the loop off, the agents
+# write, merge and deploy it by themselves. todo_ready says what is
+# missing of what she asked for.
+todo_ready() {
+  local miss=0 page
+  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo")" = 200 ] || { echo "there is no repo todo/app"; return 1; }
+  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/config/raw/stacks/todo.yaml?ref=main")" = 200 ] ||
+    { echo "todo/config has no stacks/todo.yaml on main"; miss=1; }
+  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200 ] || { echo "todo/app has no branch dev"; miss=1; }
+  garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo (is its pipeline green?)"; return 1; }
+  { status_is 302 todo.todo / 5 >/dev/null && sso_login "$tmp/todo.todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.todo.html" alice >/dev/null 2>&1 && up todo.todo; } ||
+    { echo "https://todo.todo.$DOMAIN/healthz does not answer 200 for a signed-in person"; return 1; }
+  page=$(web -b "$tmp/todo.todo.jar" "https://todo.todo.$DOMAIN/")
+  grep -q '<h1>Todo</h1>' <<<"$page" || { echo "the page has no <h1>Todo</h1>"; miss=1; }
+  grep -q -- '--bg: #f6f7f9;' <<<"$page" || { echo "the page has no --bg: #f6f7f9;"; miss=1; }
+  grep -q 'action="/todos"' <<<"$page" || { echo "the page has no form posting to /todos"; miss=1; }
+  [ "$(web -b "$tmp/todo.todo.jar" "https://todo.todo.$DOMAIN/api/todos" | head -c1)" = "[" ] ||
+    { echo "GET /api/todos does not answer a JSON list"; miss=1; }
+  return $miss
+}
+check "alice asks for a todo app; the agents make and deploy it" app_by_agents todo alice test/apps/todo.md todo_ready
+check "its default branch is main"     default_main
+check "with no branch upstream"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/app/branches/upstream")" = 404
 # The scenarios from here on are about people approving: todo has it on.
 check "alice turns it on, on todo's page"  human_on todo
 # The talk step's quotes app, which fails for a missing setting: pushed now,
@@ -35,7 +64,6 @@ check "alice turns it on, on todo's page"  human_on todo
 # protects main of every repo, and a push right after making the repo would
 # race it.
 check "the quotes app's source goes to todo/quotes" installer/push-repo.sh --update todo/quotes test/e2e/apps/quotes
-check "alice adds its stack to todo's config" set_stack todo todo "$tmp/todo-app.stack.yaml"
 # head_of BRANCH: the branch's commit, waiting for Gitea to have it.
 head_of() {
   local i sha
@@ -47,7 +75,7 @@ head_of() {
   return 1
 }
 good=$(head_of main)
-check "the pushed commit is known"         test -n "$good"
+check "main's commit is known"            test -n "$good"
 # pipeline SHA: success when every job of that commit succeeded, failure when one failed.
 pipeline() {
   gitea_api "" "$repo/actions/tasks?limit=50" | python3 -c '
@@ -72,14 +100,6 @@ check "the image is in todo's registry" test "$(gitea_api "" -o /dev/null -w '%{
 deployed() { garrison applied | grep -q "^app todo/todo@$1 [a-z.-]* $2"; }
 check "the deployer deploys main as todo" until_true 300 deployed main "$good"
 check "todo is behind the sign-in"         status_is 302 todo.todo / 120
-up() { [ "$(web -b "$tmp/$1.jar" -o /dev/null -w '%{http_code}' "https://$1.$DOMAIN/healthz")" = 200 ]; }
-# app_login HOST: signs alice in to an app once Traefik routes its hostname,
-# which happens a few seconds after the deployer deploys it.
-app_login() {
-  status_is 302 "$1" / 120 >/dev/null || return 1
-  sso_login "$tmp/$1.jar" "https://$1.$DOMAIN/" "$TEST_PASSWORD" "$tmp/$1.html" alice >/dev/null 2>&1
-  up "$1"
-}
 check "alice opens todo"                   until_true 120 app_login todo.todo
 # The agents link apps by the addresses list_stacks and unit.md give, read
 # from the apps' Ingresses: the gateway must be allowed to list them.
@@ -111,9 +131,9 @@ todo_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=todo")" = 200 ] &
 check "alice may talk to todo's agents in the app" until_true 120 todo_agents
 
 echo "# a dev environment"
-check "alice creates the branch dev" \
-  make_branch alice "$repo" dev
-check "the deployer deploys dev as dev-todo" until_true 300 deployed dev "$good"
+# The agents made the branch dev, as alice asked.
+check "todo/app has the branch dev"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200
+check "the deployer deploys dev as dev-todo" until_true 900 deployed dev "$(head_of dev)"
 check "alice opens dev-todo"               until_true 120 app_login dev-todo.todo
 dev_empty() { [ "$(todo_api dev-todo.todo "https://dev-todo.todo.$DOMAIN/api/todos")" = "[]" ]; }
 check "dev has its own, empty database"    until_true 60 dev_empty
