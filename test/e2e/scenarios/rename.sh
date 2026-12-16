@@ -44,6 +44,14 @@ on_new() { api_as alice /v1/storage | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
 sys.exit(0 if d["pools"] and all(p["machine"]==sys.argv[1] for p in d["pools"]) else 1)' "$new"; }
+f0=$failed
 check "the Storage page names $new"        until_true 300 on_new
+[ "$failed" = "$f0" ] ||
+  # Where Prometheus looks for the machines' metrics, when it does not see
+  # the new name: node-exporter's pods and the addresses its name gives.
+  { kubectl --namespace garrison get pods --selector app=node-exporter --output wide
+    kubectl --namespace garrison get endpointslices --selector kubernetes.io/service-name=node-exporter --output yaml | grep -E 'ip|nodeName|ready'
+    kubectl get nodes --output custom-columns=NAME:.metadata.name,CIDR:.spec.podCIDR
+    cat /run/flannel/subnet.env; }
 check "the feed tells of it"               in_feed_soon alice "" 120 'e["kind"] == "rename" and e["status"] == "ok" and "tidworth" in e["title"]'
 }
