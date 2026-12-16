@@ -196,7 +196,7 @@ func TestARepoFromATemplate(t *testing.T) {
 	}))
 	defer srv.Close()
 	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
-	raw, _ := json.Marshal(map[string]any{"unit": "lab", "repo": "example", "template": "todo"})
+	raw, _ := json.Marshal(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
 	out, err := tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
 	if err != nil {
 		t.Fatal(err)
@@ -206,13 +206,13 @@ func TestARepoFromATemplate(t *testing.T) {
 		data, _ := base64.StdEncoding.DecodeString(op["content"])
 		got[op["path"]+" "+op["operation"]] = string(data)
 	}
-	if by != "alice" || len(got) != 9 || !strings.Contains(got["page.html create"], "<h1>Todo</h1>") ||
-		!strings.Contains(got["go.mod create"], "module todo") || got["main.go.tmpl create"] != "" ||
+	if by != "alice" || len(got) != 9 || !strings.Contains(got["page.html create"], "<h1>App</h1>") ||
+		!strings.Contains(got["go.mod create"], "module example") || got["main.go.tmpl create"] != "" ||
 		!strings.Contains(got[".gitea/workflows/pipeline.yaml create"], "buildctl") || !strings.Contains(got["Dockerfile create"], "EXPOSE 8080") ||
 		!strings.Contains(got["README.md update"], `image: "{{registry}}/lab/example:{{commit}}"`) {
 		t.Errorf("by %s: %v", by, keys(got))
 	}
-	if !strings.Contains(out, "from the template todo") || !strings.Contains(out, "source: example") {
+	if !strings.Contains(out, "from the template web") || !strings.Contains(out, "source: example") {
 		t.Errorf("out: %s", out)
 	}
 	raw, _ = json.Marshal(map[string]any{"unit": "lab", "repo": "other", "template": "../unit-config"})
@@ -275,8 +275,8 @@ func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 		raw, _ := json.Marshal(args)
 		return tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
 	}
-	out, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "todo"})
-	if err != nil || !filled || !strings.Contains(out, "from the template todo") || !strings.Contains(out, "https://git/lab/example") {
+	out, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
+	if err != nil || !filled || !strings.Contains(out, "from the template web") || !strings.Contains(out, "https://git/lab/example") {
 		t.Errorf("bare: %q %v filled %v", out, err, filled)
 	}
 	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "none"}); err == nil || !strings.Contains(err.Error(), "exists already, empty but for its README: to fill it from a template, call create_repo again with template set") {
@@ -286,7 +286,7 @@ func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 		t.Errorf("no template given: %v", err)
 	}
 	root, filled = `[{"name":"README.md","type":"file"},{"name":"main.go","type":"file"}]`, false
-	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "todo"}); err == nil || filled || !strings.Contains(err.Error(), "exists already") {
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"}); err == nil || filled || !strings.Contains(err.Error(), "exists already") {
 		t.Errorf("with code: %v filled %v", err, filled)
 	}
 }

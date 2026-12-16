@@ -1,0 +1,34 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// OpenDB connects to the app's Postgres as its stack describes it
+// (README.md): DATABASE_HOST, DATABASE_NAME, DATABASE_USER and the
+// password in the file DATABASE_PASSWORD_FILE. Without DATABASE_HOST
+// the app has no database, and OpenDB returns nil.
+func OpenDB(ctx context.Context) (*pgxpool.Pool, error) {
+	host := os.Getenv("DATABASE_HOST")
+	if host == "" {
+		return nil, nil
+	}
+	password, err := os.ReadFile(os.Getenv("DATABASE_PASSWORD_FILE"))
+	if err != nil {
+		return nil, fmt.Errorf("its password: %w", err)
+	}
+	dsn := (&url.URL{
+		Scheme:   "postgres",
+		User:     url.UserPassword(os.Getenv("DATABASE_USER"), strings.TrimSpace(string(password))),
+		Host:     host + ":5432",
+		Path:     os.Getenv("DATABASE_NAME"),
+		RawQuery: "sslmode=disable",
+	}).String()
+	return pgxpool.New(ctx, dsn)
+}

@@ -29,7 +29,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | --- | --- | --- |
 | A chain of command, and whether its work is merged by itself | `templates/garrison-config/chains/<name>.yaml` (`merge: review`, `ask` or `auto`) | Parsed in `control-plane/internal/agents/chains.go`; a routine's run, or one handed to the chain's lead (`follow` in `agentapi/ask.go`), is held to `merge` in `gateway/grants.go` (`mergeChange`) |
 | What an app needs to stay alive (upkeep) | `upkeep.yaml` in its repo; `control-plane/internal/agents/upkeep.go`, `internal/gitops/upkeep.go` | Tasks become the unit's routines; fresh files are watched by the deployer (`UpkeepStale` in `garrison/prometheus/alerts.yml`) |
-| An app template | `templates/app/<name>/` | Offered by `create_repo`; Go files and go.mod as `.tmpl`. `todo`, `news` for the chain `news-page`, `topic` for a research topic (chains `news-page` and `research`) |
+| An app template | `templates/app/<name>/` | Offered by `create_repo`; Go files and go.mod as `.tmpl`. `web` (an empty Go web app, for the coder to write), `news` for the chain `news-page`, `topic` for a research topic (chains `news-page` and `research`) |
 | An agent's prompt, tools, skills | `templates/garrison-config/agents/<name>/` | Compiled into the control plane (`templates/templates.go`). The agent list is tested in `control-plane/internal/agents/agents_test.go` |
 | A tool agents can call | `control-plane/internal/gateway/tools.go` plus its handler | Also list it in the agent's `agent.yaml` `tools:` |
 | How a stack file becomes Kubernetes objects | `control-plane/internal/render/kubernetes.go`, `schemas/stack.schema.json` | Golden files: `make golden` |
@@ -38,7 +38,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | Routines, `ask_agent`, sandboxes | `control-plane/internal/agentapi`, `internal/sandbox`, `sandbox/` | |
 | A system stack | `garrison/<stack>/kubernetes.yaml` | Pushed at install; on a running machine, `test/vm/push-repos.sh`. `garrison system -render DIR` shows what is applied |
 | Who may reach which pod | `garrison/platform/kubernetes.yaml` | NetworkPolicies, deny by default; checked by the scenario `system` |
-| New repos' starting contents | `templates/` | `unit-config`, `garrison-config`, `app/todo` |
+| New repos' starting contents | `templates/` | `unit-config`, `garrison-config`, `app/web` |
 | The installer | `install.sh`, `installer/` | Safe to run again: every step checks what exists. `installer/node.sh` is what every machine needs; `installer/join.sh` joins another |
 | Where an app's data goes, its volumes | `control-plane/internal/apply/volumes.go`, `nodes.go` | ZFSVolumes, PVs, the choice of machine; commands on data run there through the `zfs` DaemonSet |
 

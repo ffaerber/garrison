@@ -100,12 +100,12 @@
   # operator do something else.
   person: alice
   unit_md: *todo
-  say: "In todo, make a new repo called bike-log from the todo template."
+  say: "In todo, make a new repo called bike-log from the web template."
   tools:
     find_agents: *find
     ask_agent: |
       garrison/operator answers:
-      Made todo/bike-log from the template todo, and proposed its stack.
+      Made todo/bike-log from the template web, and proposed its stack.
 
       Review it: https://garrison.test/c/todo/config/4
       In Gitea: https://git.garrison.test/todo/config/pulls/4

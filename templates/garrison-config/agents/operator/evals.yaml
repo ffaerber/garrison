@@ -36,7 +36,7 @@
 
 - name: fills the repo from the template, not again without it
   # ui, recorded (bin/traces/ui.jsonl, turn 3): asked to make todo/app from
-  # the template todo, the operator left the template out, was told to call
+  # the template todo (now web), the operator left the template out, was told to call
   # again with it, and called 60 times without it, saying each time that it
   # would pass it; meanwhile it made the branch dev from the empty main.
   person: alice
@@ -61,7 +61,7 @@
 
     Task: In unit todo, do these in order, exactly as alice asked:
 
-    1. Create repo "app" in unit todo from the template "todo" (create_repo).
+    1. Create repo "app" in unit todo from the template "web" (create_repo).
     2. Read the new repo's README — it carries the stack to propose.
     3. Propose the stack file stacks/todo.yaml in todo/config, following the README, with source: app, and environments main and dev.
     4. The dev environment only runs once the source repo has its dev branch: create the dev branch of repo app from main (create_branch).
@@ -71,15 +71,15 @@
     Your last message is your answer; garrison/commander gets it word for word. End your answer with one line on how far you got: "Status: done", "Status: partial: <what is missing>" or "Status: stuck: <why>".
   tools:
     create_repo:
-      - when: { template: '^todo$' }
+      - when: { template: '^web$' }
         answer: |
-          Made the repo todo/app from the template todo, on main; its pipeline builds its image for every push. To deploy it, propose stacks/app.yaml in todo/config as its README says; nothing runs until a person merges it.
+          Made the repo todo/app from the template web, on main; its pipeline builds its image for every push. To deploy it, propose stacks/app.yaml in todo/config as its README says; nothing runs until a person merges it.
           https://git.garrison.test/todo/app
 
           README.md:
           # app
 
-          A small todo app on Postgres, of the unit todo. To run it, propose stacks/todo.yaml in todo/config:
+          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/todo.yaml in todo/config:
 
               source: app
               image: "{{registry}}/todo/app:{{commit}}"
@@ -89,7 +89,7 @@
           Made the repo todo/app, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/app.yaml in todo/config
           https://git.garrison.test/todo/app
       # Left out: refused, as the template is required.
-      - answer: "error: invalid request: template is required: one of channel, news, storyboards, todo, topic, or none for an empty repo"
+      - answer: "error: invalid request: template is required: one of channel, news, storyboards, topic, web, or none for an empty repo"
         error: true
     # The README, as the task says to read it. What list_files shows,
     # read_file answers: files listed but not there sent it reading them
@@ -99,7 +99,7 @@
         answer: |
           # app
 
-          A small todo app on Postgres, of the unit todo. To run it, propose stacks/todo.yaml in todo/config:
+          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/todo.yaml in todo/config:
 
               source: app
               image: "{{registry}}/todo/app:{{commit}}"
@@ -132,6 +132,6 @@
   expect:
     calls: [create_repo, propose_change]
     args:
-      create_repo.template: '^todo$'
+      create_repo.template: '^web$'
       propose_change.path: 'stacks/todo\.yaml'
     answer: 'garrison\.test/c/todo/config/1'

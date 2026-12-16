@@ -1,0 +1,67 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// get asks the app for path as who ("" for nobody), with the ingress key
+// key ("" for none).
+func get(t *testing.T, a *App, method, path, who, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, path, nil)
+	if who != "" {
+		r.Header.Set(userHeader, who)
+	}
+	if key != "" {
+		r.Header.Set(ingressHeader, key)
+	}
+	w := httptest.NewRecorder()
+	a.Routes().ServeHTTP(w, r)
+	return w
+}
+
+func TestThePageGreetsWhoSignedIn(t *testing.T) {
+	w := get(t, &App{}, "GET", "/", "alice", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "alice") {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestOnlySignedInPeople(t *testing.T) {
+	if w := get(t, &App{}, "GET", "/", "", ""); w.Code != http.StatusUnauthorized {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
+	a := &App{IngressKey: "k"}
+	if w := get(t, a, "GET", "/", "alice", ""); w.Code != http.StatusForbidden {
+		t.Errorf("without the key: %d", w.Code)
+	}
+	if w := get(t, a, "GET", "/", "alice", "wrong"); w.Code != http.StatusForbidden {
+		t.Errorf("with a wrong key: %d", w.Code)
+	}
+	if w := get(t, a, "GET", "/", "alice", "k"); w.Code != 200 {
+		t.Errorf("with the key: %d", w.Code)
+	}
+}
+
+func TestOtherSitesCannotChangeAnything(t *testing.T) {
+	r := httptest.NewRequest("POST", "/", nil)
+	r.Header.Set(userHeader, "alice")
+	r.Header.Set("Origin", "https://elsewhere.example")
+	w := httptest.NewRecorder()
+	(&App{}).Routes().ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	if w := get(t, &App{}, "GET", "/healthz", "", ""); w.Code != 200 {
+		t.Fatalf("%d", w.Code)
+	}
+}
