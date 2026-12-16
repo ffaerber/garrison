@@ -19,6 +19,8 @@ type cluster struct {
 	ran     []string
 	scripts []string
 	created []map[string]any
+	pods    []map[string]any // on every node, with spec.nodeName
+	deleted []string         // pods, namespace/name
 }
 
 func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -79,6 +81,22 @@ func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, 
 		} else {
 			c.pvcs[m["namespace"].(string)+"/"+m["name"].(string)] = o
 		}
+	case strings.HasPrefix(line, "kubectl get node ") && strings.HasSuffix(line, "jsonpath={.spec.podCIDR}"):
+		if _, ok := c.nodes[args[2]]; ok {
+			return []byte("10.42.1.0/24"), nil
+		}
+		return nil, fmt.Errorf("no node %s", args[2])
+	case strings.HasPrefix(line, "kubectl get pods --all-namespaces --field-selector spec.nodeName="):
+		node := strings.TrimPrefix(args[4], "spec.nodeName=")
+		var items []any
+		for _, p := range c.pods {
+			if p["spec"].(map[string]any)["nodeName"] == node {
+				items = append(items, p)
+			}
+		}
+		return json.Marshal(map[string]any{"items": items})
+	case strings.HasPrefix(line, "kubectl delete pod --namespace "):
+		c.deleted = append(c.deleted, args[3]+"/"+args[4])
 	case strings.HasPrefix(line, "kubectl delete node "):
 		delete(c.nodes, args[2])
 	case strings.HasPrefix(line, "kubectl delete"):
@@ -100,6 +118,14 @@ func pvOn(name, node, ns, claim string) map[string]any {
 				"matchExpressions": []any{map[string]any{"key": "openebs.io/nodeid", "operator": "In", "values": []any{node}}}}}}},
 		},
 		"status": map[string]any{"phase": "Bound"},
+	}
+}
+
+func podOn(ns, name, node, ip string, host bool) map[string]any {
+	return map[string]any{
+		"metadata": map[string]any{"name": name, "namespace": ns},
+		"spec":     map[string]any{"nodeName": node, "hostNetwork": host},
+		"status":   map[string]any{"podIP": ip},
 	}
 }
 
@@ -147,6 +173,14 @@ func TestRenameMachine(t *testing.T) {
 		t.Fatalf("not ready: %s %v", step, err)
 	}
 	c.nodes["catterick"] = node{ready: true}
+	// Pods made on the new node before its network caught up have
+	// addresses of the old node's range: they go, and only they.
+	c.pods = []map[string]any{
+		podOn("garrison", "node-exporter-old", "catterick", "10.42.0.190", false),
+		podOn("garrison", "prometheus-ok", "catterick", "10.42.1.60", false),
+		podOn("garrison", "traefik-host", "catterick", "192.168.1.5", true),
+		podOn("garrison", "elsewhere", "garrison-k3s", "10.42.0.7", false),
+	}
 	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("done: %s %v\n%s", step, err, strings.Join(c.ran, "\n"))
 	}
@@ -176,6 +210,13 @@ func TestRenameMachine(t *testing.T) {
 		if !strings.Contains(ran, want) {
 			t.Errorf("not run: %s", want)
 		}
+	}
+
+	if strings.Join(c.deleted, " ") != "garrison/node-exporter-old" {
+		t.Errorf("stray pods deleted: %v", c.deleted)
+	}
+	if !strings.Contains(c.scripts[0], "ip link delete cni0") || !strings.Contains(c.scripts[0], "rm -f /run/flannel/subnet.env") {
+		t.Errorf("the script leaves the old pod network:\n%s", c.scripts[0])
 	}
 
 	// Again, as after a deployer restart: nothing more to do.

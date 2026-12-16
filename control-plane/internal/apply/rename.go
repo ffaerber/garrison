@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"strings"
 	"time"
@@ -102,6 +103,9 @@ func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Ti
 		if _, err := RepointVolumes(ctx, run, from, to); err != nil {
 			return "", err
 		}
+		if _, err := StrayPods(ctx, run, to); err != nil {
+			return "", err
+		}
 		return RenameDone, forgetNode(ctx, run, from)
 	case !hasTo:
 		if name, at, ok := strings.Cut(old.renaming, " "); ok && name == to {
@@ -140,10 +144,61 @@ func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Ti
 	if _, err := RepointVolumes(ctx, run, from, to); err != nil {
 		return "", err
 	}
+	if _, err := StrayPods(ctx, run, to); err != nil {
+		return "", err
+	}
 	if _, err := run(ctx, nil, nil, "kubectl", "delete", "node", from, "--ignore-not-found"); err != nil {
 		return "", err
 	}
 	return RenameDone, forgetNode(ctx, run, from)
+}
+
+// StrayPods deletes the pods on the node name whose address is not in the
+// node's range of pod addresses, and says how many. A machine renamed
+// starts as a new node with a new range, but pods made before its network
+// had caught up got addresses of the old one, which nothing routes to: a
+// node-exporter so made was scraped at a dead address, and the Storage page
+// showed no pools. Their controllers make them again, rightly addressed.
+// Pods on the host's network are left alone.
+func StrayPods(ctx context.Context, run Runner, name string) (int, error) {
+	out, err := run(ctx, nil, nil, "kubectl", "get", "node", name, "--output", "jsonpath={.spec.podCIDR}")
+	if err != nil {
+		return 0, err
+	}
+	_, cidr, err := net.ParseCIDR(strings.TrimSpace(string(out)))
+	if err != nil {
+		return 0, nil // no range yet: nothing to compare with
+	}
+	out, err = run(ctx, nil, nil, "kubectl", "get", "pods", "--all-namespaces", "--field-selector", "spec.nodeName="+name, "--output", "json")
+	if err != nil {
+		return 0, err
+	}
+	var l struct {
+		Items []struct {
+			Metadata struct{ Name, Namespace string } `json:"metadata"`
+			Spec     struct {
+				HostNetwork bool `json:"hostNetwork"`
+			} `json:"spec"`
+			Status struct {
+				PodIP string `json:"podIP"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(out, &l); err != nil {
+		return 0, fmt.Errorf("kubectl get pods: %w", err)
+	}
+	n := 0
+	for _, p := range l.Items {
+		ip := net.ParseIP(p.Status.PodIP)
+		if p.Spec.HostNetwork || ip == nil || cidr.Contains(ip) {
+			continue
+		}
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "pod", "--namespace", p.Metadata.Namespace, p.Metadata.Name, "--wait=false"); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 // forgetNode deletes what k3s and OpenEBS keep of a node that is gone: its
@@ -178,7 +233,14 @@ sed -i "s/^node-name: .*/node-name: $to/" /etc/rancher/k3s/config.yaml
 unit=k3s-agent
 systemctl is-enabled --quiet k3s 2>/dev/null && unit=k3s
 cat > /run/garrison-rename.sh <<EOF
-systemctl restart $unit
+systemctl stop $unit
+# The old node's pod network: k3s makes it again for the new node's range;
+# left, pods started before it had were given old addresses (StrayPods).
+rm -f /run/flannel/subnet.env
+ip link delete cni0 2>/dev/null || true
+ip link delete flannel.1 2>/dev/null || true
+rm -rf /var/lib/cni/networks/cbr0
+systemctl start $unit
 if [ $unit = k3s ]; then
   for i in \$(seq 120); do k3s kubectl get node $to >/dev/null 2>&1 && break; sleep 5; done
   k3s kubectl delete pods --all-namespaces --field-selector spec.nodeName=$from --force --grace-period=0 --ignore-not-found

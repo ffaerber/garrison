@@ -28,14 +28,14 @@ section_live() {
   echo "# the stream, through Traefik and the sign-in"
   listen_live bob
   check "bob's stream opens"                until_true 20 heard bob "event: hello"
-  list=$(as alice -X POST -d '{"name":"Groceries"}' "$app/api/lists" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  list=$(as alice -X POST -d '{"name":"Hardware store"}' "$app/api/lists" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
   check "alice makes a list"                test -n "$list"
   check "bob may not read it yet"           test "$(as bob -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
   check "alice shares it with bob, by name" test "$(as alice -o /dev/null -w '%{http_code}' -X POST -d '{"name":"bob"}' "$app/api/lists/$list/members")" = 204
   check "bob's stream tells him, at once"   until_true 3 heard bob '"lists":true'
-  as alice -X POST -H 'X-Change: live-1' -d "{\"title\":\"Milk\",\"list\":$list}" "$app/api/todos" >/dev/null
-  check "alice adds Milk: bob hears it within 3 s" until_true 3 heard bob '"id":"live-1"'
-  check "and reads it"                      grep -q '"title":"Milk","done":false,"created_by":"alice"' <<<"$(as bob "$app/api/todos?list=$list")"
+  as alice -X POST -H 'X-Change: live-1' -d "{\"title\":\"Nails\",\"list\":$list}" "$app/api/todos" >/dev/null
+  check "alice adds Nails: bob hears it within 3 s" until_true 3 heard bob '"id":"live-1"'
+  check "and reads it"                      grep -q '"title":"Nails","done":false,"created_by":"alice"' <<<"$(as bob "$app/api/todos?list=$list")"
   check "carol, not on the list, may not"   test "$(as carol -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
   check "the app logs the change's way" bash -c 'kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=200 | grep -q "change live-1: told bob"'
   kill %% 2>/dev/null || true

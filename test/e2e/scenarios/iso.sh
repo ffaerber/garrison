@@ -14,6 +14,8 @@ section_iso() {
   check "the machine is catterick"           test "$(hostname)" = catterick
   check "and so is its node"                 kubectl get node catterick
   check "the installer's log is kept"        grep -q "Waiting for Kubernetes" /var/log/garrison-install.log
+  check "for root alone"                     test "$(stat -c %a /var/log/garrison-install.log)" = 600
+  check "without the recovery key"           bash -c '! grep -q AGE-SECRET-KEY- /var/log/garrison-install.log'
   echo "# where to go on"
   link=$(cat /etc/garrison/setup-link)
   check "the login prompt gives the setup's link" grep -qF "$link" /etc/issue.d/garrison.issue

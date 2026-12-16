@@ -348,10 +348,12 @@ fresh_iso() {
     --login "ubuntu:$(openssl passwd -6 "$(openssl rand -hex 12)")" --out "${iso#"$ROOT/"}" || return 1
   say "Booting it in $VM, an empty VM"
   vm_launch_iso "$VM" "$iso" 60 || return 1
-  # Ubuntu's installer, then the boot from the disk, where Incus's agent
-  # answers: up to 40 minutes.
+  # Ubuntu's installer, then the boot from the disk: up to 40 minutes.
+  # Incus's agent answers in the installer already, so the sign is
+  # Garrison's copy at /opt/garrison, which only the installed system has
+  # there (the installer writes it under /target).
   for i in $(seq 240); do
-    ic exec "$VM" -- true >/dev/null 2>&1 && { say "Ubuntu is installed, in $((i * 10 / 60)) minutes"; return 0; }
+    ic exec "$VM" -- test -x /opt/garrison/install.sh >/dev/null 2>&1 && { say "Ubuntu is installed, in $((i * 10 / 60)) minutes"; return 0; }
     sleep 10
   done
   say "Ubuntu's installer did not finish within 40 minutes"
