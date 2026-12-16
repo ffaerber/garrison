@@ -6,7 +6,8 @@ alice and bob are two people of the Garrison installation at
 todo app there and put it online, works on it on a `dev` branch, lets bob
 join, and has things done on a schedule. The todo app is Garrison's one
 example app, the template `todo`: a list of their own for everyone signed
-in, in Go on Postgres, with its tests.
+in, and lists they share with others, live on everyone's page, in Go on
+Postgres, with its tests.
 
 Every picture is from the browser test (`test/ui/ui.py`), which
 clicks through Gitea and the app as a person would and

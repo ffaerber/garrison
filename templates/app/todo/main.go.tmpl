@@ -1,7 +1,9 @@
 // Todo is a small todo app on Postgres, the example app of the unit
-// todo. Everyone has a list of their own. It runs behind the installation's
-// sign-in (Keycloak, through the login proxy), which tells it who is signed
-// in: each person sees and changes only their own todos.
+// todo. Everyone has a list of their own, and may make lists to share
+// with others, by name or by an invite link; everyone on a list may add,
+// tick and delete its todos. Pages show every change as it happens, by
+// server-sent events. It runs behind the installation's sign-in
+// (Keycloak, through the login proxy), which tells it who is signed in.
 package main
 
 import (
@@ -10,13 +12,17 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,15 +31,22 @@ var pages embed.FS
 
 var page = template.Must(template.ParseFS(pages, "page.html"))
 
-const maxTitle = 200
+const (
+	maxTitle = 200
+	maxName  = 60
+)
 
-// App serves the todo list over a Store.
+// App serves the todo lists over a Store.
 type App struct {
 	Store Store
 	// IngressKey, if set, must come with every request of a person: see
 	// ingressHeader.
 	IngressKey string
+	hub        hub
 }
+
+// Run tells the open pages of every change, until ctx ends.
+func (a *App) Run(ctx context.Context) error { return a.Store.Listen(ctx, a.hub.tell) }
 
 func (a *App) Routes() http.Handler {
 	mux := http.NewServeMux()
@@ -41,8 +54,22 @@ func (a *App) Routes() http.Handler {
 	mux.Handle("POST /todos", a.signedIn(a.add))
 	mux.Handle("POST /todos/{id}/toggle", a.signedIn(a.toggle))
 	mux.Handle("POST /todos/{id}/delete", a.signedIn(a.remove))
+	mux.Handle("POST /lists", a.signedIn(a.newList))
+	mux.Handle("POST /lists/{list}/rename", a.signedIn(a.rename))
+	mux.Handle("POST /lists/{list}/delete", a.signedIn(a.deleteList))
+	mux.Handle("POST /lists/{list}/share", a.signedIn(a.share))
+	mux.Handle("POST /lists/{list}/unshare", a.signedIn(a.unshare))
+	mux.Handle("POST /lists/{list}/invite", a.signedIn(a.newInvite))
+	mux.Handle("GET /join/{invite}", a.signedIn(a.join))
+	mux.Handle("GET /events", a.signedIn(a.events))
 	mux.Handle("GET /api/todos", a.signedIn(a.apiList))
 	mux.Handle("POST /api/todos", a.signedIn(a.apiAdd))
+	mux.Handle("POST /api/todos/{id}/toggle", a.signedIn(a.apiToggle))
+	mux.Handle("DELETE /api/todos/{id}", a.signedIn(a.apiDelete))
+	mux.Handle("GET /api/lists", a.signedIn(a.apiLists))
+	mux.Handle("POST /api/lists", a.signedIn(a.apiNewList))
+	mux.Handle("POST /api/lists/{list}/members", a.signedIn(a.apiShare))
+	mux.Handle("DELETE /api/lists/{list}/members/{name}", a.signedIn(a.apiUnshare))
 	mux.HandleFunc("GET /healthz", a.health)
 	return sameOrigin(mux)
 }
@@ -58,6 +85,10 @@ const userHeader = "X-Auth-Request-Preferred-Username"
 // the key, which the platform gives this app as GARRISON_INGRESS_KEY. So
 // userHeader is believed only together with it.
 const ingressHeader = "X-Garrison-Ingress"
+
+// changeHeader names a change after the page that made it, which hears of
+// it again by that name: see Change.ID.
+const changeHeader = "X-Change"
 
 // signedIn serves only requests of a signed-in person that came through
 // the sign-in, passing their name.
@@ -102,33 +133,123 @@ func cleanTitle(s string) (string, error) {
 	return s, nil
 }
 
+func cleanName(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	switch {
+	case s == "":
+		return "", errors.New("a list needs a name")
+	case len(s) > maxName:
+		return "", errors.New("a list's name has at most 60 characters")
+	}
+	return s, nil
+}
+
+// A person's name, as the sign-in gives it: Keycloak's usernames.
+var personName = regexp.MustCompile(`^[a-z0-9][a-z0-9._@-]{0,99}$`)
+
+func cleanPerson(s string) (string, error) {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if !personName.MatchString(s) {
+		return "", fmt.Errorf("%q is not a person's name: the one they sign in with", s)
+	}
+	return s, nil
+}
+
+// listOf is the list a request names (0: the person's own).
+func listOf(s string) (int64, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return strconv.ParseInt(s, 10, 64)
+}
+
+// view is what the page shows to who.
+type view struct {
+	Who, Error string
+	Lists      []List
+	List       *List // nil: their own
+	Todos      []Todo
+	Open       int
+	Link       string // the invite link of a list they own
+}
+
 func (a *App) index(w http.ResponseWriter, r *http.Request, who string) {
-	todos, err := a.Store.List(r.Context(), who)
+	ctx := r.Context()
+	if err := a.Store.Seen(ctx, who); err != nil {
+		log.Printf("seen: %v", err)
+	}
+	v := view{Who: who, Error: r.URL.Query().Get("error")}
+	var err error
+	if v.Lists, err = a.Store.Lists(ctx, who); err == nil {
+		list, _ := listOf(r.URL.Query().Get("list"))
+		if i := slices.IndexFunc(v.Lists, func(l List) bool { return l.ID == list }); i >= 0 {
+			v.List = &v.Lists[i]
+			if v.List.Invite != "" {
+				v.Link = "https://" + r.Host + "/join/" + v.List.Invite
+			}
+		} else if list != 0 && v.Error == "" {
+			v.Error = "That list is gone, or no longer shared with you."
+		}
+		var id int64
+		if v.List != nil {
+			id = v.List.ID
+		}
+		v.Todos, err = a.Store.Todos(ctx, who, id)
+	}
 	if err != nil {
-		log.Printf("list: %v", err)
+		log.Printf("page: %v", err)
 		http.Error(w, "the database is not reachable", http.StatusServiceUnavailable)
 		return
 	}
-	open := 0
-	for _, t := range todos {
+	for _, t := range v.Todos {
 		if !t.Done {
-			open++
+			v.Open++
 		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	page.Execute(w, map[string]any{"Todos": todos, "Open": open, "Who": who, "Error": r.URL.Query().Get("error")})
+	w.Header().Set("Cache-Control", "no-store")
+	page.Execute(w, v)
+}
+
+// back sends the person to a list's page, saying what went wrong if err.
+func back(w http.ResponseWriter, r *http.Request, list int64, err error) {
+	q := url.Values{}
+	if list != 0 {
+		q.Set("list", strconv.FormatInt(list, 10))
+	}
+	if err != nil {
+		if !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrOwner) && !strings.HasPrefix(err.Error(), "a ") && !strings.Contains(err.Error(), "not a person") {
+			log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+			err = errors.New("that did not work: the database is not reachable")
+		}
+		q.Set("error", err.Error())
+	}
+	target := "/"
+	if len(q) > 0 {
+		target += "?" + q.Encode()
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+// logChange records when a change named by its page was stored, for a
+// test to follow it on (Change.ID).
+func logChange(r *http.Request, what string) {
+	if id := r.Header.Get(changeHeader); id != "" {
+		log.Printf("change %s: %s stored at %s", id, what, time.Now().UTC().Format(time.RFC3339Nano))
+	}
 }
 
 func (a *App) add(w http.ResponseWriter, r *http.Request, who string) {
-	title, err := cleanTitle(r.FormValue("title"))
+	list, err := listOf(r.FormValue("list"))
+	title, terr := cleanTitle(r.FormValue("title"))
 	if err == nil {
-		_, err = a.Store.Add(r.Context(), who, title)
+		err = terr
 	}
-	target := "/"
-	if err != nil {
-		target = "/?error=" + url.QueryEscape(err.Error())
+	if err == nil {
+		_, err = a.Store.Add(r.Context(), who, list, title, r.Header.Get(changeHeader))
+		logChange(r, "add")
 	}
-	http.Redirect(w, r, target, http.StatusSeeOther)
+	back(w, r, list, err)
 }
 
 func todoID(r *http.Request) (int64, error) {
@@ -136,25 +257,200 @@ func todoID(r *http.Request) (int64, error) {
 }
 
 func (a *App) toggle(w http.ResponseWriter, r *http.Request, who string) {
+	list, _ := listOf(r.FormValue("list"))
 	id, err := todoID(r)
 	if err == nil {
-		err = a.Store.Toggle(r.Context(), who, id)
+		err = a.Store.Toggle(r.Context(), who, id, r.Header.Get(changeHeader))
+		logChange(r, "toggle")
 	}
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		log.Printf("toggle: %v", err)
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	back(w, r, list, err)
 }
 
 func (a *App) remove(w http.ResponseWriter, r *http.Request, who string) {
+	list, _ := listOf(r.FormValue("list"))
 	id, err := todoID(r)
 	if err == nil {
-		err = a.Store.Delete(r.Context(), who, id)
+		err = a.Store.Delete(r.Context(), who, id, r.Header.Get(changeHeader))
+		logChange(r, "delete")
 	}
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		log.Printf("delete: %v", err)
+	back(w, r, list, err)
+}
+
+func (a *App) newList(w http.ResponseWriter, r *http.Request, who string) {
+	name, err := cleanName(r.FormValue("name"))
+	var l List
+	if err == nil {
+		l, err = a.Store.NewList(r.Context(), who, name)
 	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	back(w, r, l.ID, err)
+}
+
+// onList runs fn on the list of the path, then shows it again.
+func (a *App) onList(fn func(r *http.Request, who string, list int64) error) func(http.ResponseWriter, *http.Request, string) {
+	return func(w http.ResponseWriter, r *http.Request, who string) {
+		list, err := listOf(r.PathValue("list"))
+		if err == nil {
+			err = fn(r, who, list)
+		}
+		back(w, r, list, err)
+	}
+}
+
+func (a *App) rename(w http.ResponseWriter, r *http.Request, who string) {
+	a.onList(func(r *http.Request, who string, list int64) error {
+		name, err := cleanName(r.FormValue("name"))
+		if err != nil {
+			return err
+		}
+		return a.Store.Rename(r.Context(), who, list, name)
+	})(w, r, who)
+}
+
+func (a *App) deleteList(w http.ResponseWriter, r *http.Request, who string) {
+	list, err := listOf(r.PathValue("list"))
+	if err == nil {
+		err = a.Store.DeleteList(r.Context(), who, list)
+	}
+	if err == nil {
+		list = 0
+	}
+	back(w, r, list, err)
+}
+
+func (a *App) share(w http.ResponseWriter, r *http.Request, who string) {
+	a.onList(func(r *http.Request, who string, list int64) error {
+		member, err := cleanPerson(r.FormValue("name"))
+		if err != nil {
+			return err
+		}
+		return a.Store.Share(r.Context(), who, list, member)
+	})(w, r, who)
+}
+
+// unshare removes a member; one who removes themselves leaves, and goes
+// back to their own list.
+func (a *App) unshare(w http.ResponseWriter, r *http.Request, who string) {
+	list, err := listOf(r.PathValue("list"))
+	member := strings.TrimSpace(r.FormValue("name"))
+	if err == nil {
+		err = a.Store.Unshare(r.Context(), who, list, member)
+	}
+	if err == nil && member == who {
+		list = 0
+	}
+	back(w, r, list, err)
+}
+
+func (a *App) newInvite(w http.ResponseWriter, r *http.Request, who string) {
+	a.onList(func(r *http.Request, who string, list int64) error {
+		_, err := a.Store.NewInvite(r.Context(), who, list)
+		return err
+	})(w, r, who)
+}
+
+func (a *App) join(w http.ResponseWriter, r *http.Request, who string) {
+	if err := a.Store.Seen(r.Context(), who); err != nil {
+		log.Printf("seen: %v", err)
+	}
+	list, err := a.Store.Join(r.Context(), who, r.PathValue("invite"))
+	if errors.Is(err, ErrNotFound) {
+		err = errors.New("that invite link no longer works: ask for a new one")
+	}
+	back(w, r, list, err)
+}
+
+// events streams what changes for who, as server-sent events:
+//   - change: {"list": N, "lists": bool, "id": "..."}, the todos of list
+//     N changed, or (lists) which lists who has or who is in them;
+//   - resync: changes may have been missed; read everything again.
+//
+// A page reads everything again after it connects, too: EventSource
+// connects again by itself when the stream breaks.
+func (a *App) events(w http.ResponseWriter, r *http.Request, who string) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Accel-Buffering", "no")
+	ch, stop := a.hub.join(who)
+	defer stop()
+	fmt.Fprint(w, "retry: 2000\nevent: hello\ndata: {}\n\n")
+	flusher.Flush()
+	ping := time.NewTicker(20 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			fmt.Fprint(w, ": ping\n\n")
+		case c := <-ch:
+			if c.People == nil {
+				fmt.Fprint(w, "event: resync\ndata: {}\n\n")
+			} else {
+				b, _ := json.Marshal(struct {
+					List  int64  `json:"list"`
+					Lists bool   `json:"lists"`
+					ID    string `json:"id,omitempty"`
+				}{c.List, c.Lists, c.ID})
+				fmt.Fprintf(w, "event: change\ndata: %s\n\n", b)
+				if c.ID != "" {
+					log.Printf("change %s: told %s at %s", c.ID, who, time.Now().UTC().Format(time.RFC3339Nano))
+				}
+			}
+		}
+		flusher.Flush()
+	}
+}
+
+// hub passes changes to the event streams of the people they concern.
+type hub struct {
+	mu      sync.Mutex
+	streams map[chan Change]string // to whom
+}
+
+func (h *hub) join(who string) (chan Change, func()) {
+	ch := make(chan Change, 64)
+	h.mu.Lock()
+	if h.streams == nil {
+		h.streams = map[chan Change]string{}
+	}
+	h.streams[ch] = who
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		delete(h.streams, ch)
+		h.mu.Unlock()
+	}
+}
+
+// tell passes c to the streams of its people, or, with none, to every
+// stream (resync). A stream too far behind gets a resync in place of what
+// it missed.
+func (h *hub) tell(c Change) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for ch, who := range h.streams {
+		if c.People != nil && !slices.Contains(c.People, who) {
+			continue
+		}
+		select {
+		case ch <- c:
+		default:
+			select {
+			case <-ch:
+			default:
+			}
+			select {
+			case ch <- Change{}:
+			default:
+			}
+		}
+	}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -163,10 +459,38 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
-func (a *App) apiList(w http.ResponseWriter, r *http.Request, who string) {
-	todos, err := a.Store.List(r.Context(), who)
-	if err != nil {
+// apiError answers err: 404 for a todo or list of someone else's, 403 for
+// what only the owner may do, 400 for what was sent, 503 for the rest.
+func apiError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+	case errors.Is(err, ErrOwner):
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+	default:
+		log.Printf("api: %v", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the database is not reachable"})
+	}
+}
+
+func badRequest(w http.ResponseWriter, msg string) {
+	writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+}
+
+// decode reads a small JSON body into v.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(v) == nil
+}
+
+func (a *App) apiList(w http.ResponseWriter, r *http.Request, who string) {
+	list, err := listOf(r.URL.Query().Get("list"))
+	if err != nil {
+		badRequest(w, "list is a list's number")
+		return
+	}
+	todos, err := a.Store.Todos(r.Context(), who, list)
+	if err != nil {
+		apiError(w, err)
 		return
 	}
 	if todos == nil {
@@ -178,22 +502,116 @@ func (a *App) apiList(w http.ResponseWriter, r *http.Request, who string) {
 func (a *App) apiAdd(w http.ResponseWriter, r *http.Request, who string) {
 	var in struct {
 		Title string `json:"title"`
+		List  int64  `json:"list"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&in); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": `send {"title": "..."}`})
+	if !decode(w, r, &in) {
+		badRequest(w, `send {"title": "...", "list": N}; without list, it goes on your own`)
 		return
 	}
 	title, err := cleanTitle(in.Title)
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		badRequest(w, err.Error())
 		return
 	}
-	t, err := a.Store.Add(r.Context(), who, title)
+	t, err := a.Store.Add(r.Context(), who, in.List, title, r.Header.Get(changeHeader))
 	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the database is not reachable"})
+		apiError(w, err)
 		return
 	}
+	logChange(r, "add")
 	writeJSON(w, http.StatusCreated, t)
+}
+
+func (a *App) apiToggle(w http.ResponseWriter, r *http.Request, who string) {
+	id, err := todoID(r)
+	if err == nil {
+		err = a.Store.Toggle(r.Context(), who, id, r.Header.Get(changeHeader))
+	}
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	logChange(r, "toggle")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) apiDelete(w http.ResponseWriter, r *http.Request, who string) {
+	id, err := todoID(r)
+	if err == nil {
+		err = a.Store.Delete(r.Context(), who, id, r.Header.Get(changeHeader))
+	}
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	logChange(r, "delete")
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) apiLists(w http.ResponseWriter, r *http.Request, who string) {
+	lists, err := a.Store.Lists(r.Context(), who)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	if lists == nil {
+		lists = []List{}
+	}
+	writeJSON(w, http.StatusOK, lists)
+}
+
+func (a *App) apiNewList(w http.ResponseWriter, r *http.Request, who string) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &in) {
+		badRequest(w, `send {"name": "..."}`)
+		return
+	}
+	name, err := cleanName(in.Name)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	l, err := a.Store.NewList(r.Context(), who, name)
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, l)
+}
+
+func (a *App) apiShare(w http.ResponseWriter, r *http.Request, who string) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	list, err := listOf(r.PathValue("list"))
+	if err != nil || !decode(w, r, &in) {
+		badRequest(w, `send {"name": "..."}, the name a person signs in with`)
+		return
+	}
+	member, err := cleanPerson(in.Name)
+	if err != nil {
+		badRequest(w, err.Error())
+		return
+	}
+	if err := a.Store.Share(r.Context(), who, list, member); err != nil {
+		apiError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (a *App) apiUnshare(w http.ResponseWriter, r *http.Request, who string) {
+	list, err := listOf(r.PathValue("list"))
+	if err == nil {
+		err = a.Store.Unshare(r.Context(), who, list, r.PathValue("name"))
+	}
+	if err != nil {
+		apiError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (a *App) health(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +650,7 @@ func main() {
 	if app.IngressKey == "" {
 		log.Printf("no GARRISON_INGRESS_KEY: the sign-in's headers are believed from anyone who reaches this port")
 	}
+	go app.Run(ctx)
 	srv := &http.Server{Addr: addr, Handler: app.Routes(), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

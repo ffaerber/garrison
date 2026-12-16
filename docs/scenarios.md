@@ -28,6 +28,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
+| `live` | Two people on one list of todo's app, side by side in two browsers: what one does shows on the other's page at once (no agents) |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -482,6 +483,18 @@ Played by `signup` (`test/e2e/scenarios/signup.sh`), from the fixture `deploy`, 
 3. **Signing up:** a stranger signs up with her address and a password, is asked to confirm it, gets the mail with its link and follows it; the app then gets her address in `X-Auth-Request-Email`, with the ingress key.
 4. **Apart from Garrison:** `app.<domain>` still asks her to sign in to Garrison's realm, Gitea has no account of hers, and alice's Garrison session counts nothing at the shop.
 5. **Guarded:** forty sign-up requests from one address in a row get some 429s, and the realm lets anyone delete their account.
+
+## Two people on one list
+
+Played by `live` (`test/e2e/scenarios/live.sh`, then `test/ui/live.py` in two browsers), from the fixture `deploy`, without agents. todo's app is the template `todo`: everyone has a list of their own, and may make lists to share by name or by link, which everyone on them may change. Each change goes from the page to the app, into Postgres, whose `NOTIFY` every replica of the app `LISTEN`s for, and back out as a server-sent event to every open page of the list (`/events`).
+
+1. **Through the platform:** bob's stream of events opens through Traefik and the sign-in; alice makes a list, which bob may not read, and shares it with him by name; his stream tells him at once, and of the todo she adds (named by `X-Change`) within 3 s. carol, not on the list, may not read it.
+2. **Shared, live:** in the browser, alice and bob each open the app; alice makes Groceries and shares it with bob, and it appears on his open page without a reload.
+3. **What one does, the other sees:** alice adds Milk, and it shows on bob's page within 2 s of her click; bob ticks it, and it is done on hers; while bob types, alice adds Eggs, and what he typed stays; he adds Bread, which alice sees as his. A picture shows both pages side by side (`side-by-side.png`).
+4. **By link:** carol opens the list's link and is on it; alice sees her among its people at once.
+5. **Removed:** alice removes bob, and the list leaves his page, which says it is no longer shared with him; he cannot open it again until she shares it again.
+6. **A restart:** the app's pod is deleted under them; both pages see their stream break and come back by themselves (EventSource gives up on Traefik's 502, so the page starts it again), and a todo added then shows on bob's.
+7. **How long:** for each change, the time from the click to the other's screen, and its hops from the app's log: click to stored, stored to told, told to shown. alice's and bob's browsers are recorded (`video-alice`, `video-bob` in `bin/ui-shots/live/`).
 
 ## A power loss
 

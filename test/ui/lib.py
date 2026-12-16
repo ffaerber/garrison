@@ -206,9 +206,12 @@ class Person:
 
     all: list["Person"] = []
 
-    def __init__(self, browser, name: str, password: str = PASSWORD):
+    def __init__(self, browser, name: str, password: str = PASSWORD, video: bool = False, size=(1400, 900)):
         self.name, self.password = name, password
-        self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": 1400, "height": 900})
+        # With video, what the person sees is recorded, into out/video-<name>/
+        # when the context closes.
+        rec = {"record_video_dir": f"{OUT}/video-{name}", "record_video_size": {"width": size[0], "height": size[1]}} if video else {}
+        self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": size[0], "height": size[1]}, **rec)
         self.ctx.set_default_timeout(30_000)
         self.page: Page = self.ctx.new_page()
         self.page.goto = _steady(self.page.goto)

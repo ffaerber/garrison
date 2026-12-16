@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func app() (*App, http.Handler) {
@@ -31,16 +34,18 @@ func do(h http.Handler, method, path, body, contentType string, header map[strin
 	return w
 }
 
+const formType = "application/x-www-form-urlencoded"
+
 func form(v url.Values) string { return v.Encode() }
 
 var ctx = context.Background()
 
 func TestAddToggleDelete(t *testing.T) {
 	a, h := app()
-	if w := do(h, "POST", "/todos", form(url.Values{"title": {"  buy milk "}}), "application/x-www-form-urlencoded", as("alice")); w.Code != http.StatusSeeOther {
+	if w := do(h, "POST", "/todos", form(url.Values{"title": {"  buy milk "}}), formType, as("alice")); w.Code != http.StatusSeeOther {
 		t.Fatalf("add: %d", w.Code)
 	}
-	todos, _ := a.Store.List(ctx, "alice")
+	todos, _ := a.Store.Todos(ctx, "alice", 0)
 	if len(todos) != 1 || todos[0].Title != "buy milk" || todos[0].CreatedBy != "alice" {
 		t.Fatalf("todos = %+v", todos)
 	}
@@ -49,18 +54,18 @@ func TestAddToggleDelete(t *testing.T) {
 		t.Errorf("page:\n%s", w.Body.String())
 	}
 	do(h, "POST", "/todos/1/toggle", "", "", as("alice"))
-	if todos, _ := a.Store.List(ctx, "alice"); !todos[0].Done {
+	if todos, _ := a.Store.Todos(ctx, "alice", 0); !todos[0].Done {
 		t.Error("toggle did not mark it done")
 	}
 	do(h, "POST", "/todos/1/delete", "", "", as("alice"))
-	if todos, _ := a.Store.List(ctx, "alice"); len(todos) != 0 {
+	if todos, _ := a.Store.Todos(ctx, "alice", 0); len(todos) != 0 {
 		t.Error("delete did not remove it")
 	}
 }
 
 func TestEveryoneHasTheirOwnList(t *testing.T) {
 	a, h := app()
-	do(h, "POST", "/todos", form(url.Values{"title": {"alice's"}}), "application/x-www-form-urlencoded", as("alice"))
+	do(h, "POST", "/todos", form(url.Values{"title": {"alice's"}}), formType, as("alice"))
 	do(h, "POST", "/api/todos", `{"title":"bob's"}`, "application/json", as("bob"))
 	for who, want := range map[string]string{"alice": "alice's", "bob": "bob's"} {
 		var todos []Todo
@@ -75,8 +80,211 @@ func TestEveryoneHasTheirOwnList(t *testing.T) {
 	// Bob cannot tick or delete alice's todo (id 1); it stays as it was.
 	do(h, "POST", "/todos/1/toggle", "", "", as("bob"))
 	do(h, "POST", "/todos/1/delete", "", "", as("bob"))
-	if todos, _ := a.Store.List(ctx, "alice"); len(todos) != 1 || todos[0].Done {
+	if w := do(h, "DELETE", "/api/todos/1", "", "", as("bob")); w.Code != http.StatusNotFound {
+		t.Errorf("bob deletes alice's todo by the API: %d", w.Code)
+	}
+	if todos, _ := a.Store.Todos(ctx, "alice", 0); len(todos) != 1 || todos[0].Done {
 		t.Errorf("bob changed alice's todo: %+v", todos)
+	}
+}
+
+// newList makes a list as who, by the page, and returns its number.
+func newList(t *testing.T, a *App, h http.Handler, who, name string) int64 {
+	t.Helper()
+	w := do(h, "POST", "/lists", form(url.Values{"name": {name}}), formType, as(who))
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	l, err := listOf(loc.Query().Get("list"))
+	if w.Code != http.StatusSeeOther || err != nil || l == 0 {
+		t.Fatalf("new list: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	return l
+}
+
+func TestSharedListsAreEveryonesToChange(t *testing.T) {
+	a, h := app()
+	l := newList(t, a, h, "alice", "Groceries")
+	path := func(s string) string { return strings.ReplaceAll(s, "L", itoa(l)) }
+
+	// Not shared yet: bob cannot see it or add to it.
+	if w := do(h, "GET", path("/api/todos?list=L"), "", "", as("bob")); w.Code != http.StatusNotFound {
+		t.Errorf("bob reads a list not shared with him: %d", w.Code)
+	}
+	if w := do(h, "POST", "/api/todos", `{"title":"x","list":`+itoa(l)+`}`, "application/json", as("bob")); w.Code != http.StatusNotFound {
+		t.Errorf("bob adds to a list not shared with him: %d", w.Code)
+	}
+	// Shared by name: he adds, ticks and deletes, alice's todos too.
+	do(h, "POST", path("/lists/L/share"), form(url.Values{"name": {" Bob "}}), formType, as("alice"))
+	do(h, "POST", "/todos", form(url.Values{"title": {"milk"}, "list": {itoa(l)}}), formType, as("alice"))
+	do(h, "POST", "/todos", form(url.Values{"title": {"bread"}, "list": {itoa(l)}}), formType, as("bob"))
+	todos, _ := a.Store.Todos(ctx, "bob", l)
+	if len(todos) != 2 || todos[0].CreatedBy != "alice" || todos[1].CreatedBy != "bob" {
+		t.Fatalf("the shared list: %+v", todos)
+	}
+	do(h, "POST", "/todos/"+itoa(todos[0].ID)+"/toggle", "", "", as("bob"))
+	do(h, "POST", "/todos/"+itoa(todos[1].ID)+"/delete", "", "", as("alice"))
+	todos, _ = a.Store.Todos(ctx, "alice", l)
+	if len(todos) != 1 || !todos[0].Done {
+		t.Errorf("after bob ticked milk and alice deleted bread: %+v", todos)
+	}
+	// It is on bob's page, by alice; his own list stays his.
+	page := do(h, "GET", path("/?list=L"), "", "", as("bob")).Body.String()
+	if !strings.Contains(page, "Groceries") || !strings.Contains(page, "alice's list, shared with you") {
+		t.Errorf("bob's page of the list:\n%s", page)
+	}
+	if own, _ := a.Store.Todos(ctx, "bob", 0); len(own) != 0 {
+		t.Errorf("the shared list's todos are on bob's own: %+v", own)
+	}
+	// Only alice shares, renames or deletes it.
+	for _, p := range []string{"/lists/L/share", "/lists/L/rename", "/lists/L/delete", "/lists/L/invite"} {
+		do(h, "POST", path(p), form(url.Values{"name": {"carol"}}), formType, as("bob"))
+	}
+	lists, _ := a.Store.Lists(ctx, "alice")
+	if len(lists) != 1 || lists[0].Name != "Groceries" || strings.Join(lists[0].Members, ",") != "bob" {
+		t.Errorf("bob changed alice's list: %+v", lists)
+	}
+	// He leaves; then it is gone for him.
+	do(h, "POST", path("/lists/L/unshare"), form(url.Values{"name": {"bob"}}), formType, as("bob"))
+	if w := do(h, "GET", path("/api/todos?list=L"), "", "", as("bob")); w.Code != http.StatusNotFound {
+		t.Errorf("bob reads the list he left: %d", w.Code)
+	}
+	if page := do(h, "GET", path("/?list=L"), "", "", as("bob")).Body.String(); !strings.Contains(page, "no longer shared with you") {
+		t.Errorf("bob's page of the list he left:\n%s", page)
+	}
+}
+
+func TestInviteLinks(t *testing.T) {
+	a, h := app()
+	l := newList(t, a, h, "alice", "Trip")
+	lists, _ := a.Store.Lists(ctx, "alice")
+	invite := lists[0].Invite
+	if page := do(h, "GET", "/?list="+itoa(l), "", "", as("alice")).Body.String(); !strings.Contains(page, "/join/"+invite) {
+		t.Errorf("alice's page has no invite link:\n%s", page)
+	}
+	if w := do(h, "GET", "/join/"+invite, "", "", as("carol")); w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "list="+itoa(l)) {
+		t.Fatalf("carol joins: %d %s", w.Code, w.Header().Get("Location"))
+	}
+	// A member sees no link: only the owner hands it out.
+	if lists, _ := a.Store.Lists(ctx, "carol"); len(lists) != 1 || lists[0].Invite != "" {
+		t.Errorf("carol's lists: %+v", lists)
+	}
+	// A new link: the old one no longer works.
+	do(h, "POST", "/lists/"+itoa(l)+"/invite", "", "", as("alice"))
+	if w := do(h, "GET", "/join/"+invite, "", "", as("dave")); !strings.Contains(w.Header().Get("Location"), "error=") {
+		t.Errorf("the old link still works: %s", w.Header().Get("Location"))
+	}
+	if lists, _ := a.Store.Lists(ctx, "dave"); len(lists) != 0 {
+		t.Errorf("dave joined by the old link: %+v", lists)
+	}
+}
+
+func TestWhoNeverCameIsShownWaiting(t *testing.T) {
+	a, h := app()
+	l := newList(t, a, h, "alice", "Trip")
+	do(h, "POST", "/lists/"+itoa(l)+"/share", form(url.Values{"name": {"bbo"}}), formType, as("alice"))
+	if page := do(h, "GET", "/?list="+itoa(l), "", "", as("alice")).Body.String(); !strings.Contains(page, "has not opened the app yet") {
+		t.Errorf("a name nobody uses is not marked:\n%s", page)
+	}
+	if w := do(h, "POST", "/lists/"+itoa(l)+"/share", form(url.Values{"name": {"not a name!"}}), formType, as("alice")); !strings.Contains(w.Header().Get("Location"), "error=") {
+		t.Errorf("a name that cannot be one is taken: %s", w.Header().Get("Location"))
+	}
+}
+
+func TestDeletingAListTakesItsTodos(t *testing.T) {
+	a, h := app()
+	l := newList(t, a, h, "alice", "Trip")
+	a.Store.Share(ctx, "alice", l, "bob")
+	a.Store.Add(ctx, "bob", l, "tickets", "")
+	do(h, "POST", "/lists/"+itoa(l)+"/delete", "", "", as("alice"))
+	if lists, _ := a.Store.Lists(ctx, "bob"); len(lists) != 0 {
+		t.Errorf("bob still has %+v", lists)
+	}
+	if _, err := a.Store.Todos(ctx, "alice", l); err != ErrNotFound {
+		t.Errorf("the deleted list's todos: %v", err)
+	}
+}
+
+// stream reads /events as who, from a real server, passing each event.
+func stream(t *testing.T, srv *httptest.Server, who string) <-chan string {
+	t.Helper()
+	req, _ := http.NewRequest("GET", srv.URL+"/events", nil)
+	req.Header.Set(userHeader, who)
+	resp, err := srv.Client().Do(req)
+	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("events as %s: %v %+v", who, err, resp)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	out := make(chan string, 32)
+	go func() {
+		s := bufio.NewScanner(resp.Body)
+		event := ""
+		for s.Scan() {
+			line := s.Text()
+			switch {
+			case strings.HasPrefix(line, "event: "):
+				event = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				out <- event + " " + strings.TrimPrefix(line, "data: ")
+			}
+		}
+		close(out)
+	}()
+	return out
+}
+
+// next is the next event of c that is not hello, within a second.
+func next(t *testing.T, c <-chan string) string {
+	t.Helper()
+	for {
+		select {
+		case e := <-c:
+			if strings.HasPrefix(e, "hello ") {
+				continue
+			}
+			return e
+		case <-time.After(time.Second):
+			return ""
+		}
+	}
+}
+
+// Every change reaches the pages of everyone on the list, at once, and
+// only theirs.
+func TestChangesAreToldToEveryoneOnTheList(t *testing.T) {
+	a, h := app()
+	run, stop := context.WithCancel(ctx)
+	go a.Run(run)
+	srv := httptest.NewServer(h)
+	// After the streams (cleanups run last first): Close waits for them.
+	t.Cleanup(func() { stop(); srv.Close() })
+	l := newList(t, a, h, "alice", "Groceries")
+	alice, bob, carol := stream(t, srv, "alice"), stream(t, srv, "bob"), stream(t, srv, "carol")
+	time.Sleep(50 * time.Millisecond) // the streams have joined
+
+	a.Store.Share(ctx, "alice", l, "bob")
+	if e := next(t, bob); !strings.Contains(e, `"lists":true`) {
+		t.Errorf("bob is not told he has a new list: %q", e)
+	}
+	next(t, alice)
+	req := httptest.NewRequest("POST", "/api/todos", strings.NewReader(`{"title":"milk","list":`+itoa(l)+`}`))
+	req.Header.Set(userHeader, "alice")
+	req.Header.Set(changeHeader, "c-1")
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	for who, c := range map[string]<-chan string{"alice": alice, "bob": bob} {
+		if e := next(t, c); !strings.HasPrefix(e, "change ") || !strings.Contains(e, `"id":"c-1"`) || !strings.Contains(e, `"list":`+itoa(l)) {
+			t.Errorf("%s is told %q", who, e)
+		}
+	}
+	if e := next(t, carol); e != "" {
+		t.Errorf("carol, not on the list, is told %q", e)
+	}
+	// Removed, bob is told once more, and then no longer.
+	a.Store.Unshare(ctx, "alice", l, "bob")
+	if e := next(t, bob); !strings.Contains(e, `"lists":true`) {
+		t.Errorf("bob is not told he was removed: %q", e)
+	}
+	a.Store.Add(ctx, "alice", l, "bread", "")
+	if e := next(t, bob); e != "" {
+		t.Errorf("bob, removed, is told %q", e)
 	}
 }
 
@@ -84,15 +292,18 @@ func TestOnlySignedInPeople(t *testing.T) {
 	a, h := app()
 	for _, c := range []struct{ method, path, body, ct string }{
 		{"GET", "/", "", ""},
+		{"GET", "/events", "", ""},
 		{"GET", "/api/todos", "", ""},
+		{"GET", "/api/lists", "", ""},
 		{"POST", "/api/todos", `{"title":"x"}`, "application/json"},
-		{"POST", "/todos", form(url.Values{"title": {"x"}}), "application/x-www-form-urlencoded"},
+		{"POST", "/todos", form(url.Values{"title": {"x"}}), formType},
+		{"POST", "/lists", form(url.Values{"name": {"x"}}), formType},
 	} {
 		if w := do(h, c.method, c.path, c.body, c.ct, nil); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a person: %d", c.method, c.path, w.Code)
 		}
 	}
-	if todos, _ := a.Store.List(ctx, ""); len(todos) != 0 {
+	if todos, _ := a.Store.Todos(ctx, "", 0); len(todos) != 0 {
 		t.Errorf("stored for nobody: %+v", todos)
 	}
 }
@@ -100,20 +311,21 @@ func TestOnlySignedInPeople(t *testing.T) {
 func TestTitlesAreChecked(t *testing.T) {
 	a, h := app()
 	for _, title := range []string{"", "   ", strings.Repeat("x", 201)} {
-		w := do(h, "POST", "/todos", form(url.Values{"title": {title}}), "application/x-www-form-urlencoded", as("alice"))
+		w := do(h, "POST", "/todos", form(url.Values{"title": {title}}), formType, as("alice"))
 		if loc := w.Header().Get("Location"); !strings.Contains(loc, "error=") {
 			t.Errorf("title %q accepted: %s", title, loc)
 		}
 	}
-	if todos, _ := a.Store.List(ctx, "alice"); len(todos) != 0 {
+	if todos, _ := a.Store.Todos(ctx, "alice", 0); len(todos) != 0 {
 		t.Errorf("invalid todos stored: %+v", todos)
 	}
 }
 
 func TestPageEscapesTitles(t *testing.T) {
 	a, h := app()
-	a.Store.Add(ctx, "bob", "<script>alert(1)</script>")
-	if body := do(h, "GET", "/", "", "", as("bob")).Body.String(); strings.Contains(body, "<script>alert") {
+	a.Store.Add(ctx, "bob", 0, "<script>alert(1)</script>", "")
+	l, _ := a.Store.NewList(ctx, "bob", "<img src=x onerror=alert(1)>")
+	if body := do(h, "GET", "/?list="+itoa(l.ID), "", "", as("bob")).Body.String(); strings.Contains(body, "<script>alert") || strings.Contains(body, "<img src=x") {
 		t.Error("a title reached the page unescaped")
 	}
 }
@@ -132,23 +344,38 @@ func TestAPI(t *testing.T) {
 	if len(todos) != 1 || todos[0].Title != "water plants" || todos[0].CreatedBy != "bob" {
 		t.Errorf("api list = %+v", todos)
 	}
+	var l List
+	json.NewDecoder(do(h, "POST", "/api/lists", `{"name":"Garden"}`, "application/json", as("bob")).Body).Decode(&l)
+	if w := do(h, "POST", "/api/lists/"+itoa(l.ID)+"/members", `{"name":"alice"}`, "application/json", as("bob")); w.Code != http.StatusNoContent {
+		t.Errorf("api share: %d %s", w.Code, w.Body)
+	}
+	var lists []List
+	json.NewDecoder(do(h, "GET", "/api/lists", "", "", as("alice")).Body).Decode(&lists)
+	if len(lists) != 1 || lists[0].Name != "Garden" || lists[0].Owner != "bob" {
+		t.Errorf("alice's lists = %+v", lists)
+	}
+	if w := do(h, "DELETE", "/api/lists/"+itoa(l.ID)+"/members/alice", "", "", as("alice")); w.Code != http.StatusNoContent {
+		t.Errorf("alice leaves by the API: %d", w.Code)
+	}
 }
 
 func TestOtherSitesCannotChangeTodos(t *testing.T) {
 	a, h := app()
-	w := do(h, "POST", "/todos", form(url.Values{"title": {"x"}}), "application/x-www-form-urlencoded", map[string]string{"Origin": "https://evil.example", userHeader: "alice"})
+	w := do(h, "POST", "/todos", form(url.Values{"title": {"x"}}), formType, map[string]string{"Origin": "https://evil.example", userHeader: "alice"})
 	if w.Code != http.StatusForbidden {
 		t.Errorf("cross-site add: %d", w.Code)
 	}
-	if todos, _ := a.Store.List(ctx, "alice"); len(todos) != 0 {
+	if todos, _ := a.Store.Todos(ctx, "alice", 0); len(todos) != 0 {
 		t.Error("a cross-site request added a todo")
 	}
 }
 
 func TestEmptyListIsAnArray(t *testing.T) {
 	_, h := app()
-	if body := strings.TrimSpace(do(h, "GET", "/api/todos", "", "", as("alice")).Body.String()); body != "[]" {
-		t.Errorf("empty list = %s", body)
+	for _, p := range []string{"/api/todos", "/api/lists"} {
+		if body := strings.TrimSpace(do(h, "GET", p, "", "", as("alice")).Body.String()); body != "[]" {
+			t.Errorf("%s, empty = %s", p, body)
+		}
 	}
 }
 
@@ -164,7 +391,7 @@ func TestHealth(t *testing.T) {
 func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
 	a := &App{Store: &Memory{}, IngressKey: "k3y"}
 	h := a.Routes()
-	a.Store.Add(ctx, "alice", "buy milk")
+	a.Store.Add(ctx, "alice", 0, "buy milk", "")
 	for name, header := range map[string]map[string]string{
 		"no key":    as("alice"),
 		"wrong key": {userHeader: "alice", ingressHeader: "guess"},
@@ -175,6 +402,9 @@ func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
 		if w := do(h, "POST", "/api/todos", `{"title":"x"}`, "application/json", header); w.Code != http.StatusForbidden {
 			t.Errorf("%s: added a todo: %d", name, w.Code)
 		}
+		if w := do(h, "GET", "/events", "", "", header); w.Code != http.StatusForbidden {
+			t.Errorf("%s: events: %d", name, w.Code)
+		}
 	}
 	if w := do(h, "GET", "/api/todos", "", "", map[string]string{userHeader: "alice", ingressHeader: "k3y"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "buy milk") {
 		t.Errorf("through Traefik: %d %s", w.Code, w.Body)
@@ -184,3 +414,5 @@ func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
 		t.Errorf("healthz: %d", w.Code)
 	}
 }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

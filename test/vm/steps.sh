@@ -91,7 +91,7 @@ SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # HEAVY scenarios run alone, one after another: no other VM of ours runs
 # beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
 # designer's videos, an agent's VM; two at once ran short on the host.
-HEAVY=" agents ui stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork "
+HEAVY=" agents ui live stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork "
 # Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
 # The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
 # and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
@@ -116,6 +116,7 @@ cd "$ROOT"
 #                                                                +- 5.15 rename
 #                                                                +- 5.16 letsencrypt
 #                                                                +- 5.17 signup
+#                                                                +- 5.18 live
 #                                                                +- 5.4 team [F] -+- 6.1 roles
 #                                                                                 +- 6.2 change
 #                                                                                 +- 6.3 marketing
@@ -137,12 +138,12 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
+STEPS=(base install login platform crud ui releases models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup live journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [rename]=deploy [letsencrypt]=deploy [signup]=deploy [team]=deploy [reboot]=deploy
+  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [rename]=deploy [letsencrypt]=deploy [signup]=deploy [live]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [team]=5.4 [reboot]=5.10
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [live]=5.18 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15)
 FIXTURES=" base install login models deploy team "
 # The quick tier: the platform without the LLM, from install to an app of a
@@ -220,7 +221,7 @@ inputs() {
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     deploy)   echo "$shared" templates/app test/e2e/apps/quotes installer/push-repo.sh ;;
-    ui|people|guided|threads|invites|stories|autonomy|voice)
+    ui|people|guided|threads|invites|stories|autonomy|voice|live)
               echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
@@ -331,6 +332,8 @@ scenario() {
 step_team()      { scenario team; }
 step_roles()     { scenario roles; }
 step_invites()   { browser_scenario invites; }
+# Two people on one list of todo's app, live, in two browsers.
+step_live()      { browser_scenario live; }
 step_stories()   { browser_scenario stories; }
 step_autonomy()  { browser_scenario autonomy; }
 step_change()    { scenario change; }

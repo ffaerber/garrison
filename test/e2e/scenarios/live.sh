@@ -1,0 +1,73 @@
+# shellcheck shell=bash
+# live: two people on one list, live. todo's app (the template todo) lets
+# alice share a list with bob, and every change shows on the other's page
+# at once: the page sends it to the app, the app stores it in Postgres,
+# whose NOTIFY every replica of the app LISTENs for, and the app pushes it
+# to every open page of the list as a server-sent event. Here, through
+# Traefik and the sign-in (the stream must pass both unbuffered); in the
+# browser (test/ui/live.py), alice and bob side by side, carol joining by
+# link, bob removed, the app restarted under them, and how long a change
+# takes from one person's click to the other's screen.
+
+# as WHO ARGS...: a request of WHO to todo's app, signed in (live_login).
+as() { local who=$1; shift; web -b "$tmp/live-$who.jar" -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
+live_login() {
+  sso_login "$tmp/live-$1.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/live-$1.html" "$1" >/dev/null 2>&1
+  [ "$(as "$1" -o /dev/null -w '%{http_code}' "https://todo.todo.$DOMAIN/api/lists")" = 200 ]
+}
+# listen_live WHO: WHO's stream of events, in the background, to $tmp/events-WHO.
+listen_live() {
+  web -N --max-time 600 -b "$tmp/live-$1.jar" "https://todo.todo.$DOMAIN/events" > "$tmp/events-$1" 2>/dev/null &
+}
+# heard WHO TEXT: WHO's stream has carried TEXT.
+heard() { grep -qF "$2" "$tmp/events-$1"; }
+
+section_live() {
+  local app=https://todo.todo.$DOMAIN list
+  for who in alice bob carol; do check "$who signs in to todo's app" until_true 120 live_login "$who"; done
+  echo "# the stream, through Traefik and the sign-in"
+  listen_live bob
+  check "bob's stream opens"                until_true 20 heard bob "event: hello"
+  list=$(as alice -X POST -d '{"name":"Groceries"}' "$app/api/lists" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+  check "alice makes a list"                test -n "$list"
+  check "bob may not read it yet"           test "$(as bob -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
+  check "alice shares it with bob, by name" test "$(as alice -o /dev/null -w '%{http_code}' -X POST -d '{"name":"bob"}' "$app/api/lists/$list/members")" = 204
+  check "bob's stream tells him, at once"   until_true 3 heard bob '"lists":true'
+  as alice -X POST -H 'X-Change: live-1' -d "{\"title\":\"Milk\",\"list\":$list}" "$app/api/todos" >/dev/null
+  check "alice adds Milk: bob hears it within 3 s" until_true 3 heard bob '"id":"live-1"'
+  check "and reads it"                      grep -q '"title":"Milk","done":false,"created_by":"alice"' <<<"$(as bob "$app/api/todos?list=$list")"
+  check "carol, not on the list, may not"   test "$(as carol -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
+  check "the app logs the change's way" bash -c 'kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=200 | grep -q "change live-1: told bob"'
+  kill %% 2>/dev/null || true
+  # The browser scenario asks for the app's restart with a file in its
+  # out/ (it has no kubectl): the app's pod is deleted, and its
+  # Deployment starts another.
+  local out=/var/tmp/garrison-ui
+  ( for _ in $(seq 1800); do
+      if [ -f "$out/restart-app" ]; then
+        rm -f "$out/restart-app"
+        kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=-1 > "$tmp/app-before.log" 2>/dev/null
+        kubectl --namespace app-todo-todo delete pod --selector garrison.io/service=web --wait=false >/dev/null
+        break
+      fi
+      sleep 1
+    done ) &
+  ui_run live
+  kill %% 2>/dev/null || true
+  # Each change's way, with the app's times: stored (the app, after
+  # Postgres committed) and told (the app wrote the event to the other's
+  # stream), between the click (made) and the other's screen (shown).
+  kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=-1 2>/dev/null | cat "$tmp/app-before.log" - > "$tmp/app.log" 2>/dev/null || true
+  [ -s "$out/changes.json" ] && python3 - "$out/changes.json" "$tmp/app.log" <<'PY' || true
+import datetime, json, re, sys
+changes = json.load(open(sys.argv[1]))
+log = open(sys.argv[2]).read()
+def at(id, what):
+    m = re.search(rf"change {re.escape(id)}: {what} at (\S+)", log)
+    return datetime.datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).timestamp() * 1000 if m else None
+for id, c in changes.items():
+    stored, told = at(id, r"\w+ stored"), at(id, "told " + c["to"])
+    hops = f"click to stored {stored - c['made']:.0f} ms, stored to told {told - stored:.0f} ms, told to shown {c['shown'] - told:.0f} ms" if stored and told else "the app's times are not in its log (restarted since)"
+    print(f"time  {c['what']}: {c['ms']} ms in all; {hops}")
+PY
+}
