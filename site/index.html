@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garrison — your own organisation, run by people and AI agents</title>
+<meta name="description" content="Your own organisation, run by people and AI agents together, on your own machines.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=JetBrains+Mono:wght@400;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#070b10}
+a{color:#46d9ff}a:hover{color:#9be9ff}
+.grid{background-image:linear-gradient(rgba(70,217,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(70,217,255,.06) 1px,transparent 1px);background-size:48px 48px}
+.cut{clip-path:polygon(0 0,calc(100% - 18px) 0,100% 18px,100% 100%,18px 100%,0 calc(100% - 18px))}
+</style>
+<style>
+html{scroll-behavior:smooth}
+.h1{font-size:clamp(52px,11vw,88px)}
+.h2{font-size:clamp(34px,6vw,52px)}
+.lead{font-size:clamp(21px,3.4vw,28px)}
+.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
+.shot{margin:0;background:#0e151d;border:1px solid #1d2a36;padding:10px}
+.shot img{display:block;width:100%;height:auto;border:1px solid #1d2a36}
+.shot figcaption{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.12em;color:#93a4b3;padding:10px 4px 2px}
+a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
+@media (max-width:600px){.wrap{padding-left:16px!important;padding-right:16px!important}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="grid" style="background-color: #070b10; color: #e8eef3; font-family: 'Inter', sans-serif; font-size: 17px; line-height: 1.6">
+
+<header style="border-bottom: 1px solid #1d2a36; background: rgba(7,11,16,0.85)">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 16px 32px; display: flex; flex-wrap: wrap; gap: 24px; align-items: center">
+<a href="#top" style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: #e8eef3">
+<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><polygon points="17,2 32,10 32,24 17,32 2,24 2,10" fill="none" stroke="#46d9ff" stroke-width="2"></polygon><polygon points="17,9 25,13.5 25,20.5 17,25 9,20.5 9,13.5" fill="#46d9ff" opacity="0.25"></polygon><circle cx="17" cy="17" r="3" fill="#46d9ff"></circle></svg>
+<span style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: 0.24em">GARRISON</span>
+</a>
+<nav style="display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.08em">
+<a href="#idea" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">01 PROTOCOL</a>
+<a href="#roster" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">02 ROSTER</a>
+<a href="#ops" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">03 MISSION LOG</a>
+<a href="#field" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">04 FIELD VIEW</a>
+<a href="#deploy" class="cut" style="padding: 12px 18px; text-decoration: none; background: #46d9ff; color: #04121a; font-weight: 600">DEPLOY →</a>
+</nav>
+</div>
+</header>
+
+<section id="top" style="position: relative; overflow: hidden; border-bottom: 1px solid #1d2a36">
+<div aria-hidden="true" style="pointer-events: none; position: absolute; right: -180px; top: -140px; width: 760px; height: 760px; border-radius: 50%; border: 1px solid rgba(70,217,255,0.18); box-shadow: inset 0 0 0 90px rgba(70,217,255,0.025), 0 0 0 90px rgba(70,217,255,0.02)"></div>
+<div style="position: relative; max-width: 1240px; margin: 0 auto; padding: 96px 32px 104px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+<div style="flex: 1 1 min(500px, 100%); min-width: 0">
+<div style="display: inline-flex; gap: 10px; align-items: center; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff; border: 1px solid rgba(70,217,255,0.35); padding: 6px 12px"><i style="width: 7px; height: 7px; background: #46d9ff; box-shadow: 0 0 10px #46d9ff; display: inline-block"></i>SELF-HOSTED COMMAND SYSTEM · ONLINE</div>
+<h1 class="h1" style="font-family: 'Chakra Petch', sans-serif; font-weight: 700; line-height: 0.98; margin: 24px 0 24px; letter-spacing: 0.04em">GARRISON</h1>
+<p class="lead" style="line-height: 1.3; margin: 0 0 20px; font-weight: 500; max-width: 580px">Your own organisation, run by people and AI agents together, <span style="color: #46d9ff">on your own machines.</span></p>
+<p style="margin: 0 0 36px; max-width: 540px; color: #93a4b3">You bring a machine. Garrison turns it into the home base of your household, club or company — with a team of agents doing the chores, and every decision staying in human hands.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 14px">
+<a href="#deploy" class="cut" style="font-family: 'JetBrains Mono', monospace; font-weight: 600; letter-spacing: 0.08em; text-decoration: none; background: #46d9ff; color: #04121a; padding: 16px 28px; box-shadow: 0 0 32px rgba(70,217,255,0.35)">INITIALISE BASE</a>
+<a href="https://github.com/ffaerber/garrison" style="font-family: 'JetBrains Mono', monospace; font-weight: 600; letter-spacing: 0.08em; text-decoration: none; color: #e8eef3; padding: 15px 27px; border: 1px solid #3a4d5e">SOURCE ON GITHUB</a>
+</div>
+</div>
+<div style="flex: 1 1 min(440px, 100%); min-width: 0; position: relative; background: rgba(14,21,29,0.9); border: 1px solid #1d2a36; padding: 22px 24px; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.7; box-shadow: 0 30px 80px rgba(0,0,0,0.5)">
+<div aria-hidden="true" style="position: absolute; left: -1px; top: -1px; width: 22px; height: 22px; border-left: 2px solid #46d9ff; border-top: 2px solid #46d9ff"></div>
+<div aria-hidden="true" style="position: absolute; right: -1px; bottom: -1px; width: 22px; height: 22px; border-right: 2px solid #46d9ff; border-bottom: 2px solid #46d9ff"></div>
+<div style="display: flex; justify-content: space-between; color: #93a4b3; font-size: 12px; letter-spacing: 0.15em; border-bottom: 1px solid #1d2a36; padding-bottom: 12px; margin-bottom: 14px"><span>UNIT://TODO · CHANNEL</span><span style="color: #4ee39b">● LIVE</span></div>
+<div><span style="color: #93a4b3">alice</span> › I want a dark mode for our todo app.</div>
+<div style="margin-top: 10px"><span style="color: #46d9ff">commander</span> › routing to <b>coder</b> · unit todo</div>
+<div><span style="color: #46d9ff">coder</span> › two questions, then on it.</div>
+<div><span style="color: #46d9ff">coder</span> › proposal <span style="color: #ffb547">#142</span> ready · preview linked</div>
+<div style="margin-top: 10px"><span style="color: #93a4b3">carol</span> › approve</div>
+<div style="margin-top: 10px; color: #4ee39b">operator › deployed · snapshot taken ✓</div>
+<div style="margin-top: 16px; height: 4px; background: #1d2a36"><div style="width: 100%; height: 4px; background: #4ee39b; box-shadow: 0 0 12px #4ee39b"></div></div>
+</div>
+</div>
+</section>
+
+<section id="idea" class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">01 // OPERATING PROTOCOL</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 48px; max-width: 760px">You talk. The work gets done. <span style="color: #93a4b3">You decide.</span></h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px">
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-01</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">Proposals, not surprises</h3>
+<p style="margin: 0; color: #93a4b3">Ask in a chat, like you would a colleague. An agent does the work and comes back with a proposal. Nothing happens until a person says yes.</p>
+</div>
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-02</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">An organisation, not a pile of servers</h3>
+<p style="margin: 0; color: #93a4b3">Units for the family photos, the shop, the website. Each has its people, apps, chat and its own say, yet all belong to one whole.</p>
+</div>
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-03</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">Purpose over instructions</h3>
+<p style="margin: 0; color: #93a4b3">Say why, not only what. Each task carries its intent and its limits, so agents act on their own — and stop to ask when it truly matters.</p>
+</div>
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-04</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">Everything on the record</h3>
+<p style="margin: 0; color: #93a4b3">Every change is written down first: who asked, who approved, what it did. Data is snapshotted hourly and before every change.</p>
+</div>
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-05</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">Yours, at home</h3>
+<p style="margin: 0; color: #93a4b3">Apps, data and conversations stay on your machines. Pick the models that think for you — local or rented — and change any time.</p>
+</div>
+
+<div class="cut" style="background: #0e151d; border-top: 2px solid #46d9ff; padding: 28px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.2em; color: #46d9ff">P-06</div>
+<h3 style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; line-height: 1.25; margin: 10px 0 8px">Never more power than the asker</h3>
+<p style="margin: 0; color: #93a4b3">Agents never outrank the person who asked them — unless your people agreed to it beforehand.</p>
+</div>
+
+</div>
+</section>
+
+<section id="roster" style="border-top: 1px solid #1d2a36; border-bottom: 1px solid #1d2a36; background: rgba(14,21,29,0.6)">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
+<div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; margin-bottom: 48px">
+<div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">02 // THE ROSTER</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 0">A team that knows where it is.</h2>
+</div>
+<div style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #4ee39b; letter-spacing: 0.1em">7 / 7 AGENTS READY</div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px">
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">CM</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">COMMANDER</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">COMMAND</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Listens first and finds who can help. Beside every page.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">OP</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">OPERATOR</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">OPERATIONS</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Runs the place: stacks, deploys, snapshots, moving apps.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">CD</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">CODER</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">ENGINEERING</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Builds and fixes. Asks, changes, sends a link to approve.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">SN</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">SENTRY</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">SECURITY</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Keeps watch. Checks for updates and trouble at night.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">SC</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">SCOUT</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">RECON</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Looks things up in the world — what changed in each release.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">DS</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">DESIGNER</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">SIGNAL</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Makes pictures, videos and sound for your units.</p>
+</div>
+</div>
+
+<div style="position: relative; background: #070b10; border: 1px solid #1d2a36; padding: 24px; display: flex; gap: 18px; align-items: flex-start">
+<div style="flex: 0 0 56px; height: 56px; border: 1px solid #46d9ff; display: flex; align-items: center; justify-content: center; font-family: 'Chakra Petch', sans-serif; font-weight: 700; font-size: 20px; color: #46d9ff; box-shadow: inset 0 0 18px rgba(70,217,255,0.2)">HR</div>
+<div style="min-width: 0">
+<div style="display: flex; gap: 10px; align-items: baseline"><span style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; font-size: 22px; letter-spacing: 0.06em">HERALD</span><span style="font-family: 'JetBrains Mono', monospace; font-size: 11px; letter-spacing: 0.15em; color: #93a4b3">PUBLIC</span></div>
+<p style="margin: 6px 0 0; color: #93a4b3; font-size: 16px">Speaks for your units in public: news, release notes. A person always signs off.</p>
+</div>
+</div>
+
+</div>
+</div>
+</section>
+
+<section id="ops" class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">03 // MISSION LOG</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 40px">Nothing happens in the dark.</h2>
+<div style="display: flex; flex-direction: column; border-left: 1px solid #1d2a36; margin-left: 8px">
+
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline; padding: 20px 0 20px 32px">
+<i aria-hidden="true" style="position: absolute; left: -5px; top: 30px; width: 9px; height: 9px; background: #46d9ff; box-shadow: 0 0 10px #46d9ff"></i>
+<div style="flex: 0 0 170px; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.1em; color: #93a4b3">09:00 · TODO</div>
+<div style="flex: 1 1 min(520px, 100%); min-width: 0; font-size: 19px">Alice asks for a dark mode. The coder asks two questions, Carol approves, a minute later the app is dark.</div>
+<div style="flex: 0 0 auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.15em; color: #4ee39b; border: 1px solid #4ee39b; padding: 4px 10px">APPROVED</div>
+</div>
+
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline; padding: 20px 0 20px 32px">
+<i aria-hidden="true" style="position: absolute; left: -5px; top: 30px; width: 9px; height: 9px; background: #46d9ff; box-shadow: 0 0 10px #46d9ff"></i>
+<div style="flex: 0 0 170px; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.1em; color: #93a4b3">11:30 · ALL UNITS</div>
+<div style="flex: 1 1 min(520px, 100%); min-width: 0; font-size: 19px">Bob asks “Is everything running?” and gets an answer for every unit he is in.</div>
+<div style="flex: 0 0 auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.15em; color: #46d9ff; border: 1px solid #46d9ff; padding: 4px 10px">ALL CLEAR</div>
+</div>
+
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline; padding: 20px 0 20px 32px">
+<i aria-hidden="true" style="position: absolute; left: -5px; top: 30px; width: 9px; height: 9px; background: #46d9ff; box-shadow: 0 0 10px #46d9ff"></i>
+<div style="flex: 0 0 170px; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.1em; color: #93a4b3">03:00 · NIGHT WATCH</div>
+<div style="flex: 1 1 min(520px, 100%); min-width: 0; font-size: 19px">The sentry finds updates, the scout reads the changes, the coder prepares them. One click each at breakfast.</div>
+<div style="flex: 0 0 auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.15em; color: #ffb547; border: 1px solid #ffb547; padding: 4px 10px">PENDING</div>
+</div>
+
+<div style="position: relative; display: flex; flex-wrap: wrap; gap: 24px; align-items: baseline; padding: 20px 0 20px 32px">
+<i aria-hidden="true" style="position: absolute; left: -5px; top: 30px; width: 9px; height: 9px; background: #46d9ff; box-shadow: 0 0 10px #46d9ff"></i>
+<div style="flex: 0 0 170px; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.1em; color: #93a4b3">14:15 · RECOVERY</div>
+<div style="flex: 1 1 min(520px, 100%); min-width: 0; font-size: 19px">A week of entries deleted by mistake. An admin picks yesterday’s snapshot, a colleague approves, the data is back.</div>
+<div style="flex: 0 0 auto; font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600; letter-spacing: 0.15em; color: #4ee39b; border: 1px solid #4ee39b; padding: 4px 10px">RESTORED</div>
+</div>
+
+</div>
+</section>
+
+<section id="field" style="border-top: 1px solid #1d2a36; background: rgba(14,21,29,0.6)">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">04 // FIELD VIEW</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">What it looks like.</h2>
+<p style="margin: 0 0 40px; color: #93a4b3; max-width: 640px">Taken by the browser test on a real installation, so this is what the current version does. The whole story, step by step: <a href="https://github.com/ffaerber/garrison/tree/main/docs/walkthrough">the walkthrough</a>.</p>
+<div class="shots">
+<figure class="shot"><img src="img/unit-welcome.png" alt="A unit's page with its agents, and the commander's welcome beside it" loading="lazy" width="1000" height="643"><figcaption>A NEW UNIT · THE COMMANDER WELCOMES ALICE</figcaption></figure>
+<figure class="shot"><img src="img/app-answer.png" alt="The operator's answer: the app's repo made and its stack proposed, waiting for approval" loading="lazy" width="1000" height="643"><figcaption>ASKED IN WORDS · A PROPOSAL TO APPROVE</figcaption></figure>
+<figure class="shot"><img src="img/members-approve.png" alt="A change waiting for a person's approval" loading="lazy" width="1000" height="643"><figcaption>A PERSON SAYS YES · THEN IT RUNS</figcaption></figure>
+</div>
+</div>
+</section>
+
+<section id="deploy" style="border-top: 1px solid #1d2a36">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 96px 32px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
+<div style="flex: 1 1 min(420px, 100%); min-width: 0">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #ffb547">05 // DEPLOY</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">One command. Your base is up.</h2>
+<p style="margin: 0; color: #93a4b3; max-width: 480px">On a fresh Ubuntu 26.04 machine, as root. The installer ends with a link to finish setup in the browser: first admin, AI providers, model. Then invite your people.</p>
+</div>
+<div class="cut" style="flex: 1 1 min(480px, 100%); min-width: 0; background: #0e151d; border-left: 3px solid #ffb547; padding: 28px; font-family: 'JetBrains Mono', monospace; font-size: 18px; overflow-x: auto; box-shadow: 0 0 60px rgba(255,181,71,0.08)">
+<div style="color: #93a4b3; font-size: 12px; letter-spacing: 0.15em; margin-bottom: 10px">ROOT@BASE ~</div>
+<div style="white-space: nowrap"><span style="color: #ffb547">$</span> sudo ./install.sh --answers my.env</div>
+</div>
+</div>
+</section>
+
+<footer style="border-top: 1px solid #1d2a36; color: #93a4b3; font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.12em">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 28px 32px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; align-items: center">
+<span>GARRISON · BUILT IN THE OPEN</span>
+<span style="display: flex; flex-wrap: wrap; gap: 8px"><a href="https://github.com/ffaerber/garrison" style="padding: 12px 10px">GITHUB</a><a href="https://github.com/ffaerber/garrison/tree/main/docs/walkthrough" style="padding: 12px 10px">WALKTHROUGH</a><a href="https://github.com/ffaerber/garrison/blob/main/docs/spec.md" style="padding: 12px 10px">SPEC</a></span>
+<span>SYS.STATUS: NOMINAL</span>
+</div>
+</footer>
+</div>
+</body>
+</html>

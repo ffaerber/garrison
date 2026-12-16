@@ -109,7 +109,7 @@
 
 <header>
   <div class="bar">
-    <a class="brand" href="/">Garrison</a>
+    <a class="brand" href="/" aria-label="Garrison"><svg width="26" height="26" viewBox="0 0 34 34" aria-hidden="true"><polygon points="17,2 32,10 32,24 17,32 2,24 2,10" fill="none" stroke="var(--accent)" stroke-width="2"/><polygon points="17,9 25,13.5 25,20.5 17,25 9,20.5 9,13.5" fill="var(--accent)" opacity="0.25"/><circle cx="17" cy="17" r="3" fill="var(--accent)"/></svg>GARRISON</a>
     <nav class="nav">
       <a href="/" class:on={where.page === 'feed' || where.page === 'event'}>Feed</a>
       <a href="/inbox" class:on={where.page === 'inbox' || where.page === 'change'}>Inbox{#if count}<b class="count" data-testid="inbox-count">{count > 9 ? '9+' : count}</b>{/if}</a>
