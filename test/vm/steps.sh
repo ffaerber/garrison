@@ -91,7 +91,7 @@ SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # HEAVY scenarios run alone, one after another: no other VM of ours runs
 # beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
 # designer's videos, an agent's VM; two at once ran short on the host.
-HEAVY=" agents ui live stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork "
+HEAVY=" agents ui live iso stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork "
 # Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
 # The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
 # and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
@@ -104,6 +104,7 @@ cd "$ROOT"
 #                                             +- 4.2 crud
 #                                             +- 4.3 ui
 #                                             +- 4.6 releases
+#                                             +- 4.7 iso
 #                                             +- 4.4 models [F] -+- 5.1 media
 #                                             |                  +- 5.7 animalfacts
 #                                             |                  +- 5.8 agents
@@ -138,11 +139,11 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup live journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
-declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login
+STEPS=(base install login platform crud ui releases iso models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup live journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice reboot)
+declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [iso]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [deploy]=login [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [rename]=deploy [letsencrypt]=deploy [signup]=deploy [live]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team)
-declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6
+declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [iso]=4.7
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [live]=5.18 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15)
 FIXTURES=" base install login models deploy team "
@@ -217,6 +218,7 @@ inputs() {
   local shared="test/e2e/smoke.sh test/e2e/lib.sh test/e2e/ready.sh test/e2e/scenarios/$1.sh"
   case $1 in
     base)     echo test/vm/nvme.sh ;;
+    iso)      echo "$shared" install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host test/answers/iso.env ;;
     install)  echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host "$ANSWERS" test/e2e/add-test-users.sh test/e2e/scenarios/setup.sh test/e2e/lib.sh ;;
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
@@ -334,6 +336,40 @@ step_roles()     { scenario roles; }
 step_invites()   { browser_scenario invites; }
 # Two people on one list of todo's app, live, in two browsers.
 step_live()      { browser_scenario live; }
+
+# The install image (installer/iso), as on a machine from a USB stick: $VM
+# is made from it, not cloned (fresh_iso). Ubuntu's installer installs by
+# itself on the VM's disk, the VM starts from it, and the first boot runs
+# Garrison's installer with test/answers/iso.env; then scenario iso.
+fresh_iso() {
+  local iso=$ROOT/bin/garrison-iso.iso i
+  say "Building the install image"
+  installer/iso/build.sh --answers test/answers/iso.env --disk largest --test \
+    --login "ubuntu:$(openssl passwd -6 "$(openssl rand -hex 12)")" --out "${iso#"$ROOT/"}" || return 1
+  say "Booting it in $VM, an empty VM"
+  vm_launch_iso "$VM" "$iso" 60 || return 1
+  # Ubuntu's installer, then the boot from the disk, where Incus's agent
+  # answers: up to 40 minutes.
+  for i in $(seq 240); do
+    ic exec "$VM" -- true >/dev/null 2>&1 && { say "Ubuntu is installed, in $((i * 10 / 60)) minutes"; return 0; }
+    sleep 10
+  done
+  say "Ubuntu's installer did not finish within 40 minutes"
+  return 1
+}
+step_iso() {
+  local i
+  # The first boot's installer: up to 40 minutes.
+  for i in $(seq 240); do
+    in_vm test -e /etc/garrison/installed && break
+    in_vm systemctl is-failed --quiet garrison-firstboot && break
+    sleep 10
+  done
+  in_vm sudo tail -n 40 /var/log/garrison-install.log || true
+  in_vm test -e /etc/garrison/installed || { echo "Garrison's first boot did not install it" >&2; return 1; }
+  sync_repo
+  smoke iso
+}
 step_stories()   { browser_scenario stories; }
 step_autonomy()  { browser_scenario autonomy; }
 step_change()    { scenario change; }
@@ -847,6 +883,8 @@ fit_jobs() {
 # swarm formed on the clone's address and every service running again.
 fresh() {
   exists && vm_delete "$VM"
+  # A step with a VM of its own making (fresh_iso).
+  if declare -F "fresh_$1" >/dev/null; then "fresh_$1"; return; fi
   say "Cloning ${NUMBER[${PARENT[$1]}]} ${PARENT[$1]} into $VM"
   clone_from "${PARENT[$1]}" "$VM" || return 1
   # A scenario's VM is smaller than a fixture's: the most a guest used was

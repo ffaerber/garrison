@@ -1,0 +1,27 @@
+# shellcheck shell=bash
+# iso: a machine set up from the install image (installer/iso), as from a
+# USB stick. steps.sh builds the image with test/answers/iso.env and boots
+# it in an empty VM (fresh_iso): Ubuntu's installer installs by itself, the
+# VM starts from its disk, and the first boot runs Garrison's installer on
+# the console (garrison-firstboot.service). Here, what that left.
+
+section_iso() {
+  echo "# the first boot"
+  check "the first boot installed Garrison"   test -e /etc/garrison/installed
+  check "from the image's copy, /opt/garrison" test -x /opt/garrison/install.sh
+  check "with the image's answers"           grep -qx 'DOMAIN=garrison.test' /etc/garrison/answers.env
+  check "it says the next boot need not run it" grep -q 'ConditionPathExists=!/etc/garrison/installed' /etc/systemd/system/garrison-firstboot.service
+  check "the machine is catterick"           test "$(hostname)" = catterick
+  check "and so is its node"                 kubectl get node catterick
+  check "the installer's log is kept"        grep -q "Waiting for Kubernetes" /var/log/garrison-install.log
+  echo "# where to go on"
+  link=$(cat /etc/garrison/setup-link)
+  check "the login prompt gives the setup's link" grep -qF "$link" /etc/issue.d/garrison.issue
+  check "and the machine's address"          grep -qF '\4' /etc/issue.d/garrison.issue
+  check "the setup page answers"             test "$(web -o /dev/null -w '%{http_code}' "$link")" = 200
+  echo "# the platform"
+  check "every pod of the platform runs"     test/e2e/ready.sh 600
+  check "Gitea answers"                      test "$(web -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/api/healthz")" = 200
+  check "Keycloak answers"                   test "$(web -o /dev/null -w '%{http_code}' "https://keycloak.$DOMAIN/realms/garrison/.well-known/openid-configuration")" = 200
+  check "the pool is a file on the system disk" bash -c 'zpool list -H -o name | grep -qx garrison'
+}

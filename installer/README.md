@@ -38,3 +38,7 @@ The installer keeps its state in `/etc/garrison` (root only): the admin password
 | `push-repo.sh` | Creates a repo in Gitea and fills it from a directory; `--update` commits changes to an existing one |
 | `control-plane-tree.sh` | Assembles the repo `garrison/control-plane`: its stack, the source, Dockerfile and build workflow |
 | `lib.sh` | Helpers for the `configure.sh` steps of the bootstrap stacks |
+
+## The install image
+
+`installer/iso/build.sh` makes `bin/garrison.iso`, which installs Ubuntu and then Garrison on a machine from a USB stick: Ubuntu's installer asks for the disk (all of it is erased) and the login, the machine starts from that disk, and on its console Garrison's setup screen asks what it needs and the installer runs. The console and every login prompt then give the link to finish the setup in a browser. Write the image to a stick with `sudo dd if=bin/garrison.iso of=/dev/sdX bs=4M status=progress conv=fsync` (`sdX` the stick: `lsblk` shows it). `--answers FILE` puts an answers file on it, so the setup screen asks nothing; `--ssh-key FILE` lets that key log in. The machine needs the internet while it installs.

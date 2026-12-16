@@ -1,0 +1,24 @@
+# Garrison's first boot, after the install image put Ubuntu on the disk
+# (installer/iso): the setup screen and the installer, on the console,
+# until it has worked once.
+[Unit]
+Description=Garrison's setup and installer, on the first boot
+After=network-online.target systemd-user-sessions.service
+Wants=network-online.target
+Before=getty@tty1.service
+ConditionPathExists=!/etc/garrison/installed
+
+[Service]
+Type=oneshot
+ExecStart=/opt/garrison/installer/iso/firstboot.sh
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TimeoutStartSec=infinity
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
