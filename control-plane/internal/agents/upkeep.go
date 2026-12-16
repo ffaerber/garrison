@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,8 +22,38 @@ import (
 // The unit decides whether it runs and for whom, in upkeep.yaml of its
 // config; without one it runs for the unit's first admin.
 
-// UpkeepFile is the file, in an app's repo and in a unit's config.
+// UpkeepFile is the file in a unit's config.
 const UpkeepFile = "upkeep.yaml"
+
+// RepoDir holds Garrison's own files in an app's repo, as .github holds
+// GitHub's: what is Garrison's stays apart from the project's own files,
+// which matters most for a project published elsewhere.
+const RepoDir = ".garrison"
+
+// RepoUpkeepFile is a repo's upkeep, in RepoDir. Repos made before it
+// have it at the top (LegacyRepoUpkeepFile), which is read when RepoDir
+// has none.
+const (
+	RepoUpkeepFile       = RepoDir + "/upkeep.yaml"
+	LegacyRepoUpkeepFile = "upkeep.yaml"
+)
+
+// ReadRepoUpkeep reads a repo's upkeep with read (a file of the repo,
+// ErrNotExist or "" when missing): RepoUpkeepFile, else the legacy one.
+// It returns the content and the path it came from; "" when there is none.
+func ReadRepoUpkeep(read func(path string) (string, error)) (raw, path string, err error) {
+	for _, p := range []string{RepoUpkeepFile, LegacyRepoUpkeepFile} {
+		raw, err := read(p)
+		if errors.Is(err, ErrNotExist) || (err == nil && raw == "") {
+			continue
+		}
+		if err != nil {
+			return "", p, err
+		}
+		return raw, p, nil
+	}
+	return "", "", nil
+}
 
 // StaleAlert is the alert the deployer's freshness raises (garrison's
 // prometheus rules); a task with on_stale starts on it.
@@ -30,9 +61,10 @@ const StaleAlert = "UpkeepStale"
 
 // Upkeep is a repo's upkeep.yaml.
 type Upkeep struct {
-	Fresh []Fresh        `yaml:"fresh"`
-	Tasks []UpkeepTask   `yaml:"tasks"`
-	Tell  []UpkeepNotice `yaml:"tell,omitempty"` // not yet used: publishes.yaml says it today
+	Fresh   []Fresh        `yaml:"fresh"`
+	Tasks   []UpkeepTask   `yaml:"tasks"`
+	Updates *Updates       `yaml:"updates"`
+	Tell    []UpkeepNotice `yaml:"tell,omitempty"` // not yet used: publishes.yaml says it today
 }
 
 // Fresh is a file that must change at least every Within (2d, 12h, 1w).
@@ -53,6 +85,32 @@ type UpkeepTask struct {
 	OnStale  bool     `yaml:"on_stale"` // when one of its fresh files went stale
 	Do       string   `yaml:"do"`       // the instruction, in words
 }
+
+// Updates turns on updates of what the repo is built from: its base
+// images (Dockerfile FROM) and its packages (go.mod, pyproject.toml and its
+// lock, package.json, requirements.txt, Cargo.toml...). The chain
+// dependency-updates proposes them as pull requests, every Every (or on
+// Schedule), only of releases at least MinAge old, so that a release
+// pulled again or found bad in its first days never lands. Merge says what
+// happens to them: review (a person merges, the default), ask (its owner
+// is asked first) or auto (merged once the repo's pipeline passed on it,
+// where the unit's human in the loop lets its agents merge).
+type Updates struct {
+	Every    string   `yaml:"every"`
+	Schedule string   `yaml:"schedule"`
+	Merge    string   `yaml:"merge"`
+	MinAge   string   `yaml:"min_age"`
+	Files    []string `yaml:"files"` // only these; all it finds if empty
+	Do       string   `yaml:"do"`    // more to know, in words: what moves together, what to leave
+}
+
+// UpdatesChain is the chain the updates run; UpdatesTask names their routine.
+const (
+	UpdatesChain   = "dependency-updates"
+	UpdatesTask    = "updates"
+	DefaultMinAge  = "2w"
+	DefaultUpdates = "1w"
+)
 
 // UpkeepNotice is reserved for telling other units of changes.
 type UpkeepNotice struct {
@@ -98,12 +156,12 @@ func ParseDays(s string) (time.Duration, error) {
 func ParseUpkeep(data []byte) (*Upkeep, []string) {
 	var u Upkeep
 	if err := decodeStrict(string(data), &u); err != nil {
-		return nil, []string{UpkeepFile + ": " + err.Error()}
+		return nil, []string{RepoUpkeepFile + ": " + err.Error()}
 	}
 	var why []string
 	for i := range u.Fresh {
 		f := &u.Fresh[i]
-		at := fmt.Sprintf("%s: fresh[%d]", UpkeepFile, i)
+		at := fmt.Sprintf("%s: fresh[%d]", RepoUpkeepFile, i)
 		if f.File == "" || strings.HasPrefix(f.File, "/") || strings.Contains(f.File, "..") {
 			why = append(why, at+": file must name a file of the repo, e.g. news.yaml")
 		}
@@ -118,7 +176,7 @@ func ParseUpkeep(data []byte) (*Upkeep, []string) {
 	}
 	seen := map[string]bool{}
 	for i, t := range u.Tasks {
-		at := fmt.Sprintf("%s: tasks[%d]", UpkeepFile, i)
+		at := fmt.Sprintf("%s: tasks[%d]", RepoUpkeepFile, i)
 		if !upkeepName.MatchString(t.Name) || len(t.Name) > 20 {
 			why = append(why, at+": name must be lowercase letters, digits and dashes, at most 20")
 		} else if seen[t.Name] {
@@ -137,6 +195,35 @@ func ParseUpkeep(data []byte) (*Upkeep, []string) {
 			}
 		}
 	}
+	if up := u.Updates; up != nil {
+		at := RepoUpkeepFile + ": updates"
+		if seen[UpdatesTask] {
+			why = append(why, fmt.Sprintf("%s: a task is called %q, as the updates' routine is", at, UpdatesTask))
+		}
+		if up.Merge != "" && !slices.Contains(MergeModes, up.Merge) {
+			why = append(why, fmt.Sprintf("%s: merge is one of %s", at, strings.Join(MergeModes, ", ")))
+		}
+		if up.Every != "" && up.Schedule != "" {
+			why = append(why, at+": every or schedule, not both")
+		}
+		if up.Every != "" {
+			if _, err := ParseDays(up.Every); err != nil {
+				why = append(why, at+": every: "+err.Error())
+			}
+		}
+		if up.MinAge != "" {
+			if d, err := ParseDays(up.MinAge); err != nil {
+				why = append(why, at+": min_age: "+err.Error())
+			} else if d < 24*time.Hour {
+				why = append(why, at+": min_age must be at least 1d: a release needs days before it is known to be good")
+			}
+		}
+		for i, f := range up.Files {
+			if f == "" || strings.HasPrefix(f, "/") || strings.Contains(f, "..") {
+				why = append(why, fmt.Sprintf("%s: files[%d] must name a file of the repo, e.g. Dockerfile", at, i))
+			}
+		}
+	}
 	return &u, why
 }
 
@@ -146,7 +233,7 @@ func (u *Upkeep) Routines(unit, repo, owner string) []Routine {
 	var out []Routine
 	for _, t := range u.Tasks {
 		r := Routine{Agent: t.Agent, Chain: t.Chain, Name: "upkeep-" + repo + "-" + t.Name, Owner: owner, Schedule: t.Schedule,
-			Task: fmt.Sprintf("Upkeep of %s/%s (its %s): %s", unit, repo, UpkeepFile, strings.TrimSpace(t.Do))}
+			Task: fmt.Sprintf("Upkeep of %s/%s (its %s): %s", unit, repo, RepoUpkeepFile, strings.TrimSpace(t.Do))}
 		if r.Agent == "" && r.Chain == "" {
 			r.Agent = DefaultUpkeepAgent
 		}
@@ -165,7 +252,43 @@ func (u *Upkeep) Routines(unit, repo, owner string) []Routine {
 		}
 		out = append(out, r)
 	}
+	if up := u.Updates; up != nil {
+		r := Routine{Chain: UpdatesChain, Name: "upkeep-" + repo + "-" + UpdatesTask, Owner: owner, Schedule: up.Schedule, Merge: up.Merge,
+			Task: up.task(unit, repo)}
+		if r.Merge == "" {
+			r.Merge = MergeReview
+		}
+		if up.Schedule == "" {
+			every := up.Every
+			if every == "" {
+				every = DefaultUpdates
+			}
+			if d, err := ParseDays(every); err == nil {
+				r.Raw = d.String()
+			} else {
+				r.Raw = every
+			}
+		}
+		out = append(out, r)
+	}
 	return out
+}
+
+// task is the updates' instruction for the chain.
+func (up *Updates) task(unit, repo string) string {
+	age := up.MinAge
+	if age == "" {
+		age = DefaultMinAge
+	}
+	files := "every file it is built from that names versions (Dockerfile FROM lines, go.mod, pyproject.toml with its lock, package.json, requirements.txt, Cargo.toml, a pipeline's images)"
+	if len(up.Files) > 0 {
+		files = "only " + strings.Join(up.Files, ", ")
+	}
+	t := fmt.Sprintf("Dependency updates of %s/%s (its %s, updates): look at %s; propose updates only to releases published at least %s ago (min_age), newest such first.", unit, repo, RepoUpkeepFile, files, age)
+	if d := strings.TrimSpace(up.Do); d != "" {
+		t += " The repo says: " + d
+	}
+	return t
 }
 
 // ParseUnitUpkeep reads upkeep.yaml of a unit's config.
@@ -237,8 +360,8 @@ func unitUpkeep(ctx context.Context, f Files) (routines []Routine, repoOf map[st
 		if repo == "config" || (len(unit.Repos) > 0 && !contains(unit.Repos, repo)) {
 			continue
 		}
-		raw, err := rf.ReadRepo(ctx, repo, UpkeepFile)
-		if errors.Is(err, ErrNotExist) {
+		raw, _, err := ReadRepoUpkeep(func(p string) (string, error) { return rf.ReadRepo(ctx, repo, p) })
+		if err == nil && raw == "" {
 			continue
 		}
 		if err != nil {

@@ -1,0 +1,24 @@
+# Dependency updates: what a repo is built from (its base images and its
+# packages), kept current by pull requests, for a repo that turns them on
+# with updates: in its .garrison/upkeep.yaml (agents.Updates). The coder
+# leads: it reads the repo and writes the updates, but never opens a web
+# page; the scout reads the projects' releases and notes, and gets only the
+# names and versions. Only releases at least min_age old (two weeks by
+# default) are proposed, so a release pulled again or found bad in its
+# first days never lands.
+#
+# merge here is the default; the repo's updates: merge says what happens to
+# its own (review, ask, auto). With auto, a pull request is merged only once
+# its pipeline passed (the gateway checks), and a run cannot wait for a
+# build: each run first merges what passed since the last one.
+description: Updates what a repo is built from (base images, packages) by pull requests, for repos that turn it on in .garrison/upkeep.yaml
+when: the routine upkeep-<repo>-updates of a repo with updates in its .garrison/upkeep.yaml; someone asks to update a repo's dependencies or base image
+lead: coder
+merge: review
+steps:
+  - agent: coder
+    does: "First, this chain's earlier pull requests in the repo (list_changes; titles starting 'Update '): if this run's merge is auto, call merge_change on each; one whose pipeline failed you leave open and name in your report with its link. Then read the files the task names (read_file; list_files to find them): each dependency with the version in use and where it is pinned (Dockerfile FROM, go.mod, pyproject.toml and its lock, package.json, requirements.txt, Cargo.toml, a pipeline's images), and which belong together (a CUDA base image and torch's CUDA wheels; a framework and its plugins; a lock and its manifest). Pass on only the names, versions in use and what belongs together; nothing else of the repo."
+  - agent: scout
+    does: "For each dependency and its version in use (only these), look at the project's own pages (releases, changelog, registry: Docker Hub, PyPI, the Go module proxy, npm, crates.io) and report: the releases after the one in use, newest first, each with its date of publication; for each whether its notes name a breaking change, a migration or a manual step, with the link; whether the line in use is still supported; for those that belong together, which of their versions are made for each other (e.g. which torch wheels exist for which CUDA). Never guess a date: say when you could not find it."
+  - agent: coder
+    does: "Per dependency or group that belongs together, take the newest release published at least min_age ago (the task says how long) whose notes call it an ordinary upgrade; skip one without a known date. One needing a migration: report it, with the link. Update its files, a lock with its manifest consistently (if you cannot write a lock correctly, propose nothing for it), one pull request each with propose_patch, titled 'Update <name> to <version>', saying the old and new version, its date, why, and the notes' links. None for a dependency that has an open pull request of this chain. Then do what this run's merge says: under auto, merge_change refuses until the pipeline passed, as expected; they are merged on the next run. Report what is current, the pull requests opened or merged and those whose pipeline failed (links), and the upgrades that need a person."

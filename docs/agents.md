@@ -239,10 +239,12 @@ The agents are a small crew with one culture and roles that do not overlap: peop
 
 ## Upkeep
 
-What an app's repo needs regularly to stay alive (dependencies updated, content kept fresh, links checked) the repo says itself, in `upkeep.yaml`, so it goes along with it: from its template (`news` and `topic` have one) and to another unit in a transfer. The unit decides whether it runs and for whom, in `upkeep.yaml` of its config (`owner`, `repos`, `off: true`); without one, it runs for the unit's first admin.
+What an app's repo needs regularly to stay alive (dependencies updated, content kept fresh, links checked) the repo says itself, in `.garrison/upkeep.yaml`, so it goes along with it: from its template (`news` and `topic` have one) and to another unit in a transfer. The unit decides whether it runs and for whom, in `upkeep.yaml` of its config (`owner`, `repos`, `off: true`); without one, it runs for the unit's first admin.
+
+Garrison's files in a repo live in `.garrison/`, as GitHub's in `.github/`: apart from the project's own, which matters for a project published elsewhere. A repo made before has `upkeep.yaml` at the top, which is read when `.garrison/` has none.
 
 ```yaml
-# upkeep.yaml, in the app's repo
+# .garrison/upkeep.yaml, in the app's repo
 fresh:
   - file: news.yaml        # must change on main at least every 2 days
     within: 2d
@@ -251,10 +253,16 @@ tasks:
     chain: news-page       # or agent: sentry; the coder by default
     schedule: "0 7 * * *"  # or every: 1w, on_push: [topics.md], on_stale: true
     do: Update the news from topics.md.
+updates:                   # what the repo is built from, by the chain dependency-updates
+  every: 1w                # or schedule: cron
+  merge: auto              # review (the default), ask, or auto: merged once its pipeline passed
+  min_age: 2w              # only releases at least this old (the default)
+  do: The CUDA base image and torch's CUDA wheels move together.
 ```
 
 - **Tasks** become routines of the unit (`agents.Bindings`, read through the gateway, which keeps the repos' files a minute), checked with the unit's own, each with a grant to propose into its repo with nobody watching; whether it is merged follows the unit's human in the loop (or a grant to merge it). A task named wrong is left out and named in the unit's problems.
 - **Freshness** is the heartbeat, without a model: every 5 minutes the deployer reads each repo's `upkeep.yaml` and when each `fresh` file last changed on main, and says so on `/metrics` (`garrison_upkeep_age_seconds`, `garrison_upkeep_within_seconds`). Prometheus raises `UpkeepStale` when one is older than it may be, for 15 minutes; a task with `on_stale: true` starts on it.
+- **Updates** turn on pull requests for what the repo is built from: base images (`Dockerfile` `FROM`) and packages (`go.mod`, `pyproject.toml` and its lock, `package.json`, `requirements.txt`, `Cargo.toml`), or only the `files` named. They are the routine `upkeep-<repo>-updates`, running the chain `dependency-updates`: the coder lists what is pinned and what moves together, the scout reads each project's releases and their dates, and the coder proposes one pull request per dependency or group, only to a release at least `min_age` old (two weeks by default: a release pulled again or found bad in its first days never lands) whose notes call it an ordinary upgrade; one needing a migration is reported instead. The repo's `merge` holds the run (the routine's `merge`, instead of the chain's): under `auto` the gateway merges a pull request in an app's repo only once its pipeline passed on it, and a run cannot wait for a build, so each run first merges what passed since the last one. Merging still needs the unit's human in the loop off or a grant to merge.
 - `tell:` is reserved for telling other units of changes; `publishes.yaml` says that today.
 
 ## Runs without a person

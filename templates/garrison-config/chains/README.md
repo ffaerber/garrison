@@ -26,7 +26,7 @@ steps:                    # in order, 2 to 12
   | --- | --- |
   | `review` (the default) | wait for a person, who reviews and merges them in Gitea |
   | `ask` | are merged by the lead after it asks the routine's owner in the chat (`ask_person`) and they agree |
-  | `auto` | are merged by the lead as soon as they are proposed |
+  | `auto` | are merged by the lead as soon as they are proposed; in an app's repo, only once its pipeline passed on them |
 
   It is the most a chain may do, not a right: merging also needs the unit's grant (`level: autonomous` on the branch, `unattended: true` for routines), which `add_routine` proposes with the routine for `ask` and `auto`, and the unit's admins approve. In a routine, the gateway holds the run to it: `merge_change` is refused under `review`, and under `ask` until the owner has answered.
 - A chain naming an agent that is not there, or switched off, is left out, and the approval check says why.

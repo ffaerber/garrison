@@ -128,7 +128,7 @@ func (f *grantsGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(out)
 	case strings.HasPrefix(p, "/repos/homepage/todo/commits/"):
-		fmt.Fprintf(w, `{"statuses":[{"context":"ci","status":%q}]}`, f.status)
+		fmt.Fprintf(w, `{"state":%q,"statuses":[{"context":"ci","status":%q}]}`, f.status, f.status)
 	default:
 		http.NotFound(w, r)
 	}
@@ -373,6 +373,37 @@ func TestAChainsMergeModeHoldsItsRoutines(t *testing.T) {
 		if mode, answered := mergeOf(r); mode != want.mode || answered != want.answered {
 			t.Errorf("%q: %q %v", header, mode, answered)
 		}
+	}
+}
+
+// A chain merging by itself (merge: auto, as a repo's updates may say)
+// merges code only once its pipeline passed on the proposal.
+func TestAutoMergesOnlyGreen(t *testing.T) {
+	f := newGrantsGitea()
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	dev := &agents.Agent{Unit: "homepage", Name: "dev", Tools: []string{"propose_patch", "merge_change"}, Grants: []agents.Grant{
+		{Repo: "todo", Level: agents.LevelPropose, For: agents.ForEveryone},
+		{Repo: "todo", Branch: "dev", Level: agents.LevelAutonomous, For: agents.ForMembers},
+	}}
+	ctx := context.Background()
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "Update x", "base": "dev"})
+	if _, err := tools.Call(ctx, Person{Name: "bob", StartedBy: "person"}, dev, "propose_patch", raw); err != nil {
+		t.Fatal(err)
+	}
+	routine := Person{Name: "bob", StartedBy: "routine homepage/upkeep-todo-updates", Owner: "bob", Merge: agents.MergeAuto}
+	for _, st := range []string{"pending", "failure"} {
+		f.status = st
+		_, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", 1)
+		var r refused
+		if !errors.As(err, &r) || !strings.Contains(err.Error(), "its pipeline is "+st) || len(f.merged) > 0 {
+			t.Errorf("%s: %v %v", st, err, f.merged)
+		}
+	}
+	f.status = "success"
+	if _, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", 1); err != nil && strings.Contains(err.Error(), "pipeline") {
+		t.Errorf("green: %v", err)
 	}
 }
 

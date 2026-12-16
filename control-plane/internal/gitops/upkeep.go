@@ -83,7 +83,7 @@ func (c *Config) readFreshness(ctx context.Context, now time.Time) ([]Freshness,
 			if r.Name == "config" || (len(unit.Repos) > 0 && !contains(unit.Repos, r.Name)) {
 				continue
 			}
-			raw, err := c.repoFile(ctx, ns, r.Name, agents.UpkeepFile)
+			raw, _, err := agents.ReadRepoUpkeep(func(p string) (string, error) { return c.repoFile(ctx, ns, r.Name, p) })
 			if err != nil || raw == "" {
 				continue
 			}

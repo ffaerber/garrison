@@ -80,6 +80,9 @@ type Routine struct {
 	OnEvent *EventMatch `yaml:"on_event"`
 	Owner   string      `yaml:"owner"` // a person of the unit; grants are checked for them
 	Task    string      `yaml:"task"`  // the instruction, in words
+	// Merge, with Chain, is what happens to the run's pull requests
+	// instead of the chain's merge: a repo's updates say it (Updates).
+	Merge string `yaml:"merge,omitempty"`
 }
 
 // Push names a branch whose new commits start a routine.
@@ -216,6 +219,9 @@ func checkRoutines(rs []Routine) (out []Routine, why []string) {
 			why = append(why, fmt.Sprintf("%s: there are two routines %q", at, r.Name))
 		}
 		seen[r.Name] = true
+		if r.Merge != "" && (r.Chain == "" || !slices.Contains(MergeModes, r.Merge)) {
+			why = append(why, fmt.Sprintf("%s: merge needs a chain, and is one of %s", at, strings.Join(MergeModes, ", ")))
+		}
 		set := 0
 		for _, ok := range []bool{r.Raw != "", r.Schedule != "", r.OnPush != nil, r.OnAlert != nil, r.OnRelease != nil, r.OnCheck != nil, r.OnEvent != nil} {
 			if ok {
