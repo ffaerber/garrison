@@ -28,6 +28,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
+| `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents) |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -463,6 +464,15 @@ Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, 
 2. **Asked and approved:** alice adds `machines/renames/saturn.yaml` to garrison/config (`from:` the main machine, `to: saturn`); a root admin approves it.
 3. **Renamed:** the machine comes back as `saturn` and the old node is gone; its host name and k3s's `node-name` say `saturn`.
 4. **Everything back:** the platform answers, every ZFSVolume names `saturn`, every claim is bound again, todo has the same todos and answers; the Storage page names `saturn`; the feed tells of the rename.
+
+## A machine from the install image
+
+Played by `iso` (`test/e2e/scenarios/iso.sh`), in a VM of its own: `steps.sh` builds the install image (`installer/iso/build.sh`) with `test/answers/iso.env` and boots it in an empty VM (`fresh_iso`), as a machine boots a USB stick.
+
+1. **Ubuntu installs by itself:** the image's boot menu starts Ubuntu's installer with Garrison's autoinstall; it installs on the VM's disk and the VM starts from it, within 40 minutes.
+2. **The first boot installs Garrison:** `garrison-firstboot.service` runs the installer from `/opt/garrison` on the console with the image's answers, keeps its log in `/var/log/garrison-install.log`, and is not run again once it worked.
+3. **Where to go on:** the machine is `catterick`, and so is its node; every login prompt gives the setup's link and the machine's address, and the link answers.
+4. **The platform:** every pod runs, Gitea and Keycloak answer, and the pool is a file on the system disk.
 
 ## Certificates from Let's Encrypt
 

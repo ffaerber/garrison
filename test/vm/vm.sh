@@ -68,6 +68,17 @@ vm_launch() {
   vm_agent "$1" && { ic exec "$1" -- cloud-init status --wait >/dev/null || [ $? = 2 ]; }
 }
 
+# vm_launch_iso NAME ISO [DISK_GB]: a new VM with an empty disk, booting
+# ISO, an install image (installer/iso): the disk comes first, so the
+# firmware goes on to the ISO while the disk is empty, and boots the disk
+# once something is installed on it.
+vm_launch_iso() {
+  ic init "$1" --empty --vm --config limits.cpu=$VM_CPUS --config limits.memory=${VM_MEMORY}GiB \
+    --device root,size=${3:-$VM_DISK}GiB --device root,boot.priority=10 >/dev/null || return 1
+  ic config device add "$1" install disk source="$(realpath "$2")" boot.priority=5 >/dev/null || return 1
+  ic start "$1"
+}
+
 # vm_exec NAME COMMAND...: COMMAND in the VM as ubuntu, in its home, with
 # this stdin.
 vm_exec() {
