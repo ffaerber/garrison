@@ -19,7 +19,7 @@ To make them again after a change, see [Making the pictures](#making-the-picture
 | [1. Installation](01-installation.md) | One command on a fresh Ubuntu machine |
 | [2. Signing in](02-signing-in.md) | One account for the app, Gitea and Grafana |
 | [3. A unit](03-unit.md) | `todo`: its config, its page in the app, its secrets |
-| [4. An app and its stack](04-app-and-stack.md) | The operator makes the repo `app` from the template `todo` and proposes its stack; alice merges; it is live |
+| [4. An app and its stack](04-app-and-stack.md) | The coder writes the todo app alice asks for, the operator proposes its stack; alice merges; it is live |
 | [5. A dev environment](05-dev-environment.md) | A branch `dev` runs as `dev-todo`; changes go there first, then to main |
 | [6. The agents at work](06-agents.md) | A screenshot for the repo; the commander finds the right agent |
 | [7. A second person](07-members.md) | bob joins; from then on main takes only approved changes |

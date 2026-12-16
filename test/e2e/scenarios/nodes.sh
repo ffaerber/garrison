@@ -159,7 +159,17 @@ fbds=garrison/ns/todo/stacks/filebrowser
 check "its database, named for what it holds, is on the second machine" on_node zfs list "$fbds/filebrowser.todo.database"
 check "and so is todo's media library"     on_node zfs list garrison/ns/todo/shares/todo.shares.media
 gitea_api "" "$hp/config/raw/stacks/todo.yaml" > "$tmp/todo-before.yaml"
-sed 's#^      data: { dataset: todo-db,#      library: { share: media, path: /media }\n&#' "$tmp/todo-before.yaml" > "$tmp/todo-media.yaml"
+# The stack is the agents' (deploy): its database's service is the one
+# with the dataset todo-db, however they wrote it.
+python3 - "$tmp/todo-before.yaml" > "$tmp/todo-media.yaml" <<'PY'
+import sys, yaml
+st = yaml.safe_load(open(sys.argv[1]))
+for svc in st["services"].values():
+    vols = svc.get("volumes") or {}
+    if any(isinstance(v, dict) and v.get("dataset") == "todo-db" for v in vols.values()):
+        svc["volumes"] = {"library": {"share": "media", "path": "/media"}, **vols}
+print(yaml.safe_dump(st, sort_keys=False), end="")
+PY
 check "the change mounts the media library in todo's database" grep -q 'share: media' "$tmp/todo-media.yaml"
 twopr=$(propose_config todo-media "todo's database reads the media library" "stacks/todo.yaml=$tmp/todo-media.yaml")
 check "alice proposes it"                  test -n "$twopr"

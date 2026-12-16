@@ -1,0 +1,124 @@
+// {{repo}} is a web app of the unit {{unit}}, in Go. It starts as the
+// template web (README.md): a page for whoever signed in, behind the
+// installation's sign-in, and Postgres when the stack gives it one. What
+// it does is written here, by the unit's people and agents.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"embed"
+	"html/template"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed page.html
+var pages embed.FS
+
+var page = template.Must(template.ParseFS(pages, "page.html"))
+
+// App serves the app's pages.
+type App struct {
+	// DB is the app's Postgres, nil without one (OpenDB).
+	DB *pgxpool.Pool
+	// IngressKey, if set, must come with every request of a person: see
+	// ingressHeader.
+	IngressKey string
+}
+
+func (a *App) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /{$}", a.signedIn(a.index))
+	mux.HandleFunc("GET /healthz", a.health)
+	return sameOrigin(mux)
+}
+
+// Signed-in person, as the installation's login check reports it. Traefik
+// sets the header from the login proxy's answer, replacing any a client
+// sent, so it names who signed in at Keycloak.
+const userHeader = "X-Auth-Request-Preferred-Username"
+
+// The environment's ingress key, which Traefik adds to every request it
+// passes on after the sign-in. Other apps share Traefik's network and can
+// call this one directly, naming anyone in userHeader; they do not know
+// the key, which the platform gives this app as GARRISON_INGRESS_KEY. So
+// userHeader is believed only together with it.
+const ingressHeader = "X-Garrison-Ingress"
+
+// signedIn serves only requests of a signed-in person that came through
+// the sign-in, passing their name.
+func (a *App) signedIn(h func(w http.ResponseWriter, r *http.Request, who string)) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if a.IngressKey != "" && subtle.ConstantTimeCompare([]byte(r.Header.Get(ingressHeader)), []byte(a.IngressKey)) != 1 {
+			http.Error(w, "reach this app at its address, through the sign-in", http.StatusForbidden)
+			return
+		}
+		who := r.Header.Get(userHeader)
+		if who == "" {
+			http.Error(w, "sign in first", http.StatusUnauthorized)
+			return
+		}
+		h(w, r, who)
+	})
+}
+
+// sameOrigin refuses changes sent from other sites.
+func sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if o := r.Header.Get("Origin"); o != "" {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+					http.Error(w, "cross-site request refused", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) index(w http.ResponseWriter, r *http.Request, who string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := page.Execute(w, map[string]any{"Who": who}); err != nil {
+		log.Printf("page: %v", err)
+	}
+}
+
+// health answers whether the app can serve: its database answers, when it
+// has one.
+func (a *App) health(w http.ResponseWriter, r *http.Request) {
+	if a.DB != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := a.DB.Ping(ctx); err != nil {
+			http.Error(w, "database: "+err.Error(), http.StatusServiceUnavailable)
+			return
+		}
+	}
+	w.Write([]byte("ok\n"))
+}
+
+func main() {
+	ctx := context.Background()
+	db, err := OpenDB(ctx)
+	if err != nil {
+		log.Fatalf("database: %v", err)
+	}
+	addr := os.Getenv("LISTEN")
+	if addr == "" {
+		addr = ":8080"
+	}
+	app := &App{DB: db, IngressKey: os.Getenv("GARRISON_INGRESS_KEY")}
+	if app.IngressKey == "" {
+		log.Printf("no GARRISON_INGRESS_KEY: the sign-in's headers are believed from anyone who reaches this port")
+	}
+	log.Printf("{{repo}} on %s", addr)
+	srv := &http.Server{Addr: addr, Handler: app.Routes(), ReadHeaderTimeout: 10 * time.Second}
+	log.Fatal(srv.ListenAndServe())
+}

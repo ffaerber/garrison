@@ -1,5 +1,6 @@
 # shellcheck shell=bash
-# live: two people on one list, live. todo's app (the template todo) lets
+# live: two people on one list, live. alice has todo's agents add shared
+# lists and live updates to its app (test/apps/todo-shared.md); then it lets
 # alice share a list with bob, and every change shows on the other's page
 # at once: the page sends it to the app, the app stores it in Postgres,
 # whose NOTIFY every replica of the app LISTENs for, and the app pushes it
@@ -22,8 +23,26 @@ listen_live() {
 # heard WHO TEXT: WHO's stream has carried TEXT.
 heard() { grep -qF "$2" "$tmp/events-$1"; }
 
+# shared_ready: what is missing of the shared lists alice asked for, one
+# line each; succeeds once they are there.
+shared_ready() {
+  local miss=0
+  garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo"; return 1; }
+  live_login alice || { echo "GET /api/lists does not answer 200"; return 1; }
+  web -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/" | grep -q 'action="/lists"' || { echo "the page has no form posting to /lists in <nav>"; miss=1; }
+  web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null | grep -q '^event: hello' ||
+    { echo "GET /events sends no event: hello"; miss=1; }
+  return $miss
+}
+
 section_live() {
   local app=https://todo.todo.$DOMAIN list
+  echo "# alice has the agents add shared lists, live"
+  check "alice signs in to the app"         until_true 120 home_login alice
+  # Its agents merge and deploy it by themselves meanwhile, as in a new unit.
+  agents_decide() { [ "$(api_send alice POST /v1/units/todo/decide '{"decide":"agents"}')" = 200 ]; }
+  check "alice turns the human in the loop off in todo" agents_decide
+  check "she asks for it; the agents add it" app_by_agents todo alice test/apps/todo-shared.md shared_ready
   for who in alice bob carol; do check "$who signs in to todo's app" until_true 120 live_login "$who"; done
   echo "# the stream, through Traefik and the sign-in"
   listen_live bob

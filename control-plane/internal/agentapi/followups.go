@@ -276,7 +276,7 @@ func (f *Followups) welcomeText(ns string) string {
 		where = "in your inbox in the app, " + app + "/inbox"
 	}
 	return fmt.Sprintf("Welcome to %[1]s, your new unit. %[3]s lists its agents: talk to them there, or ask me here, in words, for example:\n\n"+
-		"- make the repo app in %[1]s from the template todo, and put it online as todo\n"+
+		"- make a todo app in %[1]s, where everyone has a list of their own, and put it online as todo\n"+
 		"- every Monday at 8, check that todo answers and tell us\n"+
 		"- add bob to %[1]s as a member\n"+
 		"- give %[1]s a morning brief every weekday, and a retro on Fridays\n"+

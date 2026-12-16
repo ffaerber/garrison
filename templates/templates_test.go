@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func TestAppFilesTodo(t *testing.T) {
-	files := AppFiles("todo", "lab", "example")
-	for _, p := range []string{"go.mod", "go.sum", "main.go", "store.go", "main_test.go", "page.html", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
+func TestAppFilesWeb(t *testing.T) {
+	files := AppFiles("web", "lab", "example")
+	for _, p := range []string{"go.mod", "go.sum", "main.go", "db.go", "main_test.go", "page.html", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
 		if _, ok := files[p]; !ok {
 			t.Errorf("no %s in %v", p, keys(files))
 		}
@@ -23,6 +23,17 @@ func TestAppFilesTodo(t *testing.T) {
 	if !strings.HasPrefix(files["main.go"], "package main") && !strings.Contains(files["main.go"], "\npackage main") {
 		t.Error("main.go is not the app's")
 	}
+	if !strings.Contains(files["go.mod"], "module example") {
+		t.Errorf("go.mod: %s", files["go.mod"])
+	}
+}
+
+// No example app: what an app does, its unit's agents write (web is
+// empty).
+func TestNoTodoApp(t *testing.T) {
+	if AppFiles("todo", "lab", "example") != nil {
+		t.Error("there is a template todo")
+	}
 }
 
 func TestAppFilesNews(t *testing.T) {
@@ -35,9 +46,9 @@ func TestAppFilesNews(t *testing.T) {
 	if !strings.Contains(files["README.md"], "source: headlines") || !strings.Contains(files["README.md"], "main: { private: true }") {
 		t.Errorf("README.md: %s", files["README.md"])
 	}
-	// The pipeline is todo's: one way to build an app.
-	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("todo", "me", "headlines")[".gitea/workflows/pipeline.yaml"] {
-		t.Error("news's pipeline differs from todo's")
+	// The pipeline is web's: one way to build an app.
+	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("web", "me", "headlines")[".gitea/workflows/pipeline.yaml"] {
+		t.Error("news's pipeline differs from web's")
 	}
 }
 
@@ -51,13 +62,13 @@ func TestAppFilesTopic(t *testing.T) {
 	if !strings.Contains(files["README.md"], "source: freezedryers") || !strings.Contains(files["README.md"], `image: "{{registry}}/research/freezedryers:{{commit}}"`) {
 		t.Errorf("README.md: %s", files["README.md"])
 	}
-	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("todo", "me", "x")[".gitea/workflows/pipeline.yaml"] {
-		t.Error("topic's pipeline differs from todo's")
+	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("web", "me", "x")[".gitea/workflows/pipeline.yaml"] {
+		t.Error("topic's pipeline differs from web's")
 	}
 }
 
 func TestAppFilesUnknown(t *testing.T) {
-	for _, name := range []string{"", "static-web", "../unit-config", "todo/.."} {
+	for _, name := range []string{"", "static-web", "../unit-config", "web/.."} {
 		if AppFiles(name, "lab", "example") != nil {
 			t.Errorf("%q gave files", name)
 		}

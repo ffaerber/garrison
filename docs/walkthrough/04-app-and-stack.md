@@ -1,26 +1,31 @@
 # 4. An app and its stack
 
 alice wants a todo list for her team online. She asks the commander for it,
-in its panel beside every page of the app. The commander hands the work to
-the operator, which makes a repo with the app's code, from
-Garrison's template `todo`, and proposes how to run it. Nothing goes live
-until she merges.
+in its panel beside every page of the app. Garrison has no ready-made
+apps: the commander hands the work to the operator, which makes a repo from
+Garrison's template `web` (an empty web app with its pipeline), and the
+coder writes the app in it and proposes it. Then the operator proposes how
+to run it. Nothing goes live until she merges.
 
 ## Asking
 
 She opens the commander's panel (Commander, in the header) and asks:
 
-> Make the repo app in todo from the template todo, then propose its stack
-> stacks/todo.yaml in todo/config as its README says, with the environments
-> main and dev.
+> Make a todo app for the unit todo, and put it online as todo. Everyone
+> has a list of their own; the page headed Todo, on a light grey background,
+> with a form to add a todo and a button to tick it off; its todos in
+> Postgres, with tests. (Her request goes on with the details:
+> `test/apps/todo.md`.)
 
 ![alice asks the commander](img/app-ask.png)
 
-The commander hands it to the operator and passes on its answer. The
-operator made the repo `todo/app` from the template `todo`. That repo has the app (`main.go`, `page.html`), its tests,
-a Dockerfile and a pipeline that tests the code and builds an image on every
-push; a failing test means no image, so the app keeps running as it was.
-The operator also proposed the *stack* `stacks/todo.yaml`, which says how
+The commander hands it on and passes on the answer. The operator made the
+repo `todo/app` from the template `web`: a Dockerfile and a pipeline that
+tests the code and builds an image on every push (a failing test means no
+image, so the app keeps running as it was), and an empty app behind the
+sign-in. The coder wrote the todo app in it (`main.go`, `page.html`, its
+tests) and proposed it; alice merges it. Then she asks for its stack, and
+the operator proposes `stacks/todo.yaml`, which says how
 the app runs: its image and its database, the environments, and that they
 are behind the sign-in. The file's name is the app's name: it answers at
 `todo.todo.garrison.test`, `<app>.<unit>.<domain>`. The answer links the

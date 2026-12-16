@@ -10,7 +10,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | The person wants | The part | Where | How |
 | --- | --- | --- | --- |
 | a home for a team, an organisation, a project | a unit | Gitea organisation | create_unit; root admins only |
-| code of their own | a repo | `<unit>/<repo>` | create_repo, from a template (todo, news, ...) |
+| code of their own | a repo | `<unit>/<repo>` | create_repo, from a template (web, news, ...) |
 | a page of what is new on their topics (news, job offers, releases), kept current by agents | a news page | a repo from the template news, its stack, two routines | see "A news page" below |
 | research on a topic they are interested in (a product, a market, an idea), with news, notes and a plan | a research topic | a repo from the template topic in the unit research, its stack, four routines | see "A research topic" below |
 | it to run, at a hostname | a stack | `<unit>/config` `stacks/<app>.yaml` | propose_change; an admin approves |

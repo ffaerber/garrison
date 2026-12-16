@@ -16,10 +16,10 @@ FROM source AS build
 # Depends on the tests, so BuildKit runs them before it builds.
 COPY --from=test /tested /tmp/tested
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -o /todo .
+    CGO_ENABLED=0 go build -trimpath -o /app .
 
 FROM alpine:3.22
-COPY --from=build /todo /usr/local/bin/todo
+COPY --from=build /app /usr/local/bin/app
 USER nobody
 EXPOSE 8080
-ENTRYPOINT ["/usr/local/bin/todo"]
+ENTRYPOINT ["/usr/local/bin/app"]
