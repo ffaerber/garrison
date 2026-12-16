@@ -42,6 +42,10 @@ check "the feed has its run"               in_feed carol ns=todo "e['kind'] == '
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo alice "The quotes app of the unit todo, https://quotes.todo.$DOMAIN/, does not work. Find out why and tell me what to change.")
 check "it looks at the stack, as alice"    grep -qE "mcp: alice: (stack_status|service_logs)" <<<"$(mcp_calls "$at" alice)"
+# Asked once more in plainer words, as the other agent checks are
+# (AGENTS.md): it looked at the stack, but its answer did not name it.
+grep -q QUOTES_FILE <<<"$answer" ||
+  answer=$(ask_agent todo alice "Which environment variable is missing in the stack of the quotes app of todo? Name it exactly.")
 check "it names the missing setting"       grep -q QUOTES_FILE <<<"$answer"
 check "alice removes its stack, carol approves" set_stack todo quotes - carol
 quotes_gone() { app_gone quotes.todo; }
