@@ -4,18 +4,18 @@
 # The whole platform restarts under the new name; todo keeps its data.
 section_rename() {
 echo "# a new name for the main machine"
-local old new=saturn rows
+local old new=tidworth rows
 old=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
 todos() { in_app todo.todo db psql -U todo -d todo -tAc 'select count(*) from todos' 2>/dev/null | tr -d '[:space:]'; }
 rows=$(todos)
 check "todo has its todos before"          test "${rows:-0}" -ge 1
 
-printf 'from: %s\nto: Saturn\n' "$old" > "$tmp/bad.yaml"
+printf 'from: %s\nto: Tidworth\n' "$old" > "$tmp/bad.yaml"
 refused() { ! set_config garrison machines/renames/bad.yaml "$tmp/bad.yaml" >/dev/null 2>&1; }
 check "a name that cannot be a machine's is refused" refused
 
 printf 'from: %s\nto: %s\n' "$old" "$new" > "$tmp/rename.yaml"
-check "alice asks for it, a root admin approves" set_config garrison machines/renames/saturn.yaml "$tmp/rename.yaml"
+check "alice asks for it, a root admin approves" set_config garrison machines/renames/tidworth.yaml "$tmp/rename.yaml"
 
 has_node() { kubectl get node "$1" >/dev/null 2>&1; }
 ready() { kubectl wait --for=condition=Ready "node/$new" --timeout 5s >/dev/null 2>&1; }
@@ -45,5 +45,5 @@ import json,sys
 d=json.load(sys.stdin)
 sys.exit(0 if d["pools"] and all(p["machine"]==sys.argv[1] for p in d["pools"]) else 1)' "$new"; }
 check "the Storage page names $new"        until_true 300 on_new
-check "the feed tells of it"               in_feed_soon alice "" 120 'e["kind"] == "rename" and e["status"] == "ok" and "saturn" in e["title"]'
+check "the feed tells of it"               in_feed_soon alice "" 120 'e["kind"] == "rename" and e["status"] == "ok" and "tidworth" in e["title"]'
 }

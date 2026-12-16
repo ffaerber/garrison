@@ -459,10 +459,10 @@ Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, wi
 
 Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents.
 
-1. **Refused:** a request whose new name cannot be a machine's (`Saturn`) fails the approval check.
-2. **Asked and approved:** alice adds `machines/renames/saturn.yaml` to garrison/config (`from:` the main machine, `to: saturn`); a root admin approves it.
-3. **Renamed:** the machine comes back as `saturn` and the old node is gone; its host name and k3s's `node-name` say `saturn`.
-4. **Everything back:** the platform answers, every ZFSVolume names `saturn`, every claim is bound again, todo has the same todos and answers; the Storage page names `saturn`; the feed tells of the rename.
+1. **Refused:** a request whose new name cannot be a machine's (`Tidworth`) fails the approval check.
+2. **Asked and approved:** alice adds `machines/renames/tidworth.yaml` to garrison/config (`from:` the main machine, `to: tidworth`); a root admin approves it.
+3. **Renamed:** the machine comes back as `tidworth` and the old node is gone; its host name and k3s's `node-name` say `tidworth`.
+4. **Everything back:** the platform answers, every ZFSVolume names `tidworth`, every claim is bound again, todo has the same todos and answers; the Storage page names `tidworth`; the feed tells of the rename.
 
 ## Certificates from Let's Encrypt
 
