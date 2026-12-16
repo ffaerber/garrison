@@ -20,8 +20,11 @@ args=()
 # Through script(1), so the installer has the console as its terminal, for
 # the setup screen, and everything is in the log too. Whether it worked is
 # the mark it leaves, not script's status, which said otherwise once.
-rm -f /etc/garrison/installed
 touch "$log" && chmod 600 "$log"
+rm -f /etc/garrison/installed
+# A try that ended with the machine (a crash, the power) may have left
+# packages half installed, and apt refuses everything until they are done.
+dpkg --configure -a >>"$log" 2>&1 || true
 script --quiet --return --command "./install.sh ${args[*]} && mkdir -p /etc/garrison && touch /etc/garrison/installed" "$log"
 rc=$?
 sed -i '/AGE-SECRET-KEY-/d' "$log"
