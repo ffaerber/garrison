@@ -211,7 +211,10 @@ class Person:
         # With video, what the person sees is recorded, into out/video-<name>/
         # when the context closes.
         rec = {"record_video_dir": f"{OUT}/video-{name}", "record_video_size": {"width": size[0], "height": size[1]}} if video else {}
-        self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": size[0], "height": size[1]}, **rec)
+        # Dark, as Garrison's look is meant (its light variant is for
+        # systems set to light): the walkthrough's pictures come from here.
+        self.ctx = browser.new_context(ignore_https_errors=True, viewport={"width": size[0], "height": size[1]},
+                                       color_scheme="dark", **rec)
         self.ctx.set_default_timeout(30_000)
         self.page: Page = self.ctx.new_page()
         self.page.goto = _steady(self.page.goto)
