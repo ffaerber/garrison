@@ -12,7 +12,8 @@ COPY control-plane ./control-plane
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -o /garrison ./control-plane/cmd/garrison
 
-# kubectl applies the platform's stacks; the Docker CLI still deploys apps
+# git-daemon holds git http-backend, through which the Git server serves
+# repos (internal/gitserver). kubectl applies the platform's stacks; the Docker CLI still deploys apps
 # (until they move to Kubernetes too); git follows the platform repo; nsenter
 # runs ZFS commands on the host; sops and age encrypt the units' secrets
 # (the dashboard) and decrypt them (the deployer, which alone has the keys).
@@ -21,6 +22,6 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # never waited for them, so the deployer gathered zombies until fork failed.
 # restic sends the machines' data off-site, encrypted.
 FROM docker:29-cli
-RUN apk add --no-cache git util-linux-misc sops age tini kubectl restic
+RUN apk add --no-cache git git-daemon util-linux-misc sops age tini kubectl restic
 COPY --from=build /garrison /usr/local/bin/garrison
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/garrison"]

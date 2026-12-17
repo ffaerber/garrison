@@ -229,7 +229,7 @@ const (
 	Pending = "pending"
 	Success = "success"
 	Failure = "failure"
-	Error   = "error"
+	Errored = "error"
 )
 
 var (
