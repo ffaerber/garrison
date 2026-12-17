@@ -105,9 +105,60 @@ func TestARepoSaysWhatItNeeds(t *testing.T) {
 	delete(unit.mapFiles, UpkeepFile)
 	unit.repos["news"] = mapFiles{UpkeepFile: "tasks:\n  - name: Bad Name\n    every: often\n"}
 	_, routines, problems, _ = Bindings(context.Background(), unit, defs)
-	if len(routines["coder"]) != 0 || !strings.Contains(strings.Join(problems, " "), "news/upkeep.yaml: tasks[0]: name") ||
+	if len(routines["coder"]) != 0 || !strings.Contains(strings.Join(problems, " "), "news/.garrison/upkeep.yaml: tasks[0]: name") ||
 		!strings.Contains(strings.Join(problems, " "), "every") || !strings.Contains(strings.Join(problems, " "), "do says") {
 		t.Errorf("problems: %q", problems)
+	}
+}
+
+// A repo turns on updates of what it is built from in .garrison/upkeep.yaml:
+// a routine of the chain dependency-updates, held to the repo's merge, and
+// only of releases at least min_age old. The legacy upkeep.yaml at the top
+// is read when .garrison has none.
+func TestRepoUpdates(t *testing.T) {
+	platform := mapFiles{
+		"agents/coder/agent.yaml": "tools: [read_file, propose_change]\n", "agents/coder/prompt.md": "Code.\n",
+		"agents/scout/agent.yaml": "tools: [read_file]\n", "agents/scout/prompt.md": "Search.\n",
+		"chains/dependency-updates.yaml": "description: Updates what a repo is built from\nlead: coder\nwhen: updates\nmerge: review\nsteps:\n  - {agent: coder, does: List.}\n  - {agent: scout, does: Look.}\n",
+	}
+	defs, problems, err := Definitions(context.Background(), platform, tools)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("%v %q", err, problems)
+	}
+	unit := unitFiles{unit: "opensource", mapFiles: mapFiles{"members.yaml": "admins: [alice]\n"}, repos: map[string]mapFiles{
+		"tts": {RepoUpkeepFile: "updates:\n  merge: auto\n  do: The CUDA image and torch's wheels move together.\n", LegacyRepoUpkeepFile: "tasks: []\n"},
+		"old": {LegacyRepoUpkeepFile: "updates: {schedule: \"0 5 * * 1\", min_age: 3w, files: [go.mod]}\n"},
+	}}
+	_, routines, problems, err := Bindings(context.Background(), unit, defs)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("%v %q", err, problems)
+	}
+	names := map[string]Routine{}
+	for _, r := range routines["coder"] {
+		names[r.Name] = r
+	}
+	tts, old := names["upkeep-tts-updates"], names["upkeep-old-updates"]
+	if tts.Chain != UpdatesChain || tts.Merge != MergeAuto || tts.Every != 7*24*time.Hour || tts.Owner != "alice" ||
+		!strings.Contains(tts.Task, "at least 2w ago") || !strings.Contains(tts.Task, "move together") || !strings.Contains(tts.Task, "Dockerfile FROM") {
+		t.Errorf("tts, from .garrison: %+v", tts)
+	}
+	if old.Merge != MergeReview || old.Cron == nil || !strings.Contains(old.Task, "only go.mod") || !strings.Contains(old.Task, "at least 3w ago") {
+		t.Errorf("old, from the top: %+v", old)
+	}
+
+	for in, want := range map[string]string{
+		"updates: {merge: whenever}\n":                                 "merge is one of",
+		"updates: {min_age: 12h}\n":                                    "at least 1d",
+		"updates: {every: 1w, schedule: \"0 5 * * 1\"}\n":              "not both",
+		"updates: {files: [../etc]}\n":                                 "files[0]",
+		"tasks:\n  - {name: updates, every: 1d, do: x}\nupdates: {}\n": "as the updates' routine is",
+	} {
+		if _, why := ParseUpkeep([]byte(in)); !strings.Contains(strings.Join(why, " "), want) {
+			t.Errorf("%q: %q", in, why)
+		}
+	}
+	if _, why := checkRoutines([]Routine{{Name: "x", Agent: "coder", Raw: "1h", Merge: MergeAuto, Task: "t"}}); !strings.Contains(strings.Join(why, " "), "merge needs a chain") {
+		t.Errorf("merge without a chain: %q", why)
 	}
 }
 

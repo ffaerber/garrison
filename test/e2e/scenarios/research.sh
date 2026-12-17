@@ -102,7 +102,7 @@ check "alice adds its stack, behind the sign-in" set_stack research zorblat "$tm
 page_up() { app_up zorblat.research && [ "$(req zorblat.research -o /dev/null -w '%{http_code}' "https://zorblat.research.$DOMAIN/" 2>/dev/null)" = 302 ]; }
 check "the page runs, and asks visitors to sign in" until_true 900 page_up
 
-echo "# its upkeep.yaml, from the template, keeps it current: the chains news-page and research"
+echo "# its .garrison/upkeep.yaml, from the template, keeps it current: the chains news-page and research"
 # The routines come from research/zorblat's upkeep.yaml (the template
 # topic's), for research's first admin, alice; the grant lets the coder's
 # own account merge them, with nobody watching.

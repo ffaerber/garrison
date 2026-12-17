@@ -404,7 +404,7 @@ func Bindings(ctx context.Context, f Files, defs []Agent) (map[string][]Grant, m
 		all = append(all, entry{fmt.Sprintf("%s: [%d]", RoutinesFile, i), r})
 	}
 	for _, r := range upkeep {
-		all = append(all, entry{upkeepRepo[r.Name] + "/" + UpkeepFile + ": " + strings.TrimPrefix(r.Name, "upkeep-"+upkeepRepo[r.Name]+"-"), r})
+		all = append(all, entry{upkeepRepo[r.Name] + "/" + RepoUpkeepFile + ": " + strings.TrimPrefix(r.Name, "upkeep-"+upkeepRepo[r.Name]+"-"), r})
 	}
 	seen := map[string]bool{}
 	for _, en := range all {

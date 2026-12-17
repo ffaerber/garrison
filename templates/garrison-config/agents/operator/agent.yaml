@@ -5,3 +5,6 @@ model: ""     # the default; or an enabled model of garrison/config llm/models.y
 # where people talk to the unit's specialists; the commander hands it work.
 wide: true
 tools: all    # every tool of the platform, including those added later
+# An app's code is the coder's: the operator makes the repo and the stack,
+# and asks the coder to write what the app does.
+agents: [coder]

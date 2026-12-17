@@ -350,6 +350,16 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 			}
 		}
 	}
+	// A chain merging by itself (merge: auto) merges code only once its
+	// pipeline passed on the proposal: nobody looked at it, so the tests
+	// are what stands between it and main.
+	if p.Merge == agents.MergeAuto && repo != ConfigRepo {
+		if ok, state, err := g.commitGreen(ctx, org, repo, pr.Head.SHA); err != nil {
+			return "", err
+		} else if !ok {
+			return "", refused{fmt.Sprintf("its pipeline is %s on %.12s: this chain merges by itself only once it passed. Wait and ask again; if it failed, read why, fix it on the same branch, or close it and say why", state, pr.Head.SHA)}
+		}
+	}
 	// Whose work it is: the pull request's author, if a person, everyone
 	// named by an "Asked by" line, and everyone who pushed to its branch. Someone else's work needs an approval by
 	// someone who did not ask for it, so nobody puts another's unreviewed
@@ -777,4 +787,22 @@ func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int
 		}
 	}
 	return "", nil
+}
+
+// commitGreen says whether every check on sha of org/repo passed, and
+// there is at least one: Gitea's combined state, e.g. pending or failure.
+func (g *Gitea) commitGreen(ctx context.Context, org, repo, sha string) (bool, string, error) {
+	var st struct {
+		State    string `json:"state"`
+		Statuses []struct {
+			Status string `json:"status"`
+		} `json:"statuses"`
+	}
+	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", org, repo, sha), nil, &st); err != nil {
+		return false, "", err
+	}
+	if len(st.Statuses) == 0 {
+		return false, "not started", nil
+	}
+	return st.State == "success", st.State, nil
 }

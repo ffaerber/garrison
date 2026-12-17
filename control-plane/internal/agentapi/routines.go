@@ -348,6 +348,9 @@ func (r *Routines) run(ctx context.Context, a agents.Agent, rt agents.Routine, k
 				run.Merge = c.MergeMode()
 			}
 		}
+		if rt.Merge != "" {
+			run.Merge = rt.Merge // the repo's own say (agents.Updates)
+		}
 	}
 	tctx, cancel := context.WithTimeout(ctx, s.turnTimeout(a))
 	defer cancel()

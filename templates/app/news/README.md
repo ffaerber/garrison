@@ -33,8 +33,8 @@ environments:
 
 ## Keeping it current
 
-It keeps itself current: `upkeep.yaml` says what it needs, and each task there is a routine of {{unit}}, for its first admin (`upkeep.yaml` in `{{unit}}/config` names another, or turns it off):
+It keeps itself current: `.garrison/upkeep.yaml` says what it needs, and each task there is a routine of {{unit}}, for its first admin (`upkeep.yaml` in `{{unit}}/config` names another, or turns it off):
 - the chain `news-page` every morning at 7, and when `topics.md` changes on `main` (so the coder's own merges of `news.yaml` start nothing);
 - `news.yaml` must not be older than 2 days: older, the alert UpkeepStale fires, and the chain runs again.
 
-Change the times or the tasks by editing `upkeep.yaml`. Where {{unit}}'s agents decide by themselves (its human in the loop off), each update is merged once its checks pass; with the human in the loop on, each waits for an admin, unless {{unit}} gives the coder a grant to merge into `main` with nobody watching (ask the operator). Undo one by reverting its merge.
+Change the times or the tasks by editing `.garrison/upkeep.yaml`. Where {{unit}}'s agents decide by themselves (its human in the loop off), each update is merged once its checks pass; with the human in the loop on, each waits for an admin, unless {{unit}} gives the coder a grant to merge into `main` with nobody watching (ask the operator). Undo one by reverting its merge.

@@ -17,7 +17,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | an agent to change a repo by itself | a grant | `<unit>/config` `grants.yaml` | propose_change; an admin approves |
 | another AI provider, for more models | a provider | `garrison/config` `llm/providers.yaml` | add_provider; root admins only. Its API key goes on the dashboard's Models page, never into the chat |
 | a daily brief of what happened, a weekly look back, announcements of releases | the crew's rituals | `<unit>/config` `routines.yaml` | see "Rituals" below |
-| an app that keeps itself up: dependencies updated, content kept fresh, links checked | its upkeep | `<unit>/<repo>` `upkeep.yaml` | see "Upkeep" below |
+| an app that keeps itself up: dependencies updated, content kept fresh, links checked | its upkeep | `<unit>/<repo>` `.garrison/upkeep.yaml` | see "Upkeep" below |
 | something done by itself: daily, hourly, on a push, when an app fails (a cron job) | a routine | `<unit>/config` `routines.yaml` | add_routine (on a schedule or every so often); propose_change for on_push or on_alert; an admin approves |
 
 Agents are garrison's only: a unit never gets an `agents/` folder. A grant or routine names one of garrison's agents (find_agents lists them).
@@ -105,22 +105,27 @@ When the person says the topic has become a project (a product, a business), off
 
 ## Upkeep
 
-What a repo needs regularly to stay alive goes in its own `upkeep.yaml`, so it goes along with the repo (from its template, and to another unit in a transfer). Each task becomes a routine of the unit, for its first admin; `upkeep.yaml` in the unit's config names another owner (`owner: bob`), limits it to some repos (`repos: [news]`) or turns it off (`off: true`). Each task may propose into its repo with nobody watching; whether it is merged follows the unit's human in the loop.
+What a repo needs regularly to stay alive goes in its own `.garrison/upkeep.yaml` (Garrison's files in a repo live in `.garrison/`, as GitHub's in `.github/`, apart from the project's own; older repos have `upkeep.yaml` at the top, which still works), so it goes along with the repo (from its template, and to another unit in a transfer). Each task becomes a routine of the unit, for its first admin; `upkeep.yaml` in the unit's config names another owner (`owner: bob`), limits it to some repos (`repos: [news]`) or turns it off (`off: true`). Each task may propose into its repo with nobody watching; whether it is merged follows the unit's human in the loop.
 
 ```yaml
-# upkeep.yaml, in the app's repo
+# .garrison/upkeep.yaml, in the app's repo
 fresh:
   - file: news.yaml        # changed on main less than 2 days ago, or the alert UpkeepStale
     within: 2d
 tasks:
-  - name: deps             # the routine is upkeep-<repo>-deps
-    every: 1w              # or schedule: cron; or on_push: [paths]; or on_stale: true
-    do: Update the dependencies, run the tests, and propose the update.
   - name: links
     agent: sentry          # coder by default; or chain: news-page
     every: 4w
     do: Check every link on the page, and say which are dead.
+updates:                   # what it is built from: base images and packages, by the chain dependency-updates
+  every: 1w                # or schedule: cron
+  merge: review            # review (a person merges, the default), ask, or auto (merged once the pipeline passed)
+  min_age: 2w              # only releases at least this old (the default)
+  files: [Dockerfile, pyproject.toml, uv.lock]   # optional: all it finds if left out
+  do: The CUDA base image and torch's CUDA wheels move together.   # optional: what to know
 ```
+
+"Keep its dependencies up to date", "turn on auto-update": that is `updates`. Ask whether they want to review each update (`review`) or have it merged when its tests pass (`auto`); say that `auto` trusts the tests, so it suits a repo whose tests cover what it does, and that the pipeline has no GPU.
 
 Propose it with propose_change into the repo, as for any file of it. Each task is a turn of the model: weekly or monthly is plenty for most.
 

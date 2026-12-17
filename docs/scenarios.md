@@ -77,6 +77,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app from nothing to main, through the operator | `journey` | full |
 | Joining and leaving in the browser, invites | `people`, `invites` | full |
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
+| A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
@@ -505,6 +506,14 @@ Played by `live` (`test/e2e/scenarios/live.sh`, then `test/ui/live.py` in two br
 5. **Removed:** alice removes bob, and the list leaves his page, which says it is no longer shared with him; he cannot open it again until she shares it again.
 6. **A restart:** the app's pod is deleted under them; both pages see their stream break and come back by themselves (EventSource gives up on Traefik's 502, so the page starts it again), and a todo added then shows on bob's.
 7. **How long:** for each change, the time from the click to the other's screen, and its hops from the app's log: click to stored, stored to told, told to shown. alice's and bob's browsers are recorded (`video-alice`, `video-bob` in `bin/ui-shots/live/`).
+
+## A repo that keeps what it is built from current
+
+Played by `updates` (`test/e2e/scenarios/updates.sh`), from the fixture `deploy`, with the agents. With todo's human in the loop off, alice pushes `todo/speaker`, made from the template `web` with its final image on Alpine 3.20, and a `.garrison/upkeep.yaml` that turns on its updates: every 10 minutes, `merge: auto`, only its `Dockerfile`, and the golang image left as it is.
+
+1. Its updates become the routine `upkeep-speaker-updates` of todo, running the chain `dependency-updates`.
+2. The coder finds the old Alpine, the scout its releases and their dates, and the coder proposes, as its own account, a pull request moving Alpine past 3.20 to a release at least two weeks old, leaving the golang image.
+3. Its pipeline passes, and a later run of the chain merges it by itself: main has the newer Alpine, and todo's feed has the runs.
 
 ## A power loss
 
