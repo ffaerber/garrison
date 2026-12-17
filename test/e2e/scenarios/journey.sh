@@ -40,7 +40,7 @@ echo "# alice has the operator make the unit and the repo"
 # retry below says it in Garrison's (docs/scenarios.md, "Ask as people do").
 # Garrison has no example app: its agents write the todo list, in a unit
 # new enough that they decide by themselves.
-answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example: a page headed Todo, on a light grey background (#f6f7f9), where we add todos and tick them off. Go ahead, no need to ask me anything.")
+answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example: a page headed Todo, on a light grey background (#f6f7f9), where we add todos and tick them off. Only write it for now: we put it online ourselves later. Go ahead, no need to ask me anything.")
 lab_made() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/lab")" = 200 ]; }
 # example_made: the todo list is written, on main: its page has the heading.
 example_made() { git_api "" -f "$lab/example/raw/page.html?ref=main" | grep -qiE '<h1[^>]*>[[:space:]]*Todo'; }
