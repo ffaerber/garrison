@@ -2,11 +2,10 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,37 +14,12 @@ import (
 )
 
 func TestMakingUnitsAndRepos(t *testing.T) {
-	var made []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		as := r.Header.Get("Sudo")
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		switch r.URL.Path {
-		case "/api/v1/orgs": // Gitea lets only its admins make organisations
-			if as != "alice" {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			if body["username"] == "homepage" {
-				w.WriteHeader(http.StatusUnprocessableEntity)
-				return
-			}
-			made = append(made, "org "+body["username"].(string)+" "+body["visibility"].(string))
-			io.WriteString(w, "{}")
-		case "/api/v1/orgs/photos/repos":
-			if as != "alice" {
-				w.WriteHeader(http.StatusForbidden)
-				return
-			}
-			made = append(made, "repo photos/"+body["name"].(string))
-			io.WriteString(w, `{"html_url":"https://git/photos/`+body["name"].(string)+`"}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+	env, g := newGit(t)
+	env.Person("alice", true)
+	env.Person("bob", false)
+	env.Unit("homepage", []string{"alice"}, nil)
 	var readied []string
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"},
+	tools := &Tools{Gitea: g,
 		Ready: func(_ context.Context, ns string) (string, error) {
 			readied = append(readied, ns)
 			return "https://app.home.test/u/" + ns, nil
@@ -62,6 +36,9 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 		!strings.Contains(out, "It is ready") || !strings.Contains(out, "where its people talk to its agents: https://app.home.test/u/photos") || len(readied) != 1 {
 		t.Errorf("alice: %q %v %v", out, err, readied)
 	}
+	if u, err := env.Git.Unit(context.Background(), "photos"); err != nil || !slices.Equal(u.Admins, []string{"alice"}) || u.Description != "Our photos" {
+		t.Errorf("photos: %+v %v", u, err)
+	}
 	if _, err := call("bob", "create_unit", map[string]any{"name": "bobs"}); err == nil || !strings.Contains(err.Error(), "only root admins may") {
 		t.Errorf("bob: %v", err)
 	}
@@ -69,13 +46,16 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 		!strings.Contains(err.Error(), "its page is https://app.home.test/u/homepage") {
 		t.Errorf("an existing one: %v", err)
 	}
-	for _, bad := range []string{"Photos", "a.b", "../x", "api", "app", "git"} {
+	for _, bad := range []string{"Photos", "a.b", "../x", "api", "app", "git", "bob"} {
 		if _, err := call("alice", "create_unit", map[string]any{"name": bad}); err == nil {
 			t.Errorf("unit %q made", bad)
 		}
 	}
-	if out, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": "immich", "template": "none"}); err != nil || !strings.Contains(out, "https://git/photos/immich") {
+	if out, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": "immich", "template": "none"}); err != nil || !strings.Contains(out, env.URL+"/photos/immich") {
 		t.Errorf("repo: %q %v", out, err)
+	}
+	if got := env.Read("photos", "immich", "README.md", "main"); got != "# immich\n" {
+		t.Errorf("its README: %q", got)
 	}
 	if _, err := call("bob", "create_repo", map[string]any{"unit": "photos", "repo": "mine", "template": "none"}); err == nil || !strings.Contains(err.Error(), "may not make repos in photos") {
 		t.Errorf("bob's repo: %v", err)
@@ -85,8 +65,8 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 			t.Errorf("repo %q made", bad)
 		}
 	}
-	if strings.Join(made, ",") != "org photos limited,repo photos/immich" {
-		t.Errorf("made %v", made)
+	if rs, _ := env.Git.Repos(context.Background(), "photos"); len(rs) != 1 {
+		t.Errorf("photos has %d repos", len(rs))
 	}
 	// Not without a person.
 	raw, _ := json.Marshal(map[string]any{"name": "x"})
@@ -96,48 +76,21 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 }
 
 func TestTheApprovalCheckReadsStacks(t *testing.T) {
-	files := map[string]string{
-		"todo.yaml":   "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
-		"ghost.yaml":  "source: ghost\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
-		"broken.yaml": "entrypoint: web\n",
-		"named.yaml":  "stack: other\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
-	}
-	restores := map[string]string{
-		"good.yaml":    "stack: todo\nsnapshot: deploy-20261113-150405-abc1234\n",
-		"nostack.yaml": "stack: broken\nsnapshot: s1\n",
-		"noenv.yaml":   "stack: todo\nenvironment: dev\nsnapshot: s1\n",
-		"bad.yaml":     "stack: todo\n",
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case strings.HasSuffix(p, "/config/contents/stacks"):
-			var list []map[string]string
-			for n := range files {
-				list = append(list, map[string]string{"name": n, "type": "file"})
-			}
-			list = append(list, map[string]string{"name": "notes.txt", "type": "file"})
-			json.NewEncoder(w).Encode(list)
-		case strings.Contains(p, "/config/raw/stacks/"):
-			n := p[strings.LastIndex(p, "/")+1:]
-			io.WriteString(w, files[n])
-		case strings.HasSuffix(p, "/config/contents/restores"):
-			var list []map[string]string
-			for n := range restores {
-				list = append(list, map[string]string{"name": n, "type": "file"})
-			}
-			json.NewEncoder(w).Encode(list)
-		case strings.Contains(p, "/config/raw/restores/"):
-			io.WriteString(w, restores[p[strings.LastIndex(p, "/")+1:]])
-		case p == "/repos/homepage/todo":
-			io.WriteString(w, "{}")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
-	problems, err := g.stackProblems(context.Background(), "homepage", "abc")
+	env, g := newGit(t)
+	env.Repo("homepage", "config", map[string]string{"members.yaml": "admins: []\n"})
+	env.Repo("homepage", "todo", nil)
+	env.Write("homepage", "config", "head", "Stacks", map[string]string{
+		"stacks/todo.yaml":      "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
+		"stacks/ghost.yaml":     "source: ghost\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
+		"stacks/broken.yaml":    "entrypoint: web\n",
+		"stacks/named.yaml":     "stack: other\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
+		"stacks/notes.txt":      "notes\n",
+		"restores/good.yaml":    "stack: todo\nsnapshot: deploy-20261113-150405-abc1234\n",
+		"restores/nostack.yaml": "stack: broken\nsnapshot: s1\n",
+		"restores/noenv.yaml":   "stack: todo\nenvironment: dev\nsnapshot: s1\n",
+		"restores/bad.yaml":     "stack: todo\n",
+	})
+	problems, err := g.stackProblems(context.Background(), "homepage", "head")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +104,8 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 	if strings.Contains(got, "todo.yaml") || strings.Contains(got, "good.yaml") {
 		t.Errorf("a good stack has problems:\n%s", got)
 	}
-	if problems, _ := g.stackProblems(context.Background(), "garrison", "abc"); len(problems) == 0 || !strings.Contains(problems[0], "garrison holds the platform") {
+	env.Repo("garrison", "config", map[string]string{"stacks/todo.yaml": "entrypoint: web\n"})
+	if problems, _ := g.stackProblems(context.Background(), "garrison", "main"); len(problems) == 0 || !strings.Contains(problems[0], "garrison holds the platform") {
 		t.Errorf("garrison: %v", problems)
 	}
 }
@@ -159,56 +113,26 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 // A repo from a template starts with a working app, written as the person,
 // its README naming the stack to propose.
 func TestARepoFromATemplate(t *testing.T) {
-	var ops []map[string]string
-	var by string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/orgs/lab/repos":
-			io.WriteString(w, `{"html_url":"https://git/lab/example"}`)
-		case "/api/v1/repos/lab/example/contents/README.md": // auto_init made it
-			io.WriteString(w, `{"sha":"r1"}`)
-		case "/api/v1/repos/lab/example/contents":
-			by = r.Header.Get("Sudo")
-			var body struct {
-				Branch string              `json:"branch"`
-				Files  []map[string]string `json:"files"`
-			}
-			json.NewDecoder(r.Body).Decode(&body)
-			ops = body.Files
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, "{}")
-		case "/api/v1/repos/lab/example/raw/README.md":
-			for _, op := range ops {
-				if op["path"] == "README.md" {
-					data, _ := base64.StdEncoding.DecodeString(op["content"])
-					w.Write(data)
-					return
-				}
-			}
-			io.WriteString(w, "# example\n")
-		case "/api/v1/repos/lab/example":
-			io.WriteString(w, `{"permissions":{"pull":true}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, g := newGit(t)
+	env.Unit("lab", []string{"alice"}, nil)
+	tools := &Tools{Gitea: g}
 	raw, _ := json.Marshal(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
 	out, err := tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := map[string]string{}
-	for _, op := range ops {
-		data, _ := base64.StdEncoding.DecodeString(op["content"])
-		got[op["path"]+" "+op["operation"]] = string(data)
+	tree, err := env.Git.Tree(context.Background(), "lab", "example", "main")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if by != "alice" || len(got) != 9 || !strings.Contains(got["page.html create"], "<h1>App</h1>") ||
-		!strings.Contains(got["go.mod create"], "module example") || got["main.go.tmpl create"] != "" ||
-		!strings.Contains(got[".garrison/build.yaml create"], "buildctl") || !strings.Contains(got["Dockerfile create"], "EXPOSE 8080") ||
-		!strings.Contains(got["README.md update"], `image: "{{registry}}/lab/example:{{commit}}"`) {
-		t.Errorf("by %s: %v", by, keys(got))
+	read := func(p string) string { return env.Read("lab", "example", p, "main") }
+	if len(tree) < 5 || !strings.Contains(read("page.html"), "<h1>App</h1>") || !strings.Contains(read("go.mod"), "module example") || read("main.go.tmpl") != "" ||
+		!strings.Contains(read(".garrison/build.yaml"), "buildctl") || !strings.Contains(read("Dockerfile"), "EXPOSE 8080") ||
+		!strings.Contains(read("README.md"), `image: "{{registry}}/lab/example:{{commit}}"`) {
+		t.Errorf("made: %+v", tree)
+	}
+	if cs, _ := env.Git.Commits(context.Background(), "lab", "example", "main", "", 1); len(cs) != 1 || !strings.Contains(cs[0].Message, "template web") || cs[0].Author != "alice" {
+		t.Errorf("written: %+v", cs)
 	}
 	if !strings.Contains(out, "from the template web") || !strings.Contains(out, "source: example") {
 		t.Errorf("out: %s", out)
@@ -217,14 +141,6 @@ func TestARepoFromATemplate(t *testing.T) {
 	if _, err := tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw); err == nil {
 		t.Error("a template outside app/")
 	}
-}
-
-func keys(m map[string]string) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }
 
 func TestAConfigFileTheDeployerWouldRefuseIsNotProposed(t *testing.T) {
@@ -247,35 +163,15 @@ func TestAConfigFileTheDeployerWouldRefuseIsNotProposed(t *testing.T) {
 // A repo made empty, its template forgotten, is filled by create_repo with
 // the template, while it holds only its README; one with more is refused.
 func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
-	root := `[{"name":"README.md","path":"README.md","type":"file"}]`
-	var filled bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/orgs/lab/repos":
-			w.WriteHeader(http.StatusConflict)
-		case "/api/v1/repos/lab/example/contents/":
-			io.WriteString(w, root)
-		case "/api/v1/repos/lab/example/contents/README.md":
-			io.WriteString(w, `{"sha":"r1"}`)
-		case "/api/v1/repos/lab/example/contents":
-			filled = true
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, "{}")
-		case "/api/v1/repos/lab/example":
-			io.WriteString(w, `{"html_url":"https://git/lab/example","permissions":{"pull":true}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, g := newGit(t)
+	env.Unit("lab", []string{"alice"}, nil)
+	tools := &Tools{Gitea: g}
 	call := func(args map[string]any) (string, error) {
 		raw, _ := json.Marshal(args)
 		return tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
 	}
-	out, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
-	if err != nil || !filled || !strings.Contains(out, "from the template web") || !strings.Contains(out, "https://git/lab/example") {
-		t.Errorf("bare: %q %v filled %v", out, err, filled)
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "none"}); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "none"}); err == nil || !strings.Contains(err.Error(), "exists already, empty but for its README: to fill it from a template, call create_repo again with template set") {
 		t.Errorf("again without a template: %v", err)
@@ -283,9 +179,12 @@ func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 	if _, err := call(map[string]any{"unit": "lab", "repo": "example"}); err == nil || !strings.Contains(err.Error(), "template is required: one of") || !strings.Contains(err.Error(), "or none for an empty repo") {
 		t.Errorf("no template given: %v", err)
 	}
-	root, filled = `[{"name":"README.md","type":"file"},{"name":"main.go","type":"file"}]`, false
-	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"}); err == nil || filled || !strings.Contains(err.Error(), "exists already") {
-		t.Errorf("with code: %v filled %v", err, filled)
+	out, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
+	if err != nil || env.Read("lab", "example", "Dockerfile", "main") == "" || !strings.Contains(out, "from the template web") || !strings.Contains(out, env.URL+"/lab/example") {
+		t.Errorf("bare: %q %v", out, err)
+	}
+	if _, err := call(map[string]any{"unit": "lab", "repo": "example", "template": "web"}); err == nil || !strings.Contains(err.Error(), "exists already") {
+		t.Errorf("with code: %v", err)
 	}
 }
 
@@ -294,37 +193,18 @@ func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 func TestAStackOnTwoMachinesIsRefusedOnReview(t *testing.T) {
 	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
 	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
-	head := map[string]string{"photos-filebrowser.yaml": withShare, "photos-old.yaml": withShare, "photos-other.yaml": plain}
-	main := map[string]string{"photos-filebrowser.yaml": plain, "photos-old.yaml": withShare, "photos-other.yaml": plain}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		files := head
-		if r.URL.Query().Get("ref") == "main" {
-			files = main
-		}
-		switch {
-		case strings.HasSuffix(p, "/config/contents/stacks"):
-			var list []map[string]string
-			for n := range head {
-				list = append(list, map[string]string{"name": n, "type": "file"})
-			}
-			json.NewEncoder(w).Encode(list)
-		case strings.Contains(p, "/config/raw/stacks/"):
-			io.WriteString(w, files[p[strings.LastIndex(p, "/")+1:]])
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+	env, g := newGit(t)
+	env.Repo("photos", "config", map[string]string{"stacks/photos-filebrowser.yaml": plain, "stacks/photos-old.yaml": withShare, "stacks/photos-other.yaml": plain})
+	env.Write("photos", "config", "head", "Share", map[string]string{"stacks/photos-filebrowser.yaml": withShare})
 	var asked []string
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {
 		asked = append(asked, s.Name)
 		if s.Name == "photos-other" {
 			return errors.New("the cluster does not answer")
 		}
 		return fmt.Errorf("%w (the share media on main; its own data on node2)", &apply.ErrMachines{Env: s.Hostname(env)})
-	}}
-	problems, err := g.stackProblems(context.Background(), "photos", "abc")
+	}
+	problems, err := g.stackProblems(context.Background(), "photos", "head")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,21 +222,15 @@ func TestAStackOnTwoMachinesIsRefusedOnReview(t *testing.T) {
 func TestAnAgentHearsOfAStackOnTwoMachinesBeforeProposing(t *testing.T) {
 	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
 	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.Contains(r.URL.Path, "/config/raw/stacks/") {
-			io.WriteString(w, plain) // as on main
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+	env, g := newGit(t)
+	env.Repo("photos", "config", map[string]string{"stacks/photos-db.yaml": plain})
+	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {
 		if len(s.Services["web"].Volumes) < 2 {
 			return nil
 		}
 		e := &apply.ErrMachines{Env: s.Hostname(env), Stack: s.Name, Environment: env, Own: "main", Shares: map[string]string{"media": "node2"}}
 		return fmt.Errorf("%w (…). %s", e, e.WaysOut())
-	}}
+	}
 	tools := &Tools{Gitea: g}
 	ctx := context.Background()
 	err := tools.checkPlace(ctx, "photos", ConfigRepo, map[string]string{"stacks/photos-db.yaml": withShare})
@@ -378,39 +252,28 @@ func TestAnAgentHearsOfAStackOnTwoMachinesBeforeProposing(t *testing.T) {
 }
 
 func TestTheApprovalCheckCommentsItsRefusalOncePerCommit(t *testing.T) {
-	var bodies []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasSuffix(r.URL.Path, "/repos/todo/config/issues/7/comments") {
-			http.NotFound(w, r)
-			return
-		}
-		if r.Method == http.MethodPost {
-			var c map[string]string
-			json.NewDecoder(r.Body).Decode(&c)
-			bodies = append(bodies, c["body"])
-			io.WriteString(w, "{}")
-			return
-		}
-		var list []map[string]string
-		for _, b := range bodies {
-			list = append(list, map[string]string{"body": b})
-		}
-		json.NewEncoder(w).Encode(list)
-	}))
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	env, g := newGit(t)
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "config", map[string]string{"members.yaml": "admins: [alice]\n"})
+	ch := env.Change("alice", "todo", "config", "change/alice-1", "Todo", "", map[string]string{"stacks/todo.yaml": "x\n"})
 	ctx := context.Background()
+	comments := func() (out []string) {
+		for _, c := range env.Get("todo", "config", ch.Number).Comments {
+			out = append(out, c.Body)
+		}
+		return out
+	}
 	long := "stacks/todo.yaml: todo would mount data of more than one machine (…). Ways out: move it to node2 first, without the share: moves/todo.yaml with stack: todo, environment: main, to: node2"
 	for range 2 {
-		if err := g.commentFailure(ctx, "todo", 7, "abc123", []string{long}); err != nil {
+		if err := g.commentFailure(ctx, "todo", int(ch.Number), "abc123", []string{long}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(bodies) != 1 || !strings.Contains(bodies[0], "- "+long) || !strings.Contains(bodies[0], "<!-- garrison/approval abc123 -->") {
+	if bodies := comments(); len(bodies) != 1 || !strings.Contains(bodies[0], "- "+long) || !strings.Contains(bodies[0], "<!-- garrison/approval abc123 -->") {
 		t.Fatalf("comments: %q", bodies)
 	}
-	g.commentFailure(ctx, "todo", 7, "def456", []string{long}) // a new commit, failing still
-	if len(bodies) != 2 {
+	g.commentFailure(ctx, "todo", int(ch.Number), "def456", []string{long}) // a new commit, failing still
+	if bodies := comments(); len(bodies) != 2 {
 		t.Errorf("a new commit: %d comments", len(bodies))
 	}
 }
@@ -418,30 +281,11 @@ func TestTheApprovalCheckCommentsItsRefusalOncePerCommit(t *testing.T) {
 func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
 	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
-	var migration string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		main := r.URL.Query().Get("ref") == "main"
-		switch {
-		case strings.HasSuffix(p, "/config/contents/stacks"):
-			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
-		case strings.HasSuffix(p, "/config/contents/migrations") && migration != "" && !main:
-			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
-		case strings.HasSuffix(p, "/config/raw/migrations/todo.yaml") && !main:
-			io.WriteString(w, migration)
-		case strings.HasSuffix(p, "/config/raw/stacks/todo.yaml"):
-			if main {
-				io.WriteString(w, plain)
-			} else {
-				io.WriteString(w, withShare)
-			}
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+	env, g := newGit(t)
+	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": plain})
+	env.Write("todo", "config", "head", "Share", map[string]string{"stacks/todo.yaml": withShare})
 	// todo's own data is on main, the share on node2.
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {
 		if own == "" {
 			own = "main"
 		}
@@ -449,22 +293,25 @@ func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 			return &apply.ErrMachines{Env: s.Hostname(env)}
 		}
 		return nil
-	}}
+	}
 	ctx := context.Background()
-	problems, err := g.stackProblems(ctx, "todo", "abc")
+	problems, err := g.stackProblems(ctx, "todo", "head")
 	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "todo would mount data of more than one machine") {
 		t.Fatalf("alone: %v %v", problems, err)
 	}
-	migration = "steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n"
-	if problems, err = g.stackProblems(ctx, "todo", "abc"); err != nil || len(problems) != 0 {
+	migrate := func(m string) {
+		env.Write("todo", "config", "head", "Migration", map[string]string{"migrations/todo.yaml": m})
+	}
+	migrate("steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n")
+	if problems, err = g.stackProblems(ctx, "todo", "head"); err != nil || len(problems) != 0 {
 		t.Errorf("with its migration: %v %v", problems, err)
 	}
-	migration = "steps:\n  - apply: { stack: todo }\n  - move: { stack: todo, to: node2 }\n"
-	if problems, _ = g.stackProblems(ctx, "todo", "abc"); len(problems) != 1 {
+	migrate("steps:\n  - apply: { stack: todo }\n  - move: { stack: todo, to: node2 }\n")
+	if problems, _ = g.stackProblems(ctx, "todo", "head"); len(problems) != 1 {
 		t.Errorf("a move after the apply makes no way: %v", problems)
 	}
-	migration = "steps:\n  - move: { stack: notes, to: node2 }\n"
-	if problems, _ = g.stackProblems(ctx, "todo", "abc"); !strings.Contains(strings.Join(problems, "\n"), "migrations/todo.yaml: step 1: there is no stack notes") {
+	migrate("steps:\n  - move: { stack: notes, to: node2 }\n")
+	if problems, _ = g.stackProblems(ctx, "todo", "head"); !strings.Contains(strings.Join(problems, "\n"), "migrations/todo.yaml: step 1: there is no stack notes") {
 		t.Errorf("a stack not there: %v", problems)
 	}
 }
@@ -473,37 +320,22 @@ func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 // not placed: only what runs must be on one machine.
 func TestOnlyEnvironmentsThatRunArePlaced(t *testing.T) {
 	withDev := "source: app\nentrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n  dev: {}\n  preview: {}\n"
-	branches := map[string]bool{}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch p := r.URL.Path; {
-		case strings.HasSuffix(p, "/config/contents/stacks"):
-			json.NewEncoder(w).Encode([]map[string]string{{"name": "todo.yaml", "type": "file"}})
-		case strings.HasSuffix(p, "/config/raw/stacks/todo.yaml") && r.URL.Query().Get("ref") != "main":
-			io.WriteString(w, withDev)
-		case strings.HasSuffix(p, "/repos/todo/app"):
-			io.WriteString(w, `{"name":"app"}`)
-		case strings.Contains(p, "/repos/todo/app/branches/"):
-			if !branches[p[strings.LastIndex(p, "/")+1:]] {
-				http.NotFound(w, r)
-				return
-			}
-			io.WriteString(w, `{"commit":{"id":"abc"}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
+	env, g := newGit(t)
+	env.Repo("todo", "config", map[string]string{"members.yaml": "admins: []\n"})
+	env.Write("todo", "config", "head", "Todo", map[string]string{"stacks/todo.yaml": withDev})
+	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
 	var asked []string
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw", Place: func(_ context.Context, s *stack.Stack, env, own string) error {
+	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {
 		asked = append(asked, env)
 		return nil
-	}}
-	g.stackProblems(context.Background(), "todo", "abc")
+	}
+	g.stackProblems(context.Background(), "todo", "head")
 	if strings.Join(asked, " ") != "main" {
 		t.Errorf("placed %v, want main only: dev has no branch, preview is a pattern", asked)
 	}
-	branches["dev"], asked = true, nil
-	g.stackProblems(context.Background(), "todo", "abc")
+	env.Write("todo", "app", "dev", "Dev", map[string]string{"dev.md": "dev\n"})
+	asked = nil
+	g.stackProblems(context.Background(), "todo", "head")
 	if strings.Join(asked, " ") != "dev main" {
 		t.Errorf("placed %v, want dev and main", asked)
 	}

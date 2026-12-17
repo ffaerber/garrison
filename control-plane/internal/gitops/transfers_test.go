@@ -2,8 +2,8 @@ package gitops
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
+	"garrison/control-plane/internal/gitserver"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,7 +36,7 @@ func TestTransfer(t *testing.T) {
 		p := r.URL.Path
 		body, _ := io.ReadAll(r.Body)
 		switch {
-		case p == "/v2/token":
+		case p == "/registry/token":
 			io.WriteString(w, `{"token":"t"}`)
 		case strings.HasPrefix(p, "/v2/") && strings.Contains(p, "/manifests/"):
 			repo, ref, _ := strings.Cut(strings.TrimPrefix(p, "/v2/"), "/manifests/")
@@ -72,55 +72,42 @@ func TestTransfer(t *testing.T) {
 				return
 			}
 			io.WriteString(w, b)
-		case p == "/api/v1/orgs/lab":
+		case p == "/v1/units/lab":
 			io.WriteString(w, "{}")
-		case p == "/api/v1/repos/research/fd/transfer":
+		case p == "/v1/repos/research/fd/move":
 			delete(repos, "research/fd")
 			repos["lab/fd"] = true
 			log = append(log, "transfer "+string(body))
-			w.WriteHeader(http.StatusAccepted)
-			io.WriteString(w, "{}")
-		case strings.HasPrefix(p, "/api/v1/repos/") && strings.Count(p, "/") == 5:
-			if !repos[strings.TrimPrefix(p, "/api/v1/repos/")] {
-				http.NotFound(w, r)
-				return
-			}
 			io.WriteString(w, "{}")
 		case strings.Contains(p, "/config/raw/"):
-			unit, path, _ := strings.Cut(strings.TrimPrefix(p, "/api/v1/repos/"), "/config/raw/")
+			unit, path, _ := strings.Cut(strings.TrimPrefix(p, "/v1/repos/"), "/config/raw/")
 			c, ok := config[unit][path]
 			if !ok {
 				http.NotFound(w, r)
 				return
 			}
 			io.WriteString(w, c)
-		case strings.Contains(p, "/config/contents/"):
-			unit, path, _ := strings.Cut(strings.TrimPrefix(p, "/api/v1/repos/"), "/config/contents/")
-			c, ok := config[unit][path]
-			if !ok {
-				http.NotFound(w, r)
-				return
-			}
-			json.NewEncoder(w).Encode(map[string]string{"sha": "s-" + path, "content": base64.StdEncoding.EncodeToString([]byte(c))})
-		case strings.HasSuffix(p, "/config/contents") && r.Method == http.MethodPost:
-			unit := strings.TrimSuffix(strings.TrimPrefix(p, "/api/v1/repos/"), "/config/contents")
-			var req struct {
-				Message string
-				Files   []map[string]string
-			}
+		case strings.HasSuffix(p, "/config/commits") && r.Method == http.MethodPost:
+			unit := strings.TrimSuffix(strings.TrimPrefix(p, "/v1/repos/"), "/config/commits")
+			var req gitserver.CommitIn
 			json.Unmarshal(body, &req)
 			var ops []string
 			for _, f := range req.Files {
-				c, _ := base64.StdEncoding.DecodeString(f["content"])
-				if f["operation"] == "delete" {
-					delete(config[unit], f["path"])
+				if f.Delete {
+					delete(config[unit], f.Path)
+					ops = append(ops, "delete "+f.Path)
 				} else {
-					config[unit][f["path"]] = string(c)
+					config[unit][f.Path] = string(f.Content)
+					ops = append(ops, "write "+f.Path)
 				}
-				ops = append(ops, f["operation"]+" "+f["path"])
 			}
 			log = append(log, "commit "+unit+": "+strings.Join(ops, ", ")+" ("+req.Message+")")
-			w.WriteHeader(http.StatusCreated)
+			io.WriteString(w, "{}")
+		case strings.HasPrefix(p, "/v1/repos/") && strings.Count(p, "/") == 4:
+			if !repos[strings.TrimPrefix(p, "/v1/repos/")] {
+				http.NotFound(w, r)
+				return
+			}
 			io.WriteString(w, "{}")
 		default:
 			t.Errorf("unexpected %s %s", r.Method, p)
@@ -135,7 +122,8 @@ func TestTransfer(t *testing.T) {
 		os.WriteFile(filepath.Join(cfgDir, path), []byte(c), 0o644)
 	}
 	var ran []string
-	c := &Config{Domain: "example.com", GiteaURL: srv.URL, User: "admin", password: "pw", HTTP: srv.Client(), WorkDir: dir,
+	c := &Config{Domain: "example.com", GitURL: srv.URL, RegistryURL: srv.URL, User: "admin", password: "pw", HTTP: srv.Client(), WorkDir: dir,
+		Git: &gitserver.Client{URL: srv.URL, ServiceKey: "pw", HTTP: srv.Client()},
 		Run: func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 			ran = append(ran, name+" "+strings.Join(args, " "))
 			return nil, nil

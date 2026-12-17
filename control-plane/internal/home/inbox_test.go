@@ -55,11 +55,11 @@ func TestTheInbox(t *testing.T) {
 		}
 		return in
 	}
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPipeline, Status: events.StatusFailed, Unit: "todo", Repo: "app", Commit: "c1", Title: "pipeline of todo/app failed", Key: "run:1"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPipeline, Status: events.StatusFailed, Unit: "todo", Repo: "app", Commit: "c1", Title: "pipeline of todo/app failed", Key: "run:1"})
 	if in := inbox("alice"); len(in.Changes) != 1 || len(in.Broken) != 1 || in.Broken[0].Title != "pipeline of todo/app failed" {
 		t.Errorf("alice's inbox: %+v", in)
 	}
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPipeline, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "c2", Title: "pipeline of todo/app passed", Key: "run:2"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPipeline, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "c2", Title: "pipeline of todo/app passed", Key: "run:2"})
 	if in := inbox("alice"); len(in.Broken) != 0 {
 		t.Errorf("fixed, it is still listed: %+v", in.Broken)
 	}

@@ -5,161 +5,77 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/gitserver/gittest"
 )
 
-// grantsGitea is homepage/todo: alice is an admin, bob a member, carol is
-// not in homepage; the agent's account writes once it is a collaborator.
-type grantsGitea struct {
-	mu       sync.Mutex
-	writers  map[string]bool
-	prs      map[int]map[string]any
-	comments map[int][]string
-	reviews  map[int][]map[string]any
-	status   string // of the check ci
-	merged   []string
-	patched  []string         // as whom
-	feed     []map[string]any // the repo's activity, newest first
-	autonomy string           // homepage's autonomy.yaml; none if empty
+// grantsGit is homepage with todo (branches main and dev) and the private
+// secret: alice is an admin, bob and agent-smith, a person, members; carol
+// is not in homepage; the agent dev's account may write to todo. garrison's
+// agent dev gets a grant from homepage.
+func grantsGit(t *testing.T) (*gittest.Env, *Tools) {
+	t.Helper()
+	env, g := newGit(t)
+	ctx := context.Background()
+	env.Person("carol", false)
+	env.Unit("homepage", []string{"alice"}, []string{"bob", "agent-smith"})
+	env.Repo("garrison", "config", map[string]string{"agents/dev/agent.yaml": "tools: [propose_patch, merge_change]\n", "agents/dev/prompt.md": "Code.\n"})
+	env.Repo("homepage", "config", map[string]string{"members.yaml": "admins: [alice]\nmembers: [bob, agent-smith]\n",
+		"grants.yaml": "- {agent: dev, repo: todo, level: propose, for: everyone}\n"})
+	env.Repo("homepage", "todo", map[string]string{"README.md": "todo\n"})
+	env.Write("homepage", "todo", "dev", "Dev", map[string]string{"dev.md": "dev\n"})
+	env.Repo("homepage", "secret", map[string]string{"README.md": "secret\n"})
+	private := true
+	if _, err := env.Git.PutRepo(ctx, "homepage", "secret", gitserver.RepoIn{Private: &private}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Git.PutAccount(ctx, "agent-homepage-dev", gitserver.AccountIn{Kind: gitserver.KindAgent}); err != nil {
+		t.Fatal(err)
+	}
+	access := map[string]gitserver.Level{"agent-homepage-dev": gitserver.Write}
+	if _, err := env.Git.PutRepo(ctx, "homepage", "todo", gitserver.RepoIn{Access: &access}); err != nil {
+		t.Fatal(err)
+	}
+	return env, &Tools{Gitea: g}
 }
 
-func newGrantsGitea() *grantsGitea {
-	return &grantsGitea{
-		writers: map[string]bool{"alice": true, "bob": true, "agent-homepage-dev": true},
-		prs:     map[int]map[string]any{}, comments: map[int][]string{}, reviews: map[int][]map[string]any{},
-		status: "success",
-	}
-}
+// patches are new files, one per call, so that each applies.
+var patches atomic.Int64
 
-func (f *grantsGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	as := r.Header.Get("Sudo")
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-	var n int
-	switch {
-	case p == "/repos/homepage/config/raw/members.yaml":
-		io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-	case p == "/repos/homepage/config/raw/autonomy.yaml":
-		if f.autonomy == "" {
-			http.NotFound(w, r)
-			return
-		}
-		io.WriteString(w, f.autonomy)
-	// garrison's agent dev, to which homepage gives a grant.
-	case p == "/orgs/homepage":
-		io.WriteString(w, "{}")
-	case p == "/repos/garrison/config/contents/agents":
-		io.WriteString(w, `[{"name":"dev","type":"dir"}]`)
-	case p == "/repos/garrison/config/raw/agents/dev/agent.yaml":
-		io.WriteString(w, "tools: [propose_patch, merge_change]\n")
-	case p == "/repos/garrison/config/raw/agents/dev/prompt.md":
-		io.WriteString(w, "Code.\n")
-	case p == "/repos/homepage/config/raw/grants.yaml":
-		io.WriteString(w, "- {agent: dev, repo: todo, level: propose, for: everyone}\n")
-	case p == "/repos/homepage/secret":
-		// Private: hidden from carol, who is not in homepage.
-		if as == "carol" {
-			http.NotFound(w, r)
-			return
-		}
-		fmt.Fprintf(w, `{"private":true,"permissions":{"push":%v}}`, f.writers[as])
-	case p == "/repos/homepage/todo" && r.Method == http.MethodGet:
-		fmt.Fprintf(w, `{"permissions":{"push":%v}}`, f.writers[as])
-	case p == "/repos/homepage/todo/diffpatch":
-		if !f.writers[as] {
-			http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
-			return
-		}
-		f.patched = append(f.patched, as)
-		io.WriteString(w, "{}")
-	case p == "/repos/homepage/todo/pulls" && r.Method == http.MethodPost:
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		n = len(f.prs) + 1
-		f.prs[n] = map[string]any{
-			"number": n, "state": "open", "mergeable": true, "body": body["body"], "html_url": fmt.Sprintf("https://git/homepage/todo/pulls/%d", n),
-			"user": map[string]any{"login": as}, "base": map[string]any{"ref": body["base"]},
-			"head": map[string]any{"ref": body["head"], "sha": fmt.Sprintf("sha%d", n), "repo": map[string]any{"full_name": "homepage/todo"}},
-		}
-		json.NewEncoder(w).Encode(f.prs[n])
-	case p == "/repos/homepage/todo/pulls":
-		// Like Gitea: ?state=open leaves out the merged and closed ones.
-		out := []any{}
-		for _, pr := range f.prs {
-			if s := r.URL.Query().Get("state"); s == "" || s == "all" || s == pr["state"] {
-				out = append(out, pr)
-			}
-		}
-		json.NewEncoder(w).Encode(out)
-	case sscan(p, "/repos/homepage/todo/pulls/%d/merge", &n):
-		f.merged = append(f.merged, fmt.Sprintf("%d by %s", n, as))
-		f.prs[n]["merged"], f.prs[n]["state"] = true, "closed"
-		io.WriteString(w, "{}")
-	case sscan(p, "/repos/homepage/todo/pulls/%d/reviews", &n):
-		json.NewEncoder(w).Encode(append([]map[string]any{}, f.reviews[n]...))
-	case sscan(p, "/repos/homepage/todo/pulls/%d", &n):
-		json.NewEncoder(w).Encode(f.prs[n])
-	case sscan(p, "/repos/homepage/todo/issues/%d/comments", &n):
-		if r.Method == http.MethodPost {
-			var body map[string]string
-			json.NewDecoder(r.Body).Decode(&body)
-			f.comments[n] = append(f.comments[n], body["body"])
-			io.WriteString(w, "{}")
-			return
-		}
-		out := []map[string]string{}
-		for _, c := range f.comments[n] {
-			out = append(out, map[string]string{"body": c})
-		}
-		json.NewEncoder(w).Encode(out)
-	case p == "/repos/homepage/todo/activities/feeds":
-		out := []map[string]any{}
-		if r.URL.Query().Get("page") == "1" {
-			out = append(out, f.feed...)
-		}
-		json.NewEncoder(w).Encode(out)
-	case strings.HasPrefix(p, "/repos/homepage/todo/commits/"):
-		fmt.Fprintf(w, `{"state":%q,"statuses":[{"context":"ci","status":%q}]}`, f.status, f.status)
-	default:
-		http.NotFound(w, r)
-	}
-}
+func aPatch() string { return newFile(fmt.Sprintf("f%d", patches.Add(1)), "x") }
 
-func sscan(p, format string, n *int) bool {
-	var rest string
-	_, err := fmt.Sscanf(p+" ", format+"%s", n, &rest)
-	if err == nil {
-		return false // more after it
+// newest is the newest change of homepage/todo.
+func newest(env *gittest.Env) *gitserver.ChangeOut { return newestOf(env, "homepage", "todo") }
+
+// pass sets the check ci on change n's head.
+func pass(t *testing.T, env *gittest.Env, n int64, state string) {
+	t.Helper()
+	if err := env.Git.SetCheck(context.Background(), "homepage", "todo", env.Get("homepage", "todo", n).HeadSHA, gitserver.CheckIn{Context: "ci", State: state}); err != nil {
+		t.Fatal(err)
 	}
-	_, err = fmt.Sscanf(p, format, n)
-	return err == nil && fmt.Sprintf(format, *n) == p
 }
 
 // A change to a unit's repo goes with that unit's grants, also
 // when the person asked the agent elsewhere, e.g. in a private chat.
 func TestAChangeUsesTheGrantsOfItsUnit(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, tools := grantsGit(t)
 	carol := Person{Name: "carol", StartedBy: "person"}
-	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "dev"})
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": aPatch(), "title": "T", "base": "dev"})
 	dev := &agents.Agent{Unit: "garrison", Name: "dev", Tools: []string{"propose_patch"}}
 	out, err := tools.Call(context.Background(), carol, dev, "propose_patch", raw)
 	if err != nil || !strings.Contains(out, "Branch: agent/dev/carol-") || !strings.Contains(out, "agent-homepage-dev") {
 		t.Fatalf("carol through garrison's dev: %q %v", out, err)
 	}
-	if body := f.prs[1]["body"].(string); !strings.Contains(body, "Asked by carol (not in homepage) through homepage/dev.") {
-		t.Errorf("body: %q", body)
+	if ch := newest(env); ch.Author != "agent-homepage-dev" || !strings.Contains(ch.Body, "Asked by carol (not in homepage) through homepage/dev.") {
+		t.Errorf("%s: %q", ch.Author, ch.Body)
 	}
 	// A run without a person keeps to its own unit's grants.
 	if _, err := tools.Call(context.Background(), Person{Name: "agent-garrison-dev", Unattended: true, Owner: "carol"}, dev, "propose_patch", raw); err == nil || !strings.Contains(err.Error(), "no grant with unattended") {
@@ -168,10 +84,7 @@ func TestAChangeUsesTheGrantsOfItsUnit(t *testing.T) {
 }
 
 func TestGrants(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, tools := grantsGit(t)
 	dev := &agents.Agent{Unit: "homepage", Name: "dev", Tools: []string{"propose_patch", "merge_change"}, Grants: []agents.Grant{
 		{Repo: "todo", Level: agents.LevelPropose, For: agents.ForEveryone},
 		{Repo: "todo", Branch: "dev", Level: agents.LevelAutonomous, For: agents.ForMembers},
@@ -180,16 +93,16 @@ func TestGrants(t *testing.T) {
 	ctx := context.Background()
 	alice, bob, carol := Person{Name: "alice", StartedBy: "person"}, Person{Name: "bob", StartedBy: "person"}, Person{Name: "carol", StartedBy: "person"}
 	propose := func(p Person, a *agents.Agent, base, branch string) (string, error) {
-		raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": base, "branch": branch})
+		raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": aPatch(), "title": "T", "base": base, "branch": branch})
 		return tools.Call(ctx, p, a, "propose_patch", raw)
 	}
-	merge := func(p Person, n int) (string, error) {
+	merge := func(p Person, n int64) (string, error) {
 		raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": n})
 		return tools.Call(ctx, p, dev, "merge_change", raw)
 	}
 
 	// bob may write himself: his proposal is his.
-	if out, err := propose(bob, dev, "dev", ""); err != nil || !strings.Contains(out, "Branch: change/bob-") {
+	if out, err := propose(bob, dev, "dev", ""); err != nil || !strings.Contains(out, "Branch: change/bob-") || newest(env).Author != "bob" {
 		t.Fatalf("bob: %q %v", out, err)
 	}
 	// carol may not, but dev may propose for everyone: by its account.
@@ -197,11 +110,9 @@ func TestGrants(t *testing.T) {
 	if err != nil || !strings.Contains(out, "Branch: agent/dev/carol-") || !strings.Contains(out, "agent-homepage-dev") {
 		t.Fatalf("carol: %q %v", out, err)
 	}
-	if body := f.prs[2]["body"].(string); !strings.Contains(body, "Asked by carol (not in homepage) through homepage/dev.") {
-		t.Errorf("body: %q", body)
-	}
-	if strings.Join(f.patched, ",") != "bob,agent-homepage-dev" {
-		t.Errorf("patched as %v", f.patched)
+	carols := newest(env)
+	if carols.Author != "agent-homepage-dev" || !strings.Contains(carols.Body, "Asked by carol (not in homepage) through homepage/dev.") {
+		t.Errorf("carol's: %s %q", carols.Author, carols.Body)
 	}
 	// Without that grant, carol gets nothing.
 	other := &agents.Agent{Unit: "homepage", Name: "other", Tools: []string{"propose_patch"}}
@@ -209,76 +120,85 @@ func TestGrants(t *testing.T) {
 		t.Errorf("carol through other: %v", err)
 	}
 	// Adding to carol's change, as bob, notes him.
-	branch := f.prs[2]["head"].(map[string]any)["ref"].(string)
-	if _, err := propose(bob, dev, "dev", branch); err != nil {
+	if _, err := propose(bob, dev, "dev", carols.Head); err != nil {
 		t.Fatal(err)
 	}
-	if len(f.comments[2]) != 1 || !strings.HasPrefix(f.comments[2][0], "Changes added, asked by bob through homepage/dev.") {
-		t.Errorf("comments: %q", f.comments[2])
+	if cs := env.Get("homepage", "todo", carols.Number).Comments; len(cs) != 1 || !strings.HasPrefix(cs[0].Body, "Changes added, asked by bob through homepage/dev.") {
+		t.Errorf("comments: %+v", cs)
 	}
 
 	// Merging carol's work into dev: carol never merges; bob may by the
 	// grant, but it holds carol's work, so someone who did not ask must
 	// approve it first.
-	if _, err := merge(carol, 2); err == nil || !strings.Contains(err.Error(), "no grant to merge") {
+	if _, err := merge(carol, carols.Number); err == nil || !strings.Contains(err.Error(), "no grant to merge") {
 		t.Errorf("carol merged: %v", err)
 	}
-	if _, err := merge(bob, 2); err == nil || !strings.Contains(err.Error(), "asked for by carol") {
+	if _, err := merge(bob, carols.Number); err == nil || !strings.Contains(err.Error(), "asked for by carol") {
 		t.Errorf("bob merged carol's work unreviewed: %v", err)
 	}
-	f.reviews[2] = []map[string]any{{"user": map[string]any{"login": "alice"}, "state": "APPROVED"}}
-	if out, err := merge(bob, 2); err != nil || !strings.Contains(out, "Merged homepage/todo#2 into dev with the account agent-homepage-dev") {
+	if _, err := env.Git.As("alice").Review(ctx, "homepage", "todo", carols.Number, gitserver.ReviewIn{State: gitserver.Approved}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := merge(bob, carols.Number); err != nil || !strings.Contains(out, fmt.Sprintf("Merged homepage/todo#%d into dev with the account agent-homepage-dev", carols.Number)) {
 		t.Errorf("bob's merge: %q %v", out, err)
 	}
 	// bob's own change into main: only admins, and only with ci green.
-	f.prs[1]["base"] = map[string]any{"ref": "main"}
-	if _, err := merge(bob, 1); err == nil || !strings.Contains(err.Error(), "no grant to merge into main") {
+	if _, err := propose(bob, dev, "main", ""); err != nil {
+		t.Fatal(err)
+	}
+	bobs := newest(env).Number
+	if _, err := merge(bob, bobs); err == nil || !strings.Contains(err.Error(), "no grant to merge into main") {
 		t.Errorf("bob merged into main: %v", err)
 	}
-	f.status = "failure"
-	if _, err := merge(alice, 1); err == nil || !strings.Contains(err.Error(), "ci is failure") {
+	pass(t, env, bobs, "failure")
+	if _, err := merge(alice, bobs); err == nil || !strings.Contains(err.Error(), "ci is failure") {
 		t.Errorf("merged with a failing check: %v", err)
 	}
-	f.status = "success"
+	pass(t, env, bobs, "success")
 	// It is bob's work, not alice's: she needs someone else's approval too.
-	if _, err := merge(alice, 1); err == nil || !strings.Contains(err.Error(), "asked for by bob") {
+	if _, err := merge(alice, bobs); err == nil || !strings.Contains(err.Error(), "asked for by bob") {
 		t.Errorf("alice merged bob's work unreviewed: %v", err)
 	}
 	// Her own change she may put live herself.
 	if _, err := propose(alice, dev, "main", ""); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := merge(alice, 3); err != nil || !strings.Contains(out, "deploys") {
+	hers := newest(env).Number
+	pass(t, env, hers, "success")
+	if out, err := merge(alice, hers); err != nil || !strings.Contains(out, "deploys") {
 		t.Errorf("alice's own merge: %q %v", out, err)
 	}
-	if strings.Join(f.merged, ",") != "2 by agent-homepage-dev,3 by agent-homepage-dev" {
-		t.Errorf("merged: %v", f.merged)
+	for _, n := range []int64{carols.Number, hers} {
+		if ch := env.Get("homepage", "todo", n); ch.State != gitserver.Merged || ch.Merged.By != "agent-homepage-dev" {
+			t.Errorf("#%d: %s by %+v", n, ch.State, ch.Merged)
+		}
 	}
 
-	// bob pushes onto alice's next change himself, in Gitea, past the
-	// gateway: it holds his work now, and alice does not put it live alone.
-	out, err = propose(alice, dev, "main", "")
+	// bob pushes onto alice's next change himself, past the gateway: it
+	// holds his work now, and alice does not put it live alone.
+	if _, err := propose(alice, dev, "main", ""); err != nil {
+		t.Fatal(err)
+	}
+	next := newest(env)
+	if _, err := env.Git.As("bob").Commit(ctx, "homepage", "todo", gitserver.CommitIn{Branch: next.Head, Message: "Mine",
+		Files: []gitserver.FileChange{{Path: "bob.md", Content: []byte("bob\n")}}}); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, env, next.Number, "success")
+	if _, err := merge(alice, next.Number); err == nil || !strings.Contains(err.Error(), "asked for by bob") {
+		t.Errorf("alice merged what bob pushed onto her change: %v", err)
+	}
+
+	// A person may be called agent-something. Their own change is theirs
+	// all the same: bob does not put it live unreviewed.
+	env.Write("homepage", "todo", "change/agent-smith-1", "Smith", map[string]string{"smith.md": "s\n"})
+	smith, err := env.Git.As("agent-smith").OpenChange(ctx, "homepage", "todo", gitserver.ChangeIn{Title: "Smith", Head: "change/agent-smith-1", Base: "dev"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	hers := f.prs[len(f.prs)]
-	f.feed = []map[string]any{{"id": 1, "op_type": "commit_repo", "ref_name": "refs/heads/" + hers["head"].(map[string]any)["ref"].(string), "act_user": map[string]any{"login": "bob"}}}
-	if _, err := merge(alice, hers["number"].(int)); err == nil || !strings.Contains(err.Error(), "asked for by bob") {
-		t.Errorf("alice merged what bob pushed onto her change: %v", err)
-	}
-	delete(f.prs, hers["number"].(int))
-
-	// A person may be called agent-something. Their own pull request, made
-	// in Gitea, is theirs all the same: bob does not put it live unreviewed.
-	f.prs[9] = map[string]any{
-		"number": 9, "state": "open", "body": "", "html_url": "https://git/homepage/todo/pulls/9",
-		"user": map[string]any{"login": "agent-smith"}, "base": map[string]any{"ref": "dev"},
-		"head": map[string]any{"ref": "change/agent-smith-1", "sha": "sha9", "repo": map[string]any{"full_name": "homepage/todo"}},
-	}
-	if _, err := merge(bob, 9); err == nil || !strings.Contains(err.Error(), "asked for by agent-smith") {
+	if _, err := merge(bob, smith.Number); err == nil || !strings.Contains(err.Error(), "asked for by agent-smith") {
 		t.Errorf("bob merged agent-smith's work unreviewed: %v", err)
 	}
-	delete(f.prs, 9)
 
 	// Without a person: the grant must allow it, for the routine's owner.
 	night := Person{Name: AgentAccount(dev), Unattended: true, Owner: "bob", StartedBy: "routine homepage/dev/nightly"}
@@ -289,7 +209,7 @@ func TestGrants(t *testing.T) {
 	if out, err := propose(night, dev, "dev", ""); err != nil || !strings.Contains(out, "Branch: agent/dev/bob-") {
 		t.Errorf("unattended: %q %v", out, err)
 	}
-	if body := f.prs[4]["body"].(string); !strings.Contains(body, "Asked by bob through homepage/dev, routine homepage/dev/nightly, with nobody watching.") {
+	if body := newest(env).Body; !strings.Contains(body, "Asked by bob through homepage/dev, routine homepage/dev/nightly, with nobody watching.") {
 		t.Errorf("unattended body: %q", body)
 	}
 	if _, err := tools.Call(ctx, night, dev, "screenshot", json.RawMessage(`{}`)); err == nil {
@@ -379,51 +299,46 @@ func TestAChainsMergeModeHoldsItsRoutines(t *testing.T) {
 // A chain merging by itself (merge: auto, as a repo's updates may say)
 // merges code only once its pipeline passed on the proposal.
 func TestAutoMergesOnlyGreen(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, tools := grantsGit(t)
 	dev := &agents.Agent{Unit: "homepage", Name: "dev", Tools: []string{"propose_patch", "merge_change"}, Grants: []agents.Grant{
 		{Repo: "todo", Level: agents.LevelPropose, For: agents.ForEveryone},
 		{Repo: "todo", Branch: "dev", Level: agents.LevelAutonomous, For: agents.ForMembers},
 	}}
 	ctx := context.Background()
-	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "Update x", "base": "dev"})
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": aPatch(), "title": "Update x", "base": "dev"})
 	if _, err := tools.Call(ctx, Person{Name: "bob", StartedBy: "person"}, dev, "propose_patch", raw); err != nil {
 		t.Fatal(err)
 	}
+	n := newest(env).Number
 	routine := Person{Name: "bob", StartedBy: "routine homepage/upkeep-todo-updates", Owner: "bob", Merge: agents.MergeAuto}
 	for _, st := range []string{"pending", "failure"} {
-		f.status = st
-		_, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", 1)
+		pass(t, env, n, st)
+		_, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", int(n))
 		var r refused
-		if !errors.As(err, &r) || !strings.Contains(err.Error(), "its pipeline is "+st) || len(f.merged) > 0 {
-			t.Errorf("%s: %v %v", st, err, f.merged)
+		if !errors.As(err, &r) || !strings.Contains(err.Error(), "its pipeline is "+st) || env.Get("homepage", "todo", n).State != gitserver.Open {
+			t.Errorf("%s: %v", st, err)
 		}
 	}
-	f.status = "success"
-	if _, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", 1); err != nil && strings.Contains(err.Error(), "pipeline") {
+	pass(t, env, n, "success")
+	if _, err := tools.mergeChange(ctx, routine, dev, "homepage", "todo", int(n)); err != nil {
 		t.Errorf("green: %v", err)
 	}
 }
 
 func TestPrivateReposAreForTheUnitsPeople(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	_, tools := grantsGit(t)
 	desk := &agents.Agent{Unit: "homepage", Name: "desk", Tools: []string{"propose_patch", "merge_change"}, Grants: []agents.Grant{
 		{Repo: "secret", Level: agents.LevelPropose, For: agents.ForEveryone},
 		{Repo: "secret", Branch: "dev", Level: agents.LevelAutonomous, For: agents.ForMembers},
 	}}
 	ctx := context.Background()
-	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "secret", "patch": "diff --git a/x b/x\n", "title": "T"})
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "secret", "patch": aPatch(), "title": "T"})
 	if _, err := tools.Call(ctx, Person{Name: "carol"}, desk, "propose_patch", raw); err == nil || !strings.Contains(err.Error(), "carol cannot see homepage/secret") {
 		t.Errorf("carol proposed to a repo she cannot see: %v", err)
 	}
 	raw, _ = json.Marshal(map[string]any{"unit": "homepage", "repo": "secret", "number": 1})
 	if _, err := tools.Call(ctx, Person{Name: "carol"}, desk, "merge_change", raw); err == nil || !strings.Contains(err.Error(), "cannot see") {
-		t.Errorf("carol learnt about a pull request she cannot see: %v", err)
+		t.Errorf("carol learnt about a change she cannot see: %v", err)
 	}
 	problems, err := tools.Gitea.grantProblems(ctx, "homepage", []agents.Agent{*desk})
 	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "secret is private") {
@@ -435,10 +350,8 @@ func TestPrivateReposAreForTheUnitsPeople(t *testing.T) {
 }
 
 func TestPrivateAgentsReachOnlyTheRegistries(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	_, tools := grantsGit(t)
+	g := tools.Gitea
 	list := []agents.Agent{
 		{Unit: "homepage", Name: "wide", Grants: []agents.Grant{{Repo: "secret", Level: agents.LevelPropose}}, Internet: agents.Internet{All: true}},
 		{Unit: "homepage", Name: "listed", Visible: agents.VisibleMembers, Internet: agents.Internet{Domains: []string{"example.org"}}},
@@ -459,47 +372,51 @@ func TestPrivateAgentsReachOnlyTheRegistries(t *testing.T) {
 // of one of its people, with the platform's account and no approval;
 // where people decide, it may not.
 func TestAgentsDecide(t *testing.T) {
-	f := newGrantsGitea()
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, tools := grantsGit(t)
 	helper := &agents.Agent{Unit: "homepage", Name: "helper", Tools: []string{"propose_patch", "merge_change"}}
 	ctx := context.Background()
 	bob := Person{Name: "bob", StartedBy: "person"}
-	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "main"})
-	if _, err := tools.Call(ctx, bob, helper, "propose_patch", raw); err != nil {
+	patch := func(branch string) json.RawMessage {
+		raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": aPatch(), "title": "T", "base": "main", "branch": branch})
+		return raw
+	}
+	if _, err := tools.Call(ctx, bob, helper, "propose_patch", patch("")); err != nil {
 		t.Fatal(err)
 	}
-	merge, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": 1})
+	bobs := newest(env)
+	merge, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": bobs.Number})
 	if _, err := tools.Call(ctx, bob, helper, "merge_change", merge); err == nil || !strings.Contains(err.Error(), "has no grant") {
 		t.Fatalf("people decide: %v", err)
 	}
-	f.autonomy = agents.AutonomyText(agents.DecideAgents)
+	env.Write("homepage", "config", "main", "Agents decide", map[string]string{agents.AutonomyFile: agents.AutonomyText(agents.DecideAgents)})
 	// Someone not in the unit gets nothing of it.
-	if _, err := tools.Call(ctx, Person{Name: "carol", StartedBy: "person"}, helper, "merge_change", merge); err == nil || len(f.merged) > 0 {
+	if _, err := tools.Call(ctx, Person{Name: "carol", StartedBy: "person"}, helper, "merge_change", merge); err == nil || env.Get("homepage", "todo", bobs.Number).State != gitserver.Open {
 		t.Errorf("carol, not in homepage, had an agent merge: %v", err)
-	}
-	out, err := tools.Call(ctx, bob, helper, "merge_change", merge)
-	if err != nil || !strings.Contains(out, "the human in the loop is off in homepage") || strings.Join(f.merged, ",") != "1 by " {
-		t.Fatalf("agents decide: %q %v, merged %v", out, err, f.merged)
 	}
 	// What the herald writes for the public goes on a branch of its own,
 	// which no agent merges, even here.
 	herald := &agents.Agent{Unit: "homepage", Name: "herald", Public: true, Tools: []string{"propose_patch"}}
-	if _, err := tools.Call(ctx, bob, herald, "propose_patch", raw); err != nil {
+	if _, err := tools.Call(ctx, bob, herald, "propose_patch", patch("")); err != nil {
 		t.Fatal(err)
 	}
-	if ref := f.prs[2]["head"].(map[string]any)["ref"].(string); !strings.HasPrefix(ref, "public/herald/bob-") {
-		t.Fatalf("the herald's branch: %s", ref)
+	news := newest(env)
+	if !strings.HasPrefix(news.Head, "public/herald/bob-") {
+		t.Fatalf("the herald's branch: %s", news.Head)
 	}
-	news, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": 2})
-	if _, err := tools.Call(ctx, bob, helper, "merge_change", news); err == nil || !strings.Contains(err.Error(), "speaks for homepage in public") || len(f.merged) != 1 {
-		t.Errorf("an agent merged the herald's post: %v, merged %v", err, f.merged)
+	raw, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "number": news.Number})
+	if _, err := tools.Call(ctx, bob, helper, "merge_change", raw); err == nil || !strings.Contains(err.Error(), "speaks for homepage in public") {
+		t.Errorf("an agent merged the herald's post: %v", err)
 	}
 	// Nor does it add to a change an agent may merge.
-	onto, _ := json.Marshal(map[string]any{"unit": "homepage", "repo": "todo", "patch": "diff --git a/x b/x\n", "title": "T", "base": "main", "branch": f.prs[1]["head"].(map[string]any)["ref"]})
-	if _, err := tools.Call(ctx, bob, herald, "propose_patch", onto); err == nil {
+	if _, err := tools.Call(ctx, bob, herald, "propose_patch", patch(bobs.Head)); err == nil {
 		t.Error("the herald added to an agent's change")
+	}
+	out, err := tools.Call(ctx, bob, helper, "merge_change", merge)
+	if err != nil || !strings.Contains(out, "the human in the loop is off in homepage") {
+		t.Fatalf("agents decide: %q %v", out, err)
+	}
+	if ch := env.Get("homepage", "todo", bobs.Number); ch.State != gitserver.Merged || ch.Merged.By != gittest.Platform {
+		t.Errorf("merged: %s %+v", ch.State, ch.Merged)
 	}
 }
 
@@ -540,4 +457,13 @@ func TestATurnOutlastsItsToken(t *testing.T) {
 	if c := call(map[string]string{ServiceHeader: "wrong"}); c != http.StatusUnauthorized {
 		t.Errorf("with a wrong key: %d", c)
 	}
+}
+
+// newestOf is the newest change of unit/repo.
+func newestOf(env *gittest.Env, unit, repo string) *gitserver.ChangeOut {
+	var n int64
+	for _, c := range env.Changes(unit, repo, "all") {
+		n = max(n, c.Number)
+	}
+	return env.Get(unit, repo, n)
 }

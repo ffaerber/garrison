@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,155 +9,67 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 
-	"gopkg.in/yaml.v3"
-
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/gitserver/gittest"
+	"gopkg.in/yaml.v3"
 )
 
-// fakeGitea answers like Gitea: alice may write to garrison, bob may only read.
-type fakeGitea struct {
-	mu      sync.Mutex
-	prs     int
-	sudo    []string
-	heads   []string         // branches of open pull requests
-	patches []map[string]any // diffpatch requests
-	// routines is homepage's routines.yaml, if set; commits are the
-	// multi-file commits proposed.
-	routines string
-	stack    string // homepage's stacks/site.yaml, if set
-	commits  []map[string]any
-	closed   []string // pull requests closed and branches deleted
+// setupGit is a Git server as the gateway's tests know it: alice is a root
+// admin; garrison has the public repo grafana and its config with three
+// agents, one of them broken, a skill and two chains; homepage has alice as
+// admin, bob as member, the public repo site, the private secret, and its
+// config, which gives marketing a grant. carol is in no unit.
+func setupGit(t *testing.T) (*gittest.Env, *Gitea) {
+	t.Helper()
+	env, g := newGit(t)
+	env.Person("alice", true)
+	env.Person("carol", false)
+	env.Unit("garrison", []string{"alice"}, nil)
+	env.Unit("homepage", []string{"alice"}, []string{"bob"})
+	env.Repo("garrison", "grafana", map[string]string{"compose.yaml": "services: {}\n"})
+	env.Repo("garrison", "config", map[string]string{
+		"agents/README.md":                            "The agents.\n",
+		"agents/marketing/agent.yaml":                 "description: Media\ntools: [read_file]\n",
+		"agents/marketing/prompt.md":                  "You make media.\n",
+		"agents/marketing/skills/thumbnail/SKILL.md":  "---\nname: thumbnail\ndescription: Make a thumbnail.\n---\nUse frame.svg.\n",
+		"agents/marketing/skills/thumbnail/frame.svg": "<svg/>",
+		"agents/operator/agent.yaml":                  "tools: all\n",
+		"agents/operator/prompt.md":                   "You operate.\n",
+		"agents/broken/agent.yaml":                    "tools: [rm_rf]\n",
+		"agents/broken/prompt.md":                     "x\n",
+		"chains/README.md":                            "The chains.\n",
+		// A chain of command: marketing leads, the operator proposes.
+		"chains/shots.yaml": "description: Shots of the site\nwhen: someone asks for shots\nlead: marketing\nsteps:\n  - {agent: marketing, does: Look at the site.}\n  - {agent: operator, does: Propose the shots.}\n",
+		// One that merges by itself: the operator merges.
+		"chains/pages.yaml": "description: Keeps a page current\nwhen: someone asks to keep a page current\nlead: marketing\nmerge: auto\nsteps:\n  - {agent: marketing, does: Look.}\n  - {agent: operator, does: Propose and merge.}\n",
+	})
+	private := true
+	env.Repo("homepage", "site", map[string]string{"index.html": "<h1>Site</h1>\n"})
+	env.Repo("homepage", "secret", map[string]string{"README.md": "secret\n"})
+	if _, err := env.Git.PutRepo(context.Background(), "homepage", "secret", gitserver.RepoIn{Private: &private}); err != nil {
+		t.Fatal(err)
+	}
+	env.Repo("homepage", "config", map[string]string{
+		"members.yaml": "admins: [alice]\nmembers: [bob]\n",
+		"grants.yaml":  "- {agent: marketing, repo: site, level: propose}\n",
+	})
+	return env, g
 }
 
-func (f *fakeGitea) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if u, p, ok := r.BasicAuth(); !ok || u != "admin" || p != "pw" {
-		http.Error(w, `{"message":"unauthorized"}`, http.StatusUnauthorized)
-		return
-	}
-	as := r.Header.Get("Sudo")
-	f.sudo = append(f.sudo, as)
-	if r.Method != http.MethodGet && as != "alice" {
-		http.Error(w, `{"message":"forbidden"}`, http.StatusForbidden)
-		return
-	}
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-	switch {
-	case p == "/repos/homepage/config" && r.Method == http.MethodGet:
-		fmt.Fprintf(w, `{"permissions":{"push":%v}}`, as == "alice")
-	case p == "/repos/homepage/config/raw/stacks/site.yaml" && f.stack != "":
-		io.WriteString(w, f.stack)
-	case p == "/repos/homepage/config/raw/routines.yaml" && f.routines != "":
-		io.WriteString(w, f.routines)
-	case p == "/repos/homepage/config/contents/routines.yaml" && f.routines != "", p == "/repos/homepage/config/contents/grants.yaml":
-		io.WriteString(w, `{"sha":"s-`+path.Base(p)+`"}`)
-	case p == "/repos/homepage/config/contents" && r.Method == http.MethodPost:
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		f.commits = append(f.commits, body)
-		io.WriteString(w, "{}")
-	case p == "/repos/homepage/config/diffpatch":
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		f.patches = append(f.patches, body)
-		io.WriteString(w, "{}")
-	case strings.HasPrefix(p, "/repos/homepage/config/pulls/") && r.Method == http.MethodPatch,
-		strings.HasPrefix(p, "/repos/homepage/config/branches/") && r.Method == http.MethodDelete:
-		f.closed = append(f.closed, r.Method+" "+path.Base(p))
-		io.WriteString(w, "{}")
-	case p == "/repos/homepage/config/pulls" && r.Method == http.MethodPost:
-		f.prs++
-		io.WriteString(w, `{"number":9,"html_url":"https://git.example.com/homepage/config/pulls/9"}`)
-	case p == "/orgs":
-		io.WriteString(w, `[{"username":"garrison","description":"the platform"},{"username":"homepage"}]`)
-	case p == "/orgs/garrison" || p == "/orgs/homepage":
-		io.WriteString(w, "{}")
-	case p == "/orgs/garrison/repos":
-		json.NewEncoder(w).Encode([]Repo{{Name: "grafana"}})
-	case p == "/repos/garrison/grafana" && r.Method == http.MethodGet:
-		fmt.Fprintf(w, `{"permissions":{"push":%v}}`, as == "alice")
-	case p == "/repos/garrison/grafana/raw/compose.yaml":
-		io.WriteString(w, "services: {}\n")
-	case p == "/repos/garrison/grafana/contents/compose.yaml" && r.Method == http.MethodGet:
-		io.WriteString(w, `{"sha":"abc"}`)
-	case p == "/repos/garrison/grafana/contents/compose.yaml":
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		if body["branch"] != "main" || body["new_branch"] == "" {
-			http.Error(w, `{"message":"must write to a new branch"}`, http.StatusBadRequest)
-			return
-		}
-		io.WriteString(w, "{}")
-	case p == "/repos/garrison/grafana/diffpatch":
-		var body map[string]any
-		json.NewDecoder(r.Body).Decode(&body)
-		f.patches = append(f.patches, body)
-		io.WriteString(w, "{}")
-	case p == "/repos/garrison/grafana/pulls" && r.Method == http.MethodPost:
-		var body struct{ Head string }
-		json.NewDecoder(r.Body).Decode(&body)
-		f.prs++
-		f.heads = append(f.heads, body.Head)
-		io.WriteString(w, `{"number":7,"html_url":"https://git.example.com/garrison/grafana/pulls/7"}`)
-	case p == "/repos/garrison/grafana/pulls":
-		var out []map[string]any
-		for _, h := range f.heads {
-			out = append(out, map[string]any{"number": 7, "html_url": "https://git.example.com/garrison/grafana/pulls/7", "head": map[string]any{"ref": h}})
-		}
-		json.NewEncoder(w).Encode(out)
-	case strings.HasSuffix(p, "/pulls"):
-		io.WriteString(w, "[]")
-	case p == "/users/alice":
-		io.WriteString(w, `{"email":"alice@example.com"}`)
-	case p == "/repos/homepage/site" && as == "":
-		io.WriteString(w, `{"private":false}`)
-	case p == "/repos/homepage/secret" && as == "":
-		io.WriteString(w, `{"private":true}`)
-	case p == "/repos/homepage/config/raw/members.yaml":
-		io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-	// garrison/config has three agents, one of them broken, and a skill;
-	// homepage gives marketing a grant.
-	case p == "/repos/garrison/config/contents/agents":
-		io.WriteString(w, `[{"name":"marketing","type":"dir"},{"name":"broken","type":"dir"},{"name":"operator","type":"dir"},{"name":"README.md","type":"file"}]`)
-	case p == "/repos/garrison/config/raw/agents/marketing/agent.yaml":
-		io.WriteString(w, "description: Media\ntools: [read_file]\n")
-	case p == "/repos/garrison/config/raw/agents/marketing/prompt.md":
-		io.WriteString(w, "You make media.\n")
-	case p == "/repos/garrison/config/raw/agents/operator/agent.yaml":
-		io.WriteString(w, "tools: all\n")
-	case p == "/repos/garrison/config/raw/agents/operator/prompt.md":
-		io.WriteString(w, "You operate.\n")
-	case p == "/repos/garrison/config/raw/agents/broken/agent.yaml":
-		io.WriteString(w, "tools: [rm_rf]\n")
-	case p == "/repos/garrison/config/raw/agents/broken/prompt.md":
-		io.WriteString(w, "x\n")
-	// A chain of command: marketing leads, the operator proposes.
-	case p == "/repos/garrison/config/contents/chains":
-		io.WriteString(w, `[{"name":"shots.yaml","type":"file"},{"name":"pages.yaml","type":"file"},{"name":"README.md","type":"file"}]`)
-	case p == "/repos/garrison/config/raw/chains/shots.yaml":
-		io.WriteString(w, "description: Shots of the site\nwhen: someone asks for shots\nlead: marketing\nsteps:\n  - {agent: marketing, does: Look at the site.}\n  - {agent: operator, does: Propose the shots.}\n")
-	// One that merges by itself: the operator merges.
-	case p == "/repos/garrison/config/raw/chains/pages.yaml":
-		io.WriteString(w, "description: Keeps a page current\nwhen: someone asks to keep a page current\nlead: marketing\nmerge: auto\nsteps:\n  - {agent: marketing, does: Look.}\n  - {agent: operator, does: Propose and merge.}\n")
-	case p == "/repos/homepage/config/raw/grants.yaml":
-		io.WriteString(w, "- {agent: marketing, repo: site, level: propose}\n")
-	case p == "/repos/garrison/config/contents/agents/marketing/skills/thumbnail":
-		io.WriteString(w, `[{"name":"SKILL.md","type":"file"},{"name":"frame.svg","type":"file"}]`)
-	case p == "/repos/garrison/config/raw/agents/marketing/skills/thumbnail/SKILL.md":
-		io.WriteString(w, "---\nname: thumbnail\ndescription: Make a thumbnail.\n---\nUse frame.svg.\n")
-	case p == "/repos/garrison/config/raw/agents/marketing/skills/thumbnail/frame.svg":
-		io.WriteString(w, "<svg/>")
-	default:
-		http.NotFound(w, r)
-	}
+// changesOf are all changes of unit/repo, whatever their state.
+func changesOf(env *gittest.Env, unit, repo string) []gitserver.ChangeOut {
+	return env.Changes(unit, repo, "all")
+}
+
+// newFile is a patch that adds a file with lines.
+func newFile(path string, lines ...string) string {
+	return fmt.Sprintf("diff --git a/%s b/%s\nnew file mode 100644\n--- /dev/null\n+++ b/%s\n@@ -0,0 +1,%d @@\n+%s\n", path, path, path, len(lines), strings.Join(lines, "\n+"))
 }
 
 type fakeVerifier map[string]Person
@@ -170,11 +81,9 @@ func (f fakeVerifier) Verify(_ context.Context, tok string) (Person, error) {
 	return Person{}, errors.New("bad token")
 }
 
-func setup(t *testing.T) (*MCP, *fakeGitea) {
+func setup(t *testing.T) (*MCP, *gittest.Env) {
 	t.Helper()
-	fg := &fakeGitea{}
-	gsrv := httptest.NewServer(fg)
-	t.Cleanup(gsrv.Close)
+	env, g := setupGit(t)
 	prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/query" {
 			http.NotFound(w, r)
@@ -229,8 +138,8 @@ func setup(t *testing.T) (*MCP, *fakeGitea) {
 		}
 		return []byte("log line\n"), nil
 	}
-	tools := &Tools{Gitea: &Gitea{URL: gsrv.URL, User: "admin", Password: "pw"}, Run: run, WorkDir: dir, Prometheus: prom.URL}
-	return &MCP{Tools: tools, Verifier: fakeVerifier{"tok-alice": {Name: "alice", Admin: true}, "tok-bob": {Name: "bob"}, "tok-carol": {Name: "carol"}}}, fg
+	tools := &Tools{Gitea: g, Run: run, WorkDir: dir, Prometheus: prom.URL}
+	return &MCP{Tools: tools, Verifier: fakeVerifier{"tok-alice": {Name: "alice", Admin: true}, "tok-bob": {Name: "bob"}, "tok-carol": {Name: "carol"}}}, env
 }
 
 // rpc posts one JSON-RPC request with a bearer token and returns status and decoded body.
@@ -389,62 +298,65 @@ func TestToolsStayInTheirUnit(t *testing.T) {
 
 func TestProposalsActAsThePerson(t *testing.T) {
 	args := map[string]any{"unit": "garrison", "repo": "grafana", "path": "compose.yaml", "content": "services: {x: {}}\n", "title": "Add x"}
-	m, fg := setup(t)
+	m, env := setup(t)
 	text, isErr := callText(t, m, "tok-bob", "propose_change", args)
-	if !isErr || !strings.Contains(text, "not allowed: bob") || fg.prs != 0 {
-		t.Errorf("bob: %q, prs %d", text, fg.prs)
+	if !isErr || !strings.Contains(text, "not allowed: bob") || len(changesOf(env, "garrison", "grafana")) != 0 {
+		t.Errorf("bob: %q", text)
 	}
 	text, isErr = callText(t, m, "tok-alice", "propose_change", args)
-	if isErr || fg.prs != 1 || !strings.HasSuffix(text, "\nhttps://git.example.com/garrison/grafana/pulls/7") || !strings.Contains(text, "Nothing is changed yet") {
-		t.Errorf("alice: %q, prs %d", text, fg.prs)
+	chs := changesOf(env, "garrison", "grafana")
+	if isErr || len(chs) != 1 || !strings.HasSuffix(text, "Review it: "+chs[0].URL) || !strings.Contains(text, "Nothing is changed yet") {
+		t.Fatalf("alice: %q, %d changes", text, len(chs))
 	}
-	for _, s := range fg.sudo {
-		if s != "alice" && s != "bob" {
-			t.Errorf("Gitea called as %q, not as the person", s)
-		}
+	if chs[0].Author != "alice" || env.Read("garrison", "grafana", "compose.yaml", chs[0].Head) != "services: {x: {}}\n" {
+		t.Errorf("the change: %+v", chs[0])
 	}
 }
 
 func TestARoutineThatWouldBeRefusedIsNotProposed(t *testing.T) {
-	m, fg := setup(t)
+	m, env := setup(t)
 	for _, c := range []struct{ content, want string }{
 		{"- agent: marketing\n  name: shots\n  schedule: \"0 9 * * *\"\n  owner: alice\n  task: Take a screenshot: then stop.\n", "mapping values are not allowed"},
 		{"- {agent: painter, name: shots, schedule: \"0 9 * * *\", owner: alice, task: x}\n", `there is no agent "painter"`},
 	} {
 		args := map[string]any{"unit": "homepage", "repo": "config", "path": "routines.yaml", "content": c.content, "title": "Shots"}
 		text, isErr := callText(t, m, "tok-alice", "propose_change", args)
-		if !isErr || !strings.Contains(text, "routines.yaml would be refused, so nothing was proposed") || !strings.Contains(text, c.want) || !strings.Contains(text, "double quotes") || fg.prs != 0 {
-			t.Errorf("%q: %q, prs %d", c.content, text, fg.prs)
+		if !isErr || !strings.Contains(text, "routines.yaml would be refused, so nothing was proposed") || !strings.Contains(text, c.want) || !strings.Contains(text, "double quotes") || len(changesOf(env, "homepage", "config")) != 0 {
+			t.Errorf("%q: %q", c.content, text)
 		}
 	}
 }
 
 func TestPatchesActAsThePersonAndAddUp(t *testing.T) {
-	m, fg := setup(t)
-	args := map[string]any{"unit": "garrison", "repo": "grafana", "patch": "diff --git a/x b/x\n", "title": "Add x"}
-	if text, isErr := callText(t, m, "tok-bob", "propose_patch", args); !isErr || !strings.Contains(text, "not allowed") || len(fg.patches) != 0 {
+	m, env := setup(t)
+	args := map[string]any{"unit": "garrison", "repo": "grafana", "patch": newFile("x", "x"), "title": "Add x"}
+	if text, isErr := callText(t, m, "tok-bob", "propose_patch", args); !isErr || !strings.Contains(text, "not allowed") {
 		t.Fatalf("bob: %q", text)
 	}
 	text, isErr := callText(t, m, "tok-alice", "propose_patch", args)
-	if isErr || fg.prs != 1 || !strings.HasSuffix(text, "/pulls/7") {
+	chs := changesOf(env, "garrison", "grafana")
+	if isErr || len(chs) != 1 || !strings.HasSuffix(text, chs[0].URL) {
 		t.Fatalf("alice: %q", text)
 	}
-	first := fg.patches[0]
-	branch, _ := first["new_branch"].(string)
-	if first["branch"] != "main" || !strings.HasPrefix(branch, "change/alice-") || !strings.Contains(text, "Branch: "+branch+"\n") {
-		t.Fatalf("first patch %v; %q", first, text)
+	branch := chs[0].Head
+	if chs[0].Author != "alice" || !strings.HasPrefix(branch, "change/alice-") || !strings.Contains(text, "Branch: "+branch+"\n") || env.Read("garrison", "grafana", "x", branch) != "x\n" {
+		t.Fatalf("first patch %+v; %q", chs[0], text)
 	}
-	// More on the same branch: no new pull request.
-	args["branch"] = branch
-	if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); isErr || fg.prs != 1 || fg.patches[1]["branch"] != branch || fg.patches[1]["new_branch"] != nil {
-		t.Fatalf("follow-up: %q, prs %d, %v", text, fg.prs, fg.patches[1])
+	// More on the same branch: no new change.
+	args["branch"], args["patch"] = branch, newFile("y", "y")
+	if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); isErr || len(changesOf(env, "garrison", "grafana")) != 1 || env.Read("garrison", "grafana", "y", branch) != "y\n" {
+		t.Fatalf("follow-up: %q", text)
 	}
 	// Never onto main or any branch that is not a change's.
+	args["patch"] = newFile("z", "z")
 	for _, b := range []string{"main", "dev", "change/../main"} {
 		args["branch"] = b
-		if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); !isErr || len(fg.patches) != 2 {
+		if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); !isErr {
 			t.Errorf("branch %s: %q", b, text)
 		}
+	}
+	if env.Read("garrison", "grafana", "z", "main") != "" {
+		t.Error("a patch went onto main")
 	}
 	args["branch"] = ""
 	args["patch"] = " "
@@ -454,7 +366,7 @@ func TestPatchesActAsThePersonAndAddUp(t *testing.T) {
 }
 
 func TestAgentEndpointsServeOnlyTheirTools(t *testing.T) {
-	m, fg := setup(t)
+	m, env := setup(t)
 	m.Agents = &Catalog{}
 	m.Agents.Set([]agents.Agent{
 		{Unit: "homepage", Name: "reader", Tools: []string{"read_file"}},
@@ -484,8 +396,8 @@ func TestAgentEndpointsServeOnlyTheirTools(t *testing.T) {
 	// A tool the agent lacks is refused before anything happens.
 	_, out := rpcAt(t, m, "/mcp/homepage/reader", "tok-alice", "tools/call", map[string]any{"name": "propose_change", "arguments": map[string]any{
 		"unit": "garrison", "repo": "grafana", "path": "compose.yaml", "content": "x", "title": "t"}})
-	if out["error"] == nil || fg.prs != 0 {
-		t.Errorf("reader proposed a change: %v, %d pull requests", out, fg.prs)
+	if out["error"] == nil || len(changesOf(env, "garrison", "grafana")) != 0 {
+		t.Errorf("reader proposed a change: %v", out)
 	}
 	// The agent service names the agent in a header, on the one /mcp connection.
 	viaHeader := func(agent string) (int, []string) {
@@ -561,11 +473,9 @@ func TestAgentEndpointsServeOnlyTheirTools(t *testing.T) {
 	}
 }
 
-func TestCatalogReadsUnknownAgentsFromGitea(t *testing.T) {
-	fg := &fakeGitea{}
-	gsrv := httptest.NewServer(fg)
-	defer gsrv.Close()
-	c := &Catalog{Gitea: &Gitea{URL: gsrv.URL, User: "admin", Password: "pw"}}
+func TestCatalogReadsUnknownAgentsFromGit(t *testing.T) {
+	_, g := setupGit(t)
+	c := &Catalog{Gitea: g}
 	if a, ok := c.Lookup(context.Background(), "homepage/marketing"); !ok || a.Description != "Media" {
 		t.Errorf("homepage/marketing before any sync: %+v %v", a, ok)
 	}
@@ -585,10 +495,8 @@ func TestCatalogReadsUnknownAgentsFromGitea(t *testing.T) {
 // A grant merged after the catalog first read an agent counts once it
 // reads the units again: before, the agent stayed as first read.
 func TestCatalogReadsTheUnitsAgain(t *testing.T) {
-	fg := &fakeGitea{}
-	gsrv := httptest.NewServer(fg)
-	defer gsrv.Close()
-	c := &Catalog{Gitea: &Gitea{URL: gsrv.URL, User: "admin", Password: "pw"}}
+	_, g := setupGit(t)
+	c := &Catalog{Gitea: g}
 	c.Set([]agents.Agent{{Unit: "homepage", Name: "marketing", Description: "as first read"}})
 	if err := c.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -668,7 +576,7 @@ func TestThePublicWeb(t *testing.T) {
 }
 
 func TestScreenshotChecksBeforeShooting(t *testing.T) {
-	m, fg := setup(t)
+	m, env := setup(t)
 	// No browser set up: refused, nothing proposed.
 	if text, isErr := callText(t, m, "tok-alice", "screenshot", map[string]any{"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.example.com/", "title": "t"}); !isErr || !strings.Contains(text, "no browser") {
 		t.Errorf("without a browser: %q %v", text, isErr)
@@ -689,8 +597,8 @@ func TestScreenshotChecksBeforeShooting(t *testing.T) {
 			t.Errorf("%s: accepted: %q", name, text)
 		}
 	}
-	if fg.prs != 0 {
-		t.Errorf("%d pull requests opened", fg.prs)
+	if n := len(changesOf(env, "garrison", "grafana")); n != 0 {
+		t.Errorf("%d changes opened", n)
 	}
 }
 
@@ -704,44 +612,22 @@ func TestTheTokenIsNeverShown(t *testing.T) {
 // A patch well below MaxPatch gets through the MCP endpoint: its request
 // limit leaves room for the largest patch.
 func TestALargePatchGetsThrough(t *testing.T) {
-	m, fg := setup(t)
-	patch := "diff --git a/x b/x\n" + strings.Repeat("+a line of the file\n", 100000) // about 2 MB
+	m, env := setup(t)
+	lines := make([]string, 100000)
+	for i := range lines {
+		lines[i] = "a line of the file"
+	}
+	patch := newFile("x", lines...) // about 2 MB
 	code, out := rpc(t, m, "tok-alice", "tools/call", map[string]any{"name": "propose_patch",
 		"arguments": map[string]any{"unit": "garrison", "repo": "grafana", "patch": patch, "title": "Add x"}})
-	if code != http.StatusOK || out["error"] != nil || len(fg.patches) != 1 {
-		t.Fatalf("%d %v, %d patches reached Gitea", code, out["error"], len(fg.patches))
+	if code != http.StatusOK || out["error"] != nil || len(changesOf(env, "garrison", "grafana")) != 1 {
+		t.Fatalf("%d %v", code, out)
 	}
 	// Beyond the limit the tool says so itself.
 	patch = strings.Repeat("+", MaxPatch+1)
 	text, isErr := callText(t, m, "tok-alice", "propose_patch", map[string]any{"unit": "garrison", "repo": "grafana", "patch": patch, "title": "Add x"})
 	if !isErr || !strings.Contains(text, "larger than 8 MB") {
 		t.Errorf("a patch beyond the limit: %.200q", text)
-	}
-}
-
-// Every unit is listed, not only Gitea's first page of them.
-func TestUnitsBeyondTheFirstPage(t *testing.T) {
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/orgs" {
-			http.NotFound(w, r)
-			return
-		}
-		var page []map[string]string
-		switch r.URL.Query().Get("page") {
-		case "1", "":
-			for i := range 50 {
-				page = append(page, map[string]string{"username": fmt.Sprintf("ns-%02d", i)})
-			}
-		case "2":
-			page = append(page, map[string]string{"username": "photos"})
-		}
-		json.NewEncoder(w).Encode(page)
-	}))
-	defer gitea.Close()
-	g := &Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
-	nss, err := g.Units(context.Background(), "")
-	if err != nil || len(nss) != 51 || nss[50].Name != "photos" {
-		t.Fatalf("%d units, %v", len(nss), err)
 	}
 }
 
@@ -776,24 +662,26 @@ func TestTheTokenGoesOnlyToPrivatePages(t *testing.T) {
 }
 
 func TestARoutineIsAddedAsItWillBeChecked(t *testing.T) {
-	m, fg := setup(t)
-	fg.routines = "# Ours.\n- agent: operator\n  name: hourly\n  every: 1h\n  owner: alice\n  task: \"Look around.\"\n"
+	m, env := setup(t)
+	env.Write("homepage", "config", "main", "Routines", map[string]string{"routines.yaml": "# Ours.\n- agent: operator\n  name: hourly\n  every: 1h\n  owner: alice\n  task: \"Look around.\"\n"})
+	prs := func() int { return len(changesOf(env, "homepage", "config")) }
+	// last are the files the newest change of homepage/config changes.
+	last := func() map[string]string {
+		chs := changesOf(env, "homepage", "config")
+		var n int64
+		for _, c := range chs {
+			n = max(n, c.Number)
+		}
+		return changeFiles(t, env, "homepage", "config", n)
+	}
 	args := map[string]any{"unit": "homepage", "agent": "marketing", "name": "morning-shot", "schedule": "0 9 * * *",
 		"task": "Take a screenshot of https://site.example.com/: then propose it.", "repo": "site"}
 	text, isErr := callText(t, m, "tok-alice", "add_routine", args)
-	if isErr || fg.prs != 1 || len(fg.commits) != 1 || !strings.Contains(text, "the routine morning-shot of marketing, on the schedule 0 9 * * *, for alice") ||
+	if isErr || prs() != 1 || !strings.Contains(text, "the routine morning-shot of marketing, on the schedule 0 9 * * *, for alice") ||
 		!strings.Contains(text, "grants that its runs may use with nobody watching (grants.yaml): marketing in homepage/site.") {
-		t.Fatalf("%q, prs %d", text, fg.prs)
+		t.Fatalf("%q, prs %d", text, prs())
 	}
-	files := map[string]string{}
-	for _, f := range fg.commits[0]["files"].([]any) {
-		op := f.(map[string]any)
-		raw, _ := base64.StdEncoding.DecodeString(op["content"].(string))
-		files[op["path"].(string)] = string(raw)
-		if op["operation"] != "update" || op["sha"] != "s-"+op["path"].(string) {
-			t.Errorf("%v: not an update of what is there", op)
-		}
-	}
+	files := last()
 	var routines []agents.Routine
 	if err := yaml.Unmarshal([]byte(files["routines.yaml"]), &routines); err != nil || len(routines) != 2 || !strings.HasPrefix(files["routines.yaml"], "# Ours.\n") {
 		t.Fatalf("routines.yaml: %v\n%s", err, files["routines.yaml"])
@@ -818,28 +706,22 @@ func TestARoutineIsAddedAsItWillBeChecked(t *testing.T) {
 		for k, v := range bad {
 			a[k] = v
 		}
-		if text, isErr := callText(t, m, "tok-alice", "add_routine", a); !isErr || fg.prs != 1 {
+		if text, isErr := callText(t, m, "tok-alice", "add_routine", a); !isErr || prs() != 1 {
 			t.Errorf("%v: %q", bad, text)
 		}
 	}
-	if text, isErr := callText(t, m, "tok-alice", "add_routine", map[string]any{"unit": "garrison", "agent": "marketing", "name": "x", "task": "x", "every": "1h"}); !isErr || !strings.Contains(text, "not allowed") {
-		t.Errorf("a routine in garrison, by alice: %q", text)
+	if text, isErr := callText(t, m, "tok-bob", "add_routine", map[string]any{"unit": "garrison", "agent": "marketing", "name": "x", "task": "x", "every": "1h"}); !isErr || !strings.Contains(text, "not allowed") {
+		t.Errorf("a routine in garrison, by bob: %q", text)
 	}
 
 	// A chain: its lead runs it, and the grants go to the agents of the
 	// chain that propose, not to the lead, which only looks.
-	fg.commits = nil
 	text, isErr = callText(t, m, "tok-alice", "add_routine", map[string]any{"unit": "homepage", "chain": "shots", "name": "weekly-shots", "schedule": "0 7 * * 1", "repos": []string{"site", "docs"}})
-	if isErr || fg.prs != 2 || len(fg.commits) != 1 || !strings.Contains(text, "the routine weekly-shots of marketing") ||
+	if isErr || prs() != 2 || !strings.Contains(text, "the routine weekly-shots of marketing") ||
 		!strings.Contains(text, "operator in homepage/site, operator in homepage/docs.") {
-		t.Fatalf("a chain: %q, prs %d", text, fg.prs)
+		t.Fatalf("a chain: %q, prs %d", text, prs())
 	}
-	files = map[string]string{}
-	for _, f := range fg.commits[0]["files"].([]any) {
-		op := f.(map[string]any)
-		raw, _ := base64.StdEncoding.DecodeString(op["content"].(string))
-		files[op["path"].(string)] = string(raw)
-	}
+	files = last()
 	routines = nil
 	if err := yaml.Unmarshal([]byte(files["routines.yaml"]), &routines); err != nil || len(routines) != 2 || routines[1].Chain != "shots" || routines[1].Agent != "" || routines[1].Task != "" {
 		t.Errorf("routines.yaml with a chain: %v\n%s", err, files["routines.yaml"])
@@ -850,19 +732,13 @@ func TestARoutineIsAddedAsItWillBeChecked(t *testing.T) {
 	}
 	// A chain that merges by itself (merge: auto): who merges also gets
 	// the grant to merge into main; a routine on a push, only of topics.md.
-	fg.commits = nil
 	text, isErr = callText(t, m, "tok-alice", "add_routine", map[string]any{"unit": "homepage", "chain": "pages", "name": "on-topics",
 		"on_push": map[string]any{"repo": "site", "branch": "main", "paths": []string{"topics.md"}}, "repos": []string{"site"}})
-	if isErr || len(fg.commits) != 1 || !strings.Contains(text, "when main of site moves, changing topics.md") ||
+	if isErr || prs() != 3 || !strings.Contains(text, "when main of site moves, changing topics.md") ||
 		!strings.Contains(text, "operator merging into main of homepage/site (merge: auto in its chain)") {
 		t.Fatalf("a chain that merges: %q", text)
 	}
-	files = map[string]string{}
-	for _, f := range fg.commits[0]["files"].([]any) {
-		op := f.(map[string]any)
-		raw, _ := base64.StdEncoding.DecodeString(op["content"].(string))
-		files[op["path"].(string)] = string(raw)
-	}
+	files = last()
 	routines = nil
 	if err := yaml.Unmarshal([]byte(files["routines.yaml"]), &routines); err != nil || routines[len(routines)-1].OnPush == nil || routines[len(routines)-1].OnPush.Paths[0] != "topics.md" {
 		t.Errorf("routines.yaml on a push: %v\n%s", err, files["routines.yaml"])
@@ -881,19 +757,34 @@ func TestARoutineIsAddedAsItWillBeChecked(t *testing.T) {
 		for k, v := range bad {
 			a[k] = v
 		}
-		if text, isErr := callText(t, m, "tok-alice", "add_routine", a); !isErr || fg.prs != 3 {
+		if text, isErr := callText(t, m, "tok-alice", "add_routine", a); !isErr || prs() != 3 {
 			t.Errorf("%v: %q", bad, text)
 		}
 	}
 }
 
 func TestAPatchedStackTheDeployerWouldRefuseIsTakenBack(t *testing.T) {
-	m, fg := setup(t)
-	fg.stack = "source: homepage/site\n"
-	args := map[string]any{"unit": "homepage", "repo": "config", "patch": "diff --git a/stacks/site.yaml b/stacks/site.yaml\n", "title": "Site"}
+	m, env := setup(t)
+	args := map[string]any{"unit": "homepage", "repo": "config", "patch": newFile("stacks/site.yaml", "source: homepage/site"), "title": "Site"}
 	text, isErr := callText(t, m, "tok-alice", "propose_patch", args)
-	if !isErr || !strings.Contains(text, "stacks/site.yaml would be refused") || !strings.Contains(text, "source") || !strings.Contains(text, "taken back") || len(fg.closed) != 2 {
-		t.Fatalf("%q, closed %v", text, fg.closed)
+	if !isErr || !strings.Contains(text, "stacks/site.yaml would be refused") || !strings.Contains(text, "source") || !strings.Contains(text, "taken back") {
+		t.Fatalf("%q", text)
+	}
+	takenBack(t, env, 1)
+}
+
+// takenBack: homepage/config has n changes, all closed, their branches gone.
+func takenBack(t *testing.T, env *gittest.Env, n int) {
+	t.Helper()
+	chs := changesOf(env, "homepage", "config")
+	if len(chs) != n {
+		t.Fatalf("%d changes", len(chs))
+	}
+	bs, _ := env.Git.Branches(context.Background(), "homepage", "config")
+	for _, c := range chs {
+		if c.State != gitserver.Closed || slices.ContainsFunc(bs, func(b gitserver.BranchOut) bool { return b.Name == c.Head }) {
+			t.Errorf("#%d: %s, its branch %s", c.Number, c.State, c.Head)
+		}
 	}
 }
 
@@ -914,16 +805,17 @@ func TestAppendEntry(t *testing.T) {
 }
 
 func TestAPatchedRoutineThatWouldBeRefusedIsTakenBack(t *testing.T) {
-	m, fg := setup(t)
-	fg.routines = "- agent: marketing\n  name: shots\n  schedule: \"0 9 * * *\"\n  owner: alice\n  task: Shoot: then stop.\n"
-	args := map[string]any{"unit": "homepage", "repo": "config", "patch": "diff --git a/routines.yaml b/routines.yaml\n", "title": "Shots"}
+	m, env := setup(t)
+	args := map[string]any{"unit": "homepage", "repo": "config", "patch": newFile("routines.yaml",
+		"- agent: marketing", "  name: shots", `  schedule: "0 9 * * *"`, "  owner: alice", "  task: Shoot: then stop."), "title": "Shots"}
 	text, isErr := callText(t, m, "tok-alice", "propose_patch", args)
-	if !isErr || !strings.Contains(text, "routines.yaml would be refused") || !strings.Contains(text, "taken back") || len(fg.closed) != 2 || fg.closed[0] != "PATCH 9" {
-		t.Fatalf("%q, closed %v", text, fg.closed)
+	if !isErr || !strings.Contains(text, "routines.yaml would be refused") || !strings.Contains(text, "taken back") {
+		t.Fatalf("%q", text)
 	}
+	takenBack(t, env, 1)
 	// Other files of the config are not checked here.
-	args["patch"] = "diff --git a/README.md b/README.md\n"
-	if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); isErr || len(fg.closed) != 2 {
+	args["patch"] = newFile("README.md", "Shoot: then stop.")
+	if text, isErr := callText(t, m, "tok-alice", "propose_patch", args); isErr || len(env.Changes("homepage", "config", "open")) != 1 {
 		t.Errorf("README: %q", text)
 	}
 }

@@ -121,7 +121,7 @@ func TestTheLiveStream(t *testing.T) {
 	dave := follow(t, srv, "dave", "/api/stream", "")
 	alice := follow(t, srv, "alice", "/api/stream?view=deploys", "")
 	time.Sleep(100 * time.Millisecond) // both follow
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "secret", Title: "alice pushed to secret again"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPush, Unit: "todo", Repo: "secret", Title: "alice pushed to secret again"})
 	m.Record(ctx, events.Event{Source: events.SourceDeployer, Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "m2", Title: "deployed todo/app@m2"})
 	got := next(t, dave)
 	if got.kind != "event" || got.event.Title != "deployed todo/app@m2" || got.id != "6" || got.event.ID != 6 {
@@ -132,7 +132,7 @@ func TestTheLiveStream(t *testing.T) {
 		t.Errorf("alice got %+v", got)
 	}
 	// From where it stopped: what came while away, oldest first.
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "todo", Repo: "app", PR: 4, Title: "carol merged #4"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "todo", Repo: "app", PR: 4, Title: "carol merged #4"})
 	m.Record(ctx, events.Event{Source: events.SourceDeployer, Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "m3", Title: "deployed todo/app@m3"})
 	again := follow(t, srv, "dave", "/api/stream", "6")
 	if a, b := next(t, again), next(t, again); a.event.Title != "carol merged #4" || b.event.Title != "deployed todo/app@m3" {
@@ -142,7 +142,7 @@ func TestTheLiveStream(t *testing.T) {
 	// past it: a test need not wait to know he was not told.
 	quiet := follow(t, srv, "dave", "/api/stream", "")
 	passes(t, quiet, "8")
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "secret", Title: "alice pushed to secret, once more"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPush, Unit: "todo", Repo: "secret", Title: "alice pushed to secret, once more"})
 	passes(t, quiet, "9")
 	// ?after= starts from an event: everything of dave's after the first.
 	all := follow(t, srv, "dave", "/api/stream?after=1", "")
@@ -199,7 +199,7 @@ func TestAStreamFollowsRights(t *testing.T) {
 
 	dave := follow(t, srv, "dave", "/api/stream", "")
 	passes(t, dave, "4")
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app"})
 	if got := next(t, dave); got.event.ID != 5 {
 		t.Errorf("while in todo: %+v", got)
 	}
@@ -209,6 +209,6 @@ func TestAStreamFollowsRights(t *testing.T) {
 	mu.Lock()
 	at = at.Add(time.Minute) // past the cache
 	mu.Unlock()
-	m.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app again"})
+	m.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPush, Unit: "todo", Repo: "app", Title: "pushed to app again"})
 	passes(t, dave, "6")
 }

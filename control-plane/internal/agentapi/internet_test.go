@@ -2,7 +2,6 @@ package agentapi
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -11,6 +10,7 @@ import (
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/gitserver"
 	"garrison/control-plane/internal/sandbox"
 )
 
@@ -158,18 +158,10 @@ func TestPublic(t *testing.T) {
 }
 
 func TestAWideAgentClonesOnlyPublicRepos(t *testing.T) {
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/todo":
-			io.WriteString(w, `{"private":false}`)
-		case "/api/v1/repos/homepage/secret":
-			io.WriteString(w, `{"private":true}`)
-		default:
-			io.WriteString(w, "refs")
-		}
-	}))
-	defer gitea.Close()
-	g := &GitProxy{Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Agents: fakeAgents{
+	env, git := unitGit(t, "homepage", []string{"alice"}, nil, "todo", "secret")
+	private := true
+	env.Git.PutRepo(context.Background(), "homepage", "secret", gitserver.RepoIn{Private: &private})
+	g := &GitProxy{Gitea: git, Agents: fakeAgents{
 		{Unit: "homepage", Name: "web", Internet: agents.Internet{Domains: []string{"example.org"}}},
 		{Unit: "homepage", Name: "builder", Internet: agents.Internet{Packages: true}},
 	}}

@@ -2,48 +2,26 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"garrison/control-plane/internal/stack"
 )
 
-// transferGitea fakes what the checks of a transfer read: research's
-// config at the pull request, which units and repos exist, and lab's
-// members.yaml.
-func transferGitea(t *testing.T, transfer string) *Gitea {
-	files := map[string]string{
+// transferGit has what the checks of a transfer read: research's config
+// at h, the change's head, the units and repos, and lab's members.yaml.
+func transferGit(t *testing.T, transfer string) *Gitea {
+	env, g := newGit(t)
+	env.Repo("research", "config", map[string]string{"members.yaml": "admins: [alice, bob]\n"})
+	env.Write("research", "config", "h", "Transfer", map[string]string{
 		"transfers/fd.yaml": transfer,
 		"routines.yaml":     "- name: fd-news\n  chain: news-page\n  every: 24h\n",
 		"secrets/fd.yaml":   "sops: {}\n",
-	}
-	exists := map[string]bool{"/orgs/lab": true, "/repos/research/fd": true, "/repos/lab/taken": true}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/repos/research/config/contents/transfers":
-			json.NewEncoder(w).Encode([]map[string]string{{"name": "fd.yaml", "type": "file"}})
-		case strings.HasPrefix(p, "/repos/research/config/raw/"):
-			c, ok := files[strings.TrimPrefix(p, "/repos/research/config/raw/")]
-			if !ok {
-				http.NotFound(w, r)
-				return
-			}
-			io.WriteString(w, c)
-		case p == "/repos/lab/config/raw/members.yaml":
-			io.WriteString(w, "admins: [carol]\nmembers: [dave]\n")
-		case exists[p]:
-			io.WriteString(w, "{}")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(srv.Close)
-	return &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	})
+	env.Repo("research", "fd", nil)
+	env.Repo("lab", "config", map[string]string{"members.yaml": "admins: [carol]\nmembers: [dave]\n"})
+	env.Repo("lab", "taken", nil)
+	return g
 }
 
 func TestTransferProblems(t *testing.T) {
@@ -62,7 +40,7 @@ func TestTransferProblems(t *testing.T) {
 		"repo: fd\nto: lab\nroutines: [daily]\n":                             "has no routine daily",
 		"repo: fd\nto: lab\nsecrets: [gone]\n":                               "research has no secret gone",
 	} {
-		g := transferGitea(t, transfer)
+		g := transferGit(t, transfer)
 		out, err := g.transferProblems(ctx, configFiles{g: g, ns: "research", ref: "h"}, "research", stacks)
 		got := strings.Join(out, "; ")
 		if err != nil || (want == "" && got != "") || (want != "" && !strings.Contains(got, want)) {
@@ -74,7 +52,7 @@ func TestTransferProblems(t *testing.T) {
 // Both units approve: an admin of the one it goes to too, or a root admin.
 func TestTransferApproval(t *testing.T) {
 	ctx := context.Background()
-	g := transferGitea(t, "repo: fd\nto: lab\n")
+	g := transferGit(t, "repo: fd\nto: lab\n")
 	for _, c := range []struct {
 		authors, approvers []string
 		ok                 bool

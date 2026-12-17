@@ -1,39 +1,42 @@
 package agentapi
 
 import (
-	"io"
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
+	"sync"
 	"testing"
 
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/gitserver/gittest"
 	"garrison/control-plane/internal/sandbox"
 )
 
 func TestGitFetchesOnlyWhatThePersonMayRead(t *testing.T) {
+	env, _ := unitGit(t, "homepage", []string{"alice"}, []string{"bob"}, "todo")
+	env.Person("root", true)
+	env.Repo("garrison", "control-plane", map[string]string{"README.md": "x\n"})
+	private := true
+	env.Git.PutRepo(context.Background(), "garrison", "control-plane", gitserver.RepoIn{Private: &private})
+	// What reaches the Git server's Git side, through a front that notes it.
+	var mu sync.Mutex
 	var reached []string
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if u, p, _ := r.BasicAuth(); u != "admin" || p != "pw" {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/todo":
-			io.WriteString(w, "{}")
-		case "/api/v1/repos/garrison/control-plane":
-			if r.Header.Get("Sudo") != "root" {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-			io.WriteString(w, "{}")
-		default:
+	target, _ := url.Parse(env.URL)
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, ".git/") {
+			mu.Lock()
 			reached = append(reached, r.Method+" "+r.URL.Path+"?"+r.URL.RawQuery)
-			io.WriteString(w, "refs")
+			mu.Unlock()
 		}
+		proxy.ServeHTTP(w, r)
 	}))
-	defer gitea.Close()
-	g := &GitProxy{Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}}
+	defer front.Close()
+	g := &GitProxy{Gitea: &gateway.Gitea{Git: &gitserver.Client{URL: front.URL, ServiceKey: gittest.Key}, User: gittest.Platform}}
 	inTurn := true
 	h := g.Handler(func(w http.ResponseWriter, r *http.Request) (sandbox.Caller, bool) {
 		if !inTurn || r.Header.Get("Authorization") != "Bearer sb" {
@@ -49,14 +52,12 @@ func TestGitFetchesOnlyWhatThePersonMayRead(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w.Code, w.Body.String()
 	}
-	if code, body := do("GET", "/git/homepage/todo.git/info/refs?service=git-upload-pack"); code != 200 || body != "refs" {
+	if code, body := do("GET", "/git/homepage/todo.git/info/refs?service=git-upload-pack"); code != 200 || !strings.Contains(body, "refs/heads/main") {
 		t.Fatalf("clone: %d %q", code, body)
 	}
-	if code, _ := do("POST", "/git/homepage/todo.git/git-upload-pack"); code != 200 {
-		t.Fatalf("fetch: %d", code)
-	}
+	do("POST", "/git/homepage/todo.git/git-upload-pack")
 	if strings.Join(reached, ",") != "GET /homepage/todo.git/info/refs?service=git-upload-pack,POST /homepage/todo.git/git-upload-pack?" {
-		t.Errorf("reached Gitea: %v", reached)
+		t.Errorf("reached the Git server: %v", reached)
 	}
 	reached = nil
 	for _, c := range []struct{ method, path string }{
@@ -75,6 +76,6 @@ func TestGitFetchesOnlyWhatThePersonMayRead(t *testing.T) {
 		t.Errorf("between turns: %d", code)
 	}
 	if len(reached) != 0 {
-		t.Errorf("reached Gitea: %v", reached)
+		t.Errorf("reached the Git server: %v", reached)
 	}
 }

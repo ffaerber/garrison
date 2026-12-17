@@ -40,7 +40,7 @@ func TestAgentsFollowUpTheirChanges(t *testing.T) {
 	f := &Followups{Feed: feed, Cards: cards, Poster: poster, Now: func() time.Time { return now }}
 
 	// What was merged before it started is not news.
-	feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "lab", Repo: "config", PR: 3, Actor: "bob", Key: "old"})
+	feed.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "lab", Repo: "config", PR: 3, Actor: "bob", Key: "old"})
 	f.Check(ctx)
 	f.Check(ctx)
 	if len(poster.all()) != 0 {
@@ -48,7 +48,7 @@ func TestAgentsFollowUpTheirChanges(t *testing.T) {
 	}
 
 	merge := func(ns, repo string, n int, actor, commit string) {
-		feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK,
+		feed.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK,
 			Unit: ns, Repo: repo, PR: n, Actor: actor, Commit: commit, Key: ns + repo + itoa(n)})
 	}
 	merge("lab", "config", 3, "bob", "c3")
@@ -116,7 +116,7 @@ func TestAnAgentsOwnMergeIsNotRepeated(t *testing.T) {
 	cards := fakeCards{"todo/app#7": {Unit: "todo", Repo: "app", Number: 7, Title: "Fix", Base: "dev", Body: "Asked by bob through todo/developer."}}
 	f := &Followups{Feed: feed, Cards: cards, Poster: poster}
 	f.Check(ctx)
-	feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "todo", Repo: "app", PR: 7, Actor: "agent-todo-developer", Commit: "m7", Key: "m7"})
+	feed.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK, Unit: "todo", Repo: "app", PR: 7, Actor: "agent-todo-developer", Commit: "m7", Key: "m7"})
 	feed.Record(ctx, events.Event{Source: events.SourceDeployer, Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Repo: "app", Commit: "m7", Title: "deployed todo/todo@dev at m7 as dev-todo", Link: "https://dev-todo.x", Key: "d7"})
 	f.Check(ctx)
 	if p := poster.all(); len(p) != 1 || !strings.Contains(p[0].Text, "is live: https://dev-todo.x") {
@@ -183,7 +183,7 @@ func TestADeployReadWhileRunningIsSaidOnceItEnds(t *testing.T) {
 		Body: "Asked by alice through todo/coder."}}
 	f := &Followups{Feed: feed, Cards: cards, Poster: poster}
 	f.Check(ctx)
-	feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK,
+	feed.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK,
 		Unit: "todo", Repo: "app", PR: 4, Actor: "alice", Commit: "c551", Key: "m4"})
 	deploy := func(status string) {
 		feed.Record(ctx, events.Event{Source: events.SourceDeployer, Kind: events.KindDeploy, Status: status, Unit: "todo",
@@ -213,7 +213,7 @@ func TestAMergeForTheAgentsSaysSo(t *testing.T) {
 		Base: "main", Body: "Asked by alice through research/coder."}}
 	f := &Followups{Feed: feed, Cards: cards, Poster: poster, Platform: "admin"}
 	f.Check(ctx)
-	feed.Record(ctx, events.Event{Source: events.SourceGitea, Kind: events.KindPRMerged, Status: events.StatusOK,
+	feed.Record(ctx, events.Event{Source: events.SourceGit, Kind: events.KindPRMerged, Status: events.StatusOK,
 		Unit: "research", Repo: "news", PR: 2, Actor: "admin", Commit: "c2", Key: "m2"})
 	f.Check(ctx)
 	posts := poster.all()

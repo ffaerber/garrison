@@ -2,15 +2,14 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/gitserver/gittest"
 )
 
-// newsChain is garrison/config's chains/news.yaml in skillGitea.
+// newsChain is garrison/config's chains/news.yaml in skillConfig.
 const newsChain = `description: Keeps a news page current
 when: someone asks what is new
 lead: coder
@@ -24,10 +23,7 @@ steps:
 // opens it on a branch of its own, for a root admin; a wrong chain, one
 // that does not exist or one without its reasons is refused.
 func TestTheCommanderProposesAChain(t *testing.T) {
-	fg := &skillGitea{}
-	srv := httptest.NewServer(fg)
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}, Dashboard: "https://home.test"}
+	env, tools := skillGit(t)
 	commander := &agents.Agent{Unit: "research", Name: "commander", Tools: []string{"chain_runs", "propose_chain"}}
 	alice := Person{Name: "alice"}
 	propose := func(a args) (string, error) { return tools.proposeChain(context.Background(), alice, commander, a) }
@@ -37,27 +33,21 @@ func TestTheCommanderProposesAChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "Opened change garrison/config#12 with the chain news") || !strings.Contains(out, "a root admin must review") {
+	if !strings.Contains(out, "Opened change garrison/config#1 with the chain news") || !strings.Contains(out, "a root admin must review") {
 		t.Errorf("answer: %s", out)
 	}
-	if len(fg.writes) != 1 || len(fg.pulls) != 1 {
-		t.Fatalf("writes %v, pulls %v", fg.writes, fg.pulls)
+	ch, files := proposed(t, env)
+	if len(files) != 1 || files["chains/news.yaml"] != better || !strings.HasPrefix(ch.Head, "chain/news-") {
+		t.Errorf("the change %s: %v", ch.Head, files)
 	}
-	wr, pr := fg.writes[0], fg.pulls[0]
-	content, _ := base64.StdEncoding.DecodeString(wr["content"].(string))
-	if wr["path"] != "chains/news.yaml" || string(content) != better || !strings.HasPrefix(wr["new_branch"].(string), "chain/news-") {
-		t.Errorf("the write: %v", wr)
-	}
-	if chainOnly(wr["new_branch"].(string), []string{"chains/news.yaml"}) != "" {
+	if chainOnly(ch.Head, []string{"chains/news.yaml"}) != "" {
 		t.Error("its own branch is refused")
 	}
-	for _, as := range fg.sudo {
-		if as != "" {
-			t.Errorf("written as %q", as)
-		}
+	if ch.Author != gittest.Platform {
+		t.Errorf("opened by %q", ch.Author)
 	}
-	if body := pr["body"].(string); !strings.Contains(body, "4 of the last 5 runs") || !strings.Contains(body, "Proposed by the agent research/commander, working for alice") {
-		t.Errorf("the pull request's description: %s", body)
+	if !strings.Contains(ch.Body, "4 of the last 5 runs") || !strings.Contains(ch.Body, "Proposed by the agent research/commander, working for alice") {
+		t.Errorf("the change's description: %s", ch.Body)
 	}
 
 	for why, a := range map[string]args{

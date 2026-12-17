@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
 )
 
@@ -23,22 +22,13 @@ func TestAnAgentUsesAKeyItNeverSees(t *testing.T) {
 	}))
 	defer api.Close()
 	uses := "- key: github\n  agent: coder\n  methods: [GET]\n  paths: [/repos/todo/**]\n"
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/todo/config/raw/apikeys.yaml":
-			io.WriteString(w, uses)
-		case "/api/v1/repos/todo/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
+	env, g := unitGit(t, "todo", []string{"alice"}, nil)
+	env.Write("todo", "config", "main", "Keys", map[string]string{"apikeys.yaml": uses})
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "todo"), 0o700)
 	os.WriteFile(filepath.Join(dir, "todo", "github.json"), []byte(`{"site":"`+api.URL+`","header":"Authorization","value":"Bearer s3cret"}`), 0o600)
 	pool := api.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-	p := &InternetProxy{Server: &Server{Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}}, KeysDir: dir, AnyPort: true,
+	p := &InternetProxy{Server: &Server{Gitea: g}, KeysDir: dir, AnyPort: true,
 		Allowed: func(netip.Addr) bool { return true }, keyTLS: &tls.Config{RootCAs: pool}}
 	call := func(agent, person, method, path string) (int, string) {
 		r := httptest.NewRequest(method, "http://github.key.garrison"+path, nil)

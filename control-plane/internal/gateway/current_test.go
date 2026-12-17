@@ -2,69 +2,47 @@ package gateway
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 )
 
+// Proposals of an app's repo are brought up to date with main, as their
+// authors; one that conflicts in code is said so once; a config's change
+// that merges cleanly is left as it is, and so is a branch not a proposal.
 func TestProposalsAreKeptCurrent(t *testing.T) {
-	var updated, comments []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/orgs/homepage/repos":
-			io.WriteString(w, `[{"name":"todo"},{"name":"config"}]`)
-		case p == "/repos/homepage/todo/pulls":
-			io.WriteString(w, `[
- {"number":1,"merge_base":"a","mergeable":true,"user":{"login":"bob"},"base":{"ref":"main","sha":"b"},"head":{"ref":"change/bob-1","sha":"h1"}},
- {"number":2,"merge_base":"a","mergeable":false,"user":{"login":"agent-homepage-dev"},"base":{"ref":"main","sha":"b"},"head":{"ref":"agent/dev/carol-2","sha":"h2"}},
- {"number":3,"merge_base":"b","mergeable":true,"user":{"login":"bob"},"base":{"ref":"main","sha":"b"},"head":{"ref":"change/bob-3","sha":"h3"}},
- {"number":4,"merge_base":"a","mergeable":true,"user":{"login":"bob"},"base":{"ref":"main","sha":"b"},"head":{"ref":"feature","sha":"h4"}}]`)
-		case strings.HasSuffix(p, "/update"):
-			updated = append(updated, r.Header.Get("Sudo")+" "+p)
-			if strings.Contains(p, "/2/") {
-				w.WriteHeader(http.StatusConflict)
-				io.WriteString(w, `{"message":"merge conflict"}`)
-				return
-			}
-			io.WriteString(w, "{}")
-		case strings.HasSuffix(p, "/comments"):
-			comments = append(comments, p)
-			io.WriteString(w, "{}")
-		case p == "/repos/homepage/config/pulls":
-			// Merges cleanly: it waits for its approval as it is.
-			io.WriteString(w, `[{"number":9,"merge_base":"a","mergeable":true,"user":{"login":"bob"},"base":{"ref":"main","sha":"b"},"head":{"ref":"change/bob-9","sha":"h9"}}]`)
-		case strings.HasPrefix(p, "/repos/homepage/config/") && r.Method != http.MethodGet:
-			t.Errorf("config's change was touched: %s %s", r.Method, p)
-		case p == "/repos/homepage/todo/pulls/1/files":
-			io.WriteString(w, `[{"filename":"main.go"}]`)
-		case strings.HasPrefix(p, "/repos/homepage/todo/raw/main.go"):
-			io.WriteString(w, "main at "+r.URL.Query().Get("ref")) // differs: something left to do
-		case p == "/repos/homepage/config/pulls/9/files":
-			io.WriteString(w, `[{"filename":"routines.yaml"}]`)
-		case strings.HasPrefix(p, "/repos/homepage/config/raw/routines.yaml"):
-			io.WriteString(w, "routines at "+r.URL.Query().Get("ref"))
-		case p == "/repos/homepage/todo/pulls/2/files":
-			io.WriteString(w, `[{"filename":"page.html"}]`)
-		case strings.HasPrefix(p, "/repos/homepage/todo/raw/page.html"):
-			io.WriteString(w, "page at "+r.URL.Query().Get("ref")) // each side its own: code, not repaired
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, g := newGit(t)
+	env.Unit("homepage", []string{"bob"}, []string{"carol"})
+	env.Repo("homepage", "todo", map[string]string{"main.go": "v1\n", "page.html": "p1\n"})
+	env.Repo("homepage", "config", map[string]string{"routines.yaml": "[]\n", "members.yaml": "admins: [bob]\n"})
+	one := env.Change("bob", "homepage", "todo", "change/bob-1", "Main", "", map[string]string{"main.go": "bob\n"})
+	two := env.Change("carol", "homepage", "todo", "agent/dev/carol-2", "Page", "", map[string]string{"page.html": "carol\n"})
+	four := env.Change("bob", "homepage", "todo", "feature", "Feature", "", map[string]string{"feature.md": "f\n"})
+	nine := env.Change("bob", "homepage", "config", "change/bob-9", "Routines", "", map[string]string{"routines.yaml": "- name: daily\n"})
+	env.Write("homepage", "todo", "main", "Moved on", map[string]string{"page.html": "main\n", "x.md": "x\n"})
+	env.Write("homepage", "config", "main", "Moved on", map[string]string{"members.yaml": "admins: [bob, carol]\n"})
+	three := env.Change("bob", "homepage", "todo", "change/bob-3", "Current", "", map[string]string{"three.md": "3\n"})
+
+	m := &Members{Gitea: g}
 	for range 2 { // the second time, nothing new happens
 		if err := m.keepCurrent(context.Background(), "homepage"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if strings.Join(updated, ",") != "bob /repos/homepage/todo/pulls/1/update,agent-homepage-dev /repos/homepage/todo/pulls/2/update" {
-		t.Errorf("updated: %v", updated)
+	if env.Read("homepage", "todo", "x.md", "change/bob-1") != "x\n" || env.Read("homepage", "todo", "main.go", "change/bob-1") != "bob\n" {
+		t.Error("#1 was not brought up to date")
 	}
-	if strings.Join(comments, ",") != "/repos/homepage/todo/issues/2/comments" {
-		t.Errorf("comments: %v", comments)
+	if ch := env.Get("homepage", "todo", one.Number); len(ch.Comments) != 0 {
+		t.Errorf("#1 has comments: %+v", ch.Comments)
+	}
+	if ch := env.Get("homepage", "todo", two.Number); ch.HeadSHA != two.HeadSHA || len(ch.Comments) != 1 {
+		t.Errorf("#2: head %s, %d comments", ch.HeadSHA, len(ch.Comments))
+	}
+	for _, c := range []struct {
+		repo string
+		n    int64
+		sha  string
+	}{{"todo", three.Number, three.HeadSHA}, {"todo", four.Number, four.HeadSHA}, {"config", nine.Number, nine.HeadSHA}} {
+		if ch := env.Get("homepage", c.repo, c.n); ch.HeadSHA != c.sha || len(ch.Comments) != 0 {
+			t.Errorf("%s#%d was touched", c.repo, c.n)
+		}
 	}
 }

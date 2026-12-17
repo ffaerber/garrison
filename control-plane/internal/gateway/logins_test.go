@@ -2,9 +2,6 @@ package gateway
 
 import (
 	"context"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,22 +14,16 @@ import (
 // the group it names (in a routine, only where it says unattended), and
 // only one the deployer wrote; the agent gets an action, never the value.
 func TestWhoMayUseALogin(t *testing.T) {
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/todo/config/raw/logins.yaml":
-			io.WriteString(w, "- login: shop\n  agent: scout\n  for: members\n- login: bank\n  agent: scout\n  for: admins\n  unattended: true\n")
-		case "/api/v1/repos/todo/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
+	env, g := newGit(t)
+	env.Person("carol", false)
+	env.Unit("todo", []string{"alice"}, []string{"bob"})
+	env.Repo("todo", "config", map[string]string{"members.yaml": "admins: [alice]\nmembers: [bob]\n",
+		"logins.yaml": "- login: shop\n  agent: scout\n  for: members\n- login: bank\n  agent: scout\n  for: admins\n  unattended: true\n"})
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "todo"), 0o700)
 	os.WriteFile(filepath.Join(dir, "todo", "shop.json"), []byte(`{"site":"https://shop.example.com","username":"todo-shop","password":"s3cret"}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "todo", "bank.json"), []byte(`{"site":"https://bank.example.com","username":"todo-bank","password":"b4nk"}`), 0o600)
-	tools := &Tools{Gitea: &Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, LoginsDir: dir}
+	tools := &Tools{Gitea: g, LoginsDir: dir}
 	scout := &agents.Agent{Unit: "todo", Name: "scout"}
 	coder := &agents.Agent{Unit: "todo", Name: "coder"}
 	ctx := context.Background()

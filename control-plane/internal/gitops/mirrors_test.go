@@ -3,35 +3,35 @@ package gitops
 import (
 	"context"
 	"encoding/json"
+	"garrison/control-plane/internal/gitserver"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 )
 
-// The push mirrors in Gitea follow mirrors.yaml: made with the token from
-// the unit's secret, and gone once the entry is.
+// A repo's mirrors in the Git server follow mirrors.yaml: set with the
+// token from the unit's secret, and gone once the entry is.
 func TestMirrorsFollowTheUnitsFile(t *testing.T) {
 	var mu sync.Mutex
-	var have []map[string]any
-	var made []map[string]any
+	have := []gitserver.Mirror{}
+	puts := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
 		switch {
-		case r.URL.Path == "/api/v1/repos/todo/app/push_mirrors" && r.Method == http.MethodGet:
-			json.NewEncoder(w).Encode(have)
-		case r.URL.Path == "/api/v1/repos/todo/app/push_mirrors" && r.Method == http.MethodPost:
-			var m map[string]any
-			json.NewDecoder(r.Body).Decode(&m)
-			made = append(made, m)
-			have = append(have, map[string]any{"remote_name": "remote_mirror_1", "remote_address": m["remote_address"]})
-			w.WriteHeader(http.StatusCreated)
-		case strings.HasPrefix(r.URL.Path, "/api/v1/repos/todo/app/push_mirrors/") && r.Method == http.MethodDelete:
-			have = nil
+		case r.URL.Path == "/v1/repos/todo/app" && r.Method == http.MethodGet:
+			shown := []gitserver.Mirror{}
+			for _, m := range have {
+				m.Password = ""
+				shown = append(shown, m)
+			}
+			json.NewEncoder(w).Encode(map[string]any{"name": "app", "mirrors": shown})
+		case r.URL.Path == "/v1/repos/todo/app/mirrors" && r.Method == http.MethodPut:
+			json.NewDecoder(r.Body).Decode(&have)
+			puts++
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
@@ -42,15 +42,16 @@ func TestMirrorsFollowTheUnitsFile(t *testing.T) {
 	os.MkdirAll(filepath.Join(cfg, "secrets"), 0o755)
 	os.WriteFile(filepath.Join(cfg, "secrets", "github-todo.yaml"), []byte("ENC[todo:ghp_e2e]"), 0o644)
 	os.WriteFile(filepath.Join(cfg, "mirrors.yaml"), []byte("mirrors:\n  - repo: app\n    to: https://github.com/me/todo-app.git\n    token: github-todo\n"), 0o644)
-	c := &Config{GiteaURL: srv.URL, User: "admin", password: "pw", HTTP: srv.Client(), Org: "garrison"}
+	c := &Config{GitURL: srv.URL, User: "admin", password: "pw", HTTP: srv.Client(), Org: "garrison",
+		Git: &gitserver.Client{URL: srv.URL, ServiceKey: "pw", HTTP: srv.Client()}}
 	ctx := context.Background()
 	for range 2 {
 		if err := c.syncMirrors(ctx, unitKeys{}, map[string]string{"todo": cfg}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if len(made) != 1 || made[0]["remote_password"] != "ghp_e2e" || made[0]["remote_username"] != "git" || made[0]["sync_on_commit"] != true || made[0]["interval"] != "8h0m0s" {
-		t.Fatalf("made %v", made)
+	if puts != 1 || len(have) != 1 || have[0].Password != "ghp_e2e" || have[0].Username != "git" || have[0].URL != "https://github.com/me/todo-app.git" {
+		t.Fatalf("%d puts, have %+v", puts, have)
 	}
 	os.Remove(filepath.Join(cfg, "mirrors.yaml"))
 	if err := c.syncMirrors(ctx, unitKeys{}, map[string]string{"todo": cfg}); err != nil || len(have) != 0 {

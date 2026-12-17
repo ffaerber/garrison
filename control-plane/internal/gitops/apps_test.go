@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -32,7 +32,7 @@ environments:
   dev: { private: true }
 `
 
-// fakeApps plays Gitea (API and git) and Docker for app units.
+// fakeApps plays the Git server (API and git), the registry and the cluster for app units.
 type fakeApps struct {
 	mu       sync.Mutex
 	t        *testing.T
@@ -45,7 +45,7 @@ type fakeApps struct {
 	zfsAway  bool                         // zfs get fails, as while the cluster starts
 	composes map[string]string            // Swarm stack -> the compose file it was last deployed with
 	calls    []string
-	missing  map[string]bool // org/repo Gitea does not have (yet)
+	missing  map[string]bool // unit/repo the Git server does not have (yet)
 	// failDeploy is the stack whose deploy fails.
 	failDeploy string
 }
@@ -53,67 +53,45 @@ type fakeApps struct {
 func (f *fakeApps) api(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	p := r.URL.Path
+	parts := strings.Split(p, "/")
 	switch {
-	case p == "/orgs":
-		var out []map[string]string
-		if r.URL.Query().Get("page") == "1" {
-			for org := range f.repos {
-				out = append(out, map[string]string{"username": org})
-			}
-			out = append(out, map[string]string{"username": "garrison"})
+	case p == "/registry/token":
+		w.Write([]byte(`{"token":"t"}`))
+	case strings.HasPrefix(p, "/v2/") && strings.Contains(p, "/manifests/"):
+		// HEAD /v2/<unit>/<name>/manifests/<tag>
+		if !f.packages[parts[2]+"/"+parts[3]+"/"+parts[5]] {
+			http.NotFound(w, r)
+		}
+	case p == "/v1/units":
+		out := []map[string]string{{"name": "garrison"}}
+		for org := range f.repos {
+			out = append(out, map[string]string{"name": org})
 		}
 		json.NewEncoder(w).Encode(out)
-	case strings.HasPrefix(p, "/orgs/") && strings.HasSuffix(p, "/repos"):
-		org := strings.Split(p, "/")[2]
-		var out []map[string]any
-		if r.URL.Query().Get("page") == "1" {
-			for _, name := range f.repos[org] {
-				out = append(out, map[string]any{"name": name, "default_branch": "main"})
-			}
+	case strings.HasPrefix(p, "/v1/units/") && strings.HasSuffix(p, "/repos"):
+		out := []map[string]any{}
+		for _, name := range f.repos[parts[3]] {
+			out = append(out, map[string]any{"name": name})
 		}
 		json.NewEncoder(w).Encode(out)
-	case strings.HasSuffix(p, "/pulls"):
-		parts := strings.Split(p, "/")
-		if js, ok := f.pulls[parts[2]+"/"+parts[3]]; ok {
+	case strings.HasPrefix(p, "/v1/repos/") && !slices.Contains(f.repos[parts[3]], parts[4]):
+		http.Error(w, `{"message":"not found"}`, http.StatusNotFound)
+	case strings.HasPrefix(p, "/v1/repos/") && strings.HasSuffix(p, "/changes"):
+		if js, ok := f.pulls[parts[3]+"/"+parts[4]]; ok {
 			w.Write([]byte(js))
 			return
 		}
 		w.Write([]byte("[]"))
-	case strings.HasSuffix(p, "/branches"):
-		parts := strings.Split(p, "/")
-		if !slices.Contains(f.repos[parts[2]], parts[3]) {
-			http.NotFound(w, r)
-			return
-		}
-		// In pages of 50, by name, as Gitea caps them.
-		var names []string
-		for k := range f.commits {
-			if strings.HasPrefix(k, parts[2]+"/"+parts[3]+"@") {
-				names = append(names, k)
+	case strings.HasPrefix(p, "/v1/repos/") && strings.HasSuffix(p, "/branches"):
+		out := []map[string]any{}
+		for k, sha := range f.commits {
+			if repo, branch, _ := strings.Cut(k, "@"); repo == parts[3]+"/"+parts[4] {
+				out = append(out, map[string]any{"name": branch, "sha": sha})
 			}
 		}
-		slices.Sort(names)
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		from := min(max(page-1, 0)*50, len(names))
-		out := []map[string]any{}
-		for _, k := range names[from:min(from+50, len(names))] {
-			out = append(out, map[string]any{"name": strings.SplitN(k, "@", 2)[1], "commit": map[string]string{"id": f.commits[k]}})
-		}
 		json.NewEncoder(w).Encode(out)
-	case strings.HasPrefix(p, "/packages/"):
-		parts := strings.Split(strings.TrimPrefix(p, "/packages/"), "/")
-		if !f.packages[parts[0]+"/"+parts[2]+"/"+parts[3]] {
-			http.NotFound(w, r)
-			return
-		}
-		w.Write([]byte("{}"))
-	case strings.HasPrefix(p, "/repos/"):
-		parts := strings.Split(p, "/")
-		if !slices.Contains(f.repos[parts[2]], parts[3]) {
-			http.NotFound(w, r)
-			return
-		}
+	case strings.HasPrefix(p, "/v1/repos/") && len(parts) == 5:
 		w.Write([]byte(`{"name":"x"}`))
 	default:
 		http.NotFound(w, r)
@@ -231,8 +209,9 @@ func setupApps(t *testing.T) (*Config, *fakeApps) {
 	dir := t.TempDir()
 	os.MkdirAll(filepath.Join(dir, "repos", "platform"), 0o755)
 	os.WriteFile(filepath.Join(dir, "repos", "platform", "reserved-hostnames.yaml"), []byte("reserved: [grafana]\n"), 0o644)
-	c := &Config{Domain: "example.com", GiteaURL: srv.URL, User: "admin", Org: "garrison", WorkDir: dir,
-		Run: f.run, HTTP: srv.Client(), password: "pw", waiting: map[string]string{}}
+	c := &Config{Domain: "example.com", GitURL: srv.URL, RegistryURL: srv.URL, User: "admin", Org: "garrison", WorkDir: dir,
+		Run: f.run, HTTP: srv.Client(), password: "pw", waiting: map[string]string{},
+		Git: &gitserver.Client{URL: srv.URL, ServiceKey: "pw", HTTP: srv.Client()}}
 	return c, f
 }
 
@@ -381,14 +360,12 @@ func TestAHostnameIsFirstComeFirstServed(t *testing.T) {
 	}
 }
 
-func TestPullRequestsGetPreviews(t *testing.T) {
+func TestChangesGetPreviews(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()
 	f.files["homepage/config@main"]["stacks/todo.yaml"] = todoStack + "  preview: { private: true }\n"
 	f.packages["homepage/todo/eeeeeeeeeeee"] = true
-	f.pulls = map[string]string{"homepage/todo": `[
- {"number":7,"head":{"ref":"agent/dev/bob-1","sha":"eeeeeeeeeeee5555","repo":{"full_name":"homepage/todo"}}},
- {"number":6,"head":{"ref":"feature","sha":"ffffffffffff6666","repo":{"full_name":"someone/fork"}}}]`}
+	f.pulls = map[string]string{"homepage/todo": `[{"number":7,"head":"agent/dev/bob-1","head_sha":"eeeeeeeeeeee5555"}]`}
 	apps, errs := c.syncApps(ctx, false, map[string]App{})
 	if len(errs) != 0 {
 		t.Fatal(errs)
@@ -396,13 +373,10 @@ func TestPullRequestsGetPreviews(t *testing.T) {
 	if a, ok := apps["homepage/todo@pr-7"]; !ok || a.Stack != "pr-7-todo.homepage" || a.Commit != "eeeeeeeeeeee5555" {
 		t.Fatalf("apps = %+v", apps)
 	}
-	if _, ok := apps["homepage/todo@pr-6"]; ok {
-		t.Error("a fork's pull request got a preview")
-	}
 	if _, ok := apps["homepage/todo@preview"]; ok {
 		t.Error("the preview environment itself was deployed")
 	}
-	// The pull request is merged or closed: its preview goes.
+	// The change is merged or closed: its preview goes.
 	f.pulls = nil
 	f.calls = nil
 	apps, _ = c.syncApps(ctx, false, apps)
@@ -610,8 +584,8 @@ func TestTheFeedGetsDeploysWaitsAndRemovals(t *testing.T) {
 	}
 }
 
-// A repo with more branches than Gitea lists at once, say many open
-// proposals, keeps its environments: their branches are found on later pages.
+// A repo with many branches, say many open proposals, keeps its
+// environments.
 func TestEnvironmentsSurviveManyBranches(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()

@@ -95,7 +95,7 @@ func TestKeepTags(t *testing.T) {
 	}
 }
 
-// releaseFake is Gitea and a release's web server, with git as a fake that
+// releaseFake is the Git server and a release's web server, with git as a fake that
 // keeps what each push would send.
 type releaseFake struct {
 	mu       sync.Mutex
@@ -107,8 +107,8 @@ type releaseFake struct {
 	merged   map[string]bool              // main already holds upstream
 	pushed   map[string]map[string]string // what was pushed to upstream
 	created  []string
-	pulls    []string // repos with a pull request opened
-	patched  []string // repos whose open pull request was renamed
+	pulls    []string // repos with a change opened
+	patched  []string // repos whose open change was renamed
 	open     map[string]bool
 	tagged   []string
 	release  release
@@ -121,52 +121,53 @@ func (f *releaseFake) Record(_ context.Context, e events.Event) { f.events = app
 func (f *releaseFake) api(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	p := r.URL.Path
+	parts := strings.Split(p, "/")
 	switch {
-	case r.URL.Path == "/latest/download/release.json":
+	case p == "/latest/download/release.json":
 		json.NewEncoder(w).Encode(f.release)
-	case r.URL.Path == "/download/"+f.release.Version+"/repos.tar.gz":
+	case p == "/download/"+f.release.Version+"/repos.tar.gz":
 		w.Write(f.tarball)
-	case p == "/repos/garrison/config/raw/releases.yaml":
+	case p == "/v1/repos/garrison/config/raw/releases.yaml":
 		if f.from == "" {
 			http.NotFound(w, r)
 			return
 		}
 		io.WriteString(w, "from: "+f.from+"\n")
-	case p == "/repos/garrison/control-plane/tags" && r.Method == http.MethodGet:
-		var out []map[string]string
+	case p == "/v1/repos/garrison/control-plane/tags" && r.Method == http.MethodGet:
+		out := []map[string]string{}
 		for _, t := range f.tags {
 			out = append(out, map[string]string{"name": t})
 		}
 		json.NewEncoder(w).Encode(out)
-	case p == "/repos/garrison/control-plane/tags":
+	case p == "/v1/repos/garrison/control-plane/tags":
 		var b map[string]string
 		json.NewDecoder(r.Body).Decode(&b)
-		f.tagged = append(f.tagged, b["tag_name"]+"@"+b["target"])
+		f.tagged = append(f.tagged, b["name"]+"@"+b["ref"])
 		w.WriteHeader(http.StatusCreated)
-	case p == "/orgs/garrison/repos" && r.Method == http.MethodPost:
-		var b map[string]any
-		json.NewDecoder(r.Body).Decode(&b)
-		f.created = append(f.created, b["name"].(string))
-		f.repos[b["name"].(string)] = true
-		w.WriteHeader(http.StatusCreated)
-	case strings.HasSuffix(p, "/pulls") && r.Method == http.MethodPost:
-		f.pulls = append(f.pulls, strings.Split(p, "/")[3])
-		w.WriteHeader(http.StatusCreated)
-	case strings.HasSuffix(p, "/pulls"):
-		repo := strings.Split(p, "/")[3]
-		var out []any
-		if f.open[repo] {
-			out = append(out, map[string]any{"number": 7, "html_url": "x", "head": map[string]string{"ref": "upstream"}, "base": map[string]string{"ref": "main"}})
-		}
-		json.NewEncoder(w).Encode(out)
-	case strings.Contains(p, "/pulls/") && r.Method == http.MethodPatch:
-		f.patched = append(f.patched, strings.Split(p, "/")[3])
-	case strings.HasPrefix(p, "/repos/garrison/") && strings.Count(p, "/") == 3:
-		if !f.repos[strings.Split(p, "/")[3]] {
+	case len(parts) == 5 && r.Method == http.MethodPut:
+		f.created = append(f.created, parts[4])
+		f.repos[parts[4]] = true
+		io.WriteString(w, `{"empty":true}`)
+	case len(parts) == 5:
+		if !f.repos[parts[4]] {
 			http.NotFound(w, r)
 			return
 		}
+		io.WriteString(w, "{}")
+	case len(parts) == 6 && parts[5] == "commits" && r.Method == http.MethodPost:
+		io.WriteString(w, "{}")
+	case len(parts) == 6 && parts[5] == "changes" && r.Method == http.MethodPost:
+		f.pulls = append(f.pulls, parts[4])
+		io.WriteString(w, `{"number":1,"url":"x"}`)
+	case len(parts) == 6 && parts[5] == "changes":
+		out := []any{}
+		if f.open[parts[4]] && r.URL.Query().Get("head") == "upstream" && r.URL.Query().Get("base") == "main" {
+			out = append(out, map[string]any{"number": 7, "url": "x", "head": "upstream", "base": "main"})
+		}
+		json.NewEncoder(w).Encode(out)
+	case len(parts) == 7 && parts[5] == "changes" && r.Method == http.MethodPatch:
+		f.patched = append(f.patched, parts[4])
 		io.WriteString(w, "{}")
 	default:
 		f.t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -236,7 +237,7 @@ func releaseSetup(t *testing.T, files map[string]string, version string) (*Confi
 	dir := t.TempDir()
 	pw := filepath.Join(dir, "pw")
 	os.WriteFile(pw, []byte("secret\n"), 0o600)
-	c := &Config{Domain: "example.com", GiteaURL: srv.URL, User: "admin", PasswordFile: pw,
+	c := &Config{Domain: "example.com", GitURL: srv.URL, User: "admin", PasswordFile: pw,
 		Org: "garrison", WorkDir: filepath.Join(dir, "work"), Run: f.run, Events: f}
 	if err := c.prepare(); err != nil {
 		t.Fatal(err)

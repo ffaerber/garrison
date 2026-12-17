@@ -2,15 +2,19 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/gitserver/gittest"
 )
 
 func TestParseRoster(t *testing.T) {
@@ -106,224 +110,126 @@ func TestOnePersonApprovesTheirOwn(t *testing.T) {
 }
 
 func TestSameRule(t *testing.T) {
-	want := map[string]any{
-		"rule_name": "main", "enable_push": false, "required_approvals": 1,
-		"merge_whitelist_teams": []string{"admins", RootTeam}, "merge_whitelist_usernames": []string{},
-	}
-	var have map[string]any
-	json.Unmarshal([]byte(`{"rule_name":"main","enable_push":false,"required_approvals":1,
-		"merge_whitelist_teams":["root-admins","admins"],"merge_whitelist_usernames":[],"created_at":"x"}`), &have)
+	want := &gitserver.Rule{Branch: "main", Push: []string{}, Approvals: 1, Mergers: []string{"admins", "root"}}
+	have := &gitserver.Rule{Branch: "main", Approvals: 1, Mergers: []string{"root", "admins"}}
 	if !sameRule(want, have) {
 		t.Fatal("same rule seen as different")
 	}
-	have["required_approvals"] = float64(2)
+	have.Approvals = 2
 	if sameRule(want, have) {
 		t.Fatal("changed approvals not seen")
 	}
-	have["required_approvals"] = float64(1)
-	have["merge_whitelist_teams"] = []any{"admins"}
+	have.Approvals = 1
+	have.Mergers = []string{"admins"}
 	if sameRule(want, have) {
-		t.Fatal("missing team not seen")
+		t.Fatal("missing role not seen")
 	}
-	delete(have, "merge_whitelist_teams")
-	if sameRule(want, have) {
-		t.Fatal("missing setting not seen")
-	}
-}
-
-// A team's members are read page by page: someone taken out of
-// members.yaml is removed from the team wherever Gitea lists them.
-func TestTeamMembersBeyondTheFirstPage(t *testing.T) {
-	var removed []string
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/teams/7/members" && r.Method == http.MethodGet:
-			var page []map[string]string
-			switch r.URL.Query().Get("page") {
-			case "1", "":
-				for i := range 50 {
-					page = append(page, map[string]string{"login": fmt.Sprintf("p%02d", i)})
-				}
-			case "2":
-				page = append(page, map[string]string{"login": "zoe"})
-			}
-			json.NewEncoder(w).Encode(page)
-		case strings.HasPrefix(p, "/teams/7/members/") && r.Method == http.MethodDelete:
-			removed = append(removed, strings.TrimPrefix(p, "/teams/7/members/"))
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	m := &Members{Gitea: &Gitea{URL: gitea.URL, User: "admin", Password: "pw"}}
-	var want []string
-	for i := range 50 {
-		want = append(want, fmt.Sprintf("p%02d", i))
-	}
-	// zoe is no longer in members.yaml.
-	if err := m.syncTeam(context.Background(), "homepage", "members", 7, want); err != nil {
-		t.Fatal(err)
-	}
-	if len(removed) != 1 || removed[0] != "zoe" {
-		t.Errorf("removed %v, want zoe", removed)
+	if sameRule(want, nil) || !sameRule(nil, nil) {
+		t.Fatal("no rule")
 	}
 }
 
 // An admin who pushes onto someone else's pull request on config cannot be
 // the one who approves it: the approval would be of their own work.
 func TestWhoPushedToAConfigChangeDoesNotApproveIt(t *testing.T) {
-	var mu sync.Mutex
-	approvers := []string{"bob"}
-	feed := []map[string]any{
-		// Newest first. An earlier branch of the same name, by dave, was deleted.
-		{"id": 4, "op_type": "commit_repo", "ref_name": "refs/heads/change/alice-1", "act_user": map[string]any{"login": "bob"}},
-		{"id": 3, "op_type": "commit_repo", "ref_name": "refs/heads/change/alice-1", "act_user": map[string]any{"login": "alice"}},
-		{"id": 2, "op_type": "delete_branch", "ref_name": "refs/heads/change/alice-1", "act_user": map[string]any{"login": "dave"}},
-		{"id": 1, "op_type": "commit_repo", "ref_name": "refs/heads/change/alice-1", "act_user": map[string]any{"login": "dave"}},
+	env, g := newGit(t)
+	ctx := context.Background()
+	env.Unit("homepage", []string{"bob", "carol", "dave"}, []string{"alice"})
+	env.Repo("homepage", "config", map[string]string{"members.yaml": "admins: [bob, carol, dave]\nmembers: [alice]\n"})
+	// An earlier branch of the same name, by dave, was deleted.
+	if _, err := env.Git.As("dave").Commit(ctx, "homepage", "config", gitserver.CommitIn{Branch: "main", NewBranch: "change/alice-1", Message: "Dave's",
+		Files: []gitserver.FileChange{{Path: "dave.md", Content: []byte("d\n")}}}); err != nil {
+		t.Fatal(err)
 	}
-	var statuses []string
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/orgs/homepage":
-			io.WriteString(w, "{}")
-		case p == "/repos/homepage/config/pulls" && r.Method == http.MethodGet:
-			io.WriteString(w, `[{"number":5,"user":{"login":"alice"},"head":{"ref":"change/alice-1","sha":"abc","repo":{"full_name":"homepage/config"}}}]`)
-		case p == "/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [bob, carol, dave]\nmembers: [alice]\n")
-		case p == "/repos/homepage/config/pulls/5/reviews":
-			var out []map[string]any
-			for _, a := range approvers {
-				out = append(out, map[string]any{"user": map[string]any{"login": a}, "state": "APPROVED", "official": a != "carol"})
-			}
-			json.NewEncoder(w).Encode(out)
-		case p == "/repos/homepage/config/activities/feeds":
-			out := []map[string]any{}
-			if r.URL.Query().Get("page") == "1" {
-				out = feed
-			}
-			json.NewEncoder(w).Encode(out)
-		case p == "/repos/homepage/config/statuses/abc" && r.Method == http.MethodPost:
-			var body map[string]string
-			json.NewDecoder(r.Body).Decode(&body)
-			statuses = append(statuses, body["state"]+": "+body["description"])
-			io.WriteString(w, "{}")
-		default:
-			http.NotFound(w, r) // no agents, stacks or restores
+	if err := env.Git.As("dave").DeleteBranch(ctx, "homepage", "config", "change/alice-1"); err != nil {
+		t.Fatal(err)
+	}
+	ch := env.Change("alice", "homepage", "config", "change/alice-1", "Routines", "", map[string]string{"routines.yaml": "[]\n"})
+	if _, err := env.Git.As("bob").Commit(ctx, "homepage", "config", gitserver.CommitIn{Branch: ch.Head, Message: "Bob's",
+		Files: []gitserver.FileChange{{Path: "routines.yaml", Content: []byte("[] # bob\n")}}}); err != nil {
+		t.Fatal(err)
+	}
+	approve := func(who string) {
+		t.Helper()
+		if _, err := env.Git.As(who).Review(ctx, "homepage", "config", ch.Number, gitserver.ReviewIn{State: gitserver.Approved}); err != nil {
+			t.Fatal(err)
 		}
-	}))
-	defer gitea.Close()
-	m := &Members{Gitea: &Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, posted: map[string]string{}}
+	}
+	m := &Members{Gitea: g, posted: map[string]string{}}
 	base := Roster{Admins: []string{"bob", "carol", "dave"}, Members: []string{"alice"}}
 	last := func() string {
 		t.Helper()
-		if err := m.approvals(context.Background(), "homepage", &base, nil); err != nil {
+		if err := m.approvals(ctx, "homepage", &base, nil); err != nil {
 			t.Fatal(err)
 		}
-		mu.Lock()
-		defer mu.Unlock()
-		if len(statuses) == 0 {
-			return ""
+		checks, _ := env.Git.Checks(ctx, "homepage", "config", env.Get("homepage", "config", ch.Number).HeadSHA)
+		for _, c := range checks {
+			if c.Context == ApprovalContext {
+				return c.State + ": " + c.Description
+			}
 		}
-		return statuses[len(statuses)-1]
+		return ""
 	}
 	// bob pushed to alice's change, then approved it.
+	approve("bob")
 	if got := last(); !strings.HasPrefix(got, "pending: ") || !strings.Contains(got, "bob pushed to it") {
 		t.Fatalf("bob's approval of what he pushed: %q", got)
 	}
 	// dave pushed only to an earlier branch of that name: his approval counts.
-	mu.Lock()
-	approvers = []string{"bob", "dave"}
-	mu.Unlock()
+	approve("dave")
 	if got := last(); got != "success: approved by dave" {
 		t.Errorf("dave's approval: %q", got)
-	}
-	// carol approved in her first visit to Gitea, before the sync put her
-	// in admins: Gitea does not count it, so neither does the check.
-	mu.Lock()
-	approvers = []string{"carol"}
-	mu.Unlock()
-	if got := last(); !strings.HasPrefix(got, "pending: Gitea does not count the approval of carol") || !strings.Contains(got, "approve again") {
-		t.Errorf("carol's uncounted approval: %q", got)
 	}
 }
 
 // main of a unit's app repos is free for one person, and takes only
 // approved pull requests once there are two; config keeps its own rule.
 func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
-	rules := map[string]map[string]any{} // repo -> its rule for main
-	var writes []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		if p == "/orgs/lab/repos" {
-			if r.URL.Query().Get("page") == "1" {
-				io.WriteString(w, `[{"name":"config"},{"name":"example"},{"name":"notes"}]`)
-			} else {
-				io.WriteString(w, `[]`)
-			}
-			return
-		}
-		repo, rest, _ := strings.Cut(strings.TrimPrefix(p, "/repos/lab/"), "/")
-		switch {
-		case rest == "branch_protections/main" && r.Method == http.MethodGet:
-			if rules[repo] == nil {
-				http.NotFound(w, r)
-				return
-			}
-			json.NewEncoder(w).Encode(rules[repo])
-		case rest == "branch_protections" && r.Method == http.MethodPost, rest == "branch_protections/main" && r.Method == http.MethodPatch:
-			var rule map[string]any
-			json.NewDecoder(r.Body).Decode(&rule)
-			rule["rule_name"] = "main"
-			rules[repo] = rule
-			writes = append(writes, r.Method+" "+repo)
-			io.WriteString(w, "{}")
-		case rest == "branch_protections/main" && r.Method == http.MethodDelete:
-			delete(rules, repo)
-			writes = append(writes, "DELETE "+repo)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
+	env, g := newGit(t)
 	ctx := context.Background()
+	env.Unit("lab", []string{"alice"}, []string{"bob"})
+	for _, r := range []string{"config", "example", "notes"} {
+		env.Repo("lab", r, map[string]string{"README.md": r + "\n"})
+	}
+	m := &Members{Gitea: g}
+	rule := func(repo string) *gitserver.Rule {
+		r, err := env.Git.Repo(ctx, "lab", repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, x := range r.Rules {
+			if x.Branch == "main" {
+				return &x
+			}
+		}
+		return nil
+	}
 
 	// alice alone: nothing to protect.
-	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}, false); err != nil || len(writes) != 0 {
-		t.Fatalf("alone: %v %v", writes, err)
+	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}, false); err != nil || rule("example") != nil {
+		t.Fatalf("alone: %v %+v", err, rule("example"))
 	}
-	// bob joins: main of each app repo, not config, takes approved pull requests only.
+	// bob joins: main of each app repo, not config, takes approved changes only.
 	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(writes, ",") != "POST example,POST notes" || rules["config"] != nil {
-		t.Fatalf("protected: %v", writes)
+	if rule("config") != nil || rule("notes") == nil {
+		t.Fatalf("protected: config %+v, notes %+v", rule("config"), rule("notes"))
 	}
-	r := rules["example"]
-	if r["enable_push"] != false || r["required_approvals"] != float64(1) || r["dismiss_stale_approvals"] != true || r["block_admin_merge_override"] != true {
-		t.Errorf("rule: %v", r)
-	}
-	// Again: unchanged, not written.
-	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, false)
-	if len(writes) != 2 {
-		t.Errorf("written again: %v", writes)
+	if r := rule("example"); len(r.Push) != 0 || r.Approvals != 1 || !r.DismissStale || !r.Rejections {
+		t.Errorf("rule: %+v", r)
 	}
 	// Someone loosens it by hand: put back.
-	rules["notes"]["enable_push"] = true
+	loose := []gitserver.Rule{{Branch: "main", Push: []string{"bob"}}}
+	env.Git.PutRepo(ctx, "lab", "notes", gitserver.RepoIn{Rules: &loose})
 	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice", "bob"}}, false)
-	if writes[len(writes)-1] != "PATCH notes" || rules["notes"]["enable_push"] != false {
-		t.Errorf("not put back: %v", writes)
+	if r := rule("notes"); len(r.Push) != 0 || r.Approvals != 1 {
+		t.Errorf("not put back: %+v", r)
 	}
 	// bob leaves: free again. Being listed twice does not make two people.
 	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"alice"}}, false)
-	if len(rules) != 0 {
-		t.Errorf("still protected: %v", rules)
+	if rule("example") != nil || rule("notes") != nil {
+		t.Errorf("still protected")
 	}
 }
 
@@ -331,44 +237,32 @@ func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
 // next pass makes it anew rather than take it as set up; files that go in
 // on a second try keep it.
 func TestAConfigRepoWithoutItsFilesGoesAgain(t *testing.T) {
+	env, _ := newGit(t)
+	env.Unit("lab", []string{"alice"}, nil)
+	// Commits fail while failures lasts; all else goes to the Git server.
 	var mu sync.Mutex
-	var calls []string
 	failures := 0
+	var commits int
+	target, _ := url.Parse(env.URL)
+	proxy := httputil.NewSingleHostReverseProxy(target)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		calls = append(calls, r.Method+" "+p)
-		switch {
-		case p == "/orgs/lab/repos" && r.Method == http.MethodPost:
-			var repo map[string]any
-			json.NewDecoder(r.Body).Decode(&repo)
-			if repo["auto_init"] != false {
-				t.Errorf("repo %v: made with a commit of its own, others could branch off it before the files are in", repo)
+		if strings.HasSuffix(r.URL.Path, "/commits") && r.Method == http.MethodPost {
+			mu.Lock()
+			commits++
+			fail := failures > 0
+			if fail {
+				failures--
 			}
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, "{}")
-		case p == "/repos/lab/config/contents" && failures > 0:
-			failures--
-			http.Error(w, `{"message":"push rejected"}`, http.StatusInternalServerError)
-		case p == "/repos/lab/config/contents":
-			var body struct{ Files []map[string]string }
-			json.NewDecoder(r.Body).Decode(&body)
-			for _, f := range body.Files {
-				if f["operation"] != "create" || f["sha"] != "" {
-					t.Errorf("file %v", f)
-				}
+			mu.Unlock()
+			if fail {
+				http.Error(w, `{"error":"push rejected"}`, http.StatusInternalServerError)
+				return
 			}
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, "{}")
-		case p == "/repos/lab/config" && r.Method == http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
 		}
+		proxy.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}, RetryWait: time.Millisecond}
+	m := &Members{Gitea: &Gitea{Git: &gitserver.Client{URL: srv.URL, ServiceKey: gittest.Key}, User: gittest.Platform}, RetryWait: time.Millisecond}
 	files := map[string]string{"members.yaml": "admins: [alice]\n", "README.md": "# lab\n"}
 	ctx := context.Background()
 
@@ -376,16 +270,22 @@ func TestAConfigRepoWithoutItsFilesGoesAgain(t *testing.T) {
 	if err := m.createConfig(ctx, "lab", "d", "m", files); err != nil {
 		t.Fatalf("second try: %v", err)
 	}
-	if strings.Join(calls, ",") != "POST /orgs/lab/repos,POST /repos/lab/config/contents,POST /repos/lab/config/contents" {
-		t.Fatalf("calls: %v", calls)
+	if commits != 2 || env.Read("lab", "config", "members.yaml", "main") != files["members.yaml"] {
+		t.Fatalf("%d commits", commits)
+	}
+	if cs, _ := env.Git.Commits(ctx, "lab", "config", "main", "", 5); len(cs) != 1 {
+		t.Errorf("made with %d commits, not one", len(cs))
+	}
+	if err := env.Git.DeleteRepo(ctx, "lab", "config"); err != nil {
+		t.Fatal(err)
 	}
 
-	calls, failures = nil, 3
+	commits, failures = 0, 3
 	if err := m.createConfig(ctx, "lab", "d", "m", files); err == nil || !strings.Contains(err.Error(), "taken away again") {
 		t.Fatalf("err: %v", err)
 	}
-	if last := calls[len(calls)-1]; last != "DELETE /repos/lab/config" || len(calls) != 5 {
-		t.Fatalf("calls: %v", calls)
+	if _, err := env.Git.Repo(ctx, "lab", "config"); !errors.Is(err, gitserver.ErrNotFound) || commits != 3 {
+		t.Fatalf("still there: %v, %d commits", err, commits)
 	}
 }
 
@@ -393,108 +293,49 @@ func TestAConfigRepoWithoutItsFilesGoesAgain(t *testing.T) {
 // merged, but one an app deploys from a branch besides main keeps it; the
 // sync sets those that differ, and leaves archived ones.
 func TestMergedBranchesAreDeleted(t *testing.T) {
-	var patched []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/orgs/todo/repos" && r.Method == http.MethodGet:
-			io.WriteString(w, `[{"name":"config","default_delete_branch_after_merge":true},{"name":"notes"},{"name":"app","default_delete_branch_after_merge":true},{"name":"old","archived":true}]`)
-		case p == "/repos/todo/config/contents/stacks":
-			io.WriteString(w, `[{"name":"todo.yaml","type":"file"}]`)
-		case p == "/repos/todo/config/raw/stacks/todo.yaml":
-			io.WriteString(w, "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n")
-		case r.Method == http.MethodPatch:
-			body, _ := io.ReadAll(r.Body)
-			patched = append(patched, p+" "+strings.TrimSpace(string(body)))
-			io.WriteString(w, `{}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
-	m.deleteMerged(context.Background(), "todo")
-	want := `/repos/todo/notes {"default_delete_branch_after_merge":true,"has_pull_requests":true},` +
-		`/repos/todo/app {"default_delete_branch_after_merge":false,"has_pull_requests":true}`
-	if strings.Join(patched, ",") != want {
-		t.Errorf("patched: %v", patched)
+	env, g := newGit(t)
+	ctx := context.Background()
+	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
+	keep, yes := true, true
+	for _, r := range []string{"notes", "app", "old"} {
+		env.Repo("todo", r, nil)
 	}
-}
-
-// A team Gitea made while a repo was being made can lack it: the sync gives
-// it to the team.
-func TestTeamsGetTheReposGiteaLeftOut(t *testing.T) {
-	var added []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/orgs/todo/repos" && r.Method == http.MethodGet:
-			io.WriteString(w, `[{"name":"config"},{"name":"app"}]`)
-		case p == "/teams/5/repos" && r.Method == http.MethodGet:
-			io.WriteString(w, `[{"name":"config"}]`)
-		case p == "/teams/6/repos" && r.Method == http.MethodGet:
-			io.WriteString(w, `[{"name":"config"},{"name":"app"}]`)
-		case strings.HasPrefix(p, "/teams/") && r.Method == http.MethodPut:
-			added = append(added, p)
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.NotFound(w, r)
+	env.Git.PutRepo(ctx, "todo", "notes", gitserver.RepoIn{KeepBranches: &keep})
+	env.Git.PutRepo(ctx, "todo", "old", gitserver.RepoIn{KeepBranches: &keep, Archived: &yes})
+	m := &Members{Gitea: g}
+	m.deleteMerged(ctx, "todo")
+	for repo, want := range map[string]bool{"config": false, "notes": false, "app": true, "old": true} {
+		if r, err := env.Git.Repo(ctx, "todo", repo); err != nil || r.KeepBranches != want {
+			t.Errorf("%s keeps branches: %v %v", repo, r.KeepBranches, err)
 		}
-	}))
-	defer srv.Close()
-	m := &Members{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}}
-	if err := m.teamRepos(context.Background(), "todo", map[string]int64{"admins": 5, "members": 6}, "admins", "members", RootTeam); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(added, ",") != "/teams/5/repos/todo/app" {
-		t.Errorf("added: %v", added)
 	}
 }
 
 // create_branch makes the branch as the person and, when a stack deploys
 // it, says where; a branch that exists is refused in plain words.
 func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
-	var made []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := strings.TrimPrefix(r.URL.Path, "/api/v1")
-		switch {
-		case p == "/repos/todo/app/branches" && r.Method == http.MethodPost:
-			body, _ := io.ReadAll(r.Body)
-			if strings.Contains(string(body), `"new_branch_name":"main"`) {
-				w.WriteHeader(http.StatusConflict)
-				return
-			}
-			made = append(made, r.Header.Get("Sudo")+" "+strings.TrimSpace(string(body)))
-			w.WriteHeader(http.StatusCreated)
-			io.WriteString(w, `{}`)
-		case p == "/repos/todo/app":
-			io.WriteString(w, `{"html_url":"https://git.example.test/todo/app"}`)
-		case p == "/repos/todo/config/contents/stacks":
-			io.WriteString(w, `[{"name":"todo.yaml","type":"file"}]`)
-		case p == "/repos/todo/config/raw/stacks/todo.yaml":
-			io.WriteString(w, "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer srv.Close()
-	tools := &Tools{Gitea: &Gitea{URL: srv.URL, User: "admin", Password: "pw"}, Dashboard: "https://example.test"}
-	out, err := tools.createBranch(context.Background(), Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "dev"})
+	env, g := newGit(t)
+	ctx := context.Background()
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
+	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
+	tools := &Tools{Gitea: g, Dashboard: "https://example.test"}
+	out, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "dev"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"https://git.example.test/todo/app/src/branch/dev", "https://dev-todo.todo.example.test/", "environment dev"} {
+	for _, want := range []string{env.URL + "/todo/app/src/branch/dev", "https://dev-todo.todo.example.test/", "environment dev"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("answer lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Join(made, ",") != `alice {"new_branch_name":"dev","old_branch_name":"main"}` {
-		t.Errorf("made: %v", made)
+	if r, _ := env.Git.Repo(ctx, "todo", "app"); !slices.Contains(r.Pushers["dev"], "alice") {
+		t.Errorf("made by %v", r.Pushers)
 	}
-	if _, err := tools.createBranch(context.Background(), Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "main"}); err == nil || !strings.Contains(err.Error(), "already has a branch main") {
+	if _, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "main"}); err == nil || !strings.Contains(err.Error(), "already has a branch main") {
 		t.Errorf("an existing branch: %v", err)
 	}
-	if _, err := tools.createBranch(context.Background(), Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "change/x"}); err == nil {
+	if _, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "change/x"}); err == nil {
 		t.Error("a change/ branch was made")
 	}
 }

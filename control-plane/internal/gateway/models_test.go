@@ -2,17 +2,13 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/gitserver"
 )
 
 const testProviders = `default: ollama-cloud/gpt-oss:120b
@@ -31,17 +27,17 @@ const testModels = `models:
 `
 
 func TestModelChecks(t *testing.T) {
-	files := map[string]string{"llm/providers.yaml": testProviders, "llm/models.yaml": testModels}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/repos/garrison/config/raw/")
-		if c, found := files[path]; ok && found {
-			io.WriteString(w, c)
-			return
+	env, g := newGit(t)
+	// set writes files to main and to abc, the change's head.
+	set := func(files map[string]string) {
+		env.Write("garrison", "config", "main", "Models", files)
+		env.Git.DeleteBranch(context.Background(), "garrison", "config", "abc")
+		if _, err := env.Git.MakeBranch(context.Background(), "garrison", "config", "abc", "main"); err != nil {
+			t.Fatal(err)
 		}
-		http.NotFound(w, r)
-	}))
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	}
+	env.Repo("garrison", "config", map[string]string{"README.md": "config\n"})
+	set(map[string]string{"llm/providers.yaml": testProviders, "llm/models.yaml": testModels})
 	ctx := context.Background()
 
 	list := []agents.Agent{
@@ -76,7 +72,7 @@ func TestModelChecks(t *testing.T) {
 	}
 
 	// A broken model list refuses garrison's own change, not the units'.
-	files["llm/models.yaml"] = "models:\n  \"ollama-cloud/gpt-oss:120b\": {enabled: false}\n"
+	set(map[string]string{"llm/models.yaml": "models:\n  \"ollama-cloud/gpt-oss:120b\": {enabled: false}\n"})
 	if got, _ := g.modelProblems(ctx, "garrison", "abc", nil); len(got) != 1 || !strings.Contains(got[0], "must be enabled") {
 		t.Errorf("garrison: %v", got)
 	}
@@ -85,7 +81,7 @@ func TestModelChecks(t *testing.T) {
 	}
 
 	// An installation without the files: no checks.
-	clear(files)
+	set(map[string]string{"llm/models.yaml": "", "llm/providers.yaml": ""})
 	if got, err := g.modelProblems(ctx, "todo", "abc", list); err != nil || len(got) != 0 {
 		t.Errorf("without files: %v %v", got, err)
 	}
@@ -94,97 +90,25 @@ func TestModelChecks(t *testing.T) {
 	}
 }
 
-// fakeRepo is enough of Gitea for ProposeFiles: main, branches made by the
-// change-files API, and pull requests.
-type fakeRepo struct {
-	mu       sync.Mutex
-	branches map[string]map[string]string
-	prs      map[int]string // open: number to branch
-	next     int
-	closed   []int
-}
-
-func (f *fakeRepo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	p := strings.TrimPrefix(r.URL.Path, "/api/v1/repos/garrison/config")
-	ref := r.URL.Query().Get("ref")
-	switch {
-	case p == "/pulls" && r.Method == http.MethodGet:
-		var out []map[string]any
-		for n, b := range f.prs {
-			out = append(out, map[string]any{"number": n, "html_url": "pr/" + b, "head": map[string]string{"ref": b}})
-		}
-		json.NewEncoder(w).Encode(out)
-	case p == "/pulls" && r.Method == http.MethodPost:
-		var body map[string]string
-		json.NewDecoder(r.Body).Decode(&body)
-		f.next++
-		f.prs[f.next] = body["head"]
-		json.NewEncoder(w).Encode(map[string]any{"number": f.next, "html_url": "pr/" + body["head"]})
-	case strings.HasPrefix(p, "/pulls/") && r.Method == http.MethodPatch:
-		var n int
-		json.Unmarshal([]byte(strings.TrimPrefix(p, "/pulls/")), &n)
-		delete(f.prs, n)
-		f.closed = append(f.closed, n)
-		io.WriteString(w, "{}")
-	case strings.HasPrefix(p, "/branches/") && r.Method == http.MethodDelete:
-		b := strings.TrimPrefix(p, "/branches/")
-		if _, ok := f.branches[b]; !ok {
-			http.NotFound(w, r)
-			return
-		}
-		delete(f.branches, b)
-		w.WriteHeader(http.StatusNoContent)
-	case strings.HasPrefix(p, "/raw/"):
-		c, ok := f.branches[ref][strings.TrimPrefix(p, "/raw/")]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		io.WriteString(w, c)
-	case strings.HasPrefix(p, "/contents/") && r.Method == http.MethodGet:
-		if _, ok := f.branches["main"][strings.TrimPrefix(p, "/contents/")]; !ok {
-			http.NotFound(w, r)
-			return
-		}
-		io.WriteString(w, `{"sha":"s1"}`)
-	case p == "/contents" && r.Method == http.MethodPost:
-		var body struct {
-			NewBranch string `json:"new_branch"`
-			Files     []struct {
-				Path, Content, Operation string
-			} `json:"files"`
-		}
-		json.NewDecoder(r.Body).Decode(&body)
-		b := map[string]string{}
-		for k, v := range f.branches["main"] {
-			b[k] = v
-		}
-		for _, op := range body.Files {
-			data, _ := base64.StdEncoding.DecodeString(op.Content)
-			b[op.Path] = string(data)
-		}
-		f.branches[body.NewBranch] = b
-		w.WriteHeader(http.StatusCreated)
-		io.WriteString(w, "{}")
-	default:
-		http.NotFound(w, r)
-	}
-}
-
 func TestProposeFiles(t *testing.T) {
-	f := &fakeRepo{branches: map[string]map[string]string{"main": {"llm/models.yaml": "old"}}, prs: map[int]string{}}
-	srv := httptest.NewServer(f)
-	defer srv.Close()
-	g := &Gitea{URL: srv.URL, User: "admin", Password: "pw"}
+	env, g := newGit(t)
+	env.Repo("garrison", "config", map[string]string{"llm/models.yaml": "old"})
 	ctx := context.Background()
-	// The branch of the open pull request: garrison/models-<time>.
-	open := func() string {
-		for _, b := range f.prs {
-			return b
+	// open is the one open change: its branch is garrison/models-<time>.
+	open := func() gitserver.ChangeOut {
+		t.Helper()
+		chs := env.Changes("garrison", "config", "open")
+		if len(chs) > 1 {
+			t.Fatalf("%d open", len(chs))
 		}
-		return ""
+		if len(chs) == 0 {
+			return gitserver.ChangeOut{}
+		}
+		return chs[0]
+	}
+	gone := func(branch string) bool {
+		bs, _ := env.Git.Branches(ctx, "garrison", "config")
+		return !slices.ContainsFunc(bs, func(b gitserver.BranchOut) bool { return b.Name == branch })
 	}
 	propose := func(content string) string {
 		t.Helper()
@@ -200,26 +124,26 @@ func TestProposeFiles(t *testing.T) {
 	}
 	link := propose("new")
 	first := open()
-	if !strings.HasPrefix(first, "garrison/models-") || link != "pr/"+first || f.branches[first]["llm/models.yaml"] != "new" || len(f.prs) != 1 {
-		t.Fatalf("first: %s %v %v", link, f.branches, f.prs)
+	if !strings.HasPrefix(first.Head, "garrison/models-") || link != first.URL || env.Read("garrison", "config", "llm/models.yaml", first.Head) != "new" {
+		t.Fatalf("first: %s %+v", link, first)
 	}
 	// The same again: left as it is.
 	propose("new")
-	if f.next != 1 || len(f.closed) != 0 {
-		t.Errorf("proposed again: %d %v", f.next, f.closed)
+	if n := len(changesOf(env, "garrison", "config")); n != 1 {
+		t.Errorf("proposed again: %d changes", n)
 	}
-	// Other files: the old one closed, a new one from main.
 	// Other files: the old one closed and its branch gone, a new one, on a
 	// branch of a new name, from main.
 	time.Sleep(2 * time.Millisecond)
 	propose("newer")
 	second := open()
-	if f.next != 2 || len(f.closed) != 1 || len(f.prs) != 1 || second == first || f.branches[first] != nil || f.branches[second]["llm/models.yaml"] != "newer" {
-		t.Errorf("replaced: %d %v %v %v", f.next, f.closed, f.prs, f.branches)
+	if second.Head == first.Head || !gone(first.Head) || env.Get("garrison", "config", first.Number).State != gitserver.Closed ||
+		env.Read("garrison", "config", "llm/models.yaml", second.Head) != "newer" {
+		t.Errorf("replaced: %+v", second)
 	}
 	// Nothing to propose: closed, branch gone.
-	if link := propose(""); link != "" || len(f.prs) != 0 || f.branches[second] != nil {
-		t.Errorf("closed: %s %v %v", link, f.prs, f.branches)
+	if link := propose(""); link != "" || open().Number != 0 || !gone(second.Head) {
+		t.Errorf("closed: %s", link)
 	}
 }
 

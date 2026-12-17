@@ -17,6 +17,7 @@ import (
 	"garrison/control-plane/internal/cron"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/gitserver"
 	"garrison/control-plane/internal/sandbox"
 )
 
@@ -236,19 +237,7 @@ func TestBackgroundAnswersArePosted(t *testing.T) {
 
 func TestRoutines(t *testing.T) {
 	s, _, mcp := setup(t)
-	head := "c1"
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case "/api/v1/repos/homepage/todo/branches/main":
-			io.WriteString(w, `{"commit":{"id":"`+head+`"}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	env, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"}, "todo")
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
 		{Name: "hourly", Every: time.Hour, Raw: "1h", Owner: "bob", Task: "call list_repos {}"},
 		{Name: "on-main", OnPush: &agents.Push{Repo: "todo", Branch: "main"}, Owner: "bob", Task: "Look at main."},
@@ -274,10 +263,10 @@ func TestRoutines(t *testing.T) {
 		t.Fatalf("ran at once: %+v", got)
 	}
 	now = now.Add(30 * time.Minute)
-	head = "c2"
+	head := push(env, "homepage", "todo", map[string]string{"next.md": "next\n"})
 	r.Check(context.Background()) // main moved
 	posts := wait(1)
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "Routine on-main, for bob (main of homepage/todo moved to c2)") || posts[0].Channel != "" {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "Routine on-main, for bob (main of homepage/todo moved to "+short(head)+")") || posts[0].Channel != "" {
 		t.Fatalf("on push: %+v", posts)
 	}
 	now = now.Add(31 * time.Minute)
@@ -309,15 +298,7 @@ func TestRoutines(t *testing.T) {
 // merge_change holds the run to it; a plain routine names none.
 func TestARoutineOfAChainNamesItsMergeMode(t *testing.T) {
 	s, _, mcp := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/homepage/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"},
 		Chains:   []agents.Chain{{Name: "pages", Lead: "dev", Merge: agents.MergeAuto}},
 		Routines: []agents.Routine{{Name: "pages", Chain: "pages", Every: time.Hour, Raw: "1h", Owner: "bob", Task: "call list_repos {}"}}}}
@@ -344,23 +325,7 @@ func TestARoutineOfAChainNamesItsMergeMode(t *testing.T) {
 // does.
 func TestOnPushWithPaths(t *testing.T) {
 	s, _, _ := setup(t)
-	head := "c1"
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case "/api/v1/repos/homepage/site/branches/main":
-			io.WriteString(w, `{"commit":{"id":"`+head+`"}}`)
-		case "/api/v1/repos/homepage/site/compare/c1...c2":
-			io.WriteString(w, `{"commits":[{"files":[{"filename":"news.yaml"}]}]}`)
-		case "/api/v1/repos/homepage/site/compare/c2...c3":
-			io.WriteString(w, `{"commits":[{"files":[{"filename":"README.md"}]},{"files":[{"filename":"topics.md"}]}]}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	env, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"}, "site")
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
 		{Name: "topics", OnPush: &agents.Push{Repo: "site", Branch: "main", Paths: []string{"topics.md"}}, Owner: "bob", Task: "Look at the topics."},
 	}}}
@@ -375,19 +340,20 @@ func TestOnPushWithPaths(t *testing.T) {
 		return poster.all()
 	}
 	r.Check(context.Background()) // first seen
-	head = "c2"
+	push(env, "homepage", "site", map[string]string{"news.yaml": "- news\n"})
 	r.Check(context.Background()) // only news.yaml changed
 	if got := settle(); len(got) != 0 {
 		t.Fatalf("a change of news.yaml started it: %+v", got)
 	}
-	head = "c3"
+	push(env, "homepage", "site", map[string]string{"README.md": "site!\n"})
+	head := push(env, "homepage", "site", map[string]string{"topics.md": "- topics\n"})
 	r.Check(context.Background()) // topics.md changed
 	deadline := time.Now().Add(5 * time.Second)
 	for len(poster.all()) < 1 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	posts := poster.all()
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "main of homepage/site moved to c3, changing topics.md") {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "main of homepage/site moved to "+short(head)+", changing topics.md") {
 		t.Fatalf("a change of topics.md: %+v", posts)
 	}
 }
@@ -439,19 +405,7 @@ func (s *memState) SaveRoutineState(_ context.Context, key string, v RoutineStat
 
 func TestSchedulesAndRestarts(t *testing.T) {
 	s, _, _ := setup(t)
-	head := "c1"
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case "/api/v1/repos/homepage/todo/branches/main":
-			io.WriteString(w, `{"commit":{"id":"`+head+`"}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	env, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"}, "todo")
 	morning, err := cron.Parse("30 6 * * *")
 	if err != nil {
 		t.Fatal(err)
@@ -491,7 +445,7 @@ func TestSchedulesAndRestarts(t *testing.T) {
 	// The agent service restarts; meanwhile 06:30 passes and main moves.
 	r = start()
 	now = now.Add(45 * time.Minute)
-	head = "c2"
+	head := push(env, "homepage", "todo", map[string]string{"next.md": "next\n"})
 	r.Check(context.Background())
 	got := posts(2)
 	var texts []string
@@ -500,7 +454,7 @@ func TestSchedulesAndRestarts(t *testing.T) {
 	}
 	all := strings.Join(texts, "\n")
 	if len(got) != 2 || !strings.Contains(all, "Routine morning, for bob (it is scheduled for Sat 14 Nov 06:30 (30 6 * * *, Europe/Berlin))") ||
-		!strings.Contains(all, "Routine on-main, for bob (main of homepage/todo moved to c2)") {
+		!strings.Contains(all, "Routine on-main, for bob (main of homepage/todo moved to "+short(head)+")") {
 		t.Fatalf("after the restart: %s", all)
 	}
 	// Once each: a later look, the same day, starts nothing.
@@ -523,14 +477,7 @@ func TestSchedulesAndRestarts(t *testing.T) {
 
 func TestAlertsStartRoutines(t *testing.T) {
 	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/homepage/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Routines: []agents.Routine{
 		{Name: "down", OnAlert: map[string]string{"alertname": "ServiceDown"}, Owner: "bob", Task: "Find out why."},
 		{Name: "disk", OnAlert: map[string]string{"alertname": "DiskFull"}, Owner: "bob", Task: "Free some space."},
@@ -541,7 +488,7 @@ func TestAlertsStartRoutines(t *testing.T) {
 	feed := &events.Memory{}
 	s.Events = feed
 	state := &memState{}
-	r := &Routines{Server: s, Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Store: state}
+	r := &Routines{Server: s, Gitea: g, Store: state}
 	h := r.AlertHandler("tok")
 	send := func(token, body string) int {
 		req := httptest.NewRequest("POST", "/alerts", strings.NewReader(body))
@@ -607,18 +554,8 @@ func TestAlertsStartRoutines(t *testing.T) {
 // lost: it starts the routine once that run is over.
 func TestAPushDuringARunStartsTheRoutineAfterIt(t *testing.T) {
 	s, _, _ := setup(t)
-	head := "c1"
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case "/api/v1/repos/homepage/todo/branches/main":
-			io.WriteString(w, `{"commit":{"id":"`+head+`"}}`)
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer gitea.Close()
+	env, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"}, "todo")
+	first := mainSHA(env, "homepage", "todo")
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Routines: []agents.Routine{
 		{Name: "on-main", OnPush: &agents.Push{Repo: "todo", Branch: "main"}, Owner: "bob", Task: "Look at main."},
 	}}}
@@ -626,7 +563,7 @@ func TestAPushDuringARunStartsTheRoutineAfterIt(t *testing.T) {
 	poster := &fakePoster{}
 	s.Poster = poster
 	state := &memState{}
-	r := &Routines{Server: s, Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Store: state}
+	r := &Routines{Server: s, Gitea: g, Store: state}
 	const key = "homepage/dev/on-main"
 	busy := func(yes bool) {
 		r.mu.Lock()
@@ -636,9 +573,9 @@ func TestAPushDuringARunStartsTheRoutineAfterIt(t *testing.T) {
 	ctx := context.Background()
 	r.Check(ctx) // first seen, at c1
 	busy(true)   // a run for an earlier push is still going
-	head = "c2"
+	head := push(env, "homepage", "todo", map[string]string{"next.md": "next\n"})
 	r.Check(ctx)
-	if got := state.m[key].Head; got != "c1" {
+	if got := state.m[key].Head; got != first {
 		t.Errorf("the push was marked as seen (%s) though nothing ran for it", got)
 	}
 	busy(false)
@@ -648,11 +585,11 @@ func TestAPushDuringARunStartsTheRoutineAfterIt(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	posts := poster.all()
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "moved to c2") {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "moved to "+short(head)) {
 		t.Fatalf("the push during the run started nothing: %+v", posts)
 	}
-	if got := state.m[key].Head; got != "c2" {
-		t.Errorf("kept head %s, want c2", got)
+	if got := state.m[key].Head; got != head {
+		t.Errorf("kept head %s, want %s", got, head)
 	}
 }
 
@@ -700,14 +637,7 @@ func TestABackgroundAnswerIsPostedWhenTheTurnTimesOut(t *testing.T) {
 // while Alertmanager still sends the alert, and forgotten a week after.
 func TestAFiringIsForgottenAWeekAfterItWasLastSent(t *testing.T) {
 	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/homepage/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Routines: []agents.Routine{
 		{Name: "down", OnAlert: map[string]string{"alertname": "ServiceDown"}, Owner: "bob", Task: "Find out why."},
 	}}}
@@ -722,7 +652,7 @@ func TestAFiringIsForgottenAWeekAfterItWasLastSent(t *testing.T) {
 		now = now.Add(d)
 		clock.Unlock()
 	}
-	r := &Routines{Server: s, Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Store: state,
+	r := &Routines{Server: s, Gitea: g, Store: state,
 		Now: func() time.Time { clock.Lock(); defer clock.Unlock(); return now }}
 	firing := Alert{Status: "firing", Fingerprint: "f1", StartsAt: now, Labels: map[string]string{"alertname": "ServiceDown", "unit": "homepage"}}
 	const mark = "homepage/dev/down#alert:f1:1794650400"
@@ -762,20 +692,13 @@ func TestAFiringIsForgottenAWeekAfterItWasLastSent(t *testing.T) {
 // sees them, so the commander can tell when "the app" could mean several.
 func TestFindAgentsNamesTheApps(t *testing.T) {
 	s := &Server{}
-	repos := `[{"name":"app","description":"Todo list"},{"name":"config"},{"name":"quotes"},{"name":"old","archived":true}]`
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/orgs/todo/repos" && r.Header.Get("Sudo") == "bob" {
-			io.WriteString(w, repos)
-			return
-		}
-		if r.URL.Path == "/api/v1/orgs/lab/repos" {
-			io.WriteString(w, `[{"name":"config"},{"name":"example"}]`)
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
-	s.Gitea = &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	env, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"}, "app", "quotes", "old")
+	desc, yes := "Todo list", true
+	env.Git.PutRepo(context.Background(), "todo", "app", gitserver.RepoIn{Description: &desc})
+	env.Git.PutRepo(context.Background(), "todo", "old", gitserver.RepoIn{Archived: &yes})
+	addUnit(env, "lab", []string{"dave"}, nil, "example")
+	env.Person("carol", false)
+	s.Gitea = g
 	write := func(person, ns string) string {
 		var b strings.Builder
 		s.writeRepos(context.Background(), &b, person, ns)
@@ -944,29 +867,19 @@ func TestAskAgentNeedsAMode(t *testing.T) {
 // them to its own, and then on each new release, not on the one it found.
 func TestOnReleaseOfAnotherUnit(t *testing.T) {
 	s, _, _ := setup(t)
-	var mu sync.Mutex
-	tag, publishes := "v1", ""
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch r.URL.Path {
-		case "/api/v1/repos/homepage/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case "/api/v1/repos/todo/config/raw/publishes.yaml":
-			if publishes == "" {
-				http.NotFound(w, r)
-				return
-			}
-			io.WriteString(w, publishes)
-		case "/api/v1/repos/todo/app/releases/latest":
-			io.WriteString(w, `{"tag_name":"`+tag+`","name":"Todo `+tag+`","body":"Due dates for todos.","html_url":"https://git.example.com/todo/app/releases/tag/`+tag+`"}`)
-		default:
-			http.NotFound(w, r)
+	env, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
+	addUnit(env, "todo", []string{"tara"}, nil, "app")
+	makeTag(t, env, "todo", "app", "v1")
+	// set makes tag a new release, a second after the last one so that
+	// it is the newest, and puts publishes.yaml as p ("": none).
+	set := func(tag, p string) {
+		time.Sleep(1100 * time.Millisecond)
+		push(env, "todo", "app", map[string]string{"VERSION": tag + "\n"})
+		makeTag(t, env, "todo", "app", tag)
+		if p != env.Read("todo", "config", "publishes.yaml", "main") {
+			env.Write("todo", "config", "main", "Publishes", map[string]string{"publishes.yaml": p})
 		}
-	}))
-	defer gitea.Close()
-	set := func(t, p string) { mu.Lock(); tag, publishes = t, p; mu.Unlock() }
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	}
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
 		{Name: "news", OnRelease: &agents.Release{Unit: "todo", Repo: "app"}, Owner: "bob", Task: "Write the news."},
 	}}}
@@ -985,46 +898,37 @@ func TestOnReleaseOfAnotherUnit(t *testing.T) {
 	if got := settle(); len(got) != 0 {
 		t.Fatalf("ran on releases not published to it: %+v", got)
 	}
-	set("v2", "- releases: app\n  to: [homepage]\n")
+	env.Write("todo", "config", "main", "Publishes", map[string]string{"publishes.yaml": "- releases: app\n  to: [homepage]\n"})
 	r.Check(context.Background()) // first seen: v2 is remembered
 	if got := settle(); len(got) != 0 {
 		t.Fatalf("ran on the release it found: %+v", got)
 	}
-	set("v3", "- releases: app\n  to: [homepage]\n")
+	set("v3", "- releases: app\n  to: [homepage]\n# v3\n")
 	r.Check(context.Background())
 	deadline := time.Now().Add(5 * time.Second)
 	for len(poster.all()) < 1 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	posts := poster.all()
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "todo/app released v3 (Todo v3)") {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "todo/app released v3") {
 		t.Fatalf("a new release: %+v", posts)
 	}
 }
 
 func TestOnCheckRunsOnceANewFailure(t *testing.T) {
 	s, _, _ := setup(t)
-	var mu sync.Mutex
-	state := map[string]string{"aaa": "success", "bbb": "failure"} // commit -> approval check
-	prs := `[{"number":4,"title":"Media for todo","html_url":"https://git.example.com/todo/config/pulls/4","user":{"login":"alice"},"head":{"sha":"aaa"}},` +
-		`{"number":5,"title":"Old","html_url":"https://git.example.com/todo/config/pulls/5","user":{"login":"bob"},"head":{"sha":"bbb"}}]`
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch p := r.URL.Path; {
-		case p == "/api/v1/repos/todo/config/raw/members.yaml":
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-		case p == "/api/v1/repos/todo/config/pulls":
-			io.WriteString(w, prs)
-		case strings.HasPrefix(p, "/api/v1/repos/todo/config/commits/"):
-			sha := strings.Split(p, "/")[7]
-			io.WriteString(w, `{"statuses":[{"context":"garrison/approval","status":"`+state[sha]+`","description":"stacks: todo would mount data of more than one machine"}]}`)
-		default:
-			http.NotFound(w, r)
+	env, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"})
+	media := env.Change("alice", "todo", "config", "change/alice-1", "Media for todo", "", map[string]string{"stacks/todo.yaml": "x\n"})
+	old := env.Change("bob", "todo", "config", "change/bob-1", "Old", "", map[string]string{"stacks/old.yaml": "x\n"})
+	check := func(ch *gitserver.ChangeOut, state string) {
+		t.Helper()
+		if err := env.Git.SetCheck(context.Background(), "todo", "config", ch.HeadSHA, gitserver.CheckIn{Context: "garrison/approval", State: state,
+			Description: "stacks: todo would mount data of more than one machine"}); err != nil {
+			t.Fatal(err)
 		}
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	}
+	check(media, "success")
+	check(old, "failure")
 	s.Agents = fakeAgents{{Unit: "todo", Name: "operator", Prompt: "Op.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
 		{Name: "fix-checks", OnCheck: &agents.Check{Repo: "config"}, Owner: "alice", Task: "Explain the refusal and offer the ways out."},
 	}}}
@@ -1042,17 +946,15 @@ func TestOnCheckRunsOnceANewFailure(t *testing.T) {
 	if got := settle(); len(got) != 0 {
 		t.Fatalf("ran on a failure it found at its first look: %+v", got)
 	}
-	mu.Lock()
-	state["aaa"] = "failure"
-	mu.Unlock()
+	check(media, "failure")
 	r.Check(context.Background())
 	deadline := time.Now().Add(5 * time.Second)
 	for len(poster.all()) < 1 && time.Now().Before(deadline) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	posts := poster.all()
-	if len(posts) != 1 || !strings.Contains(posts[0].Text, "the check garrison/approval fails on https://git.example.com/todo/config/pulls/4") ||
-		strings.Contains(posts[0].Text, "pulls/5") {
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "the check garrison/approval fails on "+media.URL) ||
+		strings.Contains(posts[0].Text, old.URL) {
 		t.Fatalf("a new failure: %+v", posts)
 	}
 	time.Sleep(300 * time.Millisecond)
@@ -1064,14 +966,7 @@ func TestOnCheckRunsOnceANewFailure(t *testing.T) {
 
 func TestOnEventRunsOnceANewEvent(t *testing.T) {
 	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/todo/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
+	_, g := unitGit(t, "todo", []string{"alice"}, nil)
 	feed := &events.Memory{}
 	ctx := context.Background()
 	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Title: "deploy todo/web: old"})
@@ -1082,7 +977,7 @@ func TestOnEventRunsOnceANewEvent(t *testing.T) {
 	s.Gateway.ServiceKey = "k"
 	poster := &fakePoster{}
 	s.Poster = poster
-	r := &Routines{Server: s, Gitea: &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}, Feed: feed, Now: time.Now}
+	r := &Routines{Server: s, Gitea: g, Feed: feed, Now: time.Now}
 	r.Check(ctx) // first look: the old failure is remembered
 	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Title: "deployed todo/web"})
 	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "shop", Title: "deploy shop/web: no"})

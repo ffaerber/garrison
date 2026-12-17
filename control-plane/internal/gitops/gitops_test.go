@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"garrison/control-plane/internal/gitserver"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,8 +15,8 @@ import (
 	"time"
 )
 
-// fakeGitea serves the organisation's repo list and plays git and kubectl.
-type fakeGitea struct {
+// fakeGit serves the unit's repo list and plays git and kubectl.
+type fakeGit struct {
 	t      *testing.T
 	repos  map[string]map[string]string // repo -> file -> content
 	commit map[string]string            // repo -> HEAD
@@ -28,8 +29,8 @@ type fakeGitea struct {
 	onSync func()
 }
 
-func newFake(t *testing.T) *fakeGitea {
-	return &fakeGitea{t: t,
+func newFake(t *testing.T) *fakeGit {
+	return &fakeGit{t: t,
 		repos: map[string]map[string]string{
 			"traefik":       {"kubernetes.yaml": "kind: Deployment\nmetadata: {name: t}\n"},
 			"control-plane": {"kubernetes.yaml": "kind: Deployment\nmetadata: {name: c}\n", "go.mod": "module x\n"},
@@ -40,28 +41,30 @@ func newFake(t *testing.T) *fakeGitea {
 	}
 }
 
-func (f *fakeGitea) api(w http.ResponseWriter, r *http.Request) {
-	if u, p, ok := r.BasicAuth(); !ok || u != "admin" || p != "secret" {
+func (f *fakeGit) api(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+gitserver.KeyFrom("secret") {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	var list []map[string]any
-	if r.URL.Query().Get("page") == "1" {
-		names := make([]string, 0, len(f.repos))
-		for n := range f.repos {
-			names = append(names, n)
-		}
-		slices.Sort(names)
-		for _, n := range names {
-			list = append(list, map[string]any{"name": n, "default_branch": "main"})
-		}
-		list = append(list, map[string]any{"name": "empty", "default_branch": "main", "empty": true})
-		list = append(list, map[string]any{"name": "Bad_Name", "default_branch": "main"})
+	if r.URL.Path != "/v1/units/garrison/repos" {
+		http.NotFound(w, r)
+		return
 	}
+	names := make([]string, 0, len(f.repos))
+	for n := range f.repos {
+		names = append(names, n)
+	}
+	slices.Sort(names)
+	var list []map[string]any
+	for _, n := range names {
+		list = append(list, map[string]any{"name": n})
+	}
+	list = append(list, map[string]any{"name": "empty", "empty": true})
+	list = append(list, map[string]any{"name": "Bad_Name"})
 	json.NewEncoder(w).Encode(list)
 }
 
-func (f *fakeGitea) run(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+func (f *fakeGit) run(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 	if name == "kubectl" && strings.Join(args, " ") == "get --raw /readyz" {
 		if f.onSync != nil {
 			f.onSync()
@@ -88,7 +91,7 @@ func (f *fakeGitea) run(_ context.Context, _ []string, _ []byte, name string, ar
 	return nil, nil
 }
 
-func (f *fakeGitea) write(dir string) {
+func (f *fakeGit) write(dir string) {
 	os.RemoveAll(dir)
 	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
 	for file, content := range f.repos[filepath.Base(dir)] {
@@ -108,7 +111,7 @@ func stackOf(args []string) string {
 	return ""
 }
 
-func (f *fakeGitea) deploys() []string {
+func (f *fakeGit) deploys() []string {
 	var out []string
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "kubectl apply") {
@@ -118,7 +121,7 @@ func (f *fakeGitea) deploys() []string {
 	return out
 }
 
-func (f *fakeGitea) removed(name string) bool {
+func (f *fakeGit) removed(name string) bool {
 	for _, c := range f.calls {
 		if strings.HasPrefix(c, "kubectl delete") && stackOf(strings.Fields(c)) == name {
 			return true
@@ -127,14 +130,14 @@ func (f *fakeGitea) removed(name string) bool {
 	return false
 }
 
-func setup(t *testing.T) (*Config, *fakeGitea) {
+func setup(t *testing.T) (*Config, *fakeGit) {
 	f := newFake(t)
 	srv := httptest.NewServer(http.HandlerFunc(f.api))
 	t.Cleanup(srv.Close)
 	dir := t.TempDir()
 	pw := filepath.Join(dir, "pw")
 	os.WriteFile(pw, []byte("secret\n"), 0o600)
-	c := &Config{Domain: "example.com", GiteaURL: srv.URL, User: "admin", PasswordFile: pw,
+	c := &Config{Domain: "example.com", GitURL: srv.URL, User: "admin", PasswordFile: pw,
 		Org: "garrison", WorkDir: filepath.Join(dir, "work"), Run: f.run}
 	return c, f
 }
@@ -228,12 +231,13 @@ func TestFailedDeployIsRetriedAndHoldsBackTheControlPlane(t *testing.T) {
 	}
 }
 
-func TestNetrcNamesTheGiteaHost(t *testing.T) {
+func TestNetrcNamesTheGitHost(t *testing.T) {
 	c, _ := setup(t)
-	c.GiteaURL = "http://gitea:3000"
+	c.GitURL = "http://git:3000"
 	c.prepare()
-	if netrc, _ := os.ReadFile(filepath.Join(c.WorkDir, "home", "gitea", ".netrc")); !strings.HasPrefix(string(netrc), "machine gitea login admin ") {
-		t.Errorf(".netrc = %q", netrc)
+	netrc, _ := os.ReadFile(filepath.Join(c.WorkDir, "home", "git", ".netrc"))
+	if want := "machine git login admin password " + gitserver.KeyFrom("secret") + "\n"; string(netrc) != want {
+		t.Errorf(".netrc = %q, want %q", netrc, want)
 	}
 }
 

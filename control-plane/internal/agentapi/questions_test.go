@@ -3,9 +3,7 @@ package agentapi
 import (
 	"context"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -17,15 +15,7 @@ import (
 
 func TestARoutineAsksItsPersonAndGoesOn(t *testing.T) {
 	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/homepage/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Routines: []agents.Routine{
 		{Name: "colours", Every: time.Hour, Raw: "1h", Owner: "bob", Task: `call ask_person {"question":"Blue or green for the header?"}`},
 	}}}
@@ -145,15 +135,7 @@ func TestAskPersonOnlyWithNobodyWatching(t *testing.T) {
 // own: the routine goes on in that chat.
 func TestARoutineAsksInTheAppAndGoesOn(t *testing.T) {
 	s, _, _ := setup(t)
-	gitea := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/v1/repos/homepage/config/raw/members.yaml" {
-			io.WriteString(w, "admins: [alice]\nmembers: [bob]\n")
-			return
-		}
-		http.NotFound(w, r)
-	}))
-	defer gitea.Close()
-	g := &gateway.Gitea{URL: gitea.URL, User: "admin", Password: "pw"}
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
 	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev.", Routines: []agents.Routine{
 		{Name: "colours", Every: time.Hour, Raw: "1h", Owner: "bob", Task: `call ask_person {"question":"Blue or green for the header?"}`},
 	}}}

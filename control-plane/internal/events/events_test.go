@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"garrison/control-plane/internal/gitserver"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,57 +11,58 @@ import (
 
 var ctx = context.Background()
 
-func TestFromGitea(t *testing.T) {
+func TestFromGit(t *testing.T) {
+	type gev = gitserver.Event
 	for _, c := range []struct {
-		event, body string
+		in          gev
 		kind, title string
 		status      string
 		commit      string
 		pr          int
 	}{
-		{"push", `{"ref":"refs/heads/main","after":"abc123","compare_url":"https://git.x/todo/app/compare/a...b","repository":{"full_name":"todo/app"},"pusher":{"login":"bob"},"sender":{"login":"bob"},"commits":[{"message":"Heading\n\nbody"}],"total_commits":1}`,
+		{gev{ID: 1, Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Actor: "bob", Branch: "main", After: "abc123", Commits: []string{"Heading"}},
 			KindPush, "bob pushed 1 commit to main", StatusInfo, "abc123", 0},
-		{"push", `{"ref":"refs/tags/v1","after":"abc","repository":{"full_name":"todo/app"}}`, "", "", "", "", 0},
-		{"pull_request", `{"action":"opened","repository":{"full_name":"todo/app"},"sender":{"login":"bob"},"pull_request":{"number":4,"title":"Our todos","html_url":"https://git.x/todo/app/pulls/4","user":{"login":"bob"},"head":{"ref":"change/bob-1","sha":"h1"},"base":{"ref":"main"}}}`,
+		{gev{ID: 2, Kind: gitserver.EvChangeOpened, Unit: "todo", Repo: "app", Actor: "bob", Change: 4, Title: "Our todos", Head: "change/bob-1", Base: "main", After: "h1"},
 			KindPROpened, "bob proposed #4 Our todos (change/bob-1 → main)", StatusInfo, "h1", 4},
-		{"pull_request", `{"action":"closed","repository":{"full_name":"todo/app"},"sender":{"login":"carol"},"pull_request":{"number":4,"title":"Our todos","merged":true,"merge_commit_sha":"m1","head":{"sha":"h1"},"base":{"ref":"main"}}}`,
+		{gev{ID: 3, Kind: gitserver.EvChangeMerged, Unit: "todo", Repo: "app", Actor: "carol", Change: 4, Title: "Our todos", Base: "main", After: "m1"},
 			KindPRMerged, "carol merged #4 Our todos into main", StatusOK, "m1", 4},
-		{"pull_request_review_approved", `{"action":"reviewed","repository":{"full_name":"todo/config"},"sender":{"login":"carol"},"pull_request":{"number":2,"title":"Add bob","head":{"sha":"h2"}}}`,
+		{gev{ID: 4, Kind: gitserver.EvApproved, Unit: "todo", Repo: "config", Actor: "carol", Change: 2, Title: "Add bob", After: "h2"},
 			KindApproved, "carol approved #2 Add bob", StatusOK, "h2", 2},
-		{"workflow_run", `{"action":"completed","repository":{"full_name":"todo/app"},"workflow_run":{"id":9,"name":"pipeline","head_branch":"main","head_sha":"m1","conclusion":"failure"}}`,
-			KindPipeline, "pipeline on main: failure (pipeline)", StatusFailed, "m1", 0},
-		{"workflow_run", `{"action":"in_progress","repository":{"full_name":"todo/app"},"workflow_run":{"id":9}}`, "", "", "", "", 0},
-		{"status", `{"sha":"h2","context":"garrison/approval","state":"failure","description":"needs an admin","repository":{"full_name":"todo/config"}}`,
+		{gev{ID: 5, Kind: gitserver.EvBuild, Unit: "todo", Repo: "app", Branch: "main", After: "m1", State: gitserver.Failure, Build: 9},
+			KindPipeline, "build on main: failure", StatusFailed, "m1", 0},
+		{gev{ID: 6, Kind: gitserver.EvBuild, Unit: "todo", Repo: "app", Branch: "main", After: "m1", State: gitserver.Pending, Build: 9}, "", "", "", "", 0},
+		{gev{ID: 7, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", After: "h2", Context: ApprovalContext, State: "failure", Body: "needs an admin"},
 			KindApprovalCheck, "approval check: needs an admin", StatusRefused, "h2", 0},
-		{"status", `{"sha":"h2","context":"ci","state":"success","repository":{"full_name":"todo/config"}}`, "", "", "", "", 0},
-		{"repository", `{"action":"created","repository":{"full_name":"todo/secret"},"sender":{"login":"alice"}}`,
+		{gev{ID: 8, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", After: "h2", Context: "ci", State: "success"}, "", "", "", "", 0},
+		{gev{ID: 9, Kind: gitserver.EvRepoCreated, Unit: "todo", Repo: "secret", Actor: "alice"},
 			KindRepoCreated, "alice created the repo todo/secret", StatusInfo, "", 0},
 	} {
-		es := FromGitea(c.event, "d1", []byte(c.body))
+		es := FromGit(c.in)
 		if c.kind == "" {
 			if len(es) != 0 {
-				t.Errorf("%s: %+v, want none", c.event, es)
+				t.Errorf("%s: %+v, want none", c.in.Kind, es)
 			}
 			continue
 		}
 		if len(es) != 1 {
-			t.Fatalf("%s: %d events", c.event, len(es))
+			t.Fatalf("%s: %d events", c.in.Kind, len(es))
 		}
 		e := es[0]
-		if e.Kind != c.kind || e.Title != c.title || e.Status != c.status || e.Commit != c.commit || e.PR != c.pr || e.Unit == "" {
-			t.Errorf("%s: %+v", c.event, e)
+		if e.Kind != c.kind || e.Title != c.title || e.Status != c.status || e.Commit != c.commit || e.PR != c.pr || e.Unit == "" || e.Key == "" {
+			t.Errorf("%s: %+v", c.in.Kind, e)
 		}
 	}
 }
 
-// A skill an agent proposes is a lesson beside its pull request: waiting
-// while proposed, then learnt when merged, in the same entry and a new one.
+// A skill an agent proposes is a lesson beside its change: waiting while
+// proposed, then learnt when merged, in the same entry and a new one.
 func TestSkillLessons(t *testing.T) {
-	pr := func(action string, merged bool) []byte {
-		return []byte(`{"action":"` + action + `","repository":{"full_name":"garrison/config"},"sender":{"login":"alice"},"pull_request":{"number":7,"title":"scout: the skill e2e-sources","body":"It got stuck on paywalls.","merged":` + strconv.FormatBool(merged) + `,"user":{"login":"garrison-admin"},"head":{"ref":"skill/scout/e2e-sources-1764000000000","sha":"h7"},"base":{"ref":"main"}}}`)
+	ch := func(id int64, kind, actor string) gitserver.Event {
+		return gitserver.Event{ID: id, Kind: kind, Unit: "garrison", Repo: "config", Actor: actor, Change: 7, Title: "scout: the skill e2e-sources",
+			Body: "It got stuck on paywalls.", Head: "skill/scout/e2e-sources-1764000000000", Base: "main", After: "h7"}
 	}
 	m := &Memory{}
-	opened := FromGitea("pull_request", "d1", pr("opened", false))
+	opened := FromGit(ch(1, gitserver.EvChangeOpened, "garrison-admin"))
 	if len(opened) != 2 || opened[1].Kind != KindLesson || opened[1].Status != StatusWaiting || opened[1].Agent != "garrison/scout" ||
 		opened[1].Title != "scout may learn the skill e2e-sources, proposed in #7: a root admin reviews it" || opened[1].Detail != "It got stuck on paywalls." {
 		t.Fatalf("opened: %+v", opened)
@@ -68,7 +70,7 @@ func TestSkillLessons(t *testing.T) {
 	for _, e := range opened {
 		m.Record(ctx, e)
 	}
-	for _, e := range FromGitea("pull_request", "d2", pr("closed", true)) {
+	for _, e := range FromGit(ch(2, gitserver.EvChangeMerged, "alice")) {
 		m.Record(ctx, e)
 	}
 	var lessons []string
@@ -83,16 +85,17 @@ func TestSkillLessons(t *testing.T) {
 	if strings.Join(lessons, "|") != strings.Join(want, "|") {
 		t.Errorf("lessons:\n%q\nwant\n%q", lessons, want)
 	}
-	if closed := FromGitea("pull_request", "d3", pr("closed", false)); len(closed) != 2 || closed[1].Title != "scout may learn the skill e2e-sources, proposed in #7: alice closed it unmerged" {
+	if closed := FromGit(ch(3, gitserver.EvChangeClosed, "alice")); len(closed) != 2 || closed[1].Title != "scout may learn the skill e2e-sources, proposed in #7: alice closed it unmerged" {
 		t.Errorf("closed: %+v", closed)
 	}
 	// Not garrison/config, or not a skill branch: no lesson.
-	for _, body := range []string{
-		strings.Replace(string(pr("opened", false)), "garrison/config", "todo/config", 1),
-		strings.Replace(string(pr("opened", false)), "skill/scout", "change/scout", 1),
-	} {
-		if es := FromGitea("pull_request", "d4", []byte(body)); len(es) != 1 {
-			t.Errorf("a lesson from %s", body)
+	other := ch(4, gitserver.EvChangeOpened, "bob")
+	other.Unit = "todo"
+	branch := ch(5, gitserver.EvChangeOpened, "bob")
+	branch.Head = "change/scout/x"
+	for _, e := range []gitserver.Event{other, branch} {
+		if es := FromGit(e); len(es) != 1 {
+			t.Errorf("a lesson from %+v", e)
 		}
 	}
 }

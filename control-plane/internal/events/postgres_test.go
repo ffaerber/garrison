@@ -150,6 +150,6 @@ func TestPostgresListen(t *testing.T) {
 		}
 	}
 	wait("at the start, for what came before")
-	recording.Record(ctx, Event{Source: SourceGitea, Kind: KindPush, Unit: "todo", Repo: "app", Title: "pushed"})
+	recording.Record(ctx, Event{Source: SourceGit, Kind: KindPush, Unit: "todo", Repo: "app", Title: "pushed"})
 	wait("by a recorded event")
 }
