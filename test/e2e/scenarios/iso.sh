@@ -5,8 +5,9 @@
 # VM starts from its disk, and the first boot runs Garrison's installer on
 # the console (garrison-firstboot.service). Here, what that left.
 
-# setup_answers: the setup's link gives its page.
-setup_answers() { test "$(web -o /dev/null -w '%{http_code}' "$link")" = 200; }
+# setup_answers: the setup's link gives its page. The link keeps its token
+# in a cookie and sends the browser on to /setup, which curl follows with it.
+setup_answers() { test "$(web -L -b '' -o /dev/null -w '%{http_code}' "$link")" = 200; }
 
 section_iso() {
   echo "# the first boot"
