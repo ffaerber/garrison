@@ -144,7 +144,7 @@ func TestEscapesAreRefused(t *testing.T) {
 		method, path string
 		body         any
 	}{
-		{"POST", "/v1.47/build?t=postgres:17-alpine", nil},
+		{"POST", "/v1.47/build?t=postgres:19-alpine", nil},
 		{"POST", "/v1.47/images/postgres/tag?repo=git.example.com/garrison/control-plane", nil},
 		{"POST", "/v1.47/images/x/push", nil},
 		{"POST", "/v1.47/commit?container=job1", nil},

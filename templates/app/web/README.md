@@ -29,13 +29,13 @@ services:
     resources: { memory: 128Mi }
 
   db:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     env:
       POSTGRES_DB: app
       POSTGRES_USER: app
       POSTGRES_PASSWORD_FILE: /run/secrets/db-password
     volumes:
-      data: { dataset: {{repo}}-db, size: 2Gi, path: /var/lib/postgresql/data }
+      data: { dataset: {{repo}}-db, size: 2Gi, path: /var/lib/postgresql }
     secrets: [db-password]
     resources: { memory: 256Mi }
 

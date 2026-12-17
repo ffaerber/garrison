@@ -20,10 +20,10 @@ spec:
     spec:
       containers:
         - name: db
-          image: postgres:17-alpine
+          image: postgres:19-alpine
           env: [{ name: DOMAIN, value: "db.${DOMAIN}" }, { name: KEEP, value: "${NOT_SET}" }]
           volumeMounts:
-            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: data, mountPath: /var/lib/postgresql }
             - { name: backup, mountPath: /backup, readOnly: true }
             - { name: files, mountPath: /docker-entrypoint-initdb.d }
       volumes:
