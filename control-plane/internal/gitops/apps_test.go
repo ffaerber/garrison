@@ -26,7 +26,7 @@ const todoStack = `source: todo
 entrypoint: web
 services:
   web: { image: "{{registry}}/homepage/todo:{{commit}}", port: 8080 }
-  db: { image: postgres:17-alpine }
+  db: { image: postgres:19-alpine }
 environments:
   main: { private: true }
   dev: { private: true }
@@ -364,7 +364,7 @@ func TestAStackWithoutSourceIsDeployedAsConfigSays(t *testing.T) {
 func TestAHostnameIsFirstComeFirstServed(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()
-	f.files["homepage/config@main"]["stacks/todo.yaml"] = strings.Replace(todoStack, "  db: { image: postgres:17-alpine }", "  db: { image: postgres:17-alpine }\n  api: { image: x/api:1, port: 81, public: api }", 1)
+	f.files["homepage/config@main"]["stacks/todo.yaml"] = strings.Replace(todoStack, "  db: { image: postgres:19-alpine }", "  db: { image: postgres:19-alpine }\n  api: { image: x/api:1, port: 81, public: api }", 1)
 	apps, _ := c.syncApps(ctx, false, map[string]App{})
 	// Another stack of the unit named like todo's public service would
 	// take its hostname; another unit's todo would not: its unit is in

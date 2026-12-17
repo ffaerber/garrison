@@ -58,7 +58,7 @@ A stack's volume says what it needs, by class, or names the pool:
 
 ```yaml
 volumes:
-  data:   { path: /var/lib/postgresql/data, size: 2Gi }      # the fastest pool the machine has
+  data:   { path: /var/lib/postgresql, size: 2Gi }      # the fastest pool the machine has
   cache:  { path: /var/cache/app, size: 20Gi, class: nvme }  # any NVMe pool, the fastest first
   photos: { path: /srv/photos, size: 500Gi, class: hdd }
   index:  { path: /srv/index, size: 50Gi, pool: nvme-9100pro }

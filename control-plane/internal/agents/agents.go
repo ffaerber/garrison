@@ -803,10 +803,10 @@ const Platform = `How Garrison works:
       redis:
         image: valkey/valkey:8-alpine
       db:
-        image: postgres:17-alpine   # services reach each other by name: db
+        image: postgres:19-alpine   # services reach each other by name: db
         env: { POSTGRES_PASSWORD_FILE: /run/secrets/db-password }
         secrets: [db-password]
-        volumes: { data: { dataset: db, size: 20Gi, path: /var/lib/postgresql/data } }
+        volumes: { data: { dataset: db, size: 20Gi, path: /var/lib/postgresql } }
     environments:                # private puts it behind the sign-in (Keycloak)
       main: { private: true }
   With code of its own, add source: <repo>, take image: "{{registry}}/<unit>/<repo>:{{commit}}" for it, and add environments such as dev and preview, which only a source has.

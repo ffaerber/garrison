@@ -84,8 +84,8 @@ func todoStack(t *testing.T) *stack.Stack {
 services:
   web: { image: "todo:1", port: 8080 }
   db:
-    image: postgres:17-alpine
-    volumes: { data: { dataset: todo-db, size: 2Gi, path: /var/lib/postgresql/data } }
+    image: postgres:19-alpine
+    volumes: { data: { dataset: todo-db, size: 2Gi, path: /var/lib/postgresql } }
 environments:
   main: {}
 `), "homepage", "todo")

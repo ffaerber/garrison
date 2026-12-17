@@ -107,7 +107,7 @@ func TestImagePlaceholders(t *testing.T) {
 	for image, want := range map[string]string{
 		"{{registry}}/homepage/todo:{{commit}}":     "git.example.com/homepage/todo:aaaaaaaaaaaa",
 		"{{ registry }}/homepage/todo:{{ commit }}": "git.example.com/homepage/todo:aaaaaaaaaaaa",
-		"postgres:17-alpine":                        "postgres:17-alpine",
+		"postgres:19-alpine":                        "postgres:19-alpine",
 	} {
 		if got := Image(image, "example.com", "aaaaaaaaaaaa1111"); got != want {
 			t.Errorf("Image(%q) = %q, want %q", image, got, want)
@@ -125,7 +125,7 @@ entrypoint: web
 services:
   web: { image: "todo:1", port: 8080, env: { MODE: "x" } }
   api: { image: "todo:1", port: 8081, public: api }
-  db: { image: "postgres:17-alpine" }
+  db: { image: "postgres:19-alpine" }
 environments:
   main: { private: true }
   dev: {}

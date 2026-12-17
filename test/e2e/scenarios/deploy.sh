@@ -275,7 +275,7 @@ check "the page lists it, never its value" listed
 check "the feed says alice set it"         in_feed_soon alice ns=todo 30 "e['kind'] == 'secret' and e['actor'] == 'alice' and 'smoke-token' in e['title']"
 check "only the deployer holds todo's key" bash -c 'test -s /etc/garrison/sops/todo.txt && [ "$(stat -c %a /etc/garrison/sops)" = 700 ] && ! test -e /etc/garrison/sops/recovery-key.txt'
 # Postgres takes its password from the stored secret.
-printf 'entrypoint: db\nservices:\n  db:\n    image: postgres:17-alpine\n    port: 5432\n    secrets: [smoke-token]\n    env: { POSTGRES_PASSWORD_FILE: /run/secrets/smoke-token }\nenvironments:\n  main: {}\n' > "$tmp/keyed.yaml"
+printf 'entrypoint: db\nservices:\n  db:\n    image: postgres:19-alpine\n    port: 5432\n    secrets: [smoke-token]\n    env: { POSTGRES_PASSWORD_FILE: /run/secrets/smoke-token }\nenvironments:\n  main: {}\n' > "$tmp/keyed.yaml"
 check "alice adds an app that uses it"     set_stack todo keyed "$tmp/keyed.yaml"
 has_value() { [ "$(in_app keyed.todo db cat /run/secrets/smoke-token 2>/dev/null)" = "$1" ]; }
 check "the app gets the value"             until_true 240 has_value "$token"
@@ -290,7 +290,7 @@ echo "# alerts"
 health() { kubectl --namespace garrison exec -i deployment/prometheus -- wget -qO- "http://deployer:8090/metrics"; }
 check "the deployer tells Prometheus how each service does" grep -q 'garrison_service_replicas_running{unit="todo",app="todo",environment="main",stack="todo.todo",service="todo.todo_web"} 1' <<<"$(health)"
 # Postgres without a password exits at once: a service that keeps failing.
-printf 'entrypoint: db\nservices:\n  db: { image: postgres:17-alpine, port: 5432 }\nenvironments:\n  main: {}\n' > "$tmp/crash.yaml"
+printf 'entrypoint: db\nservices:\n  db: { image: postgres:19-alpine, port: 5432 }\nenvironments:\n  main: {}\n' > "$tmp/crash.yaml"
 check "alice adds an app that cannot start" set_stack todo crash "$tmp/crash.yaml"
 crash_alert() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts | python3 -c '
 import json,sys
