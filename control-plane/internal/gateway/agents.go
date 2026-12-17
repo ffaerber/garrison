@@ -2,11 +2,8 @@ package gateway
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -143,32 +140,29 @@ type configFiles struct {
 }
 
 func (f configFiles) List(ctx context.Context, dir string) ([]agents.Entry, error) {
-	var raw json.RawMessage
-	status, err := f.g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s?ref=%s", f.ns, ConfigRepo, escapePath(dir), url.QueryEscape(f.ref)), nil, &raw)
-	if status == http.StatusNotFound {
+	file, err := f.g.Git.File(ctx, f.ns, ConfigRepo, dir, f.ref)
+	if notFound(err) {
 		return nil, agents.ErrNotExist
 	}
 	if err != nil {
 		return nil, err
 	}
-	var list []Entry
-	if json.Unmarshal(raw, &list) != nil {
+	if file.Type != "dir" {
 		return nil, agents.ErrNotExist // a file, not a directory
 	}
-	out := make([]agents.Entry, 0, len(list))
-	for _, e := range list {
+	out := make([]agents.Entry, 0, len(file.Entries))
+	for _, e := range file.Entries {
 		out = append(out, agents.Entry{Name: e.Name, Type: e.Type})
 	}
 	return out, nil
 }
 
 func (f configFiles) Read(ctx context.Context, path string) (string, error) {
-	var out string
-	status, err := f.g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=%s", f.ns, ConfigRepo, escapePath(path), url.QueryEscape(f.ref)), nil, &out)
-	if status == http.StatusNotFound {
+	data, err := f.g.Git.Read(ctx, f.ns, ConfigRepo, path, f.ref)
+	if notFound(err) {
 		return "", agents.ErrNotExist
 	}
-	return out, err
+	return string(data), err
 }
 
 // Agents reads the agents as they work in a unit: garrison's agents,
@@ -180,7 +174,7 @@ func (g *Gitea) Agents(ctx context.Context, ns, ref string) ([]agents.Agent, []s
 	if err := validOrg(ns); err != nil {
 		return nil, nil, err
 	}
-	if status, err := g.do(ctx, "", http.MethodGet, "/orgs/"+ns, nil, nil); status == http.StatusNotFound {
+	if _, err := g.Git.Unit(ctx, ns); notFound(err) {
 		return nil, nil, nil
 	} else if err != nil {
 		return nil, nil, err

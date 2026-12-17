@@ -78,7 +78,7 @@ type Tools struct {
 	Keycloak *Keycloak
 	HTTP     *http.Client
 	// Dashboard is the dashboard's address, e.g. https://example.com: a
-	// change opened links its card there. "": only Gitea's page.
+	// change opened links its card there. "": the Git server's link.
 	Dashboard string
 	// LoginsDir holds the units' site logins, <unit>/<name>.json, which the
 	// deployer writes; "": none.
@@ -119,7 +119,7 @@ func spec(name, desc string, props map[string]any, required ...string) Spec {
 
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
 
-var nsArg = str("the unit, i.e. the Gitea organisation, e.g. garrison")
+var nsArg = str("the unit, e.g. garrison")
 
 // Specs are the tools of the plain /mcp endpoint.
 func (t *Tools) Specs() []Spec { return SpecsFor(nil) }
@@ -152,7 +152,7 @@ func SpecsFor(a *agents.Agent) []Spec {
 
 func baseSpecs() []Spec {
 	return []Spec{
-		spec("list_units", "Lists the units (Gitea organisations).", nil),
+		spec("list_units", "Lists the units.", nil),
 		spec("read_unit", "Reads unit.md of a unit, generated now: its people, its apps (where they answer, at which commit, whether they run), its repos with their last change, and the agents' rights and routines there; as the person you work for may see it. Without unit, the one you work in.", map[string]any{"unit": str("the unit, e.g. todo; empty for the one you work in")}),
 		spec("list_stacks", "Lists a unit's stacks with the commit the deployer deployed, the addresses each answers at (every environment's), and each of their services with ready/desired replicas and image.", map[string]any{"unit": nsArg}, "unit"),
 		spec("stack_status", "Shows the pods (in garrison) or tasks (in other units) of one stack: their state and any error. Use it to see why a service does not run.", map[string]any{"unit": nsArg, "stack": str("stack name, e.g. grafana")}, "unit", "stack"),
@@ -189,7 +189,7 @@ func baseSpecs() []Spec {
 			"unit":  str("only its runs in this unit; empty for every unit the person sees"),
 			"days":  map[string]any{"type": "integer", "description": "how far back, in days: 7 by default, at most 14"},
 		}, "chain"),
-		spec("propose_change", "Proposes a new version of one file as a pull request, as the person asking. Nothing changes until a person allowed to merges it in Gitea; give them the link.", map[string]any{
+		spec("propose_change", "Proposes a new version of one file as a pull request, as the person asking. Nothing changes until a person allowed to merges it; give them the link.", map[string]any{
 			"unit":        nsArg,
 			"repo":        str("repo name"),
 			"path":        str("file path"),
@@ -197,7 +197,7 @@ func baseSpecs() []Spec {
 			"title":       str("short title of the change"),
 			"description": str("why, and what it does"),
 		}, "unit", "repo", "path", "content", "title"),
-		spec("propose_patch", "Proposes changes to several files at once, as a patch (the output of git diff, with --binary for binary files), as a pull request by the person asking. Without branch, a new branch from base and a new pull request; with the branch of an earlier change, the patch goes on top of it and its pull request shows it. Nothing changes until a person allowed to merges it in Gitea; give them the link.", map[string]any{
+		spec("propose_patch", "Proposes changes to several files at once, as a patch (the output of git diff, with --binary for binary files), as a pull request by the person asking. Without branch, a new branch from base and a new pull request; with the branch of an earlier change, the patch goes on top of it and its pull request shows it. Nothing changes until a person allowed to merges it; give them the link.", map[string]any{
 			"unit":        nsArg,
 			"repo":        str("repo name"),
 			"patch":       str("the changes, as git diff prints them"),
@@ -229,7 +229,7 @@ func baseSpecs() []Spec {
 			"on_push": map[string]any{"type": "object", "description": "instead of schedule or every: when a branch of the unit's repo moves; with paths, only when one of those files (or a folder ending in /) changed, e.g. {repo: news, branch: main, paths: [topics.md]}",
 				"properties": map[string]any{"repo": str("the unit's repo"), "branch": str("its branch, e.g. main"), "paths": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "files that start it, e.g. topics.md; empty for every change"}},
 				"required":   []string{"repo", "branch"}},
-			"on_release": map[string]any{"type": "object", "description": "instead of schedule or every: when a repo has a new release (a tag released in Gitea), of this unit or another; another unit's only if it publishes its releases to this one (publishes.yaml in its config, which its admins change). The release's notes come with the task. E.g. {unit: todo, repo: app}",
+			"on_release": map[string]any{"type": "object", "description": "instead of schedule or every: when a repo has a new release (a new tag), of this unit or another; another unit's only if it publishes its releases to this one (publishes.yaml in its config, which its admins change). The release's notes come with the task. E.g. {unit: todo, repo: app}",
 				"properties": map[string]any{"unit": str("the unit the repo is in; empty for this one"), "repo": str("the repo")},
 				"required":   []string{"repo"}},
 			"on_event": map[string]any{"type": "object", "description": "instead of schedule or every: when the feed records an event of this unit of a kind, with a status (failed if none), e.g. {kind: deploy} for a failed deploy, {kind: move} or {kind: copy}. The events come with the task",
@@ -243,7 +243,7 @@ func baseSpecs() []Spec {
 			"title":       str("short title of the change; default names the routine"),
 			"description": str("why"),
 		}, "unit", "name"),
-		spec("create_unit", "Makes a new unit (a Gitea organisation), for an app or a team, as the person asking. Only root admins may. They become its first admin; within a minute it has its config repo with members.yaml and its channel, where the agents work in it.", map[string]any{
+		spec("create_unit", "Makes a new unit, for an app or a team, as the person asking. Only root admins may. They become its first admin; within a minute it has its config repo with members.yaml and its channel, where the agents work in it.", map[string]any{
 			"name":        str("lowercase letters, digits and dashes, e.g. photos"),
 			"description": str("what it is for, in one line (\"our todo app and its data\", \"research: news and notes on topics we follow\"): agents read it to tell which apps belong there; say it from what the person asked for"),
 		}, "name"),
@@ -839,15 +839,15 @@ func (t *Tools) bindingProblems(ctx context.Context, f agents.Files, paths []str
 	}), nil
 }
 
-// links ends a tool's answer about a change it opened: the card on the
-// dashboard, where the person sees in plain words what it changes and
-// approves or merges it with a click, and the pull request in Gitea.
+// links ends a tool's answer about a change it opened: its card in the
+// app, where the person sees in plain words what it changes and approves
+// or merges it with a click.
 func (t *Tools) links(c Change) string {
-	if t.Dashboard == "" {
-		return "End your answer with this link, exactly as it is, so the person can open it:\n" + c.URL
+	link := c.URL
+	if t.Dashboard != "" {
+		link = strings.TrimSuffix(t.Dashboard, "/") + changes.Path(c.Unit, c.Repo, c.Number)
 	}
-	return fmt.Sprintf("End your answer with these two lines, exactly as they are: the first opens the change's card, where the person reads in plain words what it changes and approves or merges it; the second is the pull request in Gitea.\nReview it: %s%s\nIn Gitea: %s",
-		strings.TrimSuffix(t.Dashboard, "/"), changes.Path(c.Unit, c.Repo, c.Number), c.URL)
+	return "End your answer with this line, exactly as it is: it opens the change's card, where the person reads in plain words what it changes and approves or merges it.\nReview it: " + link
 }
 
 // skill reads one of the agent's skills from its config repo, as person.

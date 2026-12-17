@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"reflect"
 	"slices"
 	"strings"
@@ -55,16 +54,14 @@ func (g *Gitea) RepoPrivate(ctx context.Context, org, repo string) (bool, error)
 	if err := validRepo(repo); err != nil {
 		return true, err
 	}
-	var r struct {
-		Private bool `json:"private"`
-	}
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s", org, repo), nil, &r)
-	private := r.Private
+	r, err := g.Git.Repo(ctx, org, repo)
+	private := true
 	switch {
-	case status == http.StatusNotFound:
-		private = true
+	case notFound(err):
 	case err != nil:
 		return true, err
+	default:
+		private = r.Private
 	}
 	g.privacy.mu.Lock()
 	if g.privacy.seen == nil {
@@ -175,8 +172,8 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 		}
 		out = append(out, more...)
 		if s.Source != "" {
-			status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s", ns, s.Source), nil, nil)
-			if status == http.StatusNotFound {
+			_, err := g.Git.Repo(ctx, ns, s.Source)
+			if notFound(err) {
 				out = append(out, fmt.Sprintf("%s: there is no repo %s/%s to be its source", path, ns, s.Source))
 			} else if err != nil {
 				return nil, err
@@ -224,8 +221,8 @@ func (g *Gitea) mirrorProblems(ctx context.Context, f configFiles, ns string) ([
 	}
 	var out []string
 	for i, mr := range m.Mirrors {
-		status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s", ns, mr.Repo), nil, nil)
-		if status == http.StatusNotFound {
+		_, err := g.Git.Repo(ctx, ns, mr.Repo)
+		if notFound(err) {
 			out = append(out, fmt.Sprintf("%s: mirrors[%d]: there is no repo %s/%s", stack.MirrorsFile, i, ns, mr.Repo))
 		} else if err != nil {
 			return nil, err
@@ -544,12 +541,17 @@ func (g *Gitea) transferProblems(ctx context.Context, f configFiles, ns string, 
 	if err != nil || len(list) == 0 {
 		return out, err
 	}
-	exists := func(path string) (bool, error) {
-		status, err := g.do(ctx, "", http.MethodGet, path, nil, nil)
-		if status == http.StatusNotFound {
+	found := func(err error) (bool, error) {
+		if notFound(err) {
 			return false, nil
 		}
 		return err == nil, err
+	}
+	unitExists := func(unit string) (bool, error) { _, err := g.Git.Unit(ctx, unit); return found(err) }
+	repoExists := func(unit, repo string) (bool, error) { _, err := g.Git.Repo(ctx, unit, repo); return found(err) }
+	fileExists := func(unit, repo, path string) (bool, error) {
+		_, err := g.Git.Read(ctx, unit, repo, path, "")
+		return found(err)
 	}
 	var routines []string
 	if data, err := f.Read(ctx, agents.RoutinesFile); err == nil {
@@ -559,7 +561,7 @@ func (g *Gitea) transferProblems(ctx context.Context, f configFiles, ns string, 
 	}
 	for _, path := range slices.Sorted(maps.Keys(list)) {
 		t := list[path]
-		if ok, err := exists("/orgs/" + t.To); err != nil {
+		if ok, err := unitExists(t.To); err != nil {
 			return nil, err
 		} else if !ok {
 			out = append(out, fmt.Sprintf("%s: there is no unit %s: make it first (create_unit), then transfer", path, t.To))
@@ -577,19 +579,19 @@ func (g *Gitea) transferProblems(ctx context.Context, f configFiles, ns string, 
 					out = append(out, fmt.Sprintf("%s: %s mounts the shares %s, which stay with %s: take them out of the stack first", path, t.Stack, strings.Join(shares, ", "), ns))
 				}
 			}
-			if ok, err := exists(fmt.Sprintf("/repos/%s/%s/contents/%s/%s.yaml", t.To, ConfigRepo, stack.Dir, t.Stack)); err != nil {
+			if ok, err := fileExists(t.To, ConfigRepo, stack.Dir+"/"+t.Stack+".yaml"); err != nil {
 				return nil, err
 			} else if ok {
 				out = append(out, fmt.Sprintf("%s: %s has a stack %s already", path, t.To, t.Stack))
 			}
 		}
 		if t.Repo != "" {
-			if ok, err := exists(fmt.Sprintf("/repos/%s/%s", ns, t.Repo)); err != nil {
+			if ok, err := repoExists(ns, t.Repo); err != nil {
 				return nil, err
 			} else if !ok {
 				out = append(out, fmt.Sprintf("%s: there is no repo %s/%s", path, ns, t.Repo))
 			}
-			if ok, err := exists(fmt.Sprintf("/repos/%s/%s", t.To, t.Repo)); err != nil {
+			if ok, err := repoExists(t.To, t.Repo); err != nil {
 				return nil, err
 			} else if ok {
 				out = append(out, fmt.Sprintf("%s: %s has a repo %s already", path, t.To, t.Repo))
@@ -625,8 +627,8 @@ func stackShares(s *stack.Stack) ([]string, bool) {
 }
 
 // transferApproval tells whether each unit the transfers of a config pull
-// request (at ref) go to has approved them: an approval, counted by Gitea or
-// not (they are not in this unit's teams), by an admin of that unit, by its
+// request (at ref) go to has approved them: an approval, counted by the
+// server or not (they are not this unit's people), by an admin of that unit, by its
 // members.yaml on main, or a root admin, who did not write it. why says
 // which unit still has to.
 func (g *Gitea) transferApproval(ctx context.Context, ns, ref string, authors, approvers, roots []string) (bool, string, error) {
@@ -636,9 +638,8 @@ func (g *Gitea) transferApproval(ctx context.Context, ns, ref string, authors, a
 	}
 	var missing []string
 	for _, to := range slices.Sorted(maps.Keys(transferUnits(list))) {
-		var raw string
 		var roster Roster
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s", to, ConfigRepo, MembersFile), nil, &raw); err == nil {
+		if raw, found, err := g.raw(ctx, "", to, ConfigRepo, MembersFile, ""); err == nil && found {
 			roster, _ = ParseRoster([]byte(raw))
 		}
 		ok := slices.ContainsFunc(approvers, func(a string) bool {

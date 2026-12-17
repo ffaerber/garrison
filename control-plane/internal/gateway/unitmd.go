@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"garrison/control-plane/internal/agents"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -193,31 +192,16 @@ type commitInfo struct {
 
 // lastCommit is the newest commit of a repo's default branch, as person as.
 func (g *Gitea) lastCommit(ctx context.Context, as, org, repo string) (commitInfo, bool) {
-	var list []struct {
-		Commit struct {
-			Message string `json:"message"`
-			Author  struct {
-				Name string    `json:"name"`
-				Date time.Time `json:"date"`
-			} `json:"author"`
-		} `json:"commit"`
-		Author *struct {
-			Login string `json:"login"`
-		} `json:"author"`
-	}
-	if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits?limit=1&stat=false&verification=false&files=false", org, url.PathEscape(repo)), nil, &list); err != nil || len(list) == 0 {
+	list, err := g.as(as).Commits(ctx, org, repo, "", "", 1)
+	if err != nil || len(list) == 0 {
 		return commitInfo{}, false
 	}
 	c := list[0]
-	title, _, _ := strings.Cut(strings.TrimSpace(c.Commit.Message), "\n")
+	title, _, _ := strings.Cut(strings.TrimSpace(c.Message), "\n")
 	if len(title) > 100 {
 		title = title[:100] + "…"
 	}
-	who := c.Commit.Author.Name
-	if c.Author != nil && c.Author.Login != "" {
-		who = c.Author.Login
-	}
-	return commitInfo{title: title, author: who, at: c.Commit.Author.Date}, true
+	return commitInfo{title: title, author: c.Author, at: c.When}, true
 }
 
 // agoText is how long ago t was, in words.

@@ -2,15 +2,11 @@ package gateway
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
 	"maps"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -32,20 +28,21 @@ import (
 //	admins: [alice]   # approve and merge changes, including to members.yaml
 //	members: [bob]    # push to the unit's repos
 //
-// Everyone signed in may read everything. The file is the truth: Gitea's teams
-// "admins" and "members" are kept in line with it. It changes only through
-// pull requests, which need the approval of an admin of the unit or a
-// root admin who neither wrote the pull request (opened it or pushed to its
-// branch) nor has their role changed by it. Gitea cannot check that, so
-// this posts a required status, garrison/approval, on every open pull
-// request of config.
+// Everyone signed in may read everything. The file is the truth: the
+// unit's admins and members on the Git server are kept in line with it. It
+// changes only through changes, which need the approval of an admin of the
+// unit or a root admin who neither wrote the change (opened it or pushed
+// to its branch) nor has their role changed by it. The server's rules
+// cannot say that, so this posts a required check, garrison/approval, on
+// every open change of config.
 type Members struct {
 	// Wake, when set, starts a sync before the interval is over.
 	Wake   <-chan struct{}
 	Gitea  *Gitea
 	Events events.Recorder // the feed, told when a unit is set up; nil: none
-	// Keycloak, when set, gives each agent account one of the same name
-	// there, enabled while the Gitea account is unlocked.
+	// Keycloak, when set, gives each person of the realm their account on
+	// the Git server, and each agent account one of the same name there,
+	// enabled while it is unlocked.
 	Keycloak *Keycloak
 	// RetryWait is the pause before a config repo's files are tried again;
 	// 0: a second.
@@ -57,10 +54,6 @@ type Members struct {
 }
 
 const (
-	// RootTeam holds the platform's root admins in every unit, kept from
-	// Gitea's site admins: Gitea counts approvals and merges only from people
-	// with write access to the repo, which root admins otherwise lack.
-	RootTeam        = "root-admins"
 	ConfigRepo      = "config"
 	MembersFile     = "members.yaml"
 	ApprovalContext = "garrison/approval"
@@ -189,20 +182,13 @@ func people(roots []string, platform string) []string {
 	return slices.DeleteFunc(slices.Clone(roots), func(r string) bool { return r == platform })
 }
 
-var allUnits = []string{"repo.code", "repo.issues", "repo.pulls", "repo.releases", "repo.wiki", "repo.projects", "repo.packages", "repo.actions"}
-
-func unitsMap(access string) map[string]string {
-	m := map[string]string{}
-	for _, u := range allUnits {
-		m[u] = access
-	}
-	return m
-}
-
 // Sync sets up and applies every unit's members.
 func (m *Members) Sync(ctx context.Context) error {
 	if m.posted == nil {
 		m.posted = map[string]string{}
+	}
+	if err := m.people(ctx); err != nil {
+		return err
 	}
 	units, err := m.Gitea.Units(ctx, "")
 	if err != nil {
@@ -214,8 +200,8 @@ func (m *Members) Sync(ctx context.Context) error {
 	}
 	var roots []string
 	for _, u := range users {
-		if u.IsAdmin {
-			roots = append(roots, u.Login)
+		if u.Root && !u.Locked {
+			roots = append(roots, u.Name)
 		}
 	}
 	var errs []error
@@ -241,19 +227,47 @@ func (m *Members) Sync(ctx context.Context) error {
 	for _, u := range users {
 		rest, ok := strings.CutPrefix(u.FullName, AccountPrefix)
 		ns, _, ok2 := strings.Cut(rest, "/")
-		if !ok || !ok2 || present[ns] || u.ProhibitLogin {
+		if !ok || !ok2 || present[ns] || u.Locked {
 			continue
 		}
-		if err := m.lock(ctx, u.Login); err != nil {
+		if err := m.lock(ctx, u); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		log.Printf("members: locked the account %s: its unit %s is gone", u.Login, ns)
-		if err := m.keycloak(ctx, u.Login, rest, false); err != nil {
+		log.Printf("members: locked the account %s: its unit %s is gone", u.Name, ns)
+		if err := m.keycloak(ctx, u.Name, rest, false); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// people gives every person of the realm their account on the Git
+// server, a root admin's as one, and locks the accounts of the people
+// switched off there. Without Keycloak (tests) it does nothing.
+func (m *Members) people(ctx context.Context) error {
+	if m.Keycloak == nil {
+		return nil
+	}
+	realm, err := m.Keycloak.People(ctx)
+	if err != nil {
+		return fmt.Errorf("people: %w", err)
+	}
+	have, err := m.users(ctx)
+	if err != nil {
+		return err
+	}
+	for _, p := range realm {
+		i := slices.IndexFunc(have, func(a gitserver.Account) bool { return strings.EqualFold(a.Name, p.Username) })
+		if i >= 0 && (have[i].Kind != gitserver.KindPerson || (have[i].Root == p.Root && have[i].Email == p.Email && have[i].Locked == !p.Enabled)) {
+			continue
+		}
+		if _, err := m.Gitea.Git.PutAccount(ctx, p.Username, gitserver.AccountIn{Kind: gitserver.KindPerson, Email: p.Email, Root: p.Root, Locked: !p.Enabled}); err != nil {
+			return fmt.Errorf("the account of %s: %w", p.Username, err)
+		}
+		log.Printf("members: the account of %s is set (root admin: %v, switched off: %v)", p.Username, p.Root, !p.Enabled)
+	}
+	return nil
 }
 
 // keycloak enables or disables the agent's account in Keycloak, if there
@@ -268,47 +282,23 @@ func (m *Members) keycloak(ctx context.Context, account, id string, enabled bool
 	return nil
 }
 
-// lock keeps an agent's account from acting: Gitea refuses its sign-ins
-// and the gateway's Sudo as it.
-func (m *Members) lock(ctx context.Context, login string) error {
-	_, err := m.Gitea.do(ctx, "", http.MethodPatch, "/admin/users/"+login, map[string]any{
-		"login_name": login, "source_id": 0, "prohibit_login": true,
-	}, nil)
+// lock keeps an agent's account from acting: the Git server refuses its
+// tokens and the gateway's acting as it.
+func (m *Members) lock(ctx context.Context, a gitserver.Account) error {
+	_, err := m.Gitea.Git.PutAccount(ctx, a.Name, gitserver.AccountIn{Kind: a.Kind, Email: a.Email, FullName: a.FullName, Root: a.Root, Reader: a.Reader, Locked: true})
 	return err
 }
 
-type giteaUser struct {
-	Login         string `json:"login"`
-	FullName      string `json:"full_name"`
-	Email         string `json:"email"`
-	IsAdmin       bool   `json:"is_admin"`
-	ProhibitLogin bool   `json:"prohibit_login"`
+func (m *Members) users(ctx context.Context) ([]gitserver.Account, error) {
+	return m.Gitea.Git.Accounts(ctx)
 }
 
-func (m *Members) users(ctx context.Context) ([]giteaUser, error) { return m.Gitea.users(ctx) }
-
-// users lists every Gitea account.
-func (g *Gitea) users(ctx context.Context) ([]giteaUser, error) {
-	var out []giteaUser
-	for page := 1; page < 40; page++ {
-		var users []giteaUser
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/admin/users?limit=50&page=%d", page), nil, &users); err != nil {
-			return nil, err
-		}
-		out = append(out, users...)
-		if len(users) < 50 {
-			break
-		}
-	}
-	return out, nil
-}
-
-// accounts keeps the Gitea accounts of a unit's agents that have
-// grants or routines: made when missing, writing to the repos their grants
-// name and no others, and locked, with their access taken away, when their
-// agent is gone or switched off. Nobody signs in with them: the gateway
-// acts as them through Sudo.
-func (m *Members) accounts(ctx context.Context, ns string, users []giteaUser) error {
+// accounts keeps the accounts of a unit's agents that have grants or
+// routines: made when missing, writing to the repos their grants name and
+// no others, and locked, with their access taken away, when their agent is
+// gone or switched off. Nobody signs in with them: the gateway acts as
+// them.
+func (m *Members) accounts(ctx context.Context, ns string, users []gitserver.Account) error {
 	g := m.Gitea
 	if m.applied == nil {
 		m.applied = map[string]string{}
@@ -323,7 +313,7 @@ func (m *Members) accounts(ctx context.Context, ns string, users []giteaUser) er
 			want[AgentAccount(&a)] = a
 		}
 	}
-	var mine []giteaUser
+	var mine []gitserver.Account
 	for _, u := range users {
 		if strings.HasPrefix(u.FullName, AccountPrefix+ns+"/") {
 			mine = append(mine, u)
@@ -332,43 +322,26 @@ func (m *Members) accounts(ctx context.Context, ns string, users []giteaUser) er
 	if len(want) == 0 && len(mine) == 0 {
 		return nil
 	}
-	repos, err := g.Repos(ctx, "", ns)
+	repos, err := g.Git.Repos(ctx, ns)
 	if err != nil {
 		return err
 	}
-	var names []string
-	for _, r := range repos {
-		names = append(names, r.Name)
-	}
-	slices.Sort(names)
-	accounts := make([]string, 0, len(want))
-	for name := range want {
-		accounts = append(accounts, name)
-	}
-	slices.Sort(accounts)
+	accounts := slices.Sorted(maps.Keys(want))
 	for _, name := range accounts {
 		a := want[name]
-		i := slices.IndexFunc(users, func(u giteaUser) bool { return u.Login == name })
-		switch {
-		case i < 0:
-			if _, err := g.do(ctx, "", http.MethodPost, "/admin/users", map[string]any{
-				"username": name, "email": name + "@agents.invalid", "full_name": AccountPrefix + a.ID(),
-				"password": randomPassword(), "must_change_password": false, "send_notify": false,
-			}, nil); err != nil {
+		i := slices.IndexFunc(users, func(u gitserver.Account) bool { return u.Name == name })
+		if i < 0 || users[i].Locked {
+			if _, err := g.Git.PutAccount(ctx, name, gitserver.AccountIn{Kind: gitserver.KindAgent, Email: name + "@agents.invalid", FullName: AccountPrefix + a.ID()}); err != nil {
 				return fmt.Errorf("make %s: %w", name, err)
 			}
-			log.Printf("members: made the account %s of the agent %s", name, a.ID())
-			delete(m.applied, name)
-		case users[i].ProhibitLogin:
-			if _, err := g.do(ctx, "", http.MethodPatch, "/admin/users/"+name, map[string]any{
-				"login_name": name, "source_id": 0, "prohibit_login": false,
-			}, nil); err != nil {
-				return err
+			if i < 0 {
+				log.Printf("members: made the account %s of the agent %s", name, a.ID())
+			} else {
+				log.Printf("members: unlocked the account %s of the agent %s", name, a.ID())
 			}
-			log.Printf("members: unlocked the account %s of the agent %s", name, a.ID())
 			delete(m.applied, name)
 		}
-		if err := m.collaborations(ctx, ns, name, a.GrantedRepos(), names); err != nil {
+		if err := m.collaborations(ctx, ns, name, a.GrantedRepos(), repos); err != nil {
 			return err
 		}
 		if err := m.keycloak(ctx, name, a.ID(), true); err != nil {
@@ -376,19 +349,19 @@ func (m *Members) accounts(ctx context.Context, ns string, users []giteaUser) er
 		}
 	}
 	for _, u := range mine {
-		if _, ok := want[u.Login]; ok {
+		if _, ok := want[u.Name]; ok {
 			continue
 		}
-		if err := m.collaborations(ctx, ns, u.Login, nil, names); err != nil {
+		if err := m.collaborations(ctx, ns, u.Name, nil, repos); err != nil {
 			return err
 		}
-		if !u.ProhibitLogin {
-			if err := m.lock(ctx, u.Login); err != nil {
+		if !u.Locked {
+			if err := m.lock(ctx, u); err != nil {
 				return err
 			}
-			log.Printf("members: locked the account %s: its agent is gone, switched off or has no grants", u.Login)
+			log.Printf("members: locked the account %s: its agent is gone, switched off or has no grants", u.Name)
 		}
-		if err := m.keycloak(ctx, u.Login, strings.TrimPrefix(u.FullName, AccountPrefix), false); err != nil {
+		if err := m.keycloak(ctx, u.Name, strings.TrimPrefix(u.FullName, AccountPrefix), false); err != nil {
 			return err
 		}
 	}
@@ -398,118 +371,52 @@ func (m *Members) accounts(ctx context.Context, ns string, users []giteaUser) er
 // collaborations gives account write access to the repos in granted and
 // takes it away from every other repo of the unit. It is applied again
 // only when either list changes.
-func (m *Members) collaborations(ctx context.Context, ns, account string, granted, repos []string) error {
-	key := ns + ":" + strings.Join(granted, ",") + "|" + strings.Join(repos, ",")
+func (m *Members) collaborations(ctx context.Context, ns, account string, granted []string, repos []gitserver.RepoOut) error {
+	var names []string
+	for _, r := range repos {
+		names = append(names, r.Name)
+	}
+	slices.Sort(names)
+	key := ns + ":" + strings.Join(granted, ",") + "|" + strings.Join(names, ",")
 	if m.applied[account] == key {
 		return nil
 	}
-	g := m.Gitea
 	for _, r := range repos {
-		path := fmt.Sprintf("/repos/%s/%s/collaborators/%s", ns, r, account)
-		status, err := g.do(ctx, "", http.MethodGet, path, nil, nil)
-		if err != nil && status != http.StatusNotFound {
+		has, wants := r.Access[account] >= gitserver.Write, slices.Contains(granted, r.Name)
+		if has == wants {
+			continue
+		}
+		access := maps.Clone(r.Access)
+		if access == nil {
+			access = map[string]gitserver.Level{}
+		}
+		if wants {
+			access[account] = gitserver.Write
+		} else {
+			delete(access, account)
+		}
+		if _, err := m.Gitea.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{Access: &access}); err != nil {
 			return err
 		}
-		has, wants := status == http.StatusNoContent, slices.Contains(granted, r)
-		switch {
-		case wants && !has:
-			if _, err := g.do(ctx, "", http.MethodPut, path, map[string]string{"permission": "write"}, nil); err != nil {
-				return err
-			}
-			log.Printf("members: %s may now write to %s/%s", account, ns, r)
-		case !wants && has:
-			if _, err := g.do(ctx, "", http.MethodDelete, path, nil, nil); err != nil {
-				return err
-			}
-			log.Printf("members: %s may no longer write to %s/%s", account, ns, r)
+		if wants {
+			log.Printf("members: %s may now write to %s/%s", account, ns, r.Name)
+		} else {
+			log.Printf("members: %s may no longer write to %s/%s", account, ns, r.Name)
 		}
 	}
 	m.applied[account] = key
 	return nil
 }
 
-func randomPassword() string {
-	b := make([]byte, 24)
-	rand.Read(b)
-	return hex.EncodeToString(b)
-}
-
-type team struct {
-	ID   int64  `json:"id"`
-	Name string `json:"name"`
-}
-
-// teams lists a unit's teams, making the ones in want (name: access)
-// that are missing.
-func (m *Members) teams(ctx context.Context, ns string, want map[string]string) (map[string]int64, error) {
-	var list []team
-	if _, err := m.Gitea.do(ctx, "", http.MethodGet, "/orgs/"+ns+"/teams", nil, &list); err != nil {
-		return nil, err
-	}
-	out := map[string]int64{}
-	for _, t := range list {
-		out[t.Name] = t.ID
-	}
-	for name, access := range want {
-		if _, ok := out[name]; ok {
-			continue
-		}
-		var t team
-		if _, err := m.Gitea.do(ctx, "", http.MethodPost, "/orgs/"+ns+"/teams", map[string]any{
-			"name": name, "description": teamDescription(name),
-			"permission": access, "units_map": unitsMap(access),
-			"includes_all_repositories": true, "can_create_org_repo": name == "admins",
-		}, &t); err != nil {
-			return nil, err
-		}
-		out[name] = t.ID
-	}
-	return out, nil
-}
-
-func teamDescription(name string) string {
-	if name == RootTeam {
-		return "The platform's root admins, kept by the gateway."
-	}
-	return "Kept from config/members.yaml; change it there."
-}
-
-// teamMembers lists a team's members: all of them, page by page, as
-// syncTeam removes only the ones it sees. Gitea lists 50 at once.
-func (m *Members) teamMembers(ctx context.Context, id int64) ([]string, error) {
-	out := []string{}
-	for page := 1; page <= 100; page++ {
-		var users []struct {
-			Login string `json:"login"`
-		}
-		if _, err := m.Gitea.do(ctx, "", http.MethodGet, fmt.Sprintf("/teams/%d/members?limit=50&page=%d", id, page), nil, &users); err != nil {
-			return nil, err
-		}
-		for _, u := range users {
-			out = append(out, u.Login)
-		}
-		if len(users) < 50 {
-			break
-		}
-	}
-	return out, nil
-}
-
 func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 	g := m.Gitea
-	teams, err := m.teams(ctx, ns, map[string]string{"admins": "admin", "members": "write", RootTeam: "admin"})
+	u, err := g.Git.Unit(ctx, ns)
 	if err != nil {
 		return err
 	}
-
-	// config: created with the organisation's owners as its first admins,
-	// and the operator agent.
-	if status, err := g.do(ctx, "", http.MethodGet, "/repos/"+ns+"/"+ConfigRepo, nil, nil); status == http.StatusNotFound {
-		owners, err := m.teamMembers(ctx, teams["Owners"])
-		if err != nil {
-			return err
-		}
-		owners = slices.DeleteFunc(owners, func(n string) bool { return n == BuilderName(ns) })
+	// config: created with the unit's first admins, its creators.
+	if _, err := g.Git.Repo(ctx, ns, ConfigRepo); notFound(err) {
+		owners := slices.Clone(u.Admins)
 		if len(owners) == 0 {
 			return errors.New("no owner to make the first admin")
 		}
@@ -525,20 +432,20 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 			m.Events.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK,
 				Unit: ns, Audience: events.AudienceMembers, Actor: owners[0],
 				Title:  fmt.Sprintf("The unit %s is set up: its config repo, with %s as its first admin", ns, strings.Join(owners, ", ")),
-				Detail: "Its channel and its build account follow in moments. Make its repos, and propose its apps in stacks/ of its config.",
+				Detail: "Its channel follows in moments. Make its repos, and propose its apps in stacks/ of its config.",
 				Key:    "unit:" + ns + ":" + time.Now().UTC().Format(time.RFC3339)})
 		}
 	} else if err != nil {
 		return err
 	}
-	// Apply members.yaml on main to the teams.
-	var raw string
-	if _, err := g.do(ctx, "", http.MethodGet, "/repos/"+ns+"/"+ConfigRepo+"/raw/"+MembersFile+"?ref=main", nil, &raw); err != nil {
+	// Apply members.yaml on main to the unit.
+	raw, err := g.Git.Read(ctx, ns, ConfigRepo, MembersFile, "main")
+	if err != nil {
 		return err
 	}
-	roster, err := ParseRoster([]byte(raw))
-	// One person approves nobody's change but their own: Gitea asks for no
-	// approval, garrison/approval for theirs (see Approval).
+	roster, err := ParseRoster(raw)
+	// One person approves nobody's change but their own: the rule asks for
+	// no approval, garrison/approval for theirs (see Approval).
 	required := 1
 	if _, alone := roster.Only(); err == nil && alone {
 		required = 0
@@ -552,19 +459,17 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 	if auto.Agents() {
 		required = 0
 	}
-	if err := m.protect(ctx, ns, []string{"admins", RootTeam}, required, auto.Agents()); err != nil {
+	if err := m.protect(ctx, ns, []string{"admins"}, required, auto.Agents()); err != nil {
 		return err
 	}
 	if err != nil {
-		return err // keep the teams as they are
+		return err // keep the unit's people as they are
 	}
-	for name, want := range map[string][]string{"admins": roster.Admins, "members": roster.Members, RootTeam: roots} {
-		if err := m.syncTeam(ctx, ns, name, teams[name], want); err != nil {
+	if !sameNames(u.Admins, roster.Admins) || !sameNames(u.Members, roster.Members) {
+		if _, err := g.Git.PutUnit(ctx, ns, gitserver.UnitIn{Admins: roster.Admins, Members: nonNilNames(roster.Members)}); err != nil {
 			return err
 		}
-	}
-	if err := m.teamRepos(ctx, ns, teams, "admins", "members", RootTeam); err != nil {
-		return err
+		log.Printf("members: %s: admins %v, members %v", ns, roster.Admins, roster.Members)
 	}
 	m.deleteMerged(ctx, ns)
 	if err := m.protectApps(ctx, ns, roster, auto.Agents()); err != nil {
@@ -573,47 +478,25 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 	return m.approvals(ctx, ns, &roster, roots)
 }
 
-// teamRepos gives the teams named every repo of the unit they lack.
-// They are made to include all repos, but Gitea misses one made while it
-// makes the team: the team's people could not merge there, and Gitea
-// leaves the team out of that repo's rule (approvals_whitelist_teams), so
-// the rule would differ, and be written again, at every sync.
-func (m *Members) teamRepos(ctx context.Context, ns string, teams map[string]int64, names ...string) error {
-	repos, err := m.Gitea.Repos(ctx, "", ns)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		id, ok := teams[name]
-		if !ok {
-			continue
-		}
-		var have []Repo
-		if _, err := m.Gitea.do(ctx, "", http.MethodGet, fmt.Sprintf("/teams/%d/repos?limit=50", id), nil, &have); err != nil {
-			return err
-		}
-		for _, r := range repos {
-			if slices.ContainsFunc(have, func(h Repo) bool { return h.Name == r.Name }) {
-				continue
-			}
-			if _, err := m.Gitea.do(ctx, "", http.MethodPut, fmt.Sprintf("/teams/%d/repos/%s/%s", id, ns, url.PathEscape(r.Name)), nil, nil); err != nil {
-				return fmt.Errorf("%s/%s for the team %s: %w", ns, r.Name, name, err)
-			}
-			log.Printf("members: the team %s/%s now has %s, which Gitea had left out", ns, name, r.Name)
-		}
-	}
-	return nil
+func sameNames(a, b []string) bool {
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+	return slices.Equal(x, y)
 }
 
-// deleteMerged sets Gitea's default for deleting a pull request's branch
-// when it is merged, in every repo of the unit (Gitea has no default
-// for the installation): on, but off in a repo that an app deploys from a
-// branch besides main, such as dev, so merging dev into main in Gitea does
-// not delete dev, and its environment with it, unless the person ticks
-// the box. Garrison's own merges delete the branch unless it is an
-// environment's (Gitea.Merge). Repos made later, also by hand in Gitea,
-// get it at the next sync. A repo it cannot set is logged and left for the
-// next sync: the rest of the sync goes on.
+func nonNilNames(n []string) []string {
+	if n == nil {
+		return []string{}
+	}
+	return n
+}
+
+// deleteMerged sets whether merging a change deletes its branch, in every
+// repo of the unit: it does, but not in a repo that an app deploys from a
+// branch besides main, such as dev, so merging dev into main does not
+// delete dev, and its environment with it. A repo it cannot set is logged
+// and left for the next sync: the rest of the sync goes on.
 func (m *Members) deleteMerged(ctx context.Context, ns string) {
 	repos, err := m.Gitea.Repos(ctx, "", ns)
 	if err != nil {
@@ -632,20 +515,18 @@ func (m *Members) deleteMerged(ctx context.Context, ns string) {
 		}
 	}
 	for _, r := range repos {
-		want := !keeps[r.Name]
-		if r.DeleteMerged == want || r.Archived {
+		keep := keeps[r.Name]
+		if r.DeleteMerged == !keep || r.Archived {
 			continue
 		}
-		// Gitea changes the pull requests' settings only along with has_pull_requests.
-		if _, err := m.Gitea.do(ctx, "", http.MethodPatch, fmt.Sprintf("/repos/%s/%s", ns, url.PathEscape(r.Name)),
-			map[string]bool{"has_pull_requests": true, "default_delete_branch_after_merge": want}, nil); err != nil {
+		if _, err := m.Gitea.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{KeepBranches: &keep}); err != nil {
 			log.Printf("members: %s/%s: deleting merged branches: %v", ns, r.Name, err)
 			continue
 		}
-		if want {
-			log.Printf("members: %s/%s now deletes a pull request's branch when it is merged", ns, r.Name)
+		if keep {
+			log.Printf("members: %s/%s keeps a change's branch when it is merged: an app deploys its branches", ns, r.Name)
 		} else {
-			log.Printf("members: %s/%s keeps a pull request's branch when it is merged: an app deploys its branches", ns, r.Name)
+			log.Printf("members: %s/%s now deletes a change's branch when it is merged", ns, r.Name)
 		}
 	}
 }
@@ -655,11 +536,7 @@ func (m *Members) deleteMerged(ctx context.Context, ns string) {
 // changes.
 func (m *Members) platform(ctx context.Context, roots []string) error {
 	ns := PlatformUnit
-	teams, err := m.teams(ctx, ns, map[string]string{RootTeam: "admin"})
-	if err != nil {
-		return err
-	}
-	if status, err := m.Gitea.do(ctx, "", http.MethodGet, "/repos/"+ns+"/"+ConfigRepo, nil, nil); status == http.StatusNotFound {
+	if _, err := m.Gitea.Git.Repo(ctx, ns, ConfigRepo); notFound(err) {
 		if err := m.createConfig(ctx, ns, "Garrison's agents, for every unit; root admins approve changes", "The operator and the commander", agents.PlatformFiles()); err != nil {
 			return err
 		}
@@ -667,16 +544,13 @@ func (m *Members) platform(ctx context.Context, roots []string) error {
 	} else if err != nil {
 		return err
 	}
-	// The only root admin has nobody to approve their change: Gitea asks
-	// for no approval then, garrison/approval for theirs (see SoleRoot).
+	// The only root admin has nobody to approve their change: the rule
+	// asks for no approval then, garrison/approval for theirs (see SoleRoot).
 	required := 1
 	if len(people(roots, m.Gitea.User)) == 1 {
 		required = 0
 	}
-	if err := m.protect(ctx, ns, []string{RootTeam}, required, false); err != nil {
-		return err
-	}
-	if err := m.syncTeam(ctx, ns, RootTeam, teams[RootTeam], roots); err != nil {
+	if err := m.protect(ctx, ns, []string{"root"}, required, false); err != nil {
 		return err
 	}
 	m.deleteMerged(ctx, ns)
@@ -685,22 +559,18 @@ func (m *Members) platform(ctx context.Context, roots []string) error {
 
 // createConfig makes a unit's config repo with files, in one commit.
 // The repo is made empty, without a branch, so nobody can branch off it
-// until the commit with every file is in. The repo and its files are two
-// requests: should the files not go in (a
-// push by someone else in between makes Gitea refuse it, as the model list
-// of garrison/config did once), the repo goes again, so the next pass makes
-// it anew instead of finding it there and taking it as set up.
+// until the commit with every file is in. Should the files not go in, the
+// repo goes again, so the next pass makes it anew instead of finding it
+// there and taking it as set up.
 func (m *Members) createConfig(ctx context.Context, ns, description, message string, files map[string]string) error {
 	g := m.Gitea
-	if _, err := g.do(ctx, "", http.MethodPost, "/orgs/"+ns+"/repos", map[string]any{
-		"name": ConfigRepo, "description": description,
-		"auto_init": false, "default_branch": "main", "private": false,
-	}, nil); err != nil {
+	public := false
+	if _, err := g.Git.PutRepo(ctx, ns, ConfigRepo, gitserver.RepoIn{Description: &description, Private: &public}); err != nil {
 		return err
 	}
-	var ops []map[string]string
+	var ops []gitserver.FileChange
 	for _, path := range sortedKeys(files) {
-		ops = append(ops, map[string]string{"operation": "create", "path": path, "content": b64(files[path])})
+		ops = append(ops, gitserver.FileChange{Path: path, Content: []byte(files[path])})
 	}
 	var err error
 	for try := range 3 {
@@ -711,13 +581,11 @@ func (m *Members) createConfig(ctx context.Context, ns, description, message str
 			case <-time.After(m.retryWait()):
 			}
 		}
-		if _, err = g.do(ctx, "", http.MethodPost, "/repos/"+ns+"/"+ConfigRepo+"/contents", map[string]any{
-			"branch": "main", "message": message, "files": ops,
-		}, nil); err == nil {
+		if _, err = g.Git.Commit(ctx, ns, ConfigRepo, gitserver.CommitIn{Branch: "main", Message: message, Files: ops}); err == nil {
 			return nil
 		}
 	}
-	if _, derr := g.do(context.WithoutCancel(ctx), "", http.MethodDelete, "/repos/"+ns+"/"+ConfigRepo, nil, nil); derr != nil {
+	if derr := g.Git.DeleteRepo(context.WithoutCancel(ctx), ns, ConfigRepo); derr != nil {
 		return fmt.Errorf("%w; and %s/config, made without its files, stays: %v", err, ns, derr)
 	}
 	return fmt.Errorf("%s/config without its files, taken away again: %w", ns, err)
@@ -730,126 +598,75 @@ func (m *Members) retryWait() time.Duration {
 	return time.Second
 }
 
-// syncTeam makes a team's members want. People without a Gitea account yet
-// are added after their first sign-in.
-func (m *Members) syncTeam(ctx context.Context, ns, name string, id int64, want []string) error {
-	g := m.Gitea
-	have, err := m.teamMembers(ctx, id)
+// protect keeps config's main branch changing only by approved changes.
+// mergers approve and merge (roles: admins, root). Only the platform's own
+// account pushes there: the app's secrets form writes the encrypted
+// secrets an admin sets (secrets.Store), which have no diff to review.
+func (m *Members) protect(ctx context.Context, ns string, mergers []string, approvals int, platformMerges bool) error {
+	merge := slices.Clone(mergers)
+	// Where agents decide, the platform's account merges what they decide.
+	if platformMerges {
+		merge = append(merge, m.Gitea.User)
+	}
+	return m.setRule(ctx, ns, ConfigRepo, &gitserver.Rule{
+		Branch: "main", Push: []string{m.Gitea.User},
+		Approvals: approvals, Approvers: mergers, Mergers: merge,
+		Checks: []string{ApprovalContext}, Rejections: true, DismissStale: true,
+	})
+}
+
+// setRule makes the rule of a repo's main what rule says; nil removes it.
+// It is written only when it differs.
+func (m *Members) setRule(ctx context.Context, ns, repo string, rule *gitserver.Rule) error {
+	r, err := m.Gitea.Git.Repo(ctx, ns, repo)
 	if err != nil {
 		return err
 	}
-	for _, u := range want {
-		if slices.Contains(have, u) {
+	var rules []gitserver.Rule
+	var have *gitserver.Rule
+	for _, x := range r.Rules {
+		if x.Branch == "main" {
+			have = &x
 			continue
 		}
-		if status, err := g.do(ctx, "", http.MethodPut, fmt.Sprintf("/teams/%d/members/%s", id, url.PathEscape(u)), nil, nil); err != nil {
-			if status == http.StatusNotFound {
-				continue
-			}
-			return err
-		}
-		log.Printf("members: %s is now in %s/%s", u, ns, name)
+		rules = append(rules, x)
 	}
-	for _, u := range have {
-		if slices.Contains(want, u) {
-			continue
-		}
-		if _, err := g.do(ctx, "", http.MethodDelete, fmt.Sprintf("/teams/%d/members/%s", id, url.PathEscape(u)), nil, nil); err != nil {
-			return err
-		}
-		log.Printf("members: %s is no longer in %s/%s", u, ns, name)
-	}
-	return nil
-}
-
-// protect keeps config's main branch changing only by approved pull requests.
-// mergers are the teams that approve and merge. Only the platform's own
-// account pushes there: the dashboard's secrets form writes the encrypted
-// secrets an admin sets (secrets.Store), which have no diff to review.
-func (m *Members) protect(ctx context.Context, ns string, mergers []string, approvals int, platformMerges bool) error {
-	// Where agents decide, the platform's account merges what they decide.
-	byName := []string{}
-	if platformMerges {
-		byName = []string{m.Gitea.User}
-	}
-	rule := map[string]any{
-		"rule_name":                    "main",
-		"enable_push":                  true,
-		"enable_push_whitelist":        true,
-		"push_whitelist_usernames":     []string{m.Gitea.User},
-		"push_whitelist_teams":         []string{},
-		"push_whitelist_deploy_keys":   false,
-		"enable_merge_whitelist":       true,
-		"merge_whitelist_teams":        mergers,
-		"merge_whitelist_usernames":    byName,
-		"enable_approvals_whitelist":   true,
-		"approvals_whitelist_teams":    mergers,
-		"approvals_whitelist_username": []string{},
-		"required_approvals":           approvals,
-		"enable_status_check":          true,
-		"status_check_contexts":        []string{ApprovalContext},
-		"block_on_rejected_reviews":    true,
-		"dismiss_stale_approvals":      true,
-		"block_admin_merge_override":   true,
-	}
-	return m.setRule(ctx, ns, ConfigRepo, rule)
-}
-
-// setRule makes the protection rule of a repo's main what rule says; nil
-// removes it.
-func (m *Members) setRule(ctx context.Context, ns, repo string, rule map[string]any) error {
-	path := "/repos/" + ns + "/" + repo + "/branch_protections"
-	var have map[string]any
-	status, err := m.Gitea.do(ctx, "", http.MethodGet, path+"/main", nil, &have)
-	switch {
-	case status == http.StatusNotFound && rule == nil:
-		return nil
-	case status == http.StatusNotFound:
-		_, err := m.Gitea.do(ctx, "", http.MethodPost, path, rule, nil)
-		return err
-	case err != nil:
-		return err
-	case rule == nil:
-		_, err := m.Gitea.do(ctx, "", http.MethodDelete, path+"/main", nil, nil)
-		return err
-	}
-	// Written only when it differs: every change of a rule makes Gitea check
-	// the branch's open pull requests again, and refuse merges meanwhile.
 	if sameRule(rule, have) {
 		return nil
 	}
-	rule = maps.Clone(rule)
-	delete(rule, "rule_name")
-	_, err = m.Gitea.do(ctx, "", http.MethodPatch, path+"/main", rule, nil)
+	if rule != nil {
+		rules = append(rules, *rule)
+	}
+	if rules == nil {
+		rules = []gitserver.Rule{}
+	}
+	_, err = m.Gitea.Git.PutRepo(ctx, ns, repo, gitserver.RepoIn{Rules: &rules})
 	return err
 }
 
-// protectApps keeps main of a unit's other repos, its apps': a
-// unit of one person, or one whose agents decide, pushes and merges there freely; one of more
-// changes main only by pull requests another of its people approved, so
-// nobody deploys alone what the others have not seen. The platform owns
-// this rule: one set by hand is replaced.
+// sameRule tells whether two rules are the same; lists compare as sets.
+func sameRule(a, b *gitserver.Rule) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return a.Branch == b.Branch && a.Approvals == b.Approvals && a.Rejections == b.Rejections && a.DismissStale == b.DismissStale &&
+		sameNames(a.Push, b.Push) && sameNames(a.Approvers, b.Approvers) && sameNames(a.Mergers, b.Mergers) && sameNames(a.Checks, b.Checks)
+}
+
+// protectApps keeps main of a unit's other repos, its apps': a unit of one
+// person, or one whose agents decide, pushes and merges there freely; one
+// of more changes main only by changes another of its people approved, so
+// nobody deploys alone what the others have not seen.
 func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, agentsDecide bool) error {
 	people := map[string]bool{}
 	for _, p := range slices.Concat(roster.Admins, roster.Members) {
 		people[p] = true
 	}
-	var rule map[string]any
+	var rule *gitserver.Rule
 	// Where agents decide (autonomy.yaml), main takes changes without an
 	// approval, as in a unit of one person.
 	if len(people) > 1 && !agentsDecide {
-		rule = map[string]any{
-			"rule_name":                    "main",
-			"enable_push":                  false,
-			"enable_merge_whitelist":       false,
-			"enable_approvals_whitelist":   true,
-			"approvals_whitelist_teams":    []string{"admins", "members", RootTeam},
-			"approvals_whitelist_username": []string{},
-			"required_approvals":           1,
-			"block_on_rejected_reviews":    true,
-			"dismiss_stale_approvals":      true,
-			"block_admin_merge_override":   true,
-		}
+		rule = &gitserver.Rule{Branch: "main", Push: []string{}, Approvals: 1, Approvers: []string{"admins", "members"}, Rejections: true, DismissStale: true}
 	}
 	repos, err := m.Gitea.Repos(ctx, "", ns)
 	if err != nil {
@@ -867,79 +684,35 @@ func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, age
 	return errors.Join(errs...)
 }
 
-// sameRule tells whether have, as Gitea returns it, already holds every
-// setting of want. Lists compare as sets.
-func sameRule(want, have map[string]any) bool {
-	for k, w := range want {
-		h, ok := have[k]
-		if !ok {
-			return false
-		}
-		if list, isList := w.([]string); isList {
-			got, _ := h.([]any)
-			if len(got) != len(list) {
-				return false
-			}
-			for _, x := range got {
-				if s, _ := x.(string); !slices.Contains(list, s) {
-					return false
-				}
-			}
-			continue
-		}
-		wj, _ := json.Marshal(w)
-		hj, _ := json.Marshal(h)
-		if string(wj) != string(hj) {
-			return false
-		}
-	}
-	return true
-}
-
 // approvals posts garrison/approval on every open pull request of config:
 // its agents must be valid, and it needs an approval by Approval. base is
 // members.yaml on main; nil for garrison, which has none and whose changes
 // root admins approve.
 func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots []string) error {
 	g := m.Gitea
-	repo := "/repos/" + ns + "/" + ConfigRepo
-	var prs []struct {
-		Number int `json:"number"`
-		User   struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		Head struct {
-			Ref  string `json:"ref"`
-			SHA  string `json:"sha"`
-			Repo struct {
-				FullName string `json:"full_name"`
-			} `json:"repo"`
-		} `json:"head"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, repo+"/pulls?state=open&limit=50", nil, &prs); err != nil {
+	prs, err := g.Git.Changes(ctx, ns, ConfigRepo, gitserver.ChangeQuery{})
+	if err != nil {
 		return err
 	}
 	var pushed map[string][]string
 	if len(prs) > 0 {
-		var err error
 		if pushed, err = g.Pushers(ctx, ns, ConfigRepo); err != nil {
 			return err
 		}
 	}
 	for _, pr := range prs {
 		state, desc := "pending", ""
-		var raw string
 		head, before := Roster{}, Roster{}
 		var rosterErr error
 		if base != nil {
 			before = *base
-			if _, err := g.do(ctx, "", http.MethodGet, repo+"/raw/"+MembersFile+"?ref="+pr.Head.SHA, nil, &raw); err != nil {
+			if raw, err := g.Git.Read(ctx, ns, ConfigRepo, MembersFile, pr.HeadSHA); err != nil {
 				rosterErr = errors.New("members.yaml is missing")
 			} else {
-				head, rosterErr = ParseRoster([]byte(raw))
+				head, rosterErr = ParseRoster(raw)
 			}
 		}
-		list, problems, err := g.Agents(ctx, ns, pr.Head.SHA)
+		list, problems, err := g.Agents(ctx, ns, pr.HeadSHA)
 		if err != nil {
 			return err
 		}
@@ -948,39 +721,27 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			return err
 		}
 		problems = append(problems, more...)
-		more, err = g.modelProblems(ctx, ns, pr.Head.SHA, list)
+		more, err = g.modelProblems(ctx, ns, pr.HeadSHA, list)
 		if err != nil {
 			return err
 		}
 		problems = append(problems, more...)
-		stacks, err := g.stackProblems(ctx, ns, pr.Head.SHA)
+		stacks, err := g.stackProblems(ctx, ns, pr.HeadSHA)
 		if err != nil {
 			return err
 		}
 		if ns == PlatformUnit {
-			if why, err := g.copiesProblem(ctx, pr.Head.SHA); err != nil {
-				return err
-			} else if why != "" {
-				problems = append(problems, why)
-			}
-			if why, err := g.poolsProblem(ctx, pr.Head.SHA); err != nil {
-				return err
-			} else if why != "" {
-				problems = append(problems, why)
-			}
-			if why, err := g.renamesProblem(ctx, pr.Head.SHA); err != nil {
-				return err
-			} else if why != "" {
-				problems = append(problems, why)
-			}
-			if why, err := g.offsiteProblem(ctx, pr.Head.SHA); err != nil {
-				return err
-			} else if why != "" {
-				problems = append(problems, why)
+			for _, check := range []func(context.Context, string) (string, error){g.copiesProblem, g.poolsProblem, g.renamesProblem, g.offsiteProblem} {
+				if why, err := check(ctx, pr.HeadSHA); err != nil {
+					return err
+				} else if why != "" {
+					problems = append(problems, why)
+				}
 			}
 		}
-		if ns == PlatformUnit && strings.HasPrefix(pr.Head.Ref, SkillBranch) {
-			files, err := g.pullFiles(ctx, ns, ConfigRepo, pr.Number)
+		number := int(pr.Number)
+		if ns == PlatformUnit && strings.HasPrefix(pr.Head, SkillBranch) {
+			files, err := g.pullFiles(ctx, ns, ConfigRepo, number)
 			if err != nil {
 				return err
 			}
@@ -988,12 +749,12 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				problems = append(problems, why)
 			}
 		}
-		if ns == PlatformUnit && strings.HasPrefix(pr.Head.Ref, ChainBranch) {
-			files, err := g.pullFiles(ctx, ns, ConfigRepo, pr.Number)
+		if ns == PlatformUnit && strings.HasPrefix(pr.Head, ChainBranch) {
+			files, err := g.pullFiles(ctx, ns, ConfigRepo, number)
 			if err != nil {
 				return err
 			}
-			if why := chainOnly(pr.Head.Ref, files); why != "" {
+			if why := chainOnly(pr.Head, files); why != "" {
 				problems = append(problems, why)
 			}
 		}
@@ -1007,50 +768,30 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			state, desc = "failure", "stacks: "+strings.Join(stacks, "; ")
 			listed = stacks
 		} else {
-			var reviews []struct {
-				User struct {
-					Login string `json:"login"`
-				} `json:"user"`
-				State     string `json:"state"`
-				Stale     bool   `json:"stale"`
-				Dismissed bool   `json:"dismissed"`
-				// Official: Gitea counts it towards the rule's approvals,
-				// as its author was in an approving team when they gave it.
-				Official bool `json:"official"`
-			}
-			if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("%s/pulls/%d/reviews", repo, pr.Number), nil, &reviews); err != nil {
-				return err
-			}
-			// An approval Gitea does not count would pass this check and
-			// still leave the merge refused. It happens to an admin who
-			// approves in their first visit to Gitea, which makes their
-			// account a moment before the sync puts it in admins.
-			var approvers, uncounted, all []string
-			for _, r := range reviews {
-				if r.State != "APPROVED" || r.Stale || r.Dismissed {
+			// The approvals that count: given on the change's head, by
+			// someone who could approve then.
+			var approvers, all []string
+			for _, r := range latestReviews(pr.Reviews) {
+				if r.State != gitserver.Approved || r.Dismissed || r.Commit != pr.HeadSHA {
 					continue
 				}
-				all = append(all, r.User.Login)
-				if r.Official {
-					approvers = append(approvers, r.User.Login)
-				} else if !slices.Contains(uncounted, r.User.Login) {
-					uncounted = append(uncounted, r.User.Login)
+				all = append(all, r.Author)
+				if r.Counts {
+					approvers = append(approvers, r.Author)
 				}
 			}
 			// Who wrote it: who opened it, and who pushed to its branch.
-			authors := []string{pr.User.Login}
-			if pr.Head.Repo.FullName == ns+"/"+ConfigRepo {
-				for _, who := range pushed[pr.Head.Ref] {
-					if !slices.Contains(authors, who) {
-						authors = append(authors, who)
-					}
+			authors := []string{pr.Author}
+			for _, who := range pushed[pr.Head] {
+				if !slices.Contains(authors, who) {
+					authors = append(authors, who)
 				}
 			}
 			ok, why := Approval(before, head, authors, approvers, roots)
 			if ns == PlatformUnit && !ok {
 				// The only root admin has nobody to approve their own
-				// change (Gitea lets nobody approve their own pull
-				// request): it goes in, and merging is their review.
+				// change (nobody approves their own change): it goes in,
+				// and merging is their review.
 				if only, alone := SoleRoot(authors, people(roots, g.User)); alone {
 					ok, why = true, only+" is the only root admin: merging it is the review"
 				}
@@ -1059,7 +800,7 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				// Where agents decide, a change of what does not stay with
 				// people needs no approval; taking the decision back from
 				// the agents never does.
-				if free, whyFree, err := g.agentsDecide(ctx, ns, pr.Number, pr.Head.SHA); err != nil {
+				if free, whyFree, err := g.agentsDecide(ctx, ns, number, pr.HeadSHA); err != nil {
 					return err
 				} else if free {
 					ok, why = true, whyFree
@@ -1068,7 +809,7 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			if ok && ns != PlatformUnit {
 				// A transfer takes an app to another unit: its admins
 				// take it in.
-				both, whyNot, err := g.transferApproval(ctx, ns, pr.Head.SHA, authors, all, roots)
+				both, whyNot, err := g.transferApproval(ctx, ns, pr.HeadSHA, authors, all, roots)
 				if err != nil {
 					return err
 				}
@@ -1079,32 +820,46 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			desc = why
 			if ok {
 				state = "success"
-			} else if len(uncounted) > 0 {
-				desc = "Gitea does not count the approval of " + strings.Join(uncounted, ", ") +
-					", given before they were in this unit's team: approve again; " + why
 			}
 		}
 		if len(desc) > 250 {
 			desc = desc[:250]
 		}
-		key := pr.Head.SHA + " " + state + " " + desc
-		if m.posted[pr.Head.SHA] == key {
+		key := pr.HeadSHA + " " + state + " " + desc
+		if m.posted[pr.HeadSHA] == key {
 			continue
 		}
-		if _, err := g.do(ctx, "", http.MethodPost, repo+"/statuses/"+pr.Head.SHA, map[string]string{
-			"state": state, "context": ApprovalContext, "description": desc,
-		}, nil); err != nil {
+		if err := g.Git.SetCheck(ctx, ns, ConfigRepo, pr.HeadSHA, gitserver.CheckIn{Context: ApprovalContext, State: state, Description: desc}); err != nil {
 			return err
 		}
-		m.posted[pr.Head.SHA] = key
+		m.posted[pr.HeadSHA] = key
 		log.Printf("members: %s/config#%d: %s: %s", ns, pr.Number, state, desc)
 		if len(listed) > 0 {
-			if err := g.commentFailure(ctx, ns, pr.Number, pr.Head.SHA, listed); err != nil {
+			if err := g.commentFailure(ctx, ns, number, pr.HeadSHA, listed); err != nil {
 				log.Printf("members: %s/config#%d: comment: %v", ns, pr.Number, err)
 			}
 		}
 	}
 	return nil
+}
+
+// latestReviews keeps each reviewer's last approval or request for
+// changes: a later one replaces what they said before.
+func latestReviews(all []gitserver.Review) []gitserver.Review {
+	last := map[string]int{}
+	var out []gitserver.Review
+	for _, r := range all {
+		if r.State == gitserver.Commented {
+			continue
+		}
+		if i, ok := last[r.Author]; ok {
+			out[i] = r
+			continue
+		}
+		last[r.Author] = len(out)
+		out = append(out, r)
+	}
+	return out
 }
 
 // copiesProblem is what is wrong with garrison's storage/copies.yaml at
@@ -1215,15 +970,12 @@ const failureMark = "<!-- garrison/approval %s -->"
 // characters, and a refusal names its ways out. The pull request's people
 // read it there; an agent with on_check reads it too.
 func (g *Gitea) commentFailure(ctx context.Context, ns string, number int, sha string, problems []string) error {
-	path := fmt.Sprintf("/repos/%s/%s/issues/%d/comments", ns, ConfigRepo, number)
-	var comments []struct {
-		Body string `json:"body"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, path, nil, &comments); err != nil {
+	c, err := g.Git.Change(ctx, ns, ConfigRepo, int64(number))
+	if err != nil {
 		return err
 	}
 	mark := fmt.Sprintf(failureMark, sha)
-	for _, c := range comments {
+	for _, c := range c.Comments {
 		if strings.Contains(c.Body, mark) {
 			return nil
 		}
@@ -1234,7 +986,7 @@ func (g *Gitea) commentFailure(ctx context.Context, ns string, number int, sha s
 		b.WriteString("- " + p + "\n")
 	}
 	b.WriteString("\nPush a fix to this branch, or ask an agent in the unit's channel to propose one.\n\n" + mark)
-	_, err := g.do(ctx, "", http.MethodPost, path, map[string]string{"body": b.String()}, nil)
+	_, err = g.Git.Comment(ctx, ns, ConfigRepo, int64(number), b.String())
 	return err
 }
 

@@ -63,7 +63,10 @@ type Account struct {
 	Root     bool   `json:"root,omitempty"` // a root admin: admin of every unit
 	// Reader reads every repo and pulls every image: the cluster's
 	// account for pulling apps' images.
-	Reader  bool      `json:"reader,omitempty"`
+	Reader bool `json:"reader,omitempty"`
+	// Locked: the account may do nothing, by token or acted as; an
+	// agent's whose agent is gone, or a person's switched off.
+	Locked  bool      `json:"locked,omitempty"`
 	Created time.Time `json:"created"`
 }
 
@@ -72,6 +75,9 @@ const (
 	KindPerson = "person"
 	KindAgent  = "agent"
 	KindBuild  = "build"
+	// KindService is an account of a part of the platform, e.g. the
+	// one the cluster pulls images with (Reader).
+	KindService = "service"
 )
 
 // Token lets an account use git and the registry over HTTPS.
@@ -130,6 +136,9 @@ type Repo struct {
 	KeepBranches bool      `json:"keep_branches,omitempty"`
 	Created      time.Time `json:"created"`
 	NextChange   int64     `json:"next_change"`
+	// Pushers are who pushed to each branch since it was made: a change
+	// names only who opened it, and anyone who may write adds to it.
+	Pushers map[string][]string `json:"pushers,omitempty"`
 }
 
 // Mirror is a copy of a repo elsewhere, pushed after every push.
@@ -137,6 +146,8 @@ type Mirror struct {
 	URL      string `json:"url"`
 	Username string `json:"username,omitempty"`
 	Password string `json:"password,omitempty"`
+	// LastError is the last push's error, "" after one that worked.
+	LastError string `json:"last_error,omitempty"`
 }
 
 // Full is the repo's unit/name.

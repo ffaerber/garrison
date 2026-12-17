@@ -1,14 +1,10 @@
 package gateway
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,42 +13,74 @@ import (
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/changes"
+	"garrison/control-plane/internal/gitserver"
 	"garrison/control-plane/internal/stack"
 	"garrison/templates"
 
 	"gopkg.in/yaml.v3"
 )
 
-// Gitea calls Gitea's API as its admin account, acting as a given person
-// through the Sudo header. Gitea then checks that person's own rights, so
-// the gateway and its agent can never do more than the person could.
+// Gitea uses Garrison's Git server (internal/gitserver), acting as a
+// given person: the server then checks that person's own rights, so the
+// gateway and its agents can never do more than the person could.
 type Gitea struct {
-	URL      string // e.g. http://gitea:3000
-	User     string // admin account
-	Password string
-	HTTP     *http.Client
-	// Place, if set, is where the deployer would put an environment's data
-	// (apply.PlaceEnv): the approval check refuses a stack it refuses.
+	Git *gitserver.Client
+	// User is the platform's own account, which merges what agents decide
+	// and writes the secrets.
+	User string
 	// Place checks where an environment's data would be, its own on the
-	// machine own ("": where it is now), as apply.PlaceEnvAt.
+	// machine own ("": where it is now), as apply.PlaceEnvAt: the approval
+	// check refuses a stack it refuses.
 	Place func(ctx context.Context, s *stack.Stack, env, own string) error
 
-	privacy privacy  // which repos are private, for a few seconds
-	pushes  pushLogs // who pushed to which branch, from the repos' feeds
+	privacy privacy // which repos are private, for a few seconds
 }
 
-// ErrForbidden means Gitea refused the person.
+// as is the Git server's client acting as person ("": the platform).
+func (g *Gitea) as(person string) *gitserver.Client {
+	if person == "" {
+		return g.Git
+	}
+	return g.Git.As(person)
+}
+
+// ErrForbidden means the Git server refused the person.
 var ErrForbidden = changes.ErrForbidden
 
 // ErrInvalid marks a request the gateway refuses before asking anyone.
 var ErrInvalid = errors.New("invalid request")
+
+// gerr turns the Git server's refusal into ErrForbidden; other errors stay.
+func gerr(err error) error {
+	if err != nil && errors.Is(err, gitserver.ErrForbidden) {
+		return fmt.Errorf("%w: %s", ErrForbidden, err.Error())
+	}
+	return err
+}
+
+// notFound tells whether the Git server answered that there is no such
+// thing, or none the person may see.
+func notFound(err error) bool { return errors.Is(err, gitserver.ErrNotFound) }
+
+// raw reads a file of org/repo at ref ("": main) as person ("": the
+// platform); found is false if there is none, or none they may see.
+func (g *Gitea) raw(ctx context.Context, as, org, repo, path, ref string) (content string, found bool, err error) {
+	data, err := g.as(as).Read(ctx, org, repo, path, ref)
+	if notFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, gerr(err)
+	}
+	return string(data), true, nil
+}
 
 var (
 	repoName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 	userName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 )
 
-// validOrg accepts a unit, i.e. a Gitea organisation name.
+// validOrg accepts a unit's name.
 func validOrg(o string) error {
 	if !userName.MatchString(o) || o == "." || o == ".." {
 		return fmt.Errorf("%w: unit %q", ErrInvalid, o)
@@ -91,93 +119,21 @@ func escapePath(p string) string {
 	return strings.Join(parts, "/")
 }
 
-// do sends a request as person (empty: as the admin itself) and decodes a
-// JSON answer into out, if given. It returns the status code.
-func (g *Gitea) do(ctx context.Context, as, method, path string, body, out any) (int, error) {
-	if as != "" && !userName.MatchString(as) {
-		return 0, fmt.Errorf("invalid user %q", as)
-	}
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return 0, err
-		}
-		rd = bytes.NewReader(b)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, g.URL+"/api/v1"+path, rd)
-	if err != nil {
-		return 0, err
-	}
-	req.SetBasicAuth(g.User, g.Password)
-	if as != "" {
-		req.Header.Set("Sudo", as)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := g.HTTP
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return resp.StatusCode, err
-	}
-	switch {
-	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized:
-		return resp.StatusCode, ErrForbidden
-	case resp.StatusCode >= 300:
-		msg := strings.TrimSpace(string(data))
-		var e struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(data, &e) == nil && e.Message != "" {
-			msg = e.Message
-		}
-		return resp.StatusCode, fmt.Errorf("gitea %s %s: %d %s", method, path, resp.StatusCode, msg)
-	}
-	if out != nil {
-		switch o := out.(type) {
-		case *string:
-			*o = string(data)
-		default:
-			if err := json.Unmarshal(data, out); err != nil {
-				return resp.StatusCode, err
-			}
-		}
-	}
-	return resp.StatusCode, nil
-}
-
 type Unit struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 }
 
-// Units lists the organisations person can see: all of them, page by
-// page, as the syncs treat a unit that is not listed as gone.
+// Units lists every unit: people see the units' names, as the syncs treat
+// a unit that is not listed as gone.
 func (g *Gitea) Units(ctx context.Context, as string) ([]Unit, error) {
+	units, err := g.as(as).Units(ctx)
+	if err != nil {
+		return nil, gerr(err)
+	}
 	out := []Unit{}
-	for page := 1; page <= 100; page++ {
-		var raw []struct {
-			Name        string `json:"username"`
-			Description string `json:"description"`
-		}
-		if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/orgs?limit=50&page=%d", page), nil, &raw); err != nil {
-			return nil, err
-		}
-		for _, o := range raw {
-			out = append(out, Unit{Name: o.Name, Description: o.Description})
-		}
-		if len(raw) < 50 {
-			break
-		}
+	for _, u := range units {
+		out = append(out, Unit{Name: u.Name, Description: u.Description})
 	}
 	return out, nil
 }
@@ -187,8 +143,9 @@ type Repo struct {
 	Description string `json:"description"`
 	Empty       bool   `json:"empty"`
 	Archived    bool   `json:"archived"`
-	// DeleteMerged: a merge deletes the pull request's branch by default.
-	DeleteMerged bool `json:"default_delete_branch_after_merge"`
+	Private     bool   `json:"private"`
+	// DeleteMerged: a merge deletes the change's branch by default.
+	DeleteMerged bool `json:"delete_merged"`
 }
 
 // Repos lists the unit's repos as person sees them.
@@ -196,16 +153,13 @@ func (g *Gitea) Repos(ctx context.Context, as, org string) ([]Repo, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
+	repos, err := g.as(as).Repos(ctx, org)
+	if err != nil {
+		return nil, gerr(err)
+	}
 	var out []Repo
-	for page := 1; page < 20; page++ {
-		var batch []Repo
-		if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/orgs/%s/repos?limit=50&page=%d", org, page), nil, &batch); err != nil {
-			return nil, err
-		}
-		out = append(out, batch...)
-		if len(batch) < 50 {
-			break
-		}
+	for _, r := range repos {
+		out = append(out, Repo{Name: r.Name, Description: r.Description, Empty: r.Empty, Archived: r.Archived, Private: r.Private, DeleteMerged: !r.KeepBranches})
 	}
 	return out, nil
 }
@@ -228,17 +182,16 @@ func (g *Gitea) List(ctx context.Context, as, org, repo, path string) ([]Entry, 
 	if err := validPath(path); err != nil {
 		return nil, err
 	}
-	var raw json.RawMessage
-	if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s", org, repo, escapePath(path)), nil, &raw); err != nil {
-		return nil, err
+	f, err := g.as(as).File(ctx, org, repo, path, "")
+	if err != nil {
+		return nil, gerr(err)
 	}
-	var entries []Entry
-	if err := json.Unmarshal(raw, &entries); err != nil {
-		var one Entry
-		if err := json.Unmarshal(raw, &one); err != nil {
-			return nil, err
-		}
-		entries = []Entry{one}
+	if f.Type != "dir" {
+		return []Entry{{Name: f.Name, Path: f.Path, Type: f.Type, Size: int(f.Size)}}, nil
+	}
+	entries := []Entry{}
+	for _, e := range f.Entries {
+		entries = append(entries, Entry{Name: e.Name, Path: e.Path, Type: e.Type, Size: int(e.Size)})
 	}
 	return entries, nil
 }
@@ -254,9 +207,8 @@ func (g *Gitea) Read(ctx context.Context, as, org, repo, path string) (string, e
 	if err := validPath(path); err != nil || path == "" {
 		return "", fmt.Errorf("%w: path %q", ErrInvalid, path)
 	}
-	var out string
-	_, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s", org, repo, escapePath(path)), nil, &out)
-	return out, err
+	data, err := g.as(as).Read(ctx, org, repo, path, "")
+	return string(data), gerr(err)
 }
 
 type Change struct {
@@ -279,17 +231,14 @@ func (g *Gitea) CanWrite(ctx context.Context, as, org, repo string) error {
 	if err := validRepo(repo); err != nil {
 		return err
 	}
-	var r struct {
-		Permissions struct {
-			Push bool `json:"push"`
-		} `json:"permissions"`
+	r, err := g.as(as).Repo(ctx, org, repo)
+	if notFound(err) {
+		return ErrForbidden // the server hides what a person may not see
 	}
-	if status, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s", org, repo), nil, &r); status == http.StatusNotFound {
-		return ErrForbidden // Gitea hides what a person may not see
-	} else if err != nil {
-		return err
+	if err != nil {
+		return gerr(err)
 	}
-	if !r.Permissions.Push {
+	if r.Level < gitserver.Write {
 		return ErrForbidden
 	}
 	return nil
@@ -303,11 +252,11 @@ func (g *Gitea) CanRead(ctx context.Context, as, org, repo string) error {
 	if err := validRepo(repo); err != nil {
 		return err
 	}
-	status, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s", org, repo), nil, nil)
-	if status == http.StatusNotFound || status == http.StatusForbidden {
-		return ErrForbidden // Gitea hides what a person may not see
+	_, err := g.as(as).Repo(ctx, org, repo)
+	if notFound(err) {
+		return ErrForbidden
 	}
-	return err
+	return gerr(err)
 }
 
 // ChangeBranch is the prefix of the branches agents' changes go on; only
@@ -367,59 +316,45 @@ func (g *Gitea) ProposePatch(ctx context.Context, as string, pp Proposal) (Chang
 	if strings.TrimSpace(title) == "" {
 		return Change{}, "", fmt.Errorf("%w: a change needs a title", ErrInvalid)
 	}
-	req := map[string]any{"content": patch, "message": title}
+	in := gitserver.CommitIn{Message: title, Patch: patch}
 	added := branch != ""
 	if !added {
 		branch = pp.Fresh
 		if branch == "" {
 			branch = fmt.Sprintf("%s%s-%d", ChangeBranch, as, time.Now().UnixNano()/1e6)
 		}
-		req["branch"], req["new_branch"] = base, branch
+		in.Branch, in.NewBranch = base, branch
 	} else {
-		req["branch"] = branch
+		in.Branch = branch
 	}
-	if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/diffpatch", org, repo), req, nil); err != nil {
-		return Change{}, "", fmt.Errorf("the patch does not apply: %w", err)
+	git := g.as(as)
+	if _, err := git.Commit(ctx, org, repo, in); err != nil {
+		return Change{}, "", fmt.Errorf("the patch does not apply: %w", gerr(err))
 	}
-	var prs []struct {
-		Number  int    `json:"number"`
-		Title   string `json:"title"`
-		Body    string `json:"body"`
-		HTMLURL string `json:"html_url"`
-		Head    struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
+	open, err := git.Changes(ctx, org, repo, gitserver.ChangeQuery{Head: branch})
+	if err != nil {
+		return Change{}, "", gerr(err)
 	}
-	if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", org, repo), nil, &prs); err != nil {
-		return Change{}, "", err
-	}
-	for _, pr := range prs {
-		if pr.Head.Ref == branch {
-			if added && pp.Note != "" {
-				g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", org, repo, pr.Number),
-					map[string]string{"body": "Changes added, " + strings.ToLower(pp.Note[:1]) + pp.Note[1:]}, nil)
-			}
-			return Change{Unit: org, Repo: repo, Number: pr.Number, Title: pr.Title, Body: pr.Body, Author: as, URL: pr.HTMLURL}, branch, nil
+	for _, c := range open {
+		if added && pp.Note != "" {
+			git.Comment(ctx, org, repo, c.Number, "Changes added, "+strings.ToLower(pp.Note[:1])+pp.Note[1:])
 		}
-	}
-	var pr struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
+		return Change{Unit: org, Repo: repo, Number: int(c.Number), Title: c.Title, Body: c.Body, Author: as, URL: c.URL}, branch, nil
 	}
 	body := description
 	if pp.Note != "" {
 		body = strings.TrimSpace(description + "\n\n" + pp.Note)
 	}
-	if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/pulls", org, repo),
-		map[string]any{"head": branch, "base": base, "title": title, "body": body}, &pr); err != nil {
-		return Change{}, "", err
+	c, err := git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: base, Title: title, Body: body})
+	if err != nil {
+		return Change{}, "", gerr(err)
 	}
-	return Change{Unit: org, Repo: repo, Number: pr.Number, Title: title, Body: description, Author: as, URL: pr.HTMLURL}, branch, nil
+	return Change{Unit: org, Repo: repo, Number: int(c.Number), Title: title, Body: description, Author: as, URL: c.URL}, branch, nil
 }
 
 // Propose writes one file on a new branch, as person, and opens a pull
 // request for it. Nothing reaches main, and so the cluster, until a person
-// allowed to merges it in Gitea; the gateway cannot merge.
+// allowed to merges it; the gateway cannot merge.
 // branch names the new branch (empty: change/<as>-<time>); note, if set,
 // ends the pull request's description (whom it was asked for).
 func (g *Gitea) Propose(ctx context.Context, as, org, repo, path, content, title, description, branch, note string) (Change, error) {
@@ -441,63 +376,37 @@ func (g *Gitea) Propose(ctx context.Context, as, org, repo, path, content, title
 	if note != "" {
 		description = strings.TrimSpace(description + "\n\n" + note)
 	}
-	file := fmt.Sprintf("/repos/%s/%s/contents/%s", org, repo, escapePath(path))
-	req := map[string]any{
-		"branch":     "main",
-		"new_branch": branch,
-		"message":    title,
-		"content":    base64.StdEncoding.EncodeToString([]byte(content)),
+	git := g.as(as)
+	if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", NewBranch: branch, Message: title,
+		Files: []gitserver.FileChange{{Path: path, Content: []byte(content)}}}); err != nil {
+		return Change{}, gerr(err)
 	}
-	var existing struct {
-		SHA string `json:"sha"`
+	c, err := git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: "main", Title: title, Body: description})
+	if err != nil {
+		return Change{}, gerr(err)
 	}
-	method := http.MethodPost
-	if status, err := g.do(ctx, as, http.MethodGet, file, nil, &existing); err == nil && existing.SHA != "" {
-		req["sha"] = existing.SHA
-		method = http.MethodPut
-	} else if err != nil && status != http.StatusNotFound {
-		return Change{}, err
-	}
-	if _, err := g.do(ctx, as, method, file, req, nil); err != nil {
-		return Change{}, err
-	}
-	var pr struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
-	}
-	if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/pulls", org, repo),
-		map[string]any{"head": branch, "base": "main", "title": title, "body": description}, &pr); err != nil {
-		return Change{}, err
-	}
-	return Change{Unit: org, Repo: repo, Number: pr.Number, Title: title, Body: description, Author: as, URL: pr.HTMLURL}, nil
+	return Change{Unit: org, Repo: repo, Number: int(c.Number), Title: title, Body: description, Author: as, URL: c.URL}, nil
 }
 
-// Changes lists the unit's open pull requests, with their diffs.
+// Changes lists the unit's open changes, with their diffs.
 func (g *Gitea) Changes(ctx context.Context, as, org string) ([]Change, error) {
 	repos, err := g.Repos(ctx, as, org)
 	if err != nil {
 		return nil, err
 	}
+	git := g.as(as)
 	var out []Change
 	for _, r := range repos {
 		if r.Empty {
 			continue
 		}
-		var prs []struct {
-			Number  int    `json:"number"`
-			Title   string `json:"title"`
-			Body    string `json:"body"`
-			HTMLURL string `json:"html_url"`
-			User    struct {
-				Login string `json:"login"`
-			} `json:"user"`
+		open, err := git.Changes(ctx, org, r.Name, gitserver.ChangeQuery{})
+		if err != nil {
+			return nil, gerr(err)
 		}
-		if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", org, r.Name), nil, &prs); err != nil {
-			return nil, err
-		}
-		for _, p := range prs {
-			c := Change{Unit: org, Repo: r.Name, Number: p.Number, Title: p.Title, Body: p.Body, Author: p.User.Login, URL: p.HTMLURL}
-			g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls/%d.diff", org, r.Name, p.Number), nil, &c.Diff)
+		for _, p := range open {
+			c := Change{Unit: org, Repo: r.Name, Number: int(p.Number), Title: p.Title, Body: p.Body, Author: p.Author, URL: p.URL}
+			c.Diff, _ = git.Diff(ctx, org, r.Name, p.Number)
 			out = append(out, c)
 		}
 	}
@@ -514,17 +423,21 @@ func (g *Gitea) Exists(ctx context.Context, org, repo string) (bool, error) {
 	if err := validRepo(repo); err != nil {
 		return false, err
 	}
-	status, err := g.do(ctx, "", http.MethodGet, "/repos/"+org+"/"+repo, nil, nil)
-	if status == http.StatusNotFound {
+	_, err := g.Git.Repo(ctx, org, repo)
+	if notFound(err) {
 		return false, nil
 	}
 	return err == nil, err
 }
 
-// CreateUnit makes a unit, a Gitea organisation, as person. Gitea
-// lets only its admins, the root admins, make organisations. Its creator is
-// its first owner; the members sync then makes its config repo, with them as
-// its first admin.
+// isRoot tells whether the account is a root admin.
+func (g *Gitea) isRoot(ctx context.Context, as string) bool {
+	a, err := g.Git.Account(ctx, as)
+	return err == nil && a.Root
+}
+
+// CreateUnit makes a unit, as person: only root admins may. Its creator
+// is its first admin; the members sync then makes its config repo.
 func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (string, error) {
 	if err := validOrg(name); err != nil {
 		return "", err
@@ -535,22 +448,25 @@ func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (s
 	if slices.Contains(g.reservedHostnames(ctx), name) {
 		return "", fmt.Errorf("%w: %q is the name of one of Garrison's own sites (%s.<domain>), which a unit's apps would clash with: choose another name", ErrInvalid, name, name)
 	}
-	status, err := g.do(ctx, as, http.MethodPost, "/orgs", map[string]any{
-		"username": name, "description": description, "visibility": "limited",
-	}, nil)
-	switch {
-	case status == http.StatusUnprocessableEntity || status == http.StatusConflict:
-		return "", fmt.Errorf("%w: there is a unit or user %q already", ErrInvalid, name)
-	case errors.Is(err, ErrForbidden):
+	if !g.isRoot(ctx, as) {
 		return "", refused{as + " may not make units: only root admins may"}
-	case err != nil:
+	}
+	if _, err := g.Git.Unit(ctx, name); err == nil {
+		return "", fmt.Errorf("%w: there is a unit %q already", ErrInvalid, name)
+	} else if !notFound(err) {
+		return "", err
+	}
+	if _, err := g.Git.Account(ctx, name); err == nil {
+		return "", fmt.Errorf("%w: there is a person or agent %q already", ErrInvalid, name)
+	}
+	if _, err := g.Git.PutUnit(ctx, name, gitserver.UnitIn{Description: &description, Admins: []string{as}, Members: []string{}}); err != nil {
 		return "", err
 	}
 	return name, nil
 }
 
-// CreateRepo makes an empty repo in a unit, as person: Gitea lets the
-// unit's admins and the root admins. It starts with a README on main,
+// CreateRepo makes an empty repo in a unit, as person: the Git server lets
+// the unit's admins and the root admins. It starts with a README on main,
 // so changes can be proposed to it; nothing in it runs until a stack in the
 // unit's config names it as its source.
 func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description string, private bool, template string) (string, error) {
@@ -570,53 +486,51 @@ func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description strin
 	if strings.ToLower(repo) != repo || len(repo) > 40 || strings.ContainsAny(repo, "._") {
 		return "", fmt.Errorf("%w: a repo's name is lowercase letters, digits and dashes, at most 40, as it may become a hostname: %q", ErrInvalid, repo)
 	}
-	var r struct {
-		HTMLURL string `json:"html_url"`
-	}
-	status, err := g.do(ctx, as, http.MethodPost, "/orgs/"+org+"/repos", map[string]any{
-		"name": repo, "description": description, "private": private,
-		"auto_init": true, "default_branch": "main", "readme": "Default",
-	}, &r)
+	git := g.as(as)
+	existing, err := g.Git.Repo(ctx, org, repo)
 	switch {
-	case (status == http.StatusConflict || status == http.StatusUnprocessableEntity) && files != nil && g.bare(ctx, as, org, repo):
+	case err == nil && files != nil && g.bare(ctx, as, org, repo):
 		// Made empty a moment ago, its template forgotten: filled now.
-		if _, err := g.do(ctx, as, http.MethodGet, "/repos/"+org+"/"+repo, nil, &r); err != nil {
-			return "", err
-		}
-	case (status == http.StatusConflict || status == http.StatusUnprocessableEntity) && files == nil && g.bare(ctx, as, org, repo):
+	case err == nil && files == nil && g.bare(ctx, as, org, repo):
 		// The operator forgot the template, was told to call again with
 		// it, and called 60 times without it: the way out goes with the
 		// refusal.
 		return "", fmt.Errorf("%w: %s/%s exists already, empty but for its README: to fill it from a template, call create_repo again with template set to one of %s; else propose its files", ErrInvalid, org, repo, strings.Join(templates.Apps(), ", "))
-	case status == http.StatusConflict || status == http.StatusUnprocessableEntity:
+	case err == nil:
 		return "", fmt.Errorf("%w: %s/%s exists already", ErrInvalid, org, repo)
-	case status == http.StatusNotFound:
-		return "", fmt.Errorf("%w: there is no unit %s", ErrInvalid, org)
-	case errors.Is(err, ErrForbidden):
-		return "", refused{fmt.Sprintf("%s may not make repos in %s: its admins and root admins may", as, org)}
-	case err != nil:
+	case !notFound(err):
 		return "", err
-	}
-	if files != nil {
-		raw := map[string][]byte{}
-		for p, c := range files {
-			raw[p] = []byte(c)
+	default:
+		if _, err := g.Git.Unit(ctx, org); notFound(err) {
+			return "", fmt.Errorf("%w: there is no unit %s", ErrInvalid, org)
 		}
-		ops, err := g.fileOps(ctx, org, repo, raw)
+		existing, err = git.PutRepo(ctx, org, repo, gitserver.RepoIn{Description: &description, Private: &private})
+		if errors.Is(err, gitserver.ErrForbidden) {
+			return "", refused{fmt.Sprintf("%s may not make repos in %s: its admins and root admins may", as, org)}
+		}
 		if err != nil {
 			return "", err
 		}
-		for _, op := range ops {
-			op["content"] = base64.StdEncoding.EncodeToString([]byte(op["content"]))
+		readme := "# " + repo + "\n"
+		if description != "" {
+			readme += "\n" + description + "\n"
 		}
-		// As the person, who may write to the repo they just made.
-		if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/contents", org, repo), map[string]any{
-			"branch": "main", "message": "Start from the template " + template, "files": ops,
-		}, nil); err != nil {
-			return "", fmt.Errorf("the repo %s/%s is made, but its template's files are not: %w", org, repo, err)
+		if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", Message: "Initial commit",
+			Files: []gitserver.FileChange{{Path: "README.md", Content: []byte(readme)}}}); err != nil {
+			return "", fmt.Errorf("the repo %s/%s is made, but not its README: %w", org, repo, err)
 		}
 	}
-	return r.HTMLURL, nil
+	if files != nil {
+		var changes []gitserver.FileChange
+		for _, p := range sortedKeys(files) {
+			changes = append(changes, gitserver.FileChange{Path: p, Content: []byte(files[p])})
+		}
+		// As the person, who may write to the repo they just made.
+		if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", Message: "Start from the template " + template, Files: changes}); err != nil {
+			return "", fmt.Errorf("the repo %s/%s is made, but its template's files are not: %w", org, repo, gerr(err))
+		}
+	}
+	return existing.URL, nil
 }
 
 // bare: whether org/repo holds nothing but the README it was made with,
@@ -665,8 +579,8 @@ func (g *Gitea) environments(ctx context.Context, ns string) ([]environment, err
 }
 
 // CreateBranch makes the branch name of org/repo from the tip of from, as
-// the person: Gitea's rules decide whether they may. It answers with the
-// branch's page in Gitea.
+// the person: the repo's rules decide whether they may. It answers with
+// the branch's page.
 func (g *Gitea) CreateBranch(ctx context.Context, as, org, repo, name, from string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
@@ -683,26 +597,23 @@ func (g *Gitea) CreateBranch(ctx context.Context, as, org, repo, name, from stri
 	if from == "" {
 		from = "main"
 	}
-	status, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/branches", org, repo),
-		map[string]string{"new_branch_name": name, "old_branch_name": from}, nil)
-	switch status {
-	case http.StatusConflict:
+	git := g.as(as)
+	_, err := git.MakeBranch(ctx, org, repo, name, from)
+	switch {
+	case errors.Is(err, gitserver.ErrExists):
 		return "", refused{fmt.Sprintf("%s/%s already has a branch %s", org, repo, name)}
-	case http.StatusNotFound:
+	case notFound(err):
 		return "", refused{fmt.Sprintf("%s/%s has no branch %s to start from, or %s cannot see the repo", org, repo, from, as)}
-	case http.StatusForbidden:
+	case errors.Is(err, gitserver.ErrForbidden):
 		return "", refused{fmt.Sprintf("%s may not make branches in %s/%s", as, org, repo)}
-	}
-	if err != nil {
+	case err != nil:
 		return "", err
 	}
-	var r struct {
-		HTMLURL string `json:"html_url"`
-	}
-	if _, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s", org, repo), nil, &r); err != nil || r.HTMLURL == "" {
+	r, err := git.Repo(ctx, org, repo)
+	if err != nil {
 		return "", nil
 	}
-	return r.HTMLURL + "/src/branch/" + escapePath(name), nil
+	return r.URL + "/src/branch/" + escapePath(name), nil
 }
 
 // builtinReserved are the platform's own hostnames, for when

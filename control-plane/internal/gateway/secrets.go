@@ -2,28 +2,28 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
-	"net/http"
 	"slices"
+
+	"garrison/control-plane/internal/gitserver"
 )
 
-// What the dashboard's secrets form needs of Gitea (secrets.Gitea), as the
-// platform's own account.
+// What the app's secrets form needs of the Git server (secrets.Gitea), as
+// the platform's own account.
 
 // IsAdmin tells whether person is a root admin.
 func (g *Gitea) IsAdmin(ctx context.Context, person string) (bool, error) {
 	if !userName.MatchString(person) {
 		return false, fmt.Errorf("%w: user %q", ErrInvalid, person)
 	}
-	var u struct {
-		IsAdmin bool `json:"is_admin"`
-	}
-	status, err := g.do(ctx, "", http.MethodGet, "/users/"+person, nil, &u)
-	if status == http.StatusNotFound {
+	a, err := g.Git.Account(ctx, person)
+	if notFound(err) {
 		return false, nil
 	}
-	return u.IsAdmin, err
+	if err != nil {
+		return false, err
+	}
+	return a.Root && !a.Locked, nil
 }
 
 // Orgs are the names of the organisations person sees.
@@ -51,16 +51,15 @@ func (g *Gitea) Files(ctx context.Context, org, repo, dir string) ([]string, err
 	if err := validPath(dir); err != nil || dir == "" {
 		return nil, fmt.Errorf("%w: path %q", ErrInvalid, dir)
 	}
-	var entries []Entry
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s?ref=main", org, repo, escapePath(dir)), nil, &entries)
-	if status == http.StatusNotFound {
+	f, err := g.Git.File(ctx, org, repo, dir, "main")
+	if notFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, e := range entries {
+	for _, e := range f.Entries {
 		if e.Type == "file" {
 			out = append(out, e.Name)
 		}
@@ -80,12 +79,11 @@ func (g *Gitea) File(ctx context.Context, org, repo, path string) (string, error
 	if err := validPath(path); err != nil || path == "" {
 		return "", fmt.Errorf("%w: path %q", ErrInvalid, path)
 	}
-	var out string
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=main", org, repo, escapePath(path)), nil, &out)
-	if status == http.StatusNotFound {
+	data, err := g.Git.Read(ctx, org, repo, path, "main")
+	if notFound(err) {
 		return "", nil
 	}
-	return out, err
+	return string(data), err
 }
 
 // Commit writes files (nil: deletes) to a repo's main branch in one commit
@@ -106,14 +104,6 @@ func (g *Gitea) Commit(ctx context.Context, org, repo, message, author string, f
 	if err != nil || len(ops) == 0 {
 		return err
 	}
-	for _, op := range ops {
-		if c, ok := op["content"]; ok {
-			op["content"] = base64.StdEncoding.EncodeToString([]byte(c))
-		}
-	}
-	_, err = g.do(ctx, "", http.MethodPost, fmt.Sprintf("/repos/%s/%s/contents", org, repo), map[string]any{
-		"branch": "main", "message": message, "files": ops,
-		"author": map[string]string{"name": author, "email": author + "@users.noreply.garrison"},
-	}, nil)
+	_, err = g.Git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", Message: message, Files: ops, Author: author})
 	return err
 }

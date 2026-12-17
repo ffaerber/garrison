@@ -1,34 +1,27 @@
 package gitops
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
 )
 
-// pushMirror is one of a repo's push mirrors in Gitea.
-type pushMirror struct {
-	RemoteName    string `json:"remote_name"`
-	RemoteAddress string `json:"remote_address"`
-	LastError     string `json:"last_error"`
-}
-
-// syncMirrors makes each unit's repos' push mirrors in Gitea what its
+// syncMirrors makes each unit's repos' mirrors in the Git server what its
 // mirrors.yaml says: one per entry, with the token from the unit's secret,
-// pushing after every push and every so often; and none else. Gitea keeps
-// the token; it is never shown. The feed records each mirror made or
-// removed, and an error Gitea reports for one.
+// pushed after every push; and none else. The Git server keeps the token;
+// it is never shown. The feed records each mirror made or removed, and an
+// error the Git server reports for one.
 func (c *Config) syncMirrors(ctx context.Context, keys Decrypter, cfgDirs map[string]string) error {
 	if c.mirrorErr == nil {
 		c.mirrorErr = map[string]string{}
@@ -73,63 +66,71 @@ func (c *Config) syncMirrors(ctx context.Context, keys Decrypter, cfgDirs map[st
 }
 
 func (c *Config) syncRepoMirrors(ctx context.Context, keys Decrypter, ns, cfg, repo string, want []stack.Mirror) error {
-	path := fmt.Sprintf("/repos/%s/%s/push_mirrors", ns, repo)
-	var have []pushMirror
-	if err := c.get(ctx, path, &have); err != nil {
+	r, err := c.Git.Repo(ctx, ns, repo)
+	if err != nil {
 		return err
 	}
-	mine := map[string]bool{}
+	have := map[string]gitserver.Mirror{}
+	for _, m := range r.Mirrors {
+		have[m.URL] = m
+	}
+	var mine []stack.Mirror
 	for _, m := range want {
-		if m.Repo != repo {
-			continue
+		if m.Repo == repo {
+			mine = append(mine, m)
 		}
-		mine[m.To] = true
-		if i := indexMirror(have, m.To); i >= 0 {
-			if e := have[i].LastError; e != "" && c.mirrorErr[ns+"/"+repo+" "+m.To] != e {
+	}
+	same := len(mine) == len(have)
+	for _, m := range mine {
+		h, ok := have[m.To]
+		same = same && ok && h.Username == m.Username
+	}
+	if same {
+		for _, m := range mine {
+			if e := have[m.To].LastError; e != "" && c.mirrorErr[ns+"/"+repo+" "+m.To] != e {
 				c.mirrorErr[ns+"/"+repo+" "+m.To] = e
 				c.record(ctx, events.Event{Kind: events.KindMirror, Status: events.StatusFailed, Unit: ns, Repo: repo,
 					Title: fmt.Sprintf("%s/%s was not pushed to %s", ns, repo, m.To), Detail: e, Key: "mirror:" + ns + "/" + repo + " " + m.To + ":" + e})
 			}
-			continue
 		}
+		if len(mine) == 0 {
+			delete(c.mirrored, ns+"/"+repo)
+		}
+		return nil
+	}
+	// Set anew, every token with it: the Git server shows none back.
+	var put []gitserver.Mirror
+	for _, m := range mine {
 		token, err := secretValue(ctx, keys, ns, cfg, m.Token)
 		if err != nil {
 			return err
 		}
-		body, _ := json.Marshal(map[string]any{"remote_address": m.To, "remote_username": m.Username, "remote_password": strings.TrimSpace(token),
-			"interval": m.Every.String(), "sync_on_commit": true})
-		if err := c.send(ctx, http.MethodPost, path, body); err != nil {
-			return fmt.Errorf("to %s: %w", m.To, err)
+		put = append(put, gitserver.Mirror{URL: m.To, Username: m.Username, Password: strings.TrimSpace(token)})
+	}
+	if err := c.Git.PutMirrors(ctx, ns, repo, put); err != nil {
+		return err
+	}
+	for _, m := range mine {
+		if _, ok := have[m.To]; ok {
+			continue
 		}
 		c.mirrored[ns+"/"+repo] = true
 		log.Printf("mirrors: %s/%s pushes to %s", ns, repo, m.To)
 		c.record(ctx, events.Event{Kind: events.KindMirror, Status: events.StatusOK, Unit: ns, Repo: repo,
 			Title: fmt.Sprintf("%s/%s is copied to %s after every push", ns, repo, m.To), Key: "mirror:" + ns + "/" + repo + " " + m.To})
 	}
-	for _, h := range have {
-		if mine[h.RemoteAddress] {
+	for to := range have {
+		if slices.ContainsFunc(mine, func(m stack.Mirror) bool { return m.To == to }) {
 			continue
 		}
-		if err := c.send(ctx, http.MethodDelete, path+"/"+h.RemoteName, nil); err != nil {
-			return err
-		}
-		log.Printf("mirrors: %s/%s no longer pushes to %s", ns, repo, h.RemoteAddress)
+		log.Printf("mirrors: %s/%s no longer pushes to %s", ns, repo, to)
 		c.record(ctx, events.Event{Kind: events.KindMirror, Status: events.StatusOK, Unit: ns, Repo: repo,
-			Title: fmt.Sprintf("%s/%s is no longer copied to %s", ns, repo, h.RemoteAddress), Key: "mirror-gone:" + ns + "/" + repo + " " + h.RemoteAddress + ":" + h.RemoteName})
+			Title: fmt.Sprintf("%s/%s is no longer copied to %s", ns, repo, to), Key: "mirror-gone:" + ns + "/" + repo + " " + to + ":" + time.Now().UTC().Format(time.RFC3339)})
 	}
 	if len(mine) == 0 {
 		delete(c.mirrored, ns+"/"+repo)
 	}
 	return nil
-}
-
-func indexMirror(have []pushMirror, to string) int {
-	for i, h := range have {
-		if h.RemoteAddress == to {
-			return i
-		}
-	}
-	return -1
 }
 
 // secretValue is the unit ns's secret name, decrypted.
@@ -142,27 +143,4 @@ func secretValue(ctx context.Context, keys Decrypter, ns, cfg, name string) (str
 		return "", err
 	}
 	return keys.Decrypt(ctx, ns, data)
-}
-
-// send calls the Gitea API with body, as the deployer's account.
-func (c *Config) send(ctx context.Context, method, path string, body []byte) error {
-	req, err := http.NewRequestWithContext(ctx, method, c.giteaURL()+"/api/v1"+path, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(c.User, c.password)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Message string `json:"message"`
-		}
-		json.NewDecoder(resp.Body).Decode(&e)
-		return fmt.Errorf("gitea %s %s: %s %s", method, path, resp.Status, e.Message)
-	}
-	return nil
 }

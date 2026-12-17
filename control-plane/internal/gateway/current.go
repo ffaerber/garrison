@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
-	"net/http"
 	"strings"
 )
 
-// keepCurrent brings the open pull requests of proposals (branches change/
-// and agent/) up to date with their base branch when it has moved: Gitea
-// merges the base into the branch, as the pull request's author. Where they
+// keepCurrent brings the open changes of proposals (branches change/ and
+// agent/) up to date with their base branch when it has moved: the Git
+// server merges the base into the branch, as the change's author. Where they
 // conflict, the gateway repairs what it can (conflicts.go): a change already
 // on the base is closed, one whose conflicts are all in the lists of a
 // unit's config is made again on the base; the rest it says once in the
@@ -34,67 +34,53 @@ func (m *Members) keepCurrent(ctx context.Context, ns string) error {
 		if r.Empty {
 			continue
 		}
-		var prs []struct {
-			Number    int    `json:"number"`
-			Title     string `json:"title"`
-			Body      string `json:"body"`
-			MergeBase string `json:"merge_base"`
-			Mergeable bool   `json:"mergeable"`
-			User      struct {
-				Login string `json:"login"`
-			} `json:"user"`
-			Base struct {
-				Ref string `json:"ref"`
-				SHA string `json:"sha"`
-			} `json:"base"`
-			Head struct {
-				Ref string `json:"ref"`
-				SHA string `json:"sha"`
-			} `json:"head"`
-		}
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", ns, r.Name), nil, &prs); err != nil {
+		prs, err := g.Git.Changes(ctx, ns, r.Name, gitserver.ChangeQuery{Status: true})
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
+		if len(prs) == 0 {
+			continue
+		}
+		branches, err := g.Git.Branches(ctx, ns, r.Name)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		tips := map[string]string{}
+		for _, b := range branches {
+			tips[b.Name] = b.SHA
+		}
 		for _, pr := range prs {
-			// Merged in fact, but not recorded (Gitea's "try again later"
-			// after it merged): it can never be merged again.
-			if pr.Head.SHA != "" && pr.MergeBase == pr.Head.SHA && pr.Base.SHA != pr.Head.SHA {
-				key := fmt.Sprintf("%s/%s#%d landed", ns, r.Name, pr.Number)
-				if m.current[key] != pr.Base.SHA {
-					m.current[key] = pr.Base.SHA
-					if done, err := g.finishLanded(ctx, ns, r.Name, pr.Number); err != nil {
-						logRepair(key, "cannot record its merge: "+err.Error())
-					} else if done != "" {
-						logRepair(key, done)
-						m.recordConflict(ctx, ns, r.Name, pr.Number, "ok", done, "")
-					}
-				}
+			if !strings.HasPrefix(pr.Head, ChangeBranch) && !strings.HasPrefix(pr.Head, "agent/") && !strings.HasPrefix(pr.Head, PublicBranch) {
 				continue
 			}
-			if !strings.HasPrefix(pr.Head.Ref, ChangeBranch) && !strings.HasPrefix(pr.Head.Ref, "agent/") && !strings.HasPrefix(pr.Head.Ref, PublicBranch) {
+			baseSHA := tips[pr.Base]
+			if baseSHA == "" || pr.HeadSHA == "" {
 				continue
 			}
-			if pr.MergeBase == "" || pr.Base.SHA == "" || pr.MergeBase == pr.Base.SHA {
+			cmp, err := g.Git.Compare(ctx, ns, r.Name, baseSHA, pr.HeadSHA)
+			if err != nil || cmp.MergeBase == "" || cmp.MergeBase == baseSHA {
 				continue // up to date
 			}
 			key := fmt.Sprintf("%s/%s#%d", ns, r.Name, pr.Number)
-			state := pr.Head.SHA + " " + pr.Base.SHA
+			state := pr.HeadSHA + " " + baseSHA
 			if m.current[key] == state {
 				continue // tried already, for these commits
 			}
-			c := conflictPR{Number: pr.Number, Title: pr.Title, Body: pr.Body, Author: pr.User.Login, Head: pr.Head.Ref, HeadSHA: pr.Head.SHA,
-				Base: pr.Base.Ref, BaseSHA: pr.Base.SHA, MergeBase: pr.MergeBase}
-			if pr.Mergeable {
-				// The same change merged meanwhile by another pull request
-				// does not conflict (both add the same): nothing is left
-				// to do, and it is closed, saying so.
+			number := int(pr.Number)
+			c := conflictPR{Number: number, Title: pr.Title, Body: pr.Body, Author: pr.Author, Head: pr.Head, HeadSHA: pr.HeadSHA,
+				Base: pr.Base, BaseSHA: baseSHA, MergeBase: cmp.MergeBase}
+			if !pr.Status.Conflicts {
+				// The same change merged meanwhile by another change does
+				// not conflict (both add the same): nothing is left to do,
+				// and it is closed, saying so.
 				m.current[key] = state
 				if done, err := m.closeIfDone(ctx, ns, r.Name, c); err != nil {
-					logRepair(key, "cannot tell whether it is on "+pr.Base.Ref+" already: "+err.Error())
+					logRepair(key, "cannot tell whether it is on "+pr.Base+" already: "+err.Error())
 				} else if done != "" {
 					logRepair(key, done)
-					m.recordConflict(ctx, ns, r.Name, pr.Number, "ok", done, "")
+					m.recordConflict(ctx, ns, r.Name, number, "ok", done, "")
 					continue
 				}
 				if r.Name == ConfigRepo {
@@ -106,15 +92,14 @@ func (m *Members) keepCurrent(ctx context.Context, ns string) error {
 				m.handleConflict(ctx, ns, r.Name, key, c)
 				continue
 			}
-			path := fmt.Sprintf("/repos/%s/%s/pulls/%d", ns, r.Name, pr.Number)
-			status, err := g.do(ctx, pr.User.Login, http.MethodPost, path+"/update?style=merge", nil, nil)
+			_, err = g.as(pr.Author).UpdateChange(ctx, ns, r.Name, pr.Number)
 			switch {
 			case err == nil:
-				log.Printf("changes: brought %s up to date with %s", key, pr.Base.Ref)
-			case status == http.StatusConflict || (!pr.Mergeable && status >= 400 && status < 500 && !errors.Is(err, ErrForbidden)):
+				log.Printf("changes: brought %s up to date with %s", key, pr.Base)
+			case errors.Is(err, gitserver.ErrConflict):
 				m.handleConflict(ctx, ns, r.Name, key, c)
 			default:
-				log.Printf("changes: cannot bring %s up to date as %s: %v", key, pr.User.Login, err)
+				log.Printf("changes: cannot bring %s up to date as %s: %v", key, pr.Author, err)
 			}
 		}
 	}
@@ -130,10 +115,9 @@ func (m *Members) handleConflict(ctx context.Context, ns, repo, key string, pr c
 		logRepair(key, what)
 		m.recordConflict(ctx, ns, repo, pr.Number, "ok", what, "")
 	case errors.Is(err, errUnresolved):
-		m.Gitea.do(ctx, "", http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", ns, repo, pr.Number), map[string]string{
-			"body": fmt.Sprintf("%s has moved on (now %.12s) and this change conflicts with it in %s, so it was not brought up to date. Ask the agent that proposed it to make it again on %s, or resolve it in a checkout: merge %s into %s.",
-				pr.Base, pr.BaseSHA, what, pr.Base, pr.Base, pr.Head),
-		}, nil)
+		m.Gitea.Git.Comment(ctx, ns, repo, int64(pr.Number),
+			fmt.Sprintf("%s has moved on (now %.12s) and this change conflicts with it in %s, so it was not brought up to date. Ask the agent that proposed it to make it again on %s, or resolve it in a checkout: merge %s into %s.",
+				pr.Base, pr.BaseSHA, what, pr.Base, pr.Base, pr.Head))
 		logRepair(key, "conflicts with "+pr.Base+" in "+what+"; said so in it")
 		m.recordConflict(ctx, ns, repo, pr.Number, "failed", fmt.Sprintf("%s conflicts with %s", key, pr.Base), "in "+what)
 	default:

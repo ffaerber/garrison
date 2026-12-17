@@ -115,6 +115,9 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: no account %s", ErrForbidden, as)
 		}
+		if a.Locked {
+			return nil, fmt.Errorf("%w: the account %s is locked", ErrForbidden, as)
+		}
 		return &Caller{Account: a}, nil
 	}
 	var c *Caller
@@ -129,6 +132,9 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 		a, err := tx.Account(tok.Account)
 		if err != nil {
 			return err
+		}
+		if a.Locked {
+			return ErrForbidden
 		}
 		c = &Caller{Account: a}
 		return nil

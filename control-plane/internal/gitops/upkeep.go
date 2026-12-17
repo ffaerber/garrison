@@ -1,12 +1,12 @@
 package gitops
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
-	"net/http"
-	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -80,7 +80,7 @@ func (c *Config) readFreshness(ctx context.Context, now time.Time) ([]Freshness,
 			return nil, err
 		}
 		for _, r := range repos {
-			if r.Name == "config" || (len(unit.Repos) > 0 && !contains(unit.Repos, r.Name)) {
+			if r.Name == "config" || (len(unit.Repos) > 0 && !slices.Contains(unit.Repos, r.Name)) {
 				continue
 			}
 			raw, _, err := agents.ReadRepoUpkeep(func(p string) (string, error) { return c.repoFile(ctx, ns, r.Name, p) })
@@ -115,48 +115,20 @@ func (c *Config) readFreshness(ctx context.Context, now time.Time) ([]Freshness,
 
 // lastChange is when path last changed on main of ns/repo; zero if never.
 func (c *Config) lastChange(ctx context.Context, ns, repo, path string) (time.Time, error) {
-	var commits []struct {
-		Created time.Time `json:"created"`
-		Commit  struct {
-			Committer struct {
-				Date time.Time `json:"date"`
-			} `json:"committer"`
-		} `json:"commit"`
-	}
-	q := url.Values{"sha": {"main"}, "path": {path}, "limit": {"1"}, "stat": {"false"}, "verification": {"false"}, "files": {"false"}}
-	if err := c.get(ctx, fmt.Sprintf("/repos/%s/%s/commits?%s", url.PathEscape(ns), url.PathEscape(repo), q.Encode()), &commits); err != nil {
+	cs, err := c.Git.Commits(ctx, ns, repo, "main", path, 1)
+	if err != nil || len(cs) == 0 {
 		return time.Time{}, err
 	}
-	if len(commits) == 0 {
-		return time.Time{}, nil
-	}
-	if d := commits[0].Commit.Committer.Date; !d.IsZero() {
-		return d, nil
-	}
-	return commits[0].Created, nil
+	return cs[0].When, nil
 }
 
 // repoFile is a file of a repo on main, "" if it does not exist.
 func (c *Config) repoFile(ctx context.Context, ns, repo, path string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/repos/%s/%s/raw/%s?ref=main", c.giteaURL(), url.PathEscape(ns), url.PathEscape(repo), path), nil)
-	if err != nil {
-		return "", err
-	}
-	req.SetBasicAuth(c.User, c.password)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	data, err := c.Git.Read(ctx, ns, repo, path, "main")
+	if errors.Is(err, gitserver.ErrNotFound) {
 		return "", nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("gitea GET %s/%s/%s: %s", ns, repo, path, resp.Status)
-	}
-	var b bytes.Buffer
-	_, err = b.ReadFrom(resp.Body)
-	return b.String(), err
+	return string(data), err
 }
 
 // UpkeepMetrics are the watched files' ages and limits, in Prometheus's
@@ -175,13 +147,4 @@ func (c *Config) UpkeepMetrics() string {
 		fmt.Fprintf(&b, "garrison_upkeep_within_seconds{unit=%q,repo=%q,file=%q} %d\n", f.Unit, f.Repo, f.File, int64(f.Within.Seconds()))
 	}
 	return b.String()
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }

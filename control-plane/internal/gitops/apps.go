@@ -8,10 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
 	"maps"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -167,24 +166,6 @@ func (c *Config) claimsFile() string {
 	return filepath.Join(c.WorkDir, "claims.json")
 }
 
-// get calls the Gitea API and decodes the answer.
-func (c *Config) get(ctx context.Context, path string, out any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.giteaURL()+"/api/v1"+path, nil)
-	if err != nil {
-		return err
-	}
-	req.SetBasicAuth(c.User, c.password)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("gitea GET %s: %s", path, resp.Status)
-	}
-	return decodeJSON(resp, out)
-}
-
 // Units are the units whose apps the deployer deploys: every
 // organisation but its own.
 func (c *Config) Units(ctx context.Context) ([]string, error) { return c.units(ctx) }
@@ -201,21 +182,14 @@ func (c *Config) KeepsSecrets(ctx context.Context, ns string) (bool, error) {
 }
 
 func (c *Config) units(ctx context.Context) ([]string, error) {
+	us, err := c.Git.Units(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []string
-	for page := 1; page < 20; page++ {
-		var batch []struct {
-			Name string `json:"username"`
-		}
-		if err := c.get(ctx, fmt.Sprintf("/orgs?limit=50&page=%d", page), &batch); err != nil {
-			return nil, err
-		}
-		for _, o := range batch {
-			if o.Name != c.Org && stackName.MatchString(o.Name) {
-				out = append(out, o.Name)
-			}
-		}
-		if len(batch) < 50 {
-			break
+	for _, u := range us {
+		if u.Name != c.Org && stackName.MatchString(u.Name) {
+			out = append(out, u.Name)
 		}
 	}
 	slices.Sort(out)
@@ -230,73 +204,40 @@ const MaxPreviews = 3
 // number, with their newest commit: the newest, from branches of the repo
 // itself.
 func (c *Config) previews(ctx context.Context, org, repo string) (map[int]string, error) {
-	var prs []struct {
-		Number int `json:"number"`
-		Head   struct {
-			Ref  string `json:"ref"`
-			SHA  string `json:"sha"`
-			Repo struct {
-				FullName string `json:"full_name"`
-			} `json:"repo"`
-		} `json:"head"`
-	}
-	if err := c.get(ctx, fmt.Sprintf("/repos/%s/%s/pulls?state=open&sort=newest&limit=50", url.PathEscape(org), url.PathEscape(repo)), &prs); err != nil {
+	chs, err := c.Git.Changes(ctx, org, repo, gitserver.ChangeQuery{State: "open"})
+	if err != nil {
 		return nil, err
 	}
-	slices.SortFunc(prs, func(a, b struct {
-		Number int `json:"number"`
-		Head   struct {
-			Ref  string `json:"ref"`
-			SHA  string `json:"sha"`
-			Repo struct {
-				FullName string `json:"full_name"`
-			} `json:"repo"`
-		} `json:"head"`
-	}) int {
-		return b.Number - a.Number
-	})
+	slices.SortFunc(chs, func(a, b gitserver.ChangeOut) int { return int(b.Number - a.Number) })
 	out := map[int]string{}
-	for _, p := range prs {
+	for _, ch := range chs {
 		if len(out) == MaxPreviews {
 			break
 		}
-		if p.Head.Repo.FullName == org+"/"+repo && p.Head.SHA != "" {
-			out[p.Number] = p.Head.SHA
+		if ch.HeadSHA != "" {
+			out[int(ch.Number)] = ch.HeadSHA
 		}
 	}
 	return out, nil
 }
 
-// heads are a repo's branches with their newest commits: all of them, page
-// by page. A branch missing here is an environment taken down, and Gitea
-// lists at most 50 at once, so a repo with many open proposals would
-// otherwise lose whichever of main and dev is not among the first 50.
+// heads are a repo's branches with their newest commits, all of them: a
+// branch missing here is an environment taken down.
 func (c *Config) heads(ctx context.Context, org, repo string) (map[string]string, error) {
-	out := map[string]string{}
-	for page := 1; page <= 200; page++ {
-		var batch []struct {
-			Name   string `json:"name"`
-			Commit struct {
-				ID string `json:"id"`
-			} `json:"commit"`
-		}
-		if err := c.get(ctx, fmt.Sprintf("/repos/%s/%s/branches?limit=50&page=%d", url.PathEscape(org), url.PathEscape(repo), page), &batch); err != nil {
-			return nil, err
-		}
-		for _, b := range batch {
-			out[b.Name] = b.Commit.ID
-		}
-		if len(batch) < 50 {
-			return out, nil
-		}
+	bs, err := c.Git.Branches(ctx, org, repo)
+	if err != nil {
+		return nil, err
 	}
-	// Not all of them were read: better no change than environments taken down.
-	return nil, fmt.Errorf("%s/%s has more than 10000 branches", org, repo)
+	out := map[string]string{}
+	for _, b := range bs {
+		out[b.Name] = b.SHA
+	}
+	return out, nil
 }
 
 // checkout brings a branch of a repo to its tip in dir and returns the commit.
 func (c *Config) checkout(ctx context.Context, org, repo, branch, dir string) (string, error) {
-	remote := fmt.Sprintf("%s/%s/%s.git", c.giteaURL(), org, repo)
+	remote := fmt.Sprintf("%s/%s/%s.git", c.gitURL(), org, repo)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if err := os.RemoveAll(dir); err != nil {
 			return "", err
@@ -652,6 +593,7 @@ func (s State) AppsOf(unit string) []App {
 // registry, that do not exist there yet.
 func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit string) []string {
 	prefix := render.Registry(c.Domain) + "/"
+	r := &registry{c: c}
 	var missing []string
 	for _, name := range s.ServiceNames() {
 		image := render.Image(s.Services[name].Image, c.Domain, commit)
@@ -665,8 +607,7 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 			missing = append(missing, image+" (needs <registry>/<unit>/<name>:<tag>)")
 			continue
 		}
-		var out struct{}
-		if err := c.get(ctx, fmt.Sprintf("/packages/%s/container/%s/%s", url.PathEscape(owner), url.PathEscape(pkg), url.PathEscape(tag)), &out); err != nil {
+		if !r.has(ctx, owner+"/"+pkg, tag) {
 			missing = append(missing, image)
 		}
 	}

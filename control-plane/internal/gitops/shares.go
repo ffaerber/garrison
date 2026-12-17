@@ -2,8 +2,6 @@ package gitops
 
 import (
 	"context"
-	"io"
-	"net/http"
 	"sort"
 	"strings"
 
@@ -18,17 +16,8 @@ func (c *Config) publishesOf(ctx context.Context, unit string, cache map[string]
 		return ps
 	}
 	var ps []agents.Publish
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.giteaURL()+"/api/v1/repos/"+unit+"/config/raw/"+agents.PublishesFile+"?ref=main", nil)
-	if err == nil {
-		req.SetBasicAuth(c.User, c.password)
-		if resp, err := c.HTTP.Do(req); err == nil {
-			if resp.StatusCode == http.StatusOK {
-				if data, err := io.ReadAll(resp.Body); err == nil {
-					ps, _ = agents.ParsePublishes(data)
-				}
-			}
-			resp.Body.Close()
-		}
+	if data, err := c.Git.Read(ctx, unit, "config", agents.PublishesFile, "main"); err == nil {
+		ps, _ = agents.ParsePublishes(data)
 	}
 	cache[unit] = ps
 	return ps

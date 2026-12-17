@@ -41,21 +41,26 @@ keycloak_login() {
       --config /tmp/kcadm.config --server http://localhost:8080 --realm master --user "$0"' "$ADMIN_USER"
 }
 
-# gitea_session DIR: writes DIR/.netrc for the admin account and defines
-# gitea_api and gitea_git, which reach Gitea at its public name through Traefik
-# on this machine. Credentials stay in the netrc file, off every command line.
-gitea_session() {
-  GITEA_WORK=$1
-  (umask 077; printf 'machine git.%s login %s password %s\n' "$DOMAIN" "$ADMIN_USER" "$(cat "$ETC/admin-password")" > "$GITEA_WORK/.netrc")
+# git_session DIR: writes DIR/.netrc for the platform's account, with the
+# Git server's service key (garrison git-key), and defines git_api and
+# git_cli, which reach the Git server at its public name through Traefik
+# on this machine. The key stays in the netrc file, off every command line.
+git_session() {
+  GIT_WORK=$1
+  local key
+  key=$(garrison git-key -password-file "$ETC/admin-password")
+  (umask 077; printf 'machine git.%s login %s password %s\n' "$DOMAIN" "$ADMIN_USER" "$key" > "$GIT_WORK/.netrc")
 }
-# gitea_api METHOD PATH [JSON | @FILE]: prints the HTTP status; the body goes to $GITEA_WORK/body.
-gitea_api() {
-  curl -sS -o "$GITEA_WORK/body" -w '%{http_code}' --netrc-file "$GITEA_WORK/.netrc" --cacert "$ETC/trust.crt" \
-    --resolve "git.$DOMAIN:443:127.0.0.1" -X "$1" "https://git.$DOMAIN/api/v1$2" \
+# git_api METHOD PATH [JSON | @FILE]: the Git server's API, /v1PATH;
+# prints the HTTP status; the body goes to $GIT_WORK/body.
+git_api() {
+  curl -sS -o "$GIT_WORK/body" -w '%{http_code}' --netrc-file "$GIT_WORK/.netrc" --cacert "$ETC/trust.crt" \
+    --resolve "git.$DOMAIN:443:127.0.0.1" -X "$1" "https://git.$DOMAIN/v1$2" \
     ${3:+-H 'Content-Type: application/json' --data-binary "$3"}
 }
-gitea_git() {
-  HOME=$GITEA_WORK GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+# git_cli ARGS: git, with the platform's account for the Git server.
+git_cli() {
+  HOME=$GIT_WORK GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
     git -c http.sslCAInfo="$ETC/trust.crt" -c "http.curloptResolve=git.$DOMAIN:443:127.0.0.1" \
         -c user.name="Garrison installer" -c user.email="$ADMIN_EMAIL" "$@"
 }

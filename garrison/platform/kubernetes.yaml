@@ -20,7 +20,7 @@ spec:
   podSelector: {}
   policyTypes: [Ingress]
 ---
-# The system network: Postgres, Keycloak, Gitea, the control plane's
+# The system network: Postgres, Keycloak, the Git server, the registry, the control plane's
 # services, Grafana, Prometheus and Loki reach each other.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -51,22 +51,6 @@ metadata:
   name: git-for-builds
 spec:
   podSelector: { matchLabels: { app: git } }
-  policyTypes: [Ingress]
-  ingress:
-    - from:
-        - podSelector: { matchLabels: { app: runner } }
-        - podSelector: { matchLabels: { app: user-runner } }
-        - ipBlock: { cidr: 10.200.0.0/24 }
-      ports: [{ port: 3000 }]
----
-# Gitea for the runners and their jobs: Git and the API on its port, and
-# nothing else of the platform.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: gitea-for-builds
-spec:
-  podSelector: { matchLabels: { app: gitea } }
   policyTypes: [Ingress]
   ingress:
     - from:

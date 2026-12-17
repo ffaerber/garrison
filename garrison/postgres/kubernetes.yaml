@@ -1,4 +1,4 @@
-# Shared database for Keycloak, Gitea, Grafana and the dashboard's feed
+# Shared database for Keycloak, Grafana and the dashboard's feed
 # (garrison, made by configure.sh). One pod, its data on the ZFS dataset
 # /garrison/system/postgres.
 apiVersion: v1
@@ -76,7 +76,6 @@ spec:
             sources:
               - secret: { name: postgres-password }
               - secret: { name: keycloak-db-password }
-              - secret: { name: gitea-db-password }
               - secret: { name: grafana-db-password }
               - secret: { name: garrison-db-password }
         - name: init

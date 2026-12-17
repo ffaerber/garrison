@@ -24,8 +24,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -159,22 +157,16 @@ func (m *Members) closeIfDone(ctx context.Context, ns, repo string, pr conflictP
 
 // readAt reads a file of ns/repo at ref; ok is false when it is not there.
 func (m *Members) readAt(ctx context.Context, ns, repo, ref, path string) (string, bool, error) {
-	var out string
-	status, err := m.Gitea.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=%s", ns, repo, escapePath(path), url.QueryEscape(ref)), nil, &out)
-	if status == http.StatusNotFound {
-		return "", false, nil
-	}
-	return out, err == nil, err
+	return m.Gitea.raw(ctx, "", ns, repo, path, ref)
 }
 
-// closePR comments on a pull request and closes it, as the admin.
+// closePR comments on a change and closes it, as the platform.
 func (m *Members) closePR(ctx context.Context, ns, repo string, number int, comment string) error {
 	g := m.Gitea
-	if _, err := g.do(ctx, "", http.MethodPost, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", ns, repo, number), map[string]string{"body": comment}, nil); err != nil {
+	if _, err := g.Git.Comment(ctx, ns, repo, int64(number), comment); err != nil {
 		return err
 	}
-	_, err := g.do(ctx, "", http.MethodPatch, fmt.Sprintf("/repos/%s/%s/pulls/%d", ns, repo, number), map[string]string{"state": "closed"}, nil)
-	return err
+	return g.Git.CloseChange(ctx, ns, repo, int64(number))
 }
 
 // recordConflict tells the feed about a conflict and what became of it.

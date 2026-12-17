@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -125,23 +124,21 @@ func (m *MCP) record(ctx context.Context, p Person, agent *agents.Agent, tool st
 	}
 }
 
-// Visibility is what the feed shows person: everything to a root admin
-// (Gitea's admins), else the events of the repos Gitea lets them read and,
+// Visibility is what the feed shows person: everything to a root admin,
+// else the events of the repos the Git server lets them read and,
 // of the units they are in, those for its people.
 func (g *Gitea) Visibility(ctx context.Context, person string) (events.Visibility, error) {
 	v := events.Visibility{Person: person, Repos: map[string]bool{}, Members: map[string]bool{}}
 	if !userName.MatchString(person) {
 		return v, fmt.Errorf("%w: user %q", ErrInvalid, person)
 	}
-	var u struct {
-		IsAdmin bool `json:"is_admin"`
-	}
-	if status, err := g.do(ctx, "", http.MethodGet, "/users/"+person, nil, &u); status == http.StatusNotFound {
+	u, err := g.Git.Account(ctx, person)
+	if notFound(err) {
 		return v, events.ErrNoAccount
 	} else if err != nil {
 		return v, err
 	}
-	if u.IsAdmin {
+	if u.Root {
 		v.All = true
 		return v, nil
 	}

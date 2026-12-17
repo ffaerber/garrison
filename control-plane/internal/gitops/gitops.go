@@ -1,6 +1,5 @@
-// Package gitops keeps the cluster in line with a unit in Gitea. A
-// unit is a Gitea organisation; every repo in it that holds a
-// kubernetes.yaml on its default branch is one stack, named after the repo.
+// Package gitops keeps the cluster in line with a unit in the Git server:
+// every repo in it that holds a kubernetes.yaml on its default branch is one stack, named after the repo.
 package gitops
 
 import (
@@ -10,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
 	"net"
 	"net/http"
@@ -37,32 +37,34 @@ const LastStack = "control-plane"
 var stackName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 type Config struct {
-	Domain       string          // installation domain; Gitea is git.<domain>
-	GiteaURL     string          // where to reach Gitea; https://git.<domain> if empty
-	User         string          // Gitea account the deployer reads repos with
-	PasswordFile string          // its password
+	Domain       string          // installation domain; the Git server is git.<domain>
+	GitURL       string          // where to reach the Git server; https://git.<domain> if empty
+	RegistryURL  string          // where to reach the registry; https://git.<domain> if empty
+	User         string          // the platform's account, which the deployer acts as
+	PasswordFile string          // the admin password, which the service key is made of
 	CAFile       string          // certificate the installation's TLS is verified with
 	Wake         <-chan struct{} // when set, Serve syncs before the interval is over
 	Org          string          // unit to deploy, e.g. garrison
 	WorkDir      string          // the deployer's own directory: checkouts and state
 	Env          []string        // KEY=VALUE passed to every deploy
 	Run          apply.Runner
-	HTTP         *http.Client    // for the Gitea API; built from the fields above if nil
-	Dashboards   Dashboards      // optional: keeps Grafana's dashboards as they are in Git
-	Apps         bool            // also deploy apps: stack.yaml repos of every other unit
-	ClaimsFile   string          // hostname claims; WorkDir/claims.json if empty
-	Events       events.Recorder // optional: the feed, which gets each deploy, removal and failure
-	Keys         *secrets.Keys   // the units' keys, which decrypt stored secrets; nil: apps with them are left alone
-	LLMKeysDir   string          // where the agent service reads the LLM providers' keys, which garrison's config keeps; empty: not written
-	LoginsDir    string          // where the gateway's browser reads the units' site logins (secrets login-*); empty: not written
-	APIKeysDir   string          // where the agent service reads the units' API keys (secrets apikey-*); empty: not written
-	CADir        string          // the installation's CA (ca.crt, ca.key), which signs each unit's certificate; empty: none
-	CertResolver string          // Traefik's ACME resolver, which gets each unit's certificate in place of CADir (TLS_MODE letsencrypt); empty: none
-	Pipe         apply.Pipe      // streams data between machines for moves; apply.NodePipe(Run) if nil
-	Source       apply.Source    // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
-	Restic       Restic          // runs restic; the restic binary if nil
-	Outside      *http.Client    // fetches releases from outside (releases.go); a client of its own if nil
-	Prometheus   string          // where the pools' kinds of disk are known (storage), for placing new volumes; empty: not known
+	HTTP         *http.Client      // for the Git server and the registry; built from the fields above if nil
+	Git          *gitserver.Client // the Git server's API; built from the fields above if nil
+	Dashboards   Dashboards        // optional: keeps Grafana's dashboards as they are in Git
+	Apps         bool              // also deploy apps: stack.yaml repos of every other unit
+	ClaimsFile   string            // hostname claims; WorkDir/claims.json if empty
+	Events       events.Recorder   // optional: the feed, which gets each deploy, removal and failure
+	Keys         *secrets.Keys     // the units' keys, which decrypt stored secrets; nil: apps with them are left alone
+	LLMKeysDir   string            // where the agent service reads the LLM providers' keys, which garrison's config keeps; empty: not written
+	LoginsDir    string            // where the gateway's browser reads the units' site logins (secrets login-*); empty: not written
+	APIKeysDir   string            // where the agent service reads the units' API keys (secrets apikey-*); empty: not written
+	CADir        string            // the installation's CA (ca.crt, ca.key), which signs each unit's certificate; empty: none
+	CertResolver string            // Traefik's ACME resolver, which gets each unit's certificate in place of CADir (TLS_MODE letsencrypt); empty: none
+	Pipe         apply.Pipe        // streams data between machines for moves; apply.NodePipe(Run) if nil
+	Source       apply.Source      // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
+	Restic       Restic            // runs restic; the restic binary if nil
+	Outside      *http.Client      // fetches releases from outside (releases.go); a client of its own if nil
+	Prometheus   string            // where the pools' kinds of disk are known (storage), for placing new volumes; empty: not known
 
 	password string
 	home     string            // HOME for git, holding the .netrc
@@ -163,16 +165,23 @@ func (c *Config) writeState(s State) error {
 	return os.Rename(file+".tmp", file)
 }
 
-func (c *Config) giteaURL() string {
-	if c.GiteaURL != "" {
-		return strings.TrimSuffix(c.GiteaURL, "/")
+func (c *Config) gitURL() string {
+	if c.GitURL != "" {
+		return strings.TrimSuffix(c.GitURL, "/")
 	}
 	return "https://git." + c.Domain
 }
 
-// public is true when Gitea is reached at its public name through Traefik on
-// this machine, as the CLI on the host does.
-func (c *Config) public() bool { return c.giteaURL() == "https://git."+c.Domain }
+func (c *Config) registryURL() string {
+	if c.RegistryURL != "" {
+		return strings.TrimSuffix(c.RegistryURL, "/")
+	}
+	return "https://git." + c.Domain
+}
+
+// public is true when the Git server is reached at its public name through
+// Traefik on this machine, as the CLI on the host does.
+func (c *Config) public() bool { return c.gitURL() == "https://git."+c.Domain }
 
 // lock keeps two deployers, say the CLI on the host and the service, from
 // applying at the same time. The kernel drops it when the process dies.
@@ -188,8 +197,9 @@ func (c *Config) lock() (func(), error) {
 	return func() { syscall.Flock(int(f.Fd()), syscall.LOCK_UN); f.Close() }, nil
 }
 
-// prepare reads the password, writes the netrc git reads it from (so it never
-// appears on a command line) and sets up the API client.
+// prepare reads the password, makes the service key of it, writes the
+// netrc git reads that from (so it never appears on a command line) and
+// sets up the API client.
 func (c *Config) prepare() error {
 	if err := os.MkdirAll(filepath.Join(c.WorkDir, "repos"), 0o700); err != nil {
 		return err
@@ -198,13 +208,14 @@ func (c *Config) prepare() error {
 	if err != nil {
 		return err
 	}
-	c.password = strings.TrimSpace(string(pw))
-	u, err := url.Parse(c.giteaURL())
+	c.password = gitserver.KeyFrom(strings.TrimSpace(string(pw)))
+	u, err := url.Parse(c.gitURL())
 	if err != nil {
 		return err
 	}
-	// One home per Gitea address: the CLI on the host and the service in Swarm
-	// share WorkDir but reach Gitea under different names.
+	// One home per address of the Git server: the CLI on the host and the
+	// service in the cluster share WorkDir but reach it under different
+	// names.
 	c.home = filepath.Join(c.WorkDir, "home", u.Hostname())
 	if err := os.MkdirAll(c.home, 0o700); err != nil {
 		return err
@@ -224,7 +235,21 @@ func (c *Config) prepare() error {
 			c.HTTP.Transport = tr
 		}
 	}
+	if c.Git == nil {
+		c.Git = &gitserver.Client{URL: c.gitURL(), ServiceKey: c.password, HTTP: c.HTTP}
+	}
 	return nil
+}
+
+// GitClient is the Git server's API as the deployer uses it, set up on
+// the first call.
+func (c *Config) GitClient() (*gitserver.Client, error) {
+	if c.Git == nil {
+		if err := c.prepare(); err != nil {
+			return nil, err
+		}
+	}
+	return c.Git, nil
 }
 
 // publicTransport verifies the installation's certificate and sends
@@ -248,14 +273,12 @@ func (c *Config) publicTransport() (*http.Transport, error) {
 }
 
 type repo struct {
-	Name          string `json:"name"`
-	DefaultBranch string `json:"default_branch"`
-	Empty         bool   `json:"empty"`
-	Archived      bool   `json:"archived"`
+	Name          string
+	DefaultBranch string
 }
 
-// repos lists the garrison organisation's repos that can hold a stack, with
-// the deployer last.
+// repos lists the garrison unit's repos that can hold a stack, with the
+// deployer last.
 func (c *Config) repos(ctx context.Context) ([]repo, error) {
 	out, err := c.reposOf(ctx, c.Org)
 	if err != nil {
@@ -273,43 +296,21 @@ func (c *Config) repos(ctx context.Context) ([]repo, error) {
 	return out, nil
 }
 
-// reposOf lists an organisation's repos that can hold a stack, by name.
+// reposOf lists a unit's repos that can hold a stack, by name.
 func (c *Config) reposOf(ctx context.Context, org string) ([]repo, error) {
+	rs, err := c.Git.Repos(ctx, org)
+	if err != nil {
+		return nil, fmt.Errorf("list repos of %s: %w", org, err)
+	}
 	var out []repo
-	for page := 1; ; page++ {
-		u := fmt.Sprintf("%s/api/v1/orgs/%s/repos?limit=50&page=%d", c.giteaURL(), url.PathEscape(org), page)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, err
-		}
-		req.SetBasicAuth(c.User, c.password)
-		resp, err := c.HTTP.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		var batch []repo
-		err = json.NewDecoder(resp.Body).Decode(&batch)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return nil, fmt.Errorf("list repos of %s: %s", org, resp.Status)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("list repos of %s: %w", org, err)
-		}
-		for _, r := range batch {
-			if !r.Empty && !r.Archived && stackName.MatchString(r.Name) {
-				out = append(out, r)
-			}
-		}
-		if len(batch) < 50 {
-			break
+	for _, r := range rs {
+		if !r.Empty && !r.Archived && stackName.MatchString(r.Name) {
+			out = append(out, repo{Name: r.Name, DefaultBranch: "main"})
 		}
 	}
 	slices.SortFunc(out, func(a, b repo) int { return strings.Compare(a.Name, b.Name) })
 	return out, nil
 }
-
-func decodeJSON(resp *http.Response, out any) error { return json.NewDecoder(resp.Body).Decode(out) }
 
 func (c *Config) git(ctx context.Context, args ...string) (string, error) {
 	env := []string{
@@ -334,7 +335,7 @@ func (c *Config) git(ctx context.Context, args ...string) (string, error) {
 // returns the commit.
 func (c *Config) fetch(ctx context.Context, r repo) (string, error) {
 	dir := filepath.Join(c.WorkDir, "repos", r.Name)
-	remote := fmt.Sprintf("%s/%s/%s.git", c.giteaURL(), c.Org, r.Name)
+	remote := fmt.Sprintf("%s/%s/%s.git", c.gitURL(), c.Org, r.Name)
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
 		if err := os.RemoveAll(dir); err != nil {
 			return "", err

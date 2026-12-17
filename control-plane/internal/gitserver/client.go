@@ -292,6 +292,12 @@ func (c *Client) MakeTag(ctx context.Context, unit, repo, name, ref string) erro
 	return c.do(ctx, "POST", repoPath(unit, repo)+"/tags", TagIn{Name: name, Ref: ref}, nil)
 }
 
+// Tags lists a repo's tags, newest first.
+func (c *Client) Tags(ctx context.Context, unit, repo string) ([]TagInfo, error) {
+	var out []TagInfo
+	return out, c.do(ctx, "GET", repoPath(unit, repo)+"/tags", nil, &out)
+}
+
 func (c *Client) Compare(ctx context.Context, unit, repo, base, head string) (*CompareOut, error) {
 	var out CompareOut
 	return &out, c.do(ctx, "GET", repoPath(unit, repo)+"/compare?base="+url.QueryEscape(base)+"&head="+url.QueryEscape(head), nil, &out)
@@ -379,6 +385,19 @@ func (c *Client) Merge(ctx context.Context, unit, repo string, n int64, in Merge
 }
 
 // ---- checks ----
+
+// OpenChanges lists the open changes of every repo the client's account
+// may read, newest first.
+func (c *Client) OpenChanges(ctx context.Context, limit int) ([]ChangeOut, error) {
+	var out []ChangeOut
+	return out, c.do(ctx, "GET", fmt.Sprintf("/v1/changes?limit=%d", limit), nil, &out)
+}
+
+// UpdateChange merges a change's base into its branch.
+func (c *Client) UpdateChange(ctx context.Context, unit, repo string, n int64) (*ChangeOut, error) {
+	var out ChangeOut
+	return &out, c.do(ctx, "POST", fmt.Sprintf("%s/changes/%d/update", repoPath(unit, repo), n), struct{}{}, &out)
+}
 
 func (c *Client) Checks(ctx context.Context, unit, repo, sha string) ([]Check, error) {
 	var out []Check

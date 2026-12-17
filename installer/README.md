@@ -29,13 +29,14 @@ Answers file keys (shell `KEY=value`):
 | `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TLS` | Its account, kept only as the Secret `smtp-password`; `starttls`, `ssl` or `none` | none; `starttls` |
 | `REGISTRY_MIRROR` | Pull-through mirror for Docker Hub images, e.g. `https://mirror.gcr.io` | none |
 
-The installer keeps its state in `/etc/garrison` (root only): the admin password, the TLS certificate and key, the build token, and `install.env`.
+The installer keeps its state in `/etc/garrison` (root only): the admin password, the TLS certificate and key, and `install.env`.
 
 **Let's Encrypt.** With `TLS_MODE=letsencrypt`, Traefik gets the certificates itself (`garrison/traefik`), by DNS challenge, so the machine needs no open port for it and wildcards work: one for `<domain>` and `*.<domain>`, the platform's names, and one per unit for `<unit>.<domain>` and `*.<unit>.<domain>`, which the apps' ingresses ask for (a wildcard covers one level only). They are kept in `/garrison/system/traefik/acme.json` and renewed by Traefik. The installer waits for the platform's after deploying Traefik, up to 10 minutes, and says to look at Traefik's log if it does not come (the DNS provider's credentials, mostly). Asked without a name, Traefik serves the installation's own certificate, signed by its CA, which is what a joining machine checks the fingerprint of; with Let's Encrypt it names neither `<domain>` nor `*.<domain>`, as Traefik asks the ACME server for no name that a certificate it holds covers, its default one included. What the installation's parts trust is `trust.crt` (the Secret `tls`, which pods mount as `tls.crt`, and `/etc/garrison/trust.crt` on the host): its own certificate and CA and, with Let's Encrypt, the roots it issues under. Running the installer again with other answers switches the mode. Tested with Pebble, Let's Encrypt's test server (the scenario `letsencrypt`); with Let's Encrypt itself and a real DNS provider, not yet.
 
 | Script | Does |
 | --- | --- |
-| `push-repo.sh` | Creates a repo in Gitea and fills it from a directory; `--update` commits changes to an existing one |
+| `push-repo.sh` | Creates a repo in the Git server and fills it from a directory; `--update` commits changes to an existing one |
+| `git.sh` | Sets up the Git server: the unit `garrison` and its repos, the registry's pull account |
 | `control-plane-tree.sh` | Assembles the repo `garrison/control-plane`: its stack, the source, Dockerfile and build workflow |
 | `lib.sh` | Helpers for the `configure.sh` steps of the bootstrap stacks |
 

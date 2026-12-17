@@ -3,13 +3,11 @@ package gitops
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"log"
-	"net/http"
-	"net/url"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -84,7 +82,7 @@ func (c *Config) transfers(ctx context.Context, units []string, deployed map[str
 // cfgDir. Each step can be run again: a transfer that failed half way
 // resumes where it stopped on its next try.
 func (c *Config) transfer(ctx context.Context, ns, cfgDir, rel string, t *stack.Transfer, deployed map[string]App) error {
-	if err := c.get(ctx, "/orgs/"+url.PathEscape(t.To), &struct{}{}); err != nil {
+	if _, err := c.Git.Unit(ctx, t.To); err != nil {
 		return fmt.Errorf("there is no unit %s: %w", t.To, err)
 	}
 	files := map[string][]byte{} // for the new unit's config
@@ -125,15 +123,14 @@ func (c *Config) transfer(ctx context.Context, ns, cfgDir, rel string, t *stack.
 			files[path], gone[path] = data, nil
 		}
 	}
-	// The repo, with its history: Gitea moves it, and redirects the old
-	// address.
+	// The repo, with its history: the Git server moves it, and
+	// redirects the old address.
 	if t.Repo != "" {
-		if err := c.get(ctx, fmt.Sprintf("/repos/%s/%s", ns, t.Repo), &struct{}{}); err == nil {
-			body, _ := json.Marshal(map[string]string{"new_owner": t.To})
-			if err := c.send(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/transfer", ns, t.Repo), body); err != nil {
+		if _, err := c.Git.Repo(ctx, ns, t.Repo); err == nil {
+			if _, err := c.Git.MoveRepo(ctx, ns, t.Repo, t.To, t.Repo); err != nil {
 				return err
 			}
-		} else if err := c.get(ctx, fmt.Sprintf("/repos/%s/%s", t.To, t.Repo), &struct{}{}); err != nil {
+		} else if _, err := c.Git.Repo(ctx, t.To, t.Repo); err != nil {
 			return fmt.Errorf("the repo %s is neither in %s nor in %s", t.Repo, ns, t.To)
 		}
 	}
@@ -244,70 +241,39 @@ func (c *Config) copyImages(ctx context.Context, from, to *stack.Stack, commit s
 
 // file is a file of a unit's config on main, "" if it does not exist.
 func (c *Config) file(ctx context.Context, ns, path string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/api/v1/repos/%s/config/raw/%s", c.giteaURL(), ns, path), nil)
-	if err != nil {
-		return "", err
-	}
-	req.SetBasicAuth(c.User, c.password)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
-		return "", nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("gitea GET %s/config/%s: %s", ns, path, resp.Status)
-	}
-	var b bytes.Buffer
-	_, err = b.ReadFrom(resp.Body)
-	return b.String(), err
+	return c.repoFile(ctx, ns, "config", path)
 }
 
 // commit writes files (nil: deletes) to the main branch of a unit's
 // config in one commit, as the platform's account, which alone may push
 // there (the members sync protects it): the transfer was approved as a
-// pull request, and this carries out what it says. Files as they are
-// already are left out; nothing to write, no commit.
+// change, and this carries out what it says. Files as they are already
+// are left out; nothing to write, no commit.
 func (c *Config) commit(ctx context.Context, ns, message string, files map[string][]byte) error {
-	var ops []map[string]string
-	for _, path := range slices.Sorted(func(yield func(string) bool) {
-		for p := range files {
-			if !yield(p) {
-				return
-			}
-		}
-	}) {
-		var cur struct {
-			SHA     string `json:"sha"`
-			Content string `json:"content"`
-		}
-		err := c.get(ctx, fmt.Sprintf("/repos/%s/config/contents/%s?ref=main", ns, path), &cur)
+	var ops []gitserver.FileChange
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		have, err := c.Git.Read(ctx, ns, "config", path, "main")
 		there := err == nil
+		if err != nil && !errors.Is(err, gitserver.ErrNotFound) {
+			return err
+		}
 		want := files[path]
 		switch {
 		case want == nil && !there:
 			continue
 		case want == nil:
-			ops = append(ops, map[string]string{"operation": "delete", "path": path, "sha": cur.SHA})
-		case there:
-			if have, _ := base64.StdEncoding.DecodeString(strings.ReplaceAll(cur.Content, "\n", "")); bytes.Equal(have, want) {
-				continue
-			}
-			ops = append(ops, map[string]string{"operation": "update", "path": path, "sha": cur.SHA, "content": base64.StdEncoding.EncodeToString(want)})
+			ops = append(ops, gitserver.FileChange{Path: path, Delete: true})
+		case there && bytes.Equal(have, want):
+			continue
 		default:
-			ops = append(ops, map[string]string{"operation": "create", "path": path, "content": base64.StdEncoding.EncodeToString(want)})
+			ops = append(ops, gitserver.FileChange{Path: path, Content: want})
 		}
 	}
 	if len(ops) == 0 {
 		return nil
 	}
-	body, err := json.Marshal(map[string]any{"branch": "main", "message": message, "files": ops})
-	if err != nil {
-		return err
-	}
-	return c.send(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/config/contents", ns), body)
+	_, err := c.Git.Commit(ctx, ns, "config", gitserver.CommitIn{Branch: "main", Message: message, Files: ops})
+	return err
 }
 
 // renameImages names a stack file's images of the installation's registry

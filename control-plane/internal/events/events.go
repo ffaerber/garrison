@@ -14,7 +14,7 @@ import (
 
 // Sources: who recorded an event.
 const (
-	SourceGitea    = "gitea"
+	SourceGit      = "git" // the Git server
 	SourceDeployer = "deployer"
 	SourceGateway  = "gateway"
 	SourceAgents   = "agents"

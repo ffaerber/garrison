@@ -12,7 +12,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net/http"
+	"garrison/control-plane/internal/gitserver"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,27 +54,13 @@ func (g *Gitea) Role(ctx context.Context, ns, person string) (string, error) {
 		return "", err
 	}
 	if ns == PlatformUnit {
-		var u struct {
-			IsAdmin bool `json:"is_admin"`
-		}
-		status, err := g.do(ctx, "", http.MethodGet, "/users/"+person, nil, &u)
-		if status == http.StatusNotFound {
-			return "", nil
-		}
-		if err != nil {
+		if admin, err := g.IsAdmin(ctx, person); err != nil || !admin {
 			return "", err
 		}
-		if u.IsAdmin {
-			return "admin", nil
-		}
-		return "", nil
+		return "admin", nil
 	}
-	var raw string
-	status, err := g.do(ctx, "", http.MethodGet, "/repos/"+ns+"/"+ConfigRepo+"/raw/"+MembersFile+"?ref=main", nil, &raw)
-	if status == http.StatusNotFound {
-		return "", nil
-	}
-	if err != nil {
+	raw, found, err := g.raw(ctx, "", ns, ConfigRepo, MembersFile, "main")
+	if err != nil || !found {
 		return "", err
 	}
 	r, err := ParseRoster([]byte(raw))
@@ -250,48 +236,27 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		return "", err
 	}
 	g := t.Gitea
-	path := fmt.Sprintf("/repos/%s/%s/pulls/%d", org, repo, number)
-	var pr struct {
-		State   string `json:"state"`
-		Merged  bool   `json:"merged"`
-		Body    string `json:"body"`
-		HTMLURL string `json:"html_url"`
-		User    struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		Base struct {
-			Ref string `json:"ref"`
-		} `json:"base"`
-		Head struct {
-			Ref  string `json:"ref"`
-			SHA  string `json:"sha"`
-			Repo struct {
-				FullName string `json:"full_name"`
-			} `json:"repo"`
-		} `json:"head"`
-	}
-	if status, err := g.do(ctx, "", http.MethodGet, path, nil, &pr); status == http.StatusNotFound {
-		return "", fmt.Errorf("%w: there is no pull request %s/%s#%d", ErrInvalid, org, repo, number)
+	pr, err := g.Git.Change(ctx, org, repo, int64(number))
+	if notFound(err) {
+		return "", fmt.Errorf("%w: there is no change %s/%s#%d", ErrInvalid, org, repo, number)
 	} else if err != nil {
 		return "", err
 	}
 	switch {
-	case pr.Merged:
+	case pr.State == gitserver.Merged:
 		return fmt.Sprintf("%s/%s#%d is merged already.", org, repo, number), nil
-	case strings.HasPrefix(pr.Head.Ref, PublicBranch):
+	case strings.HasPrefix(pr.Head, PublicBranch):
 		return "", refused{fmt.Sprintf("%s/%s#%d speaks for %s in public: a person always merges it, even with the human in the loop off. Leave it open and give its link", org, repo, number, org)}
-	case pr.State != "open":
+	case pr.State != gitserver.Open:
 		return "", refused{fmt.Sprintf("%s/%s#%d is closed", org, repo, number)}
-	case pr.Head.Repo.FullName != org+"/"+repo:
-		return "", refused{"it comes from another repo"}
-	case !strings.HasPrefix(pr.Head.Ref, ChangeBranch) && !strings.HasPrefix(pr.Head.Ref, agent.Branch()):
-		return "", refused{fmt.Sprintf("agents merge only proposals (branches %s... and %s...), not %s", ChangeBranch, agent.Branch(), pr.Head.Ref)}
+	case !strings.HasPrefix(pr.Head, ChangeBranch) && !strings.HasPrefix(pr.Head, agent.Branch()):
+		return "", refused{fmt.Sprintf("agents merge only proposals (branches %s... and %s...), not %s", ChangeBranch, agent.Branch(), pr.Head)}
 	}
 	role, err := t.role(ctx, p, org)
 	if err != nil {
 		return "", err
 	}
-	grant, ok := agent.GrantFor(repo, pr.Base.Ref, agents.LevelMerge, role, p.Unattended)
+	grant, ok := agent.GrantFor(repo, pr.Base, agents.LevelMerge, role, p.Unattended)
 	// Where the unit's agents decide (autonomy.yaml), any agent working
 	// there merges for its people, its code and its config: the platform's
 	// account makes the merge, naming the agent and whom it was for.
@@ -303,7 +268,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		}
 		if auto.Agents() {
 			decided, ok = true, true
-			grant = agents.Grant{Agent: agent.Name, Repo: repo, Branch: pr.Base.Ref, Level: agents.LevelAutonomous}
+			grant = agents.Grant{Agent: agent.Name, Repo: repo, Branch: pr.Base, Level: agents.LevelAutonomous}
 			if repo == ConfigRepo {
 				keep, err := g.peopleKeep(ctx, org, number)
 				if err != nil {
@@ -312,7 +277,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 				if len(keep) > 0 {
 					return "", refused{fmt.Sprintf("%s always wait for a person, even with the human in the loop off: leave it open for an admin of %s, and give its link", strings.Join(keep, ", "), org)}
 				}
-				if passed, st, err := g.approvalPassed(ctx, org, pr.Head.SHA); err != nil {
+				if passed, st, err := g.approvalPassed(ctx, org, pr.HeadSHA); err != nil {
 					return "", err
 				} else if !passed {
 					return "", refused{fmt.Sprintf("its approval check is not green yet (%s); wait a moment and try again", st)}
@@ -321,32 +286,27 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		}
 	}
 	if !ok {
-		return "", refused{fmt.Sprintf("%s has no grant to merge into %s of %s/%s for %s (role: %s%s). Say so: a person allowed to merges it in Gitea, or an admin of %s adds a grant in %s of %s/config",
-			agent.ID(), pr.Base.Ref, org, repo, p.asker(), roleName(role), map[bool]string{true: ", with nobody watching"}[p.Unattended], org, agents.GrantsFile, org)}
+		return "", refused{fmt.Sprintf("%s has no grant to merge into %s of %s/%s for %s (role: %s%s). Say so: a person allowed to merges it, or an admin of %s adds a grant in %s of %s/config",
+			agent.ID(), pr.Base, org, repo, p.asker(), roleName(role), map[bool]string{true: ", with nobody watching"}[p.Unattended], org, agents.GrantsFile, org)}
 	}
-	if agents.Rank(grant.Level) < agents.Rank(agents.LevelAutonomous) && slices.Contains(agents.Deploying, pr.Base.Ref) {
-		return "", refused{"a merge into " + pr.Base.Ref + " deploys, which needs autonomous"}
+	if agents.Rank(grant.Level) < agents.Rank(agents.LevelAutonomous) && slices.Contains(agents.Deploying, pr.Base) {
+		return "", refused{"a merge into " + pr.Base + " deploys, which needs autonomous"}
 	}
 	// Green checks.
 	if len(grant.Checks) > 0 {
-		var st struct {
-			Statuses []struct {
-				Context string `json:"context"`
-				Status  string `json:"status"`
-			} `json:"statuses"`
-		}
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", org, repo, pr.Head.SHA), nil, &st); err != nil {
+		checks, err := g.Git.Checks(ctx, org, repo, pr.HeadSHA)
+		if err != nil {
 			return "", err
 		}
 		for _, want := range grant.Checks {
 			state := "missing"
-			for _, s := range st.Statuses {
+			for _, s := range checks {
 				if s.Context == want {
-					state = s.Status
+					state = s.State
 				}
 			}
 			if state != "success" {
-				return "", refused{fmt.Sprintf("the check %s is %s on %.12s; wait until it passes, then ask again", want, state, pr.Head.SHA)}
+				return "", refused{fmt.Sprintf("the check %s is %s on %.12s; wait until it passes, then ask again", want, state, pr.HeadSHA)}
 			}
 		}
 	}
@@ -354,10 +314,10 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	// pipeline passed on the proposal: nobody looked at it, so the tests
 	// are what stands between it and main.
 	if p.Merge == agents.MergeAuto && repo != ConfigRepo {
-		if ok, state, err := g.commitGreen(ctx, org, repo, pr.Head.SHA); err != nil {
+		if ok, state, err := g.commitGreen(ctx, org, repo, pr.HeadSHA); err != nil {
 			return "", err
 		} else if !ok {
-			return "", refused{fmt.Sprintf("its pipeline is %s on %.12s: this chain merges by itself only once it passed. Wait and ask again; if it failed, read why, fix it on the same branch, or close it and say why", state, pr.Head.SHA)}
+			return "", refused{fmt.Sprintf("its pipeline is %s on %.12s: this chain merges by itself only once it passed. Wait and ask again; if it failed, read why, fix it on the same branch, or close it and say why", state, pr.HeadSHA)}
 		}
 	}
 	// Whose work it is: the pull request's author, if a person, everyone
@@ -375,27 +335,21 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		accounts = append(accounts, AgentAccount(&a))
 	}
 	askers := []string{}
-	if !slices.Contains(accounts, pr.User.Login) {
-		askers = append(askers, pr.User.Login)
+	if !slices.Contains(accounts, pr.Author) {
+		askers = append(askers, pr.Author)
 	}
 	// And whoever pushed to its branch themselves, past the gateway.
 	pushed, err := g.Pushers(ctx, org, repo)
 	if err != nil {
 		return "", err
 	}
-	for _, who := range pushed[pr.Head.Ref] {
+	for _, who := range pushed[pr.Head] {
 		if !slices.Contains(accounts, who) && !slices.Contains(askers, who) {
 			askers = append(askers, who)
 		}
 	}
 	texts := []string{pr.Body}
-	var comments []struct {
-		Body string `json:"body"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", org, repo, number), nil, &comments); err != nil {
-		return "", err
-	}
-	for _, c := range comments {
+	for _, c := range pr.Comments {
 		texts = append(texts, c.Body)
 	}
 	for _, s := range texts {
@@ -407,29 +361,11 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	}
 	others := slices.DeleteFunc(slices.Clone(askers), func(n string) bool { return n == p.asker() })
 	if len(others) > 0 && !decided { // where agents decide, nobody approves
-		var reviews []struct {
-			User struct {
-				Login string `json:"login"`
-			} `json:"user"`
-			State     string `json:"state"`
-			Stale     bool   `json:"stale"`
-			Dismissed bool   `json:"dismissed"`
-		}
-		if _, err := g.do(ctx, "", http.MethodGet, path+"/reviews", nil, &reviews); err != nil {
-			return "", err
-		}
-		approved := slices.ContainsFunc(reviews, func(r struct {
-			User struct {
-				Login string `json:"login"`
-			} `json:"user"`
-			State     string `json:"state"`
-			Stale     bool   `json:"stale"`
-			Dismissed bool   `json:"dismissed"`
-		}) bool {
-			return r.State == "APPROVED" && !r.Stale && !r.Dismissed && !slices.Contains(askers, r.User.Login)
+		approved := slices.ContainsFunc(latestReviews(pr.Reviews), func(r gitserver.Review) bool {
+			return r.State == gitserver.Approved && !r.Dismissed && r.Commit == pr.HeadSHA && !slices.Contains(askers, r.Author)
 		})
 		if !approved {
-			return "", refused{fmt.Sprintf("this change holds work asked for by %s; it needs an approval in Gitea by someone who did not ask for it before an agent merges it", strings.Join(others, ", "))}
+			return "", refused{fmt.Sprintf("this change holds work asked for by %s; it needs an approval by someone who did not ask for it before an agent merges it", strings.Join(others, ", "))}
 		}
 	}
 	account := AgentAccount(agent)
@@ -438,28 +374,25 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		account = ""
 		msg += fmt.Sprintf("\nMerged by %s itself: the human in the loop is off in %s (%s).", agent.ID(), org, agents.AutonomyFile)
 	}
-	// Gitea checks whether it merges cleanly after each push; it says so
-	// itself, rather than this trusting a check still running.
-	if status, err := g.do(ctx, account, http.MethodPost, path+"/merge", map[string]any{
-		"Do": "merge", "MergeTitleField": fmt.Sprintf("Merge #%d", number), "MergeMessageField": msg,
-		"delete_branch_after_merge": true, "head_commit_id": pr.Head.SHA,
-	}, nil); err != nil {
+	// The server checks whether it merges cleanly, and that its head is
+	// still what was checked here.
+	if _, err := g.as(account).Merge(ctx, org, repo, int64(number), gitserver.MergeIn{Message: fmt.Sprintf("Merge #%d\n\n%s", number, msg), Head: pr.HeadSHA}); err != nil {
 		switch {
-		case errors.Is(err, ErrForbidden):
-			return "", refused{fmt.Sprintf("Gitea refused the merge by %s; its account may not be set up yet (the gateway sets it up within a minute of the grant)", account)}
-		case status == http.StatusMethodNotAllowed || status == http.StatusConflict:
-			return "", refused{fmt.Sprintf("Gitea cannot merge %s/%s#%d now: it conflicts with %s, or Gitea is still checking it after the last push (then try again in a minute): %v", org, repo, number, pr.Base.Ref, err)}
+		case errors.Is(err, gitserver.ErrForbidden):
+			return "", refused{fmt.Sprintf("the Git server refused the merge by %s; its account may not be set up yet (the gateway sets it up within a minute of the grant): %v", account, err)}
+		case errors.Is(err, gitserver.ErrConflict):
+			return "", refused{fmt.Sprintf("%s/%s#%d cannot be merged now: %v", org, repo, number, err)}
 		}
 		return "", err
 	}
-	out := fmt.Sprintf("Merged %s/%s#%d into %s with the account %s. %s", org, repo, number, pr.Base.Ref, account, askedBy(p, agent, role))
+	out := fmt.Sprintf("Merged %s/%s#%d into %s with the account %s. %s", org, repo, number, pr.Base, account, askedBy(p, agent, role))
 	if decided {
-		out = fmt.Sprintf("Merged %s/%s#%d into %s: the human in the loop is off in %s, so no person had to approve it. %s Say what you merged, with its link.", org, repo, number, pr.Base.Ref, org, askedBy(p, agent, role))
+		out = fmt.Sprintf("Merged %s/%s#%d into %s: the human in the loop is off in %s, so no person had to approve it. %s Say what you merged, with its link.", org, repo, number, pr.Base, org, askedBy(p, agent, role))
 	}
 	if grant.Level == agents.LevelAutonomous {
-		out += fmt.Sprintf(" The deployer deploys %s once its pipeline has built the image, usually within minutes.", pr.Base.Ref)
+		out += fmt.Sprintf(" The deployer deploys %s once its pipeline has built the image, usually within minutes.", pr.Base)
 	}
-	return out + "\n" + pr.HTMLURL, nil
+	return out + "\n" + pr.URL, nil
 }
 
 func roleName(r string) string {
@@ -531,20 +464,20 @@ func (g *Gitea) BranchHead(ctx context.Context, org, repo, branch string) (strin
 	if err := validRepo(repo); err != nil {
 		return "", err
 	}
-	var b struct {
-		Commit struct {
-			ID string `json:"id"`
-		} `json:"commit"`
+	branches, err := g.Git.Branches(ctx, org, repo)
+	if err != nil {
+		return "", err
 	}
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/branches/%s", org, repo, escapePath(branch)), nil, &b)
-	if status == http.StatusNotFound {
-		return "", nil
+	for _, b := range branches {
+		if b.Name == branch {
+			return b.SHA, nil
+		}
 	}
-	return b.Commit.ID, err
+	return "", nil
 }
 
 // ChangedFiles are the files the commits from base to head changed, as
-// the admin, by Gitea's compare.
+// the platform.
 func (g *Gitea) ChangedFiles(ctx context.Context, org, repo, base, head string) ([]string, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
@@ -552,21 +485,13 @@ func (g *Gitea) ChangedFiles(ctx context.Context, org, repo, base, head string) 
 	if err := validRepo(repo); err != nil {
 		return nil, err
 	}
-	var c struct {
-		Commits []struct {
-			Files []struct {
-				Filename string `json:"filename"`
-			} `json:"files"`
-		} `json:"commits"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/compare/%s...%s?files=true&verification=false", org, repo, escapePath(base), escapePath(head)), nil, &c); err != nil {
+	c, err := g.Git.Compare(ctx, org, repo, base, head)
+	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for _, cm := range c.Commits {
-		for _, f := range cm.Files {
-			out = append(out, f.Filename)
-		}
+	for _, f := range c.Files {
+		out = append(out, f.Path)
 	}
 	return out, nil
 }
@@ -649,11 +574,11 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 		return fmt.Errorf("%w: change %s/%s#%d holds the patch now, but %s. Fix it with another patch on branch %s; %s", ErrInvalid, c.Unit, c.Repo, c.Number, what, branch, hint)
 	}
 	err := fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
-	repo := fmt.Sprintf("/repos/%s/%s", c.Unit, c.Repo)
-	if _, cerr := t.Gitea.do(ctx, as, http.MethodPatch, fmt.Sprintf("%s/pulls/%d", repo, c.Number), map[string]string{"state": "closed"}, nil); cerr != nil {
+	git := t.Gitea.as(as)
+	if cerr := git.CloseChange(ctx, c.Unit, c.Repo, int64(c.Number)); cerr != nil {
 		return fmt.Errorf("%w (change %s/%s#%d holds it; closing it failed: %v)", err, c.Unit, c.Repo, c.Number, cerr)
 	}
-	t.Gitea.do(ctx, as, http.MethodDelete, repo+"/branches/"+escapePath(branch), nil, nil)
+	git.DeleteBranch(ctx, c.Unit, c.Repo, branch)
 	return err
 }
 
@@ -667,13 +592,13 @@ func stackName(path string) (string, bool) {
 	return name, ok && name != "" && !strings.Contains(name, "/")
 }
 
-// Release is a repo's release in Gitea.
+// Release is a repo's release: its newest tag.
 type Release struct {
 	Tag, Name, Notes, URL string
 }
 
-// LatestRelease is a repo's newest release that is neither a draft nor a
-// pre-release, as the admin; a zero Release if it has none.
+// LatestRelease is a repo's newest tag, as the platform; a zero Release
+// if it has none.
 func (g *Gitea) LatestRelease(ctx context.Context, org, repo string) (Release, error) {
 	if err := validOrg(org); err != nil {
 		return Release{}, err
@@ -681,17 +606,20 @@ func (g *Gitea) LatestRelease(ctx context.Context, org, repo string) (Release, e
 	if err := validRepo(repo); err != nil {
 		return Release{}, err
 	}
-	var r struct {
-		Tag  string `json:"tag_name"`
-		Name string `json:"name"`
-		Body string `json:"body"`
-		URL  string `json:"html_url"`
-	}
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/releases/latest", org, repo), nil, &r)
-	if status == http.StatusNotFound {
+	tags, err := g.Git.Tags(ctx, org, repo)
+	if notFound(err) || (err == nil && len(tags) == 0) {
 		return Release{}, nil
 	}
-	return Release{Tag: r.Tag, Name: r.Name, Notes: r.Body, URL: r.URL}, err
+	if err != nil {
+		return Release{}, err
+	}
+	t := tags[0]
+	r, _ := g.Git.Repo(ctx, org, repo)
+	url := ""
+	if r != nil {
+		url = r.URL + "/tags/" + t.Name
+	}
+	return Release{Tag: t.Name, Name: t.Name, Notes: t.Message, URL: url}, nil
 }
 
 // Publishes is a unit's publishes.yaml, what it lets other units use;
@@ -721,39 +649,23 @@ func (g *Gitea) FailedChecks(ctx context.Context, org, repo, check string) ([]Fa
 	if err := validRepo(repo); err != nil {
 		return nil, err
 	}
-	var prs []struct {
-		Number  int    `json:"number"`
-		Title   string `json:"title"`
-		HTMLURL string `json:"html_url"`
-		User    struct {
-			Login string `json:"login"`
-		} `json:"user"`
-		Head struct {
-			SHA string `json:"sha"`
-		} `json:"head"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls?state=open&limit=50", org, repo), nil, &prs); err != nil {
+	prs, err := g.Git.Changes(ctx, org, repo, gitserver.ChangeQuery{})
+	if err != nil {
 		return nil, err
 	}
 	var out []FailedCheck
 	for _, pr := range prs {
-		var st struct {
-			Statuses []struct {
-				Context     string `json:"context"`
-				Status      string `json:"status"`
-				Description string `json:"description"`
-			} `json:"statuses"`
-		}
-		if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", org, repo, pr.Head.SHA), nil, &st); err != nil {
+		checks, err := g.Git.Checks(ctx, org, repo, pr.HeadSHA)
+		if err != nil {
 			return nil, err
 		}
-		for _, s := range st.Statuses {
-			if s.Context == check && (s.Status == "failure" || s.Status == "error") {
-				f := FailedCheck{Number: pr.Number, SHA: pr.Head.SHA, Title: pr.Title, URL: pr.HTMLURL,
-					Author: pr.User.Login, Check: check, Why: s.Description}
+		for _, s := range checks {
+			if s.Context == check && (s.State == gitserver.Failure || s.State == gitserver.Errored) {
+				f := FailedCheck{Number: int(pr.Number), SHA: pr.HeadSHA, Title: pr.Title, URL: pr.URL,
+					Author: pr.Author, Check: check, Why: s.Description}
 				if check == ApprovalContext {
-					// The status is cut short; its comment has it whole.
-					if full, err := g.failureComment(ctx, org, repo, pr.Number, pr.Head.SHA); err == nil && full != "" {
+					// The check is cut short; its comment has it whole.
+					if full, err := g.failureComment(ctx, org, repo, int(pr.Number), pr.HeadSHA); err == nil && full != "" {
 						f.Why = full
 					}
 				}
@@ -768,14 +680,12 @@ func (g *Gitea) FailedChecks(ctx context.Context, org, repo, check string) ([]Fa
 // failureComment is what the approval check refused at sha, as its comment
 // on the pull request lists it; "" without one.
 func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int, sha string) (string, error) {
-	var comments []struct {
-		Body string `json:"body"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/issues/%d/comments", org, repo, number), nil, &comments); err != nil {
+	ch, err := g.Git.Change(ctx, org, repo, int64(number))
+	if err != nil {
 		return "", err
 	}
 	mark := fmt.Sprintf(failureMark, sha)
-	for _, c := range comments {
+	for _, c := range ch.Comments {
 		if strings.Contains(c.Body, mark) {
 			var lines []string
 			for _, l := range strings.Split(c.Body, "\n") {
@@ -790,19 +700,24 @@ func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int
 }
 
 // commitGreen says whether every check on sha of org/repo passed, and
-// there is at least one: Gitea's combined state, e.g. pending or failure.
+// there is at least one; else the state that holds it back, e.g. pending
+// or failure.
 func (g *Gitea) commitGreen(ctx context.Context, org, repo, sha string) (bool, string, error) {
-	var st struct {
-		State    string `json:"state"`
-		Statuses []struct {
-			Status string `json:"status"`
-		} `json:"statuses"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", org, repo, sha), nil, &st); err != nil {
+	checks, err := g.Git.Checks(ctx, org, repo, sha)
+	if err != nil {
 		return false, "", err
 	}
-	if len(st.Statuses) == 0 {
+	if len(checks) == 0 {
 		return false, "not started", nil
 	}
-	return st.State == "success", st.State, nil
+	state := gitserver.Success
+	for _, c := range checks {
+		switch {
+		case c.State == gitserver.Failure || c.State == gitserver.Errored:
+			return false, gitserver.Failure, nil
+		case c.State != gitserver.Success:
+			state = gitserver.Pending
+		}
+	}
+	return state == gitserver.Success, state, nil
 }

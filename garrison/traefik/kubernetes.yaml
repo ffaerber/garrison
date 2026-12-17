@@ -2,7 +2,7 @@
 #
 # Traefik runs on the host's network, listening on its ports 80 and 443:
 # people reach the installation there, and so do the host's Docker and
-# containerd when they pull from Gitea's registry at git.<domain>, which
+# containerd when they pull from the registry at git.<domain>, which
 # /etc/hosts points at this machine. Routes are Ingress objects of the class
 # traefik, in any namespace; the middlewares, such as the login check sso,
 # and the default certificate are in dynamic.yaml (the file provider), named
@@ -60,7 +60,7 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: garriso
 subjects: [{ kind: ServiceAccount, name: traefik, namespace: garrison }]
 ---
 # Inside the cluster, every name of the installation resolves to this
-# Service (CoreDNS, see install.sh), so pods reach Keycloak, Gitea and the
+# Service (CoreDNS, see install.sh), so pods reach Keycloak, the Git server and the
 # apps at their public names, with one URL inside and out. Prometheus
 # scrapes the metrics port here.
 apiVersion: v1

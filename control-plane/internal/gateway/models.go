@@ -1,11 +1,10 @@
 package gateway
 
 import (
+	"bytes"
 	"context"
-	"encoding/base64"
 	"fmt"
-	"net/http"
-	"net/url"
+	"garrison/control-plane/internal/gitserver"
 	"strings"
 	"time"
 
@@ -26,12 +25,11 @@ type LLM struct {
 // service writes them).
 func (g *Gitea) LLM(ctx context.Context, ref string) (LLM, bool, error) {
 	read := func(path string) (string, bool, error) {
-		var out string
-		status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=%s", models.Unit, models.Repo, escapePath(path), url.QueryEscape(ref)), nil, &out)
-		if status == http.StatusNotFound {
+		data, err := g.Git.Read(ctx, models.Unit, models.Repo, path, ref)
+		if notFound(err) {
 			return "", false, nil
 		}
-		return out, err == nil, err
+		return string(data), err == nil, err
 	}
 	rawP, okP, err := read(models.ProvidersFile)
 	if err != nil {
@@ -132,9 +130,8 @@ func (g *Gitea) ProposeProvider(ctx context.Context, as, name, apiURL string, in
 	} else if !admin {
 		return Change{}, fmt.Errorf("%w: only root admins add LLM providers", ErrForbidden)
 	}
-	var raw string
-	status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=main", models.Unit, models.Repo, escapePath(models.ProvidersFile)), nil, &raw)
-	if status == http.StatusNotFound {
+	raw, found, err := g.raw(ctx, "", models.Unit, models.Repo, models.ProvidersFile, "main")
+	if err == nil && !found {
 		return Change{}, fmt.Errorf("%w: garrison/config has no %s yet; the agent service writes it once it starts", ErrInvalid, models.ProvidersFile)
 	}
 	if err != nil {
@@ -276,9 +273,8 @@ func (g *Gitea) ProposeModels(ctx context.Context, as, def string, choose map[st
 // pull request by the platform's account, on a new branch named prefix-<time>:
 // an open pull request of such a branch with the same files is left as it
 // is, one with others is closed, its branch deleted, and a new one opened
-// from main. A branch name is never used twice: Gitea closes the pull
-// requests of a deleted branch some moments later, which would take a new
-// one of the same name with it. It returns the pull request's link. Without
+// from main. A branch name is never used twice, so a new change is never
+// taken for an old one. It returns the pull request's link. Without
 // files, it closes the open pull requests of prefix.
 func (g *Gitea) ProposeFiles(ctx context.Context, org, repo, prefix, title, body string, files map[string][]byte) (string, error) {
 	if err := validOrg(org); err != nil {
@@ -287,41 +283,33 @@ func (g *Gitea) ProposeFiles(ctx context.Context, org, repo, prefix, title, body
 	if err := validRepo(repo); err != nil {
 		return "", err
 	}
-	base := fmt.Sprintf("/repos/%s/%s", org, repo)
-	var prs []struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
-		Head    struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, base+"/pulls?state=open&limit=50", nil, &prs); err != nil {
+	prs, err := g.Git.Changes(ctx, org, repo, gitserver.ChangeQuery{})
+	if err != nil {
 		return "", err
 	}
 	for _, pr := range prs {
-		if !strings.HasPrefix(pr.Head.Ref, prefix+"-") {
+		if !strings.HasPrefix(pr.Head, prefix+"-") {
 			continue
 		}
-		branch := pr.Head.Ref
+		branch := pr.Head
 		same := len(files) > 0
 		for path, want := range files {
-			var have string
-			status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("%s/raw/%s?ref=%s", base, escapePath(path), url.QueryEscape(branch)), nil, &have)
-			if err != nil && status != http.StatusNotFound {
+			have, err := g.Git.Read(ctx, org, repo, path, branch)
+			if err != nil && !notFound(err) {
 				return "", err
 			}
-			if (want == nil) != (status == http.StatusNotFound) || (want != nil && have != string(want)) {
+			if (want == nil) != notFound(err) || (want != nil && !bytes.Equal(have, want)) {
 				same = false
 				break
 			}
 		}
 		if same {
-			return pr.HTMLURL, nil
+			return pr.URL, nil
 		}
-		if _, err := g.do(ctx, "", http.MethodPatch, fmt.Sprintf("%s/pulls/%d", base, pr.Number), map[string]string{"state": "closed"}, nil); err != nil {
+		if err := g.Git.CloseChange(ctx, org, repo, pr.Number); err != nil {
 			return "", err
 		}
-		if status, err := g.do(ctx, "", http.MethodDelete, base+"/branches/"+escapePath(branch), nil, nil); err != nil && status != http.StatusNotFound {
+		if err := g.Git.DeleteBranch(ctx, org, repo, branch); err != nil && !notFound(err) {
 			return "", err
 		}
 	}
@@ -333,55 +321,39 @@ func (g *Gitea) ProposeFiles(ctx context.Context, org, repo, prefix, title, body
 	if err != nil || len(ops) == 0 {
 		return "", err
 	}
-	for _, op := range ops {
-		if c, ok := op["content"]; ok {
-			op["content"] = base64.StdEncoding.EncodeToString([]byte(c))
-		}
-	}
-	if _, err := g.do(ctx, "", http.MethodPost, base+"/contents", map[string]any{
-		"branch": "main", "new_branch": branch, "message": title, "files": ops,
-	}, nil); err != nil {
+	if _, err := g.Git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", NewBranch: branch, Message: title, Files: ops}); err != nil {
 		return "", err
 	}
-	var pr struct {
-		HTMLURL string `json:"html_url"`
-	}
-	if _, err := g.do(ctx, "", http.MethodPost, base+"/pulls", map[string]any{"head": branch, "base": "main", "title": title, "body": body}, &pr); err != nil {
+	pr, err := g.Git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: "main", Title: title, Body: body})
+	if err != nil {
 		return "", err
 	}
-	return pr.HTMLURL, nil
+	return pr.URL, nil
 }
 
 // fileOps are the operations of a change-files request that write files
 // (nil: delete) on main, with content in clear; files as they are left out.
-func (g *Gitea) fileOps(ctx context.Context, org, repo string, files map[string][]byte) ([]map[string]string, error) {
-	var ops []map[string]string
+func (g *Gitea) fileOps(ctx context.Context, org, repo string, files map[string][]byte) ([]gitserver.FileChange, error) {
+	var ops []gitserver.FileChange
 	for _, path := range sortedKeys(files) {
 		if err := validPath(path); err != nil || path == "" {
 			return nil, fmt.Errorf("%w: path %q", ErrInvalid, path)
 		}
-		var have struct {
-			SHA string `json:"sha"`
-		}
-		status, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s?ref=main", org, repo, escapePath(path)), nil, &have)
-		if err != nil && status != http.StatusNotFound {
+		have, err := g.Git.Read(ctx, org, repo, path, "main")
+		exists := err == nil
+		if err != nil && !notFound(err) {
 			return nil, err
 		}
-		op := map[string]string{"path": path}
 		switch {
-		case files[path] == nil && have.SHA == "":
+		case files[path] == nil && !exists:
 			continue // already gone
 		case files[path] == nil:
-			op["operation"], op["sha"] = "delete", have.SHA
-		case have.SHA == "":
-			op["operation"] = "create"
+			ops = append(ops, gitserver.FileChange{Path: path, Delete: true})
+		case exists && bytes.Equal(have, files[path]):
+			continue // as it is
 		default:
-			op["operation"], op["sha"] = "update", have.SHA
+			ops = append(ops, gitserver.FileChange{Path: path, Content: files[path]})
 		}
-		if files[path] != nil {
-			op["content"] = string(files[path])
-		}
-		ops = append(ops, op)
 	}
 	return ops, nil
 }

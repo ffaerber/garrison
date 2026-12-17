@@ -10,7 +10,6 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"regexp"
 	"slices"
 	"strings"
@@ -109,15 +108,13 @@ func skillOnly(files []string) string {
 
 // pullFiles are the files a pull request changes.
 func (g *Gitea) pullFiles(ctx context.Context, ns, repo string, number int) ([]string, error) {
-	var files []struct {
-		Filename string `json:"filename"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/pulls/%d/files?limit=100", ns, repo, number), nil, &files); err != nil {
+	files, err := g.Git.ChangeFiles(ctx, ns, repo, int64(number))
+	if err != nil {
 		return nil, err
 	}
 	out := make([]string, 0, len(files))
 	for _, f := range files {
-		out = append(out, f.Filename)
+		out = append(out, f.Path)
 	}
 	return out, nil
 }

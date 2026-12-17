@@ -39,11 +39,13 @@ client() {
       -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true' >/dev/null
   fi
 }
-client gitea gitea-oidc-secret "https://git.$DOMAIN/user/oauth2/keycloak/callback"
 client sso   sso-oidc-secret   "https://sso.$DOMAIN/oauth2/callback"
 client grafana grafana-oidc-secret "https://grafana.$DOMAIN/login/generic_oauth"
-# Open WebUI's client, from before the app had the chats.
-if id=$(id_of clients -q clientId=openwebui) && [ -n "$id" ]; then kc delete "clients/$id" -r "$realm"; fi
+# Clients of what Garrison no longer has: Open WebUI, the chat before the
+# app's; Gitea, before Garrison's own Git server.
+for old in openwebui gitea; do
+  if id=$(id_of clients -q "clientId=$old") && [ -n "$id" ]; then kc delete "clients/$id" -r "$realm"; fi
+done
 
 # audience CLIENT AUDIENCE: CLIENT's access tokens also name AUDIENCE.
 audience() {
@@ -90,7 +92,7 @@ smtp
 # ---------- the realm public ----------
 # Anyone may sign up here, for the apps whose environment asks for it
 # (signin: public; docs/public.md). Its people are not Garrison's: they
-# never reach Gitea, the agents, the units or the app, which know only the
+# never reach the Git server, the agents, the units or the app, which know only the
 # realm garrison. A sign-up confirms its address by mail, so without
 # outgoing mail nobody can sign up; a forgotten password is reset by mail;
 # anyone may delete their account in Keycloak's account page.

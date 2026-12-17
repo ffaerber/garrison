@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/url"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -181,10 +182,15 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 		}
 		s.Events.Publish(e)
 	}
+	var deleted []string
 	for name, old := range before {
 		if _, ok := after[name]; !ok {
+			deleted = append(deleted, name)
 			s.Events.Publish(Event{Kind: EvBranchDeleted, Unit: r.Unit, Repo: r.Name, Actor: c.Name(), Branch: name, Before: old})
 		}
+	}
+	if len(moved) > 0 || len(deleted) > 0 {
+		s.notePushers(c, r, before, moved, deleted)
 	}
 	if len(moved) == 0 {
 		return
@@ -212,7 +218,7 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 				if in, _ := b.IsAncestor(ctx, ch.HeadSHA, base); in && ch.HeadSHA != "" {
 					now := time.Now().UTC()
 					ch.State, ch.Merged, ch.Closed = Merged, &Merge{By: c.Name(), Commit: ch.HeadSHA, At: now}, &now
-					events = append(events, Event{Kind: EvChangeMerged, Unit: r.Unit, Repo: r.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Head: ch.Head, Base: ch.Base, After: ch.HeadSHA})
+					events = append(events, Event{Kind: EvChangeMerged, Unit: r.Unit, Repo: r.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Body: ch.Body, Head: ch.Head, Base: ch.Base, After: ch.HeadSHA})
 				}
 			}
 			if dirty {
@@ -232,6 +238,36 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 	s.mirror(ctx, r)
 }
 
+// notePushers records who pushed to which branch: a new branch starts
+// with its maker, a deleted one is forgotten.
+func (s *Server) notePushers(c *Caller, r *Repo, before, moved map[string]string, deleted []string) {
+	err := s.Store.Update(func(tx *Tx) error {
+		cur, err := tx.RepoByID(r.ID)
+		if err != nil {
+			return err
+		}
+		if cur.Pushers == nil {
+			cur.Pushers = map[string][]string{}
+		}
+		who := c.Name()
+		for name := range moved {
+			if before[name] == "" {
+				cur.Pushers[name] = []string{who}
+			} else if !slices.Contains(cur.Pushers[name], who) {
+				cur.Pushers[name] = append(cur.Pushers[name], who)
+			}
+		}
+		for _, name := range deleted {
+			delete(cur.Pushers, name)
+		}
+		r.Pushers = cur.Pushers
+		return tx.PutRepo(cur)
+	})
+	if err != nil {
+		log.Printf("git: %s: who pushed: %v", r.Full(), err)
+	}
+}
+
 // mirror pushes the repo to its mirrors, each as it is now.
 func (s *Server) mirror(ctx context.Context, r *Repo) {
 	for _, m := range r.Mirrors {
@@ -249,9 +285,35 @@ func (s *Server) mirror(ctx context.Context, r *Repo) {
 			cmd := exec.CommandContext(context.WithoutCancel(ctx), "git", "push", "--mirror", "--quiet", target)
 			cmd.Dir = s.bare(r).Dir
 			cmd.Env = gitEnv("GIT_DIR=" + s.bare(r).Dir)
+			msg := ""
 			if out, err := cmd.CombinedOutput(); err != nil {
-				log.Printf("git: %s: mirror to %s: %v: %s", r.Full(), shown, err, strings.ReplaceAll(string(out), m.Password, "***"))
+				msg = fmt.Sprintf("%v: %s", err, strings.TrimSpace(string(out)))
+				if m.Password != "" {
+					msg = strings.ReplaceAll(msg, m.Password, "***")
+				}
+				log.Printf("git: %s: mirror to %s: %s", r.Full(), shown, msg)
 			}
+			s.mirrorDone(r.ID, shown, msg)
 		}(u.String(), m.URL)
+	}
+}
+
+// mirrorDone keeps the outcome of a push to the mirror at target.
+func (s *Server) mirrorDone(id int64, target, msg string) {
+	err := s.Store.Update(func(tx *Tx) error {
+		cur, err := tx.RepoByID(id)
+		if err != nil {
+			return err
+		}
+		for i := range cur.Mirrors {
+			if cur.Mirrors[i].URL == target && cur.Mirrors[i].LastError != msg {
+				cur.Mirrors[i].LastError = msg
+				return tx.PutRepo(cur)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("git: mirror to %s: %v", target, err)
 	}
 }

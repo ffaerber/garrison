@@ -8,14 +8,17 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+
+	"garrison/control-plane/internal/gitserver"
 )
 
-// Copying an image in the installation's registry (Gitea's), from one
-// unit's name to another's, for a transfer: images are named
+// Copying an image in the installation's registry, from one unit's name
+// to another's, for a transfer: images are named
 // <registry>/<unit>/<repo>:<commit>, and the app's commits deployed now
 // must exist under the new unit's name before it deploys there. Later
-// commits the pipeline builds there itself.
+// commits the build makes there itself.
 
 // manifestTypes are the manifests the registry is asked for.
 var manifestTypes = []string{
@@ -25,16 +28,18 @@ var manifestTypes = []string{
 	"application/vnd.docker.distribution.manifest.v2+json",
 }
 
-// registry talks to Gitea's registry API as the deployer's account.
+// registry talks to the registry as the platform, with a token of the Git
+// server's for the images named in scopes (repository:NAME:ACTIONS).
 type registry struct {
-	c     *Config
-	token string
+	c      *Config
+	scopes []string
+	token  string
 }
 
 func (r *registry) do(ctx context.Context, method, path string, header http.Header, body io.Reader, size int64) (*http.Response, error) {
 	u := path
 	if !strings.HasPrefix(u, "http") {
-		u = r.c.giteaURL() + path
+		u = r.c.registryURL() + path
 	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
@@ -47,11 +52,12 @@ func (r *registry) do(ctx context.Context, method, path string, header http.Head
 		req.Header[k] = v
 	}
 	if r.token == "" {
-		tr, err := http.NewRequestWithContext(ctx, http.MethodGet, r.c.giteaURL()+"/v2/token", nil)
+		q := url.Values{"service": {gitserver.RegistryService}, "scope": r.scopes}
+		tr, err := http.NewRequestWithContext(ctx, http.MethodGet, r.c.gitURL()+"/registry/token?"+q.Encode(), nil)
 		if err != nil {
 			return nil, err
 		}
-		tr.SetBasicAuth(r.c.User, r.c.password)
+		tr.Header.Set("Authorization", "Bearer "+r.c.password)
 		resp, err := r.c.HTTP.Do(tr)
 		if err != nil {
 			return nil, err
@@ -70,10 +76,23 @@ func (r *registry) do(ctx context.Context, method, path string, header http.Head
 	return r.c.HTTP.Do(req)
 }
 
+// has tells whether the registry holds name:tag.
+func (r *registry) has(ctx context.Context, name, tag string) bool {
+	if !slices.Contains(r.scopes, "repository:"+name+":pull") {
+		r.scopes, r.token = append(r.scopes, "repository:"+name+":pull"), ""
+	}
+	resp, err := r.do(ctx, http.MethodHead, "/v2/"+name+"/manifests/"+tag, http.Header{"Accept": manifestTypes}, nil, -1)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
 // copyImage copies the image from:tag (e.g. research/news) to to:tag,
 // with every manifest and blob it needs; nothing if to has it already.
 func (c *Config) copyImage(ctx context.Context, from, to, tag string) error {
-	r := &registry{c: c}
+	r := &registry{c: c, scopes: []string{"repository:" + from + ":pull", "repository:" + to + ":pull,push"}}
 	if resp, err := r.do(ctx, http.MethodHead, "/v2/"+to+"/manifests/"+tag, http.Header{"Accept": manifestTypes}, nil, -1); err == nil {
 		resp.Body.Close()
 		if resp.StatusCode == http.StatusOK {

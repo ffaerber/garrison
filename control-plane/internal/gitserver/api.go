@@ -21,6 +21,7 @@ type AccountIn struct {
 	FullName string `json:"full_name,omitempty"`
 	Root     bool   `json:"root,omitempty"`
 	Reader   bool   `json:"reader,omitempty"`
+	Locked   bool   `json:"locked,omitempty"`
 }
 
 // TokenIn names a new token.
@@ -92,6 +93,9 @@ type CommitIn struct {
 	Patch      string       `json:"patch,omitempty"`
 	Expect     string       `json:"expect,omitempty"`
 	AllowEmpty bool         `json:"allow_empty,omitempty"`
+	// Author, for the platform only, is the account the commit is made
+	// for: its author, where the platform writes what a person decided.
+	Author string `json:"author,omitempty"`
 }
 
 // CommitOut is the commit made.
@@ -227,6 +231,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/branches", s.api(s.makeBranch))
 	mux.HandleFunc("DELETE /v1/repos/{unit}/{repo}/branches/{name...}", s.api(s.deleteBranch))
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/tags", s.api(s.makeTag))
+	mux.HandleFunc("GET /v1/repos/{unit}/{repo}/tags", s.api(s.listTags))
 	mux.HandleFunc("GET /v1/repos/{unit}/{repo}/compare", s.api(s.compare))
 
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/changes", s.api(s.openChange))
@@ -238,6 +243,8 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/changes/{n}/reviews", s.api(s.review))
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/changes/{n}/comments", s.api(s.comment))
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/changes/{n}/merge", s.api(s.merge))
+	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/changes/{n}/update", s.api(s.updateChange))
+	mux.HandleFunc("GET /v1/changes", s.api(s.openChanges))
 
 	mux.HandleFunc("GET /v1/repos/{unit}/{repo}/checks/{sha}", s.api(s.getChecks))
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/checks/{sha}", s.api(s.setCheck))
@@ -289,9 +296,9 @@ func (s *Server) putAccount(w http.ResponseWriter, r *http.Request, c *Caller) e
 		return err
 	}
 	switch in.Kind {
-	case KindPerson, KindAgent, KindBuild:
+	case KindPerson, KindAgent, KindBuild, KindService:
 	default:
-		return fmt.Errorf("%w: kind %q (person, agent or build)", ErrInvalid, in.Kind)
+		return fmt.Errorf("%w: kind %q (person, agent, build or service)", ErrInvalid, in.Kind)
 	}
 	var a *Account
 	err := s.Store.Update(func(tx *Tx) error {
@@ -302,7 +309,7 @@ func (s *Server) putAccount(w http.ResponseWriter, r *http.Request, c *Caller) e
 		} else {
 			a = &Account{Name: name}
 		}
-		a.Kind, a.Email, a.FullName, a.Root, a.Reader = in.Kind, in.Email, in.FullName, in.Root, in.Reader
+		a.Kind, a.Email, a.FullName, a.Root, a.Reader, a.Locked = in.Kind, in.Email, in.FullName, in.Root, in.Reader, in.Locked
 		return tx.PutAccount(a)
 	})
 	if err != nil {
@@ -544,7 +551,7 @@ func (s *Server) listRepos(w http.ResponseWriter, r *http.Request, c *Caller) er
 	return nil
 }
 
-// putRepo makes a repo (a unit's writers may) or changes one (its admins;
+// putRepo makes a repo (a unit's admins may) or changes one (its admins;
 // its rights and rules only the platform).
 func (s *Server) putRepo(w http.ResponseWriter, r *http.Request, c *Caller) error {
 	unit, name := r.PathValue("unit"), r.PathValue("repo")
@@ -580,8 +587,8 @@ func (s *Server) putRepo(w http.ResponseWriter, r *http.Request, c *Caller) erro
 				return fmt.Errorf("%w: only the unit's admins change a repo", ErrForbidden)
 			}
 		case errors.Is(err, ErrNotFound):
-			if !c.Platform && UnitLevel(c.Account, u) < Write {
-				return fmt.Errorf("%w: only the unit's people make its repos", ErrForbidden)
+			if !c.Platform && UnitLevel(c.Account, u) < Admin {
+				return fmt.Errorf("%w: only the unit's admins make its repos", ErrForbidden)
 			}
 			repo, created = &Repo{Unit: u.Name, Name: name}, true
 		default:
@@ -849,10 +856,27 @@ func (s *Server) makeCommit(w http.ResponseWriter, r *http.Request, c *Caller) e
 			return fmt.Errorf("branch %s: %w", in.Branch, ErrNotFound)
 		}
 	}
+	if in.NewBranch == "" && parent == "" && len(before) > 0 {
+		// Only an empty repo starts a branch from nothing.
+		return fmt.Errorf("branch %s: %w", in.Branch, ErrNotFound)
+	}
 	if in.Expect != "" && in.Expect != parent {
 		return fmt.Errorf("%w: %s moved: it is at %s now, not %s", ErrConflict, in.Branch, short(parent), short(in.Expect))
 	}
-	sha, err := b.Commit(ctx, parent, in.Files, []byte(in.Patch), in.Message, s.author(c), in.AllowEmpty)
+	who := s.author(c)
+	if in.Author != "" {
+		if !c.Platform {
+			return fmt.Errorf("%w: only the platform commits for another account", ErrForbidden)
+		}
+		who = Ident{Name: in.Author}
+		s.Store.View(func(tx *Tx) error {
+			if a, err := tx.Account(in.Author); err == nil {
+				who = Ident{Name: a.Name, Email: a.Email}
+			}
+			return nil
+		})
+	}
+	sha, err := b.Commit(ctx, parent, in.Files, []byte(in.Patch), in.Message, who, in.AllowEmpty)
 	if err != nil {
 		return err
 	}
@@ -1002,6 +1026,19 @@ func (s *Server) makeTag(w http.ResponseWriter, r *http.Request, c *Caller) erro
 	return nil
 }
 
+func (s *Server) listTags(w http.ResponseWriter, r *http.Request, c *Caller) error {
+	repo, _, _, err := s.repoFor(r, c, Read)
+	if err != nil {
+		return err
+	}
+	tags, err := s.bare(repo).Tags(r.Context())
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 200, nonNil(tags))
+	return nil
+}
+
 func (s *Server) compare(w http.ResponseWriter, r *http.Request, c *Caller) error {
 	repo, _, _, err := s.repoFor(r, c, Read)
 	if err != nil {
@@ -1120,6 +1157,52 @@ func (s *Server) listChanges(w http.ResponseWriter, r *http.Request, c *Caller) 
 			o = s.changeOut(r.Context(), repo, ch)
 		}
 		out = append(out, o)
+	}
+	writeJSON(w, 200, out)
+	return nil
+}
+
+// openChanges lists the open changes of every repo the caller may read,
+// newest first, up to limit (default 100): the inbox's.
+func (s *Server) openChanges(w http.ResponseWriter, r *http.Request, c *Caller) error {
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	out := []ChangeOut{}
+	err := s.Store.View(func(tx *Tx) error {
+		units, err := tx.Units()
+		if err != nil {
+			return err
+		}
+		for _, u := range units {
+			repos, err := tx.Repos(u.Name)
+			if err != nil {
+				return err
+			}
+			for _, repo := range repos {
+				if !c.Platform && LevelOf(c.Account, &u, &repo) < Read {
+					continue
+				}
+				all, err := tx.Changes(repo.ID)
+				if err != nil {
+					return err
+				}
+				for _, ch := range all {
+					if ch.State == Open {
+						out = append(out, ChangeOut{Change: ch, Unit: repo.Unit, Repo: repo.Name, URL: fmt.Sprintf("%s/%s/changes/%d", s.URL, repo.Full(), ch.Number)})
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	slices.SortFunc(out, func(a, b ChangeOut) int { return b.Updated.Compare(a.Updated) })
+	if len(out) > limit {
+		out = out[:limit]
 	}
 	writeJSON(w, 200, out)
 	return nil
@@ -1395,7 +1478,7 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, c *Caller) error 
 	if err != nil {
 		return err
 	}
-	s.Events.Publish(Event{Kind: EvChangeMerged, Unit: repo.Unit, Repo: repo.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Head: ch.Head, Base: ch.Base, After: sha})
+	s.Events.Publish(Event{Kind: EvChangeMerged, Unit: repo.Unit, Repo: repo.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Body: ch.Body, Head: ch.Head, Base: ch.Base, After: sha})
 	keep := repo.KeepBranches
 	if in.KeepBranch != nil {
 		keep = *in.KeepBranch
@@ -1406,6 +1489,44 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, c *Caller) error 
 		}
 	}
 	s.afterPush(context.WithoutCancel(ctx), c, repo, before)
+	writeJSON(w, 200, s.changeOut(ctx, repo, ch))
+	return nil
+}
+
+// updateChange brings a change up to date: its base merged into its
+// branch, by the caller, who must be allowed to push there. A change up
+// to date already answers as it is; one that conflicts, 409 with the
+// files.
+func (s *Server) updateChange(w http.ResponseWriter, r *http.Request, c *Caller) error {
+	repo, _, ch, err := s.changeFor(r, c, Write)
+	if err != nil {
+		return err
+	}
+	if ch.State != Open {
+		return fmt.Errorf("%w: #%d is %s", ErrConflict, ch.Number, ch.State)
+	}
+	if why := mayPushTo(c, repo, ch.Head); why != "" {
+		return fmt.Errorf("%w: %s", ErrForbidden, why)
+	}
+	defer s.lock(repo.ID)()
+	ctx := r.Context()
+	b := s.bare(repo)
+	before, _ := b.Branches(ctx)
+	head, base := before[ch.Head], before[ch.Base]
+	if head == "" || base == "" {
+		return fmt.Errorf("%w: #%d's branches are gone", ErrConflict, ch.Number)
+	}
+	sha, err := b.Merge(ctx, head, base, fmt.Sprintf("Merge %s into %s\n", ch.Base, ch.Head), s.author(c))
+	if err != nil {
+		return err
+	}
+	if sha != "" {
+		if err := b.SetRef(ctx, "refs/heads/"+ch.Head, sha, head); err != nil {
+			return err
+		}
+		s.afterPush(context.WithoutCancel(ctx), c, repo, before)
+		s.Store.View(func(tx *Tx) (err error) { ch, err = tx.Change(repo.ID, ch.Number); return })
+	}
 	writeJSON(w, 200, s.changeOut(ctx, repo, ch))
 	return nil
 }

@@ -29,6 +29,8 @@ apiVersion: v1
 kind: Service
 metadata:
   name: git
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
 spec:
   selector: { app: git }
   ports: [{ name: http, port: 3000 }]
@@ -37,6 +39,8 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: git
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
 spec:
   rules:
     - host: git.${DOMAIN}
@@ -47,6 +51,8 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: git
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
 spec:
   replicas: 1
   strategy: { type: Recreate }
@@ -69,6 +75,8 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /data/git }
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            # ADMIN_USER: the platform's own account.
+            - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
           startupProbe:
             httpGet: { path: /v1/health, port: 3000 }
             periodSeconds: 2
@@ -83,10 +91,147 @@ spec:
       volumes:
         # A dataset of its own (install.sh), snapshotted with the system's.
         - { name: data, hostPath: { path: /garrison/system/git, type: Directory } }
+        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
         - name: secrets
           projected:
             sources:
               - secret: { name: admin-password }
+---
+# ---------- the registry ----------
+# The container registry (distribution), at https://git.<domain>/v2/: the
+# images that the builds push and the cluster pulls. It trusts the tokens
+# of the Git server (docs/git.md), which gives the same rights to a repo's
+# images as to the repo: its init container writes the public key it
+# checks them with, derived from the admin password as the server's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+spec:
+  selector: { app: registry }
+  ports: [{ name: http, port: 5000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: registry
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+spec:
+  rules:
+    - host: git.${DOMAIN}
+      http:
+        paths: [{ path: /v2, pathType: Prefix, backend: { service: { name: registry, port: { name: http } } } }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+data:
+  config.yml: |
+    version: 0.1
+    log: { level: warn, formatter: text }
+    storage:
+      filesystem: { rootdirectory: /var/lib/registry }
+      delete: { enabled: true }
+    http:
+      addr: ":5000"
+      # Behind Traefik, which ends TLS: the links it gives are https.
+      relativeurls: true
+    auth:
+      token:
+        realm: https://git.${DOMAIN}/registry/token
+        service: garrison registry
+        issuer: garrison git
+        rootcertbundle: /keys/root.crt
+        jwks: /keys/jwks.json
+        signingalgorithms: [EdDSA]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: registry } }
+  template:
+    metadata:
+      labels: { app: registry, garrison.io/net: system }
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+        # The registry pulls nothing itself: this image comes from the
+        # registry once it runs, and from the installer's import before.
+        - name: keys
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args: [registry-keys, -out=/keys, -password-file=/run/secrets/admin-password]
+          volumeMounts:
+            - { name: keys, mountPath: /keys }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+      containers:
+        - name: registry
+          image: registry:3
+          ports: [{ containerPort: 5000 }]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry }
+            - { name: keys, mountPath: /keys, readOnly: true }
+            - { name: config, mountPath: /etc/distribution/config.yml, subPath: config.yml, readOnly: true }
+          readinessProbe:
+            tcpSocket: { port: 5000 }
+            periodSeconds: 5
+      volumes:
+        - { name: data, hostPath: { path: /garrison/system/registry, type: Directory } }
+        - { name: keys, emptyDir: {} }
+        - { name: config, configMap: { name: registry } }
+        - name: secrets
+          projected:
+            sources:
+              - secret: { name: admin-password }
+---
+# ---------- the platform's runner ----------
+# The runner of the `garrison` unit's builds (.garrison/build.yaml; docs/git.md):
+# builds the platform's own images, such as the deployer. Only it gives
+# its steps the machine's Docker, which is root on this machine, and only
+# for the platform's repos, which only root admins may change. The steps
+# are Docker containers, not pods, on the builds network. The other units'
+# builds have their own runner, through the guard (below).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: runner
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: runner } }
+  template:
+    metadata:
+      labels: { app: runner }
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: registry-pull }]
+      containers:
+        - name: runner
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args: [runner, -units=platform, -docker-in-steps, -git=http://git:3000, -password-file=/run/secrets/admin-password]
+          env:
+            - { name: DOMAIN, value: "${DOMAIN}" }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: docker, mountPath: /var/run/docker.sock }
+      volumes:
+        - name: secrets
+          projected:
+            sources: [{ secret: { name: admin-password } }]
+        - { name: docker, hostPath: { path: /var/run/docker.sock, type: Socket } }
 ---
 apiVersion: v1
 kind: Service
@@ -121,16 +266,18 @@ spec:
           image: git.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - deploy
-            - -gitea=http://gitea:3000
+            # It follows the Git server's events, so changes deploy at once;
+            # it still checks every 15 s.
+            - -git=http://git:3000
+            # Images are copied here when an app moves to another unit.
+            - -registry=http://registry:5000
             - -password-file=/run/secrets/admin-password
             # Keeps dashboards/*.json of the repos in Grafana.
             - -grafana=http://grafana:3000
-            # Gitea calls this on every push, pull request and finished pipeline
-            # run, so changes deploy at once; the deployer still checks every 15 s.
+            # Prometheus reads the services' health at /metrics here; the
+            # gateway asks for snapshots, the API for the units' keys.
             - -listen=:8090
-            - -hook-url=http://deployer:8090/hook
-            # What it deploys, and Gitea's deliveries, go to the dashboard's feed;
-            # Prometheus reads the services' health at /metrics here.
+            # What it deploys, and the Git server's events, go to the feed.
             - -events-db=postgres://garrison@postgres:5432/garrison
             # The units' age keys: it decrypts their stored secrets for their
             # apps, and gives the dashboard the public keys at /secrets/<unit>/recipients.
@@ -249,8 +396,6 @@ spec:
           args:
             - gateway
             - -password-file=/run/secrets/admin-password
-            # Wakes the build account, member and agent syncs on Gitea's events.
-            - -hook-url=http://gateway:8080/hook
             # Snapshots on request (take_snapshot), taken by the deployer.
             - -deployer=http://deployer:8090
             # Every change an agent makes, and every refusal, goes to the feed.
@@ -410,7 +555,7 @@ spec:
 # ---------- the dashboard ----------
 # At the installation's domain, behind the sign-in: the feed of what happens
 # and how it was handled, to each person what they may read (asked of
-# Gitea). Traefik's login check sets the header naming the person; the
+# the Git server). Traefik's login check sets the header naming the person; the
 # NetworkPolicies let nothing but Traefik reach it.
 apiVersion: v1
 kind: Service

@@ -1,6 +1,7 @@
 package agentapi
 
 import (
+	"context"
 	"errors"
 	"log"
 	"net/http"
@@ -14,8 +15,8 @@ import (
 
 // GitProxy lets sandboxes clone and fetch repos over Git's HTTP protocol,
 // read-only: only fetches, only of repos the person whose turn runs may
-// read, and only during a turn. Gitea is asked with the admin account, as
-// Gitea's Git protocol knows no Sudo; the person's rights are checked first.
+// read, and only during a turn. The Git server is asked as that person,
+// so it checks their rights too.
 // Changes go back as patches, through the gateway's propose_patch, as the
 // person.
 type GitProxy struct {
@@ -25,19 +26,24 @@ type GitProxy struct {
 	Agents Agents
 }
 
+// gitPerson keys the person a fetch is for, in the proxied request.
+type gitPerson struct{}
+
 // /git/<unit>/<repo>[.git]/info/refs?service=git-upload-pack or
 // /git/<unit>/<repo>[.git]/git-upload-pack.
 var gitPath = regexp.MustCompile(`^/git/([^/]+)/([^/]+?)(?:\.git)?/(info/refs|git-upload-pack)$`)
 
 // Handler serves /git/; caller names the sandbox's person.
 func (g *GitProxy) Handler(caller func(http.ResponseWriter, *http.Request) (sandbox.Caller, bool)) http.Handler {
-	target, _ := url.Parse(g.Gitea.URL)
+	target, _ := url.Parse(g.Gitea.Git.URL)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Host = target.Host
-			pr.Out.Header.Del("Authorization")
-			pr.Out.SetBasicAuth(g.Gitea.User, g.Gitea.Password)
+			pr.Out.Header.Set("Authorization", "Bearer "+g.Gitea.Git.ServiceKey)
+			if c, ok := pr.In.Context().Value(gitPerson{}).(string); ok {
+				pr.Out.Header.Set("X-Garrison-As", c)
+			}
 		},
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +90,7 @@ func (g *GitProxy) Handler(caller func(http.ResponseWriter, *http.Request) (sand
 		if op == "info/refs" {
 			log.Printf("agents: git: %s: %s: fetch %s/%s", c.Person, c.Agent, org, repo)
 		}
-		r2 := r.Clone(r.Context())
+		r2 := r.Clone(context.WithValue(r.Context(), gitPerson{}, c.Person))
 		r2.URL.Path = "/" + org + "/" + repo + ".git/" + op
 		r2.URL.RawPath = ""
 		proxy.ServeHTTP(w, r2)

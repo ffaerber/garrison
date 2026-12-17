@@ -8,7 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"io"
 	"log"
 	"net/http"
@@ -28,14 +30,14 @@ import (
 
 // Releases (docs/releases.md): the deployer looks for a new version of
 // Garrison where garrison/config's releases.yaml says, commits each repo's
-// part onto that repo's branch upstream and opens a pull request from it
+// part onto that repo's branch upstream and opens a change from it
 // into main, for a root admin to merge.
 const (
 	ReleasesFile   = "releases.yaml"
 	UpstreamBranch = "upstream"
 	ReleaseEvery   = 6 * time.Hour
 	// ReleaseRetry is how soon a look that failed is tried again: a pod
-	// just started may find Gitea refusing it for its first seconds.
+	// just started may find the Git server refusing it for its first seconds.
 	ReleaseRetry = time.Minute
 	// ReleaseRepo is the repo whose tags say which release was last taken.
 	ReleaseRepo = "control-plane"
@@ -165,8 +167,8 @@ func (c *Config) releasesDue(ctx context.Context, now time.Time) {
 // releasesFrom reads where releases come from; "" when garrison/config has
 // no releases.yaml.
 func (c *Config) releasesFrom(ctx context.Context) (string, error) {
-	status, body, err := c.giteaGet(ctx, fmt.Sprintf("/repos/%s/config/raw/%s?ref=main", url.PathEscape(c.Org), ReleasesFile))
-	if status == http.StatusNotFound {
+	body, err := c.Git.Read(ctx, c.Org, "config", ReleasesFile, "main")
+	if errors.Is(err, gitserver.ErrNotFound) {
 		return "", nil
 	}
 	if err != nil {
@@ -188,36 +190,11 @@ func (c *Config) releasesFrom(ctx context.Context) (string, error) {
 	return strings.TrimRight(f.From, "/"), nil
 }
 
-// giteaGet reads path of Gitea's API, as the deployer.
-func (c *Config) giteaGet(ctx context.Context, p string) (int, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.giteaURL()+"/api/v1"+p, nil)
-	if err != nil {
-		return 0, nil, err
-	}
-	req.SetBasicAuth(c.User, c.password)
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-	if err == nil && resp.StatusCode != http.StatusOK {
-		err = fmt.Errorf("gitea GET %s: %s", p, resp.Status)
-	}
-	return resp.StatusCode, body, err
-}
-
 // taken is the newest release already taken: the newest version tag of
 // garrison/control-plane; "" for none.
 func (c *Config) taken(ctx context.Context) (string, error) {
-	_, body, err := c.giteaGet(ctx, fmt.Sprintf("/repos/%s/%s/tags?limit=50", url.PathEscape(c.Org), ReleaseRepo))
+	tags, err := c.Git.Tags(ctx, c.Org, ReleaseRepo)
 	if err != nil {
-		return "", err
-	}
-	var tags []struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(body, &tags); err != nil {
 		return "", err
 	}
 	best := ""
@@ -305,8 +282,7 @@ func (c *Config) takeRelease(ctx context.Context) error {
 		return fmt.Errorf("%s: %s", rel.Version, strings.Join(errs, "; "))
 	}
 	// Taken: the tag says so, also when no repo changed.
-	tag, _ := json.Marshal(map[string]string{"tag_name": rel.Version, "target": UpstreamBranch, "message": "Garrison " + rel.Version})
-	if err := c.send(ctx, http.MethodPost, fmt.Sprintf("/repos/%s/%s/tags", url.PathEscape(c.Org), ReleaseRepo), tag); err != nil {
+	if err := c.Git.MakeTag(ctx, c.Org, ReleaseRepo, rel.Version, UpstreamBranch); err != nil {
 		return err
 	}
 	e := events.Event{Kind: events.KindRelease, Status: events.StatusOK, Repo: ReleaseRepo, Key: "release:" + rel.Version,
@@ -314,7 +290,7 @@ func (c *Config) takeRelease(ctx context.Context) error {
 	if len(changed) > 0 {
 		e.Status = events.StatusWaiting
 		e.Title = fmt.Sprintf("Garrison %s is out: a root admin merges it into %s", rel.Version, strings.Join(changed, ", "))
-		e.Detail = fmt.Sprintf("One pull request per repo, from its branch %s into main, merged with this machine's own changes.", UpstreamBranch)
+		e.Detail = fmt.Sprintf("One change per repo, from its branch %s into main, merged with this machine's own changes.", UpstreamBranch)
 	}
 	c.record(ctx, e)
 	return nil
@@ -330,18 +306,22 @@ func sortedNames(m map[string]map[string]file) []string {
 }
 
 // releaseRepo commits a repo's part of release version onto its branch
-// upstream and opens the pull request into main, or moves the open one on.
-// It returns the pull request's address, "" when the repo's upstream
+// upstream and opens the change into main, or moves the open one on.
+// It returns the change's address, "" when the repo's upstream
 // already held it all and main has it too.
 func (c *Config) releaseRepo(ctx context.Context, name string, files map[string]file, version string) (string, error) {
-	base := fmt.Sprintf("/repos/%s/%s", url.PathEscape(c.Org), url.PathEscape(name))
-	status, _, err := c.giteaGet(ctx, base)
+	r, err := c.Git.Repo(ctx, c.Org, name)
 	switch {
-	case status == http.StatusNotFound:
+	case errors.Is(err, gitserver.ErrNotFound):
 		// A stack new in this release: a repo whose main holds a README,
-		// which the release's pull request replaces.
-		body, _ := json.Marshal(map[string]any{"name": name, "auto_init": true, "default_branch": "main", "private": false})
-		if err := c.send(ctx, http.MethodPost, "/orgs/"+url.PathEscape(c.Org)+"/repos", body); err != nil {
+		// which the release's change replaces.
+		if _, err := c.Git.PutRepo(ctx, c.Org, name, gitserver.RepoIn{}); err != nil {
+			return "", err
+		}
+		fallthrough
+	case err == nil && r.Empty:
+		if _, err := c.Git.Commit(ctx, c.Org, name, gitserver.CommitIn{Branch: "main", Message: "Start",
+			Files: []gitserver.FileChange{{Path: "README.md", Content: []byte("# " + name + "\n")}}}); err != nil {
 			return "", err
 		}
 	case err != nil:
@@ -351,7 +331,7 @@ func (c *Config) releaseRepo(ctx context.Context, name string, files map[string]
 	if err := os.RemoveAll(dir); err != nil {
 		return "", err
 	}
-	remote := fmt.Sprintf("%s/%s/%s.git", c.giteaURL(), c.Org, name)
+	remote := fmt.Sprintf("%s/%s/%s.git", c.gitURL(), c.Org, name)
 	if _, err := c.git(ctx, "clone", "-q", remote, dir); err != nil {
 		return "", err
 	}
@@ -404,40 +384,25 @@ func (c *Config) releaseRepo(ctx context.Context, name string, files map[string]
 	if _, err := c.git(ctx, "-C", dir, "merge-base", "--is-ancestor", "HEAD", "origin/main"); err == nil {
 		return "", nil
 	}
-	return c.releasePull(ctx, base, version)
+	return c.releasePull(ctx, name, version)
 }
 
-// releasePull opens the pull request from upstream into main, or renames
-// the open one, which the push has moved on already.
-func (c *Config) releasePull(ctx context.Context, base, version string) (string, error) {
-	_, body, err := c.giteaGet(ctx, base+"/pulls?state=open&limit=50")
+// releasePull opens the change from upstream into main, or renames the
+// open one, which the push has moved on already.
+func (c *Config) releasePull(ctx context.Context, name, version string) (string, error) {
+	chs, err := c.Git.Changes(ctx, c.Org, name, gitserver.ChangeQuery{Head: UpstreamBranch, Base: "main"})
 	if err != nil {
-		return "", err
-	}
-	var prs []struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
-		Head    struct {
-			Ref string `json:"ref"`
-		} `json:"head"`
-		Base struct {
-			Ref string `json:"ref"`
-		} `json:"base"`
-	}
-	if err := json.Unmarshal(body, &prs); err != nil {
 		return "", err
 	}
 	title := "Garrison " + version
 	text := fmt.Sprintf("Garrison %s, as released, merged with this machine's own changes. Where both changed the same lines, resolve the conflict here. Merged, the deployer deploys it. See docs/releases.md.", version)
-	for _, pr := range prs {
-		if pr.Head.Ref == UpstreamBranch && pr.Base.Ref == "main" {
-			b, _ := json.Marshal(map[string]string{"title": title, "body": text})
-			return pr.HTMLURL, c.send(ctx, http.MethodPatch, fmt.Sprintf("%s/pulls/%d", base, pr.Number), b)
-		}
+	for _, ch := range chs {
+		_, err := c.Git.EditChange(ctx, c.Org, name, ch.Number, gitserver.ChangeEdit{Title: &title, Body: &text})
+		return ch.URL, err
 	}
-	b, _ := json.Marshal(map[string]string{"head": UpstreamBranch, "base": "main", "title": title, "body": text})
-	if err := c.send(ctx, http.MethodPost, base+"/pulls", b); err != nil {
+	ch, err := c.Git.OpenChange(ctx, c.Org, name, gitserver.ChangeIn{Head: UpstreamBranch, Base: "main", Title: title, Body: text})
+	if err != nil {
 		return "", err
 	}
-	return base + "/pulls", nil
+	return ch.URL, nil
 }

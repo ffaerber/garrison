@@ -55,7 +55,11 @@ func newServer(t *testing.T) *testServer {
 	if _, err := ts.c.PutUnit(ctx, "todo", UnitIn{Admins: []string{"alice"}, Members: []string{"bob"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ts.c.As("bob").PutRepo(ctx, "todo", "app", RepoIn{Private: ptr(true)}); err != nil {
+	// Only a unit's admins make its repos.
+	if _, err := ts.c.As("bob").PutRepo(ctx, "todo", "app", RepoIn{Private: ptr(true)}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("a member made a repo: %v", err)
+	}
+	if _, err := ts.c.As("alice").PutRepo(ctx, "todo", "app", RepoIn{Private: ptr(true)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ts.c.As("alice").Commit(ctx, "todo", "app", CommitIn{Message: "Start", Files: []FileChange{file("README.md", "todo\n")}}); err != nil {

@@ -2,9 +2,6 @@ package gateway
 
 import (
 	"context"
-	"fmt"
-	"net/http"
-	"net/url"
 	"sync"
 	"time"
 
@@ -49,19 +46,12 @@ func (f configFiles) Repos(ctx context.Context) ([]string, error) {
 	}
 	c.mu.Unlock()
 	var names []string
-	for page := 1; page <= 20; page++ {
-		var list []struct {
-			Name string `json:"name"`
-		}
-		if _, err := f.g.do(ctx, "", http.MethodGet, fmt.Sprintf("/orgs/%s/repos?limit=50&page=%d", f.ns, page), nil, &list); err != nil {
-			return nil, err
-		}
-		for _, r := range list {
-			names = append(names, r.Name)
-		}
-		if len(list) < 50 {
-			break
-		}
+	list, err := f.g.Git.Repos(ctx, f.ns)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		names = append(names, r.Name)
 	}
 	c.mu.Lock()
 	c.repos[f.ns] = cachedRepos{at: time.Now(), list: names}
@@ -82,10 +72,9 @@ func (f configFiles) ReadRepo(ctx context.Context, repo, path string) (string, e
 		return r.content, nil
 	}
 	c.mu.Unlock()
-	var out string
-	status, err := f.g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s?ref=main", f.ns, url.PathEscape(repo), escapePath(path)), nil, &out)
-	missing := status == http.StatusNotFound
-	if err != nil && !missing {
+	out, found, err := f.g.raw(ctx, "", f.ns, repo, path, "main")
+	missing := !found
+	if err != nil {
 		return "", err
 	}
 	c.mu.Lock()

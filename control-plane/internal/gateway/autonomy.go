@@ -3,7 +3,7 @@ package gateway
 import (
 	"context"
 	"fmt"
-	"net/http"
+	"garrison/control-plane/internal/gitserver"
 	"strings"
 
 	"garrison/control-plane/internal/agents"
@@ -71,19 +71,13 @@ func (g *Gitea) peopleKeep(ctx context.Context, ns string, number int) ([]string
 // approvalPassed tells whether garrison/approval is green on a commit of
 // ns's config.
 func (g *Gitea) approvalPassed(ctx context.Context, ns, sha string) (bool, string, error) {
-	var st struct {
-		Statuses []struct {
-			Context     string `json:"context"`
-			Status      string `json:"status"`
-			Description string `json:"description"`
-		} `json:"statuses"`
-	}
-	if _, err := g.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/commits/%s/status", ns, ConfigRepo, sha), nil, &st); err != nil {
+	checks, err := g.Git.Checks(ctx, ns, ConfigRepo, sha)
+	if err != nil {
 		return false, "", err
 	}
-	for _, s := range st.Statuses {
-		if s.Context == ApprovalContext {
-			return s.Status == "success", strings.TrimSpace(s.Status + ": " + s.Description), nil
+	for _, c := range checks {
+		if c.Context == ApprovalContext {
+			return c.State == gitserver.Success, strings.TrimSpace(c.State + ": " + c.Description), nil
 		}
 	}
 	return false, "not run yet", nil

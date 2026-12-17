@@ -127,7 +127,7 @@ docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' | grep -qw ru
 # ---------- Kubernetes ----------
 # k3s, a Kubernetes in one binary, runs the platform and the apps, in its
 # own containerd (installer/node.sh). Docker stays for what still needs it:
-# the pipelines' runners and BuildKit. Other machines join as k3s agents
+# the builds' steps and BuildKit. Other machines join as k3s agents
 # (installer/join.sh).
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 k3s_node server "$DOMAIN" "$ETC/trust.crt"
@@ -138,9 +138,9 @@ until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=
   sleep 3
 done
 kubectl get namespace garrison >/dev/null 2>&1 || kubectl create namespace garrison >/dev/null
-# The pipelines' containers and BuildKit meet on this Docker network.
+# The builds' steps and BuildKit meet on this Docker network.
 # Fixed ranges, which the platform's NetworkPolicies name (garrison/platform):
-# jobs may reach Gitea, sandboxes the agent service, and nothing else of it.
+# steps may reach the Git server, and nothing else of it.
 docker_net() {
   local name=$1 subnet=$2; shift 2
   if docker network inspect "$name" >/dev/null 2>&1; then
@@ -156,13 +156,13 @@ docker_net garrison-builds 10.200.0.0/24
 # ---------- storage ----------
 say "Setting up the ZFS pool"
 zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
-for ds in system system/postgres system/gitea system/gitea-runner system/traefik; do
+for ds in system system/postgres system/git system/registry system/traefik; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
 # Room for the platform: Git, sign-in and deploys keep working on a full
 # pool, so it can be fixed through Garrison. Set where none is; a root
 # admin may change it (docs/storage.md, "Space").
-for r in system/postgres:1G system/gitea:2G; do
+for r in system/postgres:1G system/git:2G; do
   [ "$(zfs get -Hp -o value reservation "$POOL/${r%%:*}")" != 0 ] || zfs set reservation="${r#*:}" "$POOL/${r%%:*}"
 done
 every_headroom
@@ -175,7 +175,7 @@ chmod 700 "$ETC"
 # Kubernetes Secrets in the namespace garrison, one key each named like the
 # Secret: a pod mounts the ones it needs at /run/secrets/<name>.
 . "$ROOT/installer/lib.sh"
-for s in postgres-password keycloak-db-password gitea-db-password grafana-db-password garrison-db-password alerts-token gitea-oidc-secret sso-oidc-secret sso-public-oidc-secret grafana-oidc-secret searxng-secret-key; do
+for s in postgres-password keycloak-db-password grafana-db-password garrison-db-password alerts-token sso-oidc-secret sso-public-oidc-secret grafana-oidc-secret searxng-secret-key; do
   has_secret "$s" || openssl rand -hex 32 | tr -d '\n' | put_secret "$s"
 done
 # The login proxies need a cookie secret of exactly 32 bytes.
@@ -189,8 +189,10 @@ elif ! has_secret smtp-password || [ -z "$SMTP_HOST" ]; then
   printf '' | put_secret smtp-password
 fi
 # Secrets of stacks Garrison no longer has, on an installation from before:
-# Open WebUI's, the chat before the app's.
-kubectl --namespace garrison delete secret openwebui-oidc-secret openwebui-secret-key --ignore-not-found >/dev/null
+# Open WebUI's, the chat before the app's; Gitea's, before Garrison's own
+# Git server.
+kubectl --namespace garrison delete secret openwebui-oidc-secret openwebui-secret-key \
+  gitea-db-password gitea-oidc-secret gitea-runner-token gitea-user-runner-token --ignore-not-found >/dev/null
 
 # The admin password is kept on disk, root-only, so a re-run can use it.
 if [ ! -s "$ETC/admin-password" ]; then
@@ -356,12 +358,12 @@ if [ -n "$store" ]; then
   systemctl restart docker
 fi
 # Inside the cluster, every name of the installation is Traefik's Service,
-# as outside it is this machine: one URL for Keycloak, Gitea and the apps
+# as outside it is this machine: one URL for Keycloak, the Git server and the apps
 # everywhere. k3s's CoreDNS reads *.override files of this ConfigMap, but
 # only when it starts: its reload watches the Corefile alone, and a pod that
 # started before the file reached it never rewrites. So a changed ConfigMap
 # restarts it.
-# A single name (gitea., db.) is never a name outside the cluster: it is
+# A single name (git., db.) is never a name outside the cluster: it is
 # what a lookup ends with once its search domains are tried, as Go and musl
 # do for an address the name lacks (IPv6). CoreDNS answers that it does not
 # exist instead of asking the machine's own server, which may not answer at
@@ -413,12 +415,13 @@ wait_stack() {
 }
 
 # The installer deploys only what is needed to build and run the deployer:
-# the database, routing, login, Gitea and its Actions runner. Each is a repo of
-# the `garrison` organisation (see garrison/). Then the deployer takes over and
-# deploys every repo of that organisation, these included.
+# the database, routing and login, then the Git server, the registry and
+# the platform's runner (in the control plane's stack). Each stack is a repo
+# of the `garrison` unit (see garrison/). Then the deployer takes over and
+# deploys every repo of that unit, these included.
 # platform first: its NetworkPolicies say who reaches whom from the start;
 # then openebs, which the apps' volumes need.
-BOOTSTRAP="platform openebs postgres traefik keycloak sso gitea runner"
+BOOTSTRAP="platform openebs postgres traefik keycloak sso"
 
 # The host has the CLI too: it applies these stacks as the deployer later
 # does, and stays for admins (garrison applied, apply, ...).
@@ -458,8 +461,29 @@ for name in $BOOTSTRAP; do
   fi
 done
 
-# ---------- BuildKit, for the user units' pipelines ----------
-# It pushes to Gitea's registry at its public name, which it reaches on the
+# ---------- the Git server ----------
+# Its image is the control plane's, which it builds itself later: the
+# first one is built here, with this machine's Docker, and handed to k3s,
+# which then has it without pulling it (tag bootstrap).
+say "Building the control plane's first image"
+docker build -q -f "$ROOT/control-plane/Dockerfile" -t "git.$DOMAIN/garrison/control-plane:bootstrap" "$ROOT" >/dev/null ||
+  fail "the control plane's image was not built"
+docker save "git.$DOMAIN/garrison/control-plane:bootstrap" | k3s ctr --namespace k8s.io images import - >/dev/null ||
+  fail "k3s did not take the control plane's image"
+say "Deploying the Git server, the registry and the platform's runner"
+garrison system -render "$ROOT/garrison/control-plane" |
+  kubectl --namespace garrison apply -l garrison.io/bootstrap=true -f - >/dev/null ||
+  fail "the Git server was not applied"
+for d in git registry runner; do
+  kubectl --namespace garrison rollout status "deployment/$d" --timeout 600s >/dev/null || {
+    kubectl --namespace garrison get pods -l "app=$d" >&2 || true
+    fail "$d did not become ready"
+  }
+done
+"$ROOT/installer/git.sh" || fail "the Git server was not set up"
+
+# ---------- BuildKit, for the user units' builds ----------
+# It pushes to the registry at its public name, which it reaches on the
 # host through Traefik and trusts with the installation's certificate.
 {
   echo "# Written by the Garrison installer."
@@ -499,28 +523,28 @@ systemctl enable garrison-buildkit >/dev/null 2>&1
 systemctl restart garrison-buildkit
 
 # ---------- control plane ----------
-say "Building the control plane in Gitea"
-# Pushing garrison/control-plane started its build in Gitea Actions. The build
-# pushes the image to Gitea's registry and sets its tag in the repo's
-# kubernetes.yaml; until then the tag is "bootstrap".
+say "Building the control plane"
+# Pushing garrison/control-plane started its build (.garrison/build.yaml),
+# on the platform's runner. The build pushes the images to the registry and
+# sets their tag in the repo's kubernetes.yaml; until then the tag is
+# "bootstrap".
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 . "$ROOT/installer/lib.sh"
-gitea_session "$work"
+git_session "$work"
 deadline=$((SECONDS + 1800))
-until [ "$(gitea_api GET /repos/garrison/control-plane/raw/kubernetes.yaml)" = 200 ] && ! grep -q 'garrison/control-plane:bootstrap' "$work/body"; do
-  gitea_api GET "/repos/garrison/control-plane/actions/tasks?limit=1" >/dev/null
-  if grep -q '"status":"failure"' "$work/body"; then
-    run=$(grep -o '"id":[0-9]*' "$work/body" | head -n1 | cut -d: -f2)
-    gitea_api GET "/repos/garrison/control-plane/actions/runs/$run/jobs" >/dev/null
-    job=$(grep -o '"id":[0-9]*' "$work/body" | head -n1 | cut -d: -f2)
-    gitea_api GET "/repos/garrison/control-plane/actions/jobs/$job/logs" >/dev/null
-    grep -vE 'evaluat|Writing entry|Extracting' "$work/body" | tail -n 15 >&2
-    fail "the control plane build failed; see https://git.$DOMAIN/garrison/control-plane/actions"
+until [ "$(git_api GET /repos/garrison/control-plane/raw/kubernetes.yaml)" = 200 ] && ! grep -q 'garrison/control-plane:bootstrap' "$work/body"; do
+  if [ "$(git_api GET /repos/garrison/control-plane/builds)" = 200 ]; then
+    failed=$(python3 -c 'import json,sys; b=json.load(open(sys.argv[1])); print(b[0]["id"] if b and b[0]["state"] in ("failure","error") else "")' "$work/body")
+    if [ -n "$failed" ]; then
+      git_api GET "/builds/$failed/log" >/dev/null
+      tail -n 15 "$work/body" >&2
+      fail "the control plane build failed; see its log: kubectl -n garrison logs deploy/runner"
+    fi
   fi
   if [ $SECONDS -ge $deadline ]; then
-    gitea_api GET "/repos/garrison/control-plane/actions/tasks?limit=3" >/dev/null
-    echo "latest builds: $(cat "$work/body")" >&2
+    git_api GET /repos/garrison/control-plane/builds >/dev/null
+    echo "latest builds: $(head -c 2000 "$work/body")" >&2
     fail "the control plane was not built within 30 minutes"
   fi
   sleep 10
@@ -541,13 +565,13 @@ for name in $(garrison applied | awk '{ print $1 }'); do
   wait_stack "$name"
 done
 image=$(kubectl --namespace garrison get deployment deployer -o jsonpath='{.spec.template.spec.containers[0].image}')
-case $image in "git.$DOMAIN/garrison/control-plane:"*) ;; *) fail "the deployer runs $image, not an image built in Gitea" ;; esac
+case $image in "git.$DOMAIN/garrison/control-plane:"*) ;; *) fail "the deployer runs $image, not an image of the registry" ;; esac
 echo "  the deployer runs $image"
 
 say "Done"
 cat <<MSG
   Keycloak  https://keycloak.$DOMAIN  (people sign in to the realm "garrison")
-  Gitea     https://git.$DOMAIN
+  Git       https://git.$DOMAIN  (git over HTTPS, with tokens from the app; the registry at /v2)
   App       https://app.$DOMAIN  (the feed, units, and chats with the agents)
   Grafana   https://grafana.$DOMAIN
   Platform  $ADMIN_USER, Garrison's own account (password in $ETC/admin-password);

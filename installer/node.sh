@@ -84,7 +84,7 @@ node_packages() {
 # k3s_node ROLE DOMAIN CA [CONFIG...]: installs k3s as ROLE (server, with
 # k3s's own Traefik left out, or agent) with Garrison's settings and the
 # given lines of config.yaml, e.g. "server: https://..." for an agent.
-# containerd trusts CA (a file) for Gitea's registry at git.DOMAIN. The
+# containerd trusts CA (a file) for the registry at git.DOMAIN. The
 # kubelet removes unused images once the system disk is 75% full, down to
 # 60% (Kubernetes's defaults: 85 and 80), leaving room for the rest of it
 # (docs/storage.md, "Space").
@@ -98,7 +98,7 @@ k3s_node() {
   printf '# Written by the Garrison installer.\nfs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' > /etc/sysctl.d/60-garrison-inotify.conf
   sysctl -q -p /etc/sysctl.d/60-garrison-inotify.conf
   mkdir -p /etc/rancher/k3s
-  # containerd pulls from Gitea's registry at git.<domain> and trusts the
+  # containerd pulls from the registry at git.<domain> and trusts the
   # installation's certificate for it. Read when k3s starts.
   local registries
   registries=$(printf '# Written by the Garrison installer; changes are overwritten.\nconfigs:\n  "git.%s":\n    tls:\n      ca_file: %s\n' "$domain" "$ca")
@@ -268,9 +268,9 @@ UNIT
   systemctl enable --now sanoid.timer >/dev/null
 }
 
-# registry_hosts ROOT: Gitea's registry, at git.<domain>, is used by the
+# registry_hosts ROOT: the registry, at git.<domain>, is used by the
 # machine's containerd, which pulls the images (k3s_node), and on the main
-# machine also by Docker, for the pipelines. Both reach it through Traefik
+# machine also by Docker, for the builds. Both reach it through Traefik
 # on the main machine. cloud-init or Multipass may write /etc/hosts anew at
 # boot: a unit puts the entry back each time, before k3s and Docker start
 # (host/hosts.sh, from ROOT).

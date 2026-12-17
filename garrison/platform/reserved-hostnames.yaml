@@ -3,7 +3,7 @@ reserved:
   - keycloak
   - sso       # login proxy
   - signin    # the realm public's login proxy
-  - git       # Gitea
+  - git       # the Git server and the registry
   - grafana
   - ntfy
   - api       # the API and Swagger UI

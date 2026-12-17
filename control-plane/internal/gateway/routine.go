@@ -2,11 +2,10 @@ package gateway
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"garrison/control-plane/internal/gitserver"
 	"maps"
-	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -290,35 +289,19 @@ func (g *Gitea) ProposeAs(ctx context.Context, as, org, repo string, files map[s
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
-	var ops []map[string]string
+	var ops []gitserver.FileChange
 	for _, p := range paths {
-		op := map[string]string{"operation": "create", "path": p, "content": base64.StdEncoding.EncodeToString([]byte(files[p]))}
-		var existing struct {
-			SHA string `json:"sha"`
-		}
-		status, err := g.do(ctx, as, http.MethodGet, fmt.Sprintf("/repos/%s/%s/contents/%s?ref=main", org, repo, escapePath(p)), nil, &existing)
-		switch {
-		case err == nil && existing.SHA != "":
-			op["operation"], op["sha"] = "update", existing.SHA
-		case err != nil && status != http.StatusNotFound:
-			return Change{}, err
-		}
-		ops = append(ops, op)
+		ops = append(ops, gitserver.FileChange{Path: p, Content: []byte(files[p])})
 	}
-	if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/contents", org, repo), map[string]any{
-		"branch": "main", "new_branch": branch, "message": title, "files": ops,
-	}, nil); err != nil {
-		return Change{}, err
+	git := g.as(as)
+	if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", NewBranch: branch, Message: title, Files: ops}); err != nil {
+		return Change{}, gerr(err)
 	}
-	var pr struct {
-		Number  int    `json:"number"`
-		HTMLURL string `json:"html_url"`
+	pr, err := git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: "main", Title: title, Body: description})
+	if err != nil {
+		return Change{}, gerr(err)
 	}
-	if _, err := g.do(ctx, as, http.MethodPost, fmt.Sprintf("/repos/%s/%s/pulls", org, repo),
-		map[string]any{"head": branch, "base": "main", "title": title, "body": description}, &pr); err != nil {
-		return Change{}, err
-	}
-	return Change{Unit: org, Repo: repo, Number: pr.Number, Title: title, Body: description, Author: as, URL: pr.HTMLURL}, nil
+	return Change{Unit: org, Repo: repo, Number: int(pr.Number), Title: title, Body: description, Author: as, URL: pr.URL}, nil
 }
 
 // eventWhen says which events an on_event routine starts on.

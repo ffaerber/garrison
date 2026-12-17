@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -73,9 +72,8 @@ func (t *Tools) login(ctx context.Context, p Person, agent *agents.Agent, name s
 	}
 	ns := agent.Unit
 	// No logins.yaml: no agent may use a login.
-	var raw string
-	status, err := t.Gitea.do(ctx, "", http.MethodGet, fmt.Sprintf("/repos/%s/%s/raw/%s", ns, ConfigRepo, LoginsFile), nil, &raw)
-	if err != nil && status != http.StatusNotFound {
+	raw, _, err := t.Gitea.raw(ctx, "", ns, ConfigRepo, LoginsFile, "")
+	if err != nil {
 		return secrets.Login{}, err
 	}
 	uses, err := ParseLogins(raw)

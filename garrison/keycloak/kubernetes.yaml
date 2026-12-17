@@ -90,7 +90,6 @@ spec:
               - secret: { name: keycloak-db-password }
               - secret: { name: admin-password }
               # Client secrets, read by configure.sh when it creates the clients.
-              - secret: { name: gitea-oidc-secret }
               - secret: { name: sso-oidc-secret }
               - secret: { name: sso-public-oidc-secret }
               # The mail server's password (install.sh, SMTP_PASSWORD), for realm.sh.

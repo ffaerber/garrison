@@ -539,6 +539,39 @@ func (b *Bare) Tag(ctx context.Context, name, commit string) error {
 	return b.SetRef(ctx, "refs/tags/"+name, commit, "")
 }
 
+// TagInfo is a tag: a release of a repo, when its name is a version.
+type TagInfo struct {
+	Name    string    `json:"name"`
+	SHA     string    `json:"sha"`     // the commit it names
+	Message string    `json:"message"` // an annotated tag's text
+	When    time.Time `json:"when"`
+}
+
+// Tags lists the tags, newest first.
+func (b *Bare) Tags(ctx context.Context) ([]TagInfo, error) {
+	out, err := b.run(ctx, nil, nil, "for-each-ref", "--sort=-creatordate",
+		"--format=%(refname:strip=2)%00%(*objectname)%00%(objectname)%00%(creatordate:unix)%00%(contents)%01", "refs/tags")
+	if err != nil {
+		return nil, err
+	}
+	var tags []TagInfo
+	for _, rec := range strings.Split(string(out), "\x01") {
+		f := strings.SplitN(strings.TrimPrefix(rec, "\n"), "\x00", 5)
+		if len(f) < 5 || f[0] == "" {
+			continue
+		}
+		t := TagInfo{Name: f[0], SHA: f[1], Message: strings.TrimSpace(f[4])}
+		if t.SHA == "" {
+			t.SHA = f[2] // a lightweight tag names the commit itself
+		}
+		if sec, err := strconv.ParseInt(f[3], 10, 64); err == nil {
+			t.When = time.Unix(sec, 0).UTC()
+		}
+		tags = append(tags, t)
+	}
+	return tags, nil
+}
+
 // validPath accepts a relative path inside a repo.
 func validPath(p string) error {
 	if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.ContainsRune(p, 0) || len(p) > 1000 {
