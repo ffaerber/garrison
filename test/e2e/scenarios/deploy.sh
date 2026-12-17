@@ -37,7 +37,7 @@ todo_ready() {
   [ "$(git_api "" -o /dev/null -w '%{http_code}' "$repo")" = 200 ] || { echo "there is no repo todo/app"; return 1; }
   [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/config/raw/stacks/todo.yaml?ref=main")" = 200 ] ||
     { echo "todo/config has no stacks/todo.yaml on main"; miss=1; }
-  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200 ] || { echo "todo/app has no branch dev"; miss=1; }
+  has_branch "$repo" dev || { echo "todo/app has no branch dev"; miss=1; }
   garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo (is its pipeline green?)"; return 1; }
   { status_is 302 todo.todo / 5 >/dev/null && sso_login "$tmp/todo.todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.todo.html" alice >/dev/null 2>&1 && up todo.todo; } ||
     { echo "https://todo.todo.$DOMAIN/healthz does not answer 200 for a signed-in person"; return 1; }
