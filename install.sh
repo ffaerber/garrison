@@ -91,6 +91,9 @@ say "Installing Docker and ZFS"
 [ -z "$MACHINE_NAME" ] || machine_name "$MACHINE_NAME"
 extra=()
 command -v docker  >/dev/null || extra+=(docker.io)
+# BuildKit for the docker build of the control plane's first image, whose
+# Dockerfile uses its cache mounts; Ubuntu packages it apart.
+docker buildx version >/dev/null 2>&1 || extra+=(docker-buildx)
 command -v git     >/dev/null || extra+=(git)
 command -v age-keygen >/dev/null || extra+=(age)   # the secrets' recovery key
 node_packages "${extra[@]}"
@@ -466,7 +469,7 @@ done
 # first one is built here, with this machine's Docker, and handed to k3s,
 # which then has it without pulling it (tag bootstrap).
 say "Building the control plane's first image"
-docker build -q -f "$ROOT/control-plane/Dockerfile" -t "git.$DOMAIN/garrison/control-plane:bootstrap" "$ROOT" >/dev/null ||
+DOCKER_BUILDKIT=1 docker build -q -f "$ROOT/control-plane/Dockerfile" -t "git.$DOMAIN/garrison/control-plane:bootstrap" "$ROOT" >/dev/null ||
   fail "the control plane's image was not built"
 docker save "git.$DOMAIN/garrison/control-plane:bootstrap" | k3s ctr --namespace k8s.io images import - >/dev/null ||
   fail "k3s did not take the control plane's image"
