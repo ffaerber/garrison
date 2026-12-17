@@ -92,7 +92,6 @@ code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .actions button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
 .actions button.primary { background: var(--ok); border-color: var(--ok); color: #fff; font-weight: 600; }
 .actions button:disabled { opacity: .6; cursor: default; }
-.gitea { margin-left: auto; font-size: 14px; color: var(--muted); }
 @media (max-width: 560px) {
   .feed li { grid-template-columns: 14px 1fr; }
   .feed li .when { grid-column: 2; }

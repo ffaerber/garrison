@@ -69,15 +69,64 @@ logs_since() {
 
 # ---------- shared helpers ----------
 TEST_PASSWORD=${TEST_PASSWORD:-12345678}   # alice and bob, see test/e2e/add-test-users.sh
-# gitea_api USER_TO_ACT_AS ARGS...: call the Gitea API as the local admin, or,
-# with a name, with exactly that person's rights (Gitea's Sudo header).
-gitea_api() {
+# The Git server's API (docs/git.md) answers the platform's key, made of
+# the admin password as gitserver.KeyFrom makes it.
+git_key=$(python3 -c 'import hashlib,hmac,sys; print(hmac.new(sys.argv[1].encode(), b"garrison git v1", hashlib.sha256).hexdigest())' "${PASSWORD:-}")
+# git_api AS ARGS...: call the Git server's API as the platform, a root
+# admin, or, with a name, with exactly that account's rights (X-Garrison-As).
+git_api() {
   local as=$1; shift
-  web -u "$ADMIN_USER:$PASSWORD" ${as:+-H "Sudo: $as"} "$@"
+  web -H "Authorization: Bearer $git_key" ${as:+-H "X-Garrison-As: $as"} "$@"
 }
-api=https://git.$DOMAIN/api/v1
-# Every system stack is a repo of the garrison organisation; traefik stands in for them.
+# git_post AS URL JSON [CURL...]: POST JSON as AS; prints the status, the
+# answer in $tmp/git-post.json.
+git_post() {
+  local as=$1 url=$2 body=$3; shift 3
+  git_api "$as" -o "$tmp/git-post.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" "$@" "$url"
+}
+# jval EXPR: EXPR, Python on the JSON d read from stdin; "" if it fails.
+jval() { python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin); v=eval(sys.argv[1])
+except Exception: v=""
+print("" if v is None else v)' "$1"; }
+api=https://git.$DOMAIN/v1
+# Every system stack is a repo of the unit garrison; traefik stands in for them.
 repo=$api/repos/garrison/traefik
+# files_json FROM BRANCH MESSAGE PATH=FILE...: a commit's JSON: on BRANCH,
+# made from FROM if it is new; a FILE of - deletes PATH.
+files_json() {
+  python3 -c '
+import base64,json,sys
+frm,branch,msg=sys.argv[1:4]
+files=[]
+for spec in sys.argv[4:]:
+    path,_,file=spec.partition("=")
+    files.append({"path":path,"delete":True} if file=="-" else {"path":path,"content":base64.b64encode(open(file,"rb").read()).decode()})
+d={"branch":frm,"message":msg,"files":files}
+if branch!=frm: d["new_branch"]=branch
+print(json.dumps(d))' "$@"
+}
+# open_change AS REPO_URL BRANCH TITLE: AS opens a change of BRANCH into
+# main; prints its number.
+open_change() {
+  [ "$(git_post "$1" "$2/changes" "$(json_obj "head=$3" base=main "title=$4")")" = 201 ] || { echo "cannot open a change of $3: $(head -c 300 "$tmp/git-post.json")" >&2; return 1; }
+  jval 'd["number"]' < "$tmp/git-post.json"
+}
+# approve AS REPO_URL N: AS approves change N; prints the status (201).
+approve() { git_post "$1" "$2/changes/$3/reviews" '{"state":"approved","body":"Looks right."}'; }
+# merge_at AS REPO_URL N: AS merges change N; prints the status (200).
+merge_at() { git_post "$1" "$2/changes/$3/merge" '{}'; }
+# check_of REPO_URL N CONTEXT: "STATE DESCRIPTION" of the check CONTEXT on
+# change N's head.
+check_of() {
+  local sha
+  sha=$(git_api "" "$1/changes/$2" | jval 'd["head_sha"]')
+  [ -n "$sha" ] && git_api "" "$1/checks/$sha" | python3 -c '
+import json,sys
+for c in json.load(sys.stdin) or []:
+    if c["context"] == sys.argv[1]: print(c["state"], c.get("description","")); break' "$3"
+}
 # vm_url URL: URL with GATEWAY, this machine's gateway, which is the computer
 # running a test VM, as its address (test/vm/steps.sh, .env).
 vm_url() { echo "${1//GATEWAY/$(ip route | awk '/^default/ { print $3; exit }')}"; }
@@ -342,7 +391,7 @@ if mode == "valid":
     for e in es:
         why = []
         if not isinstance(e["id"], int) or e["id"] <= last: why.append("id %s after %d" % (e["id"], last))
-        if e.get("source") not in ("gitea", "deployer", "gateway", "agents", "alerts", "home"): why.append("source %r" % e.get("source"))
+        if e.get("source") not in ("git", "deployer", "gateway", "agents", "alerts", "home"): why.append("source %r" % e.get("source"))
         if not re.fullmatch(r"[a-z][a-z_-]*", e.get("kind") or ""): why.append("kind %r" % e.get("kind"))
         if e["status"] not in ("info", "ok", "running", "waiting", "failed", "refused"): why.append("status %r" % e["status"])
         if not (e.get("title") or "").strip(): why.append("no title")
@@ -395,44 +444,31 @@ sys.exit(1)' "$3"
 # so at once.
 human_on() {
   [ "$(api_send alice POST "/v1/units/$1/decide" '{"decide":"people"}')" = 200 ] &&
-    gitea_api "" -f "$api/repos/$1/config/raw/autonomy.yaml" | grep -q '^decide: people'
+    git_api "" -f "$api/repos/$1/config/raw/autonomy.yaml" | grep -q '^decide: people'
 }
 # set_config NS PATH FILE|- [APPROVER]: alice proposes the file PATH of the
 # unit NS's config as FILE, or its removal with -; APPROVER (by default
 # the local admin, a root admin) approves it, and alice merges it once the
 # approval check passes. Fails if a step does.
 set_config() {
-  local ns=$1 path=$2 file=$3 approver=${4:-} cfg=$api/repos/$1/config name branch sha body pr st i
+  local ns=$1 path=$2 file=$3 approver=${4:-} cfg=$api/repos/$1/config name branch verb=Set pr st i
   name=$(basename "$path" .yaml)
   branch="config-$name-$(date +%s%N | cut -c1-13)"
-  sha=$(gitea_api "" "$cfg/contents/$path" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sha",""))' 2>/dev/null)
-  body=$(python3 -c '
-import base64,json,sys
-file,path,branch,sha=sys.argv[1:5]
-op={"path":path}
-if file=="-": op.update(operation="delete",sha=sha)
-else:
-    op.update(operation="update" if sha else "create",content=base64.b64encode(open(file,"rb").read()).decode())
-    if sha: op["sha"]=sha
-print(json.dumps({"branch":"main","new_branch":branch,"message":("Remove " if file=="-" else "Set ")+path,"files":[op]}))' "$file" "$path" "$branch" "$sha") || return 1
-  [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$body" "$cfg/contents")" = 201 ] || { echo "cannot write $path"; return 1; }
-  pr=$(gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$branch"'","base":"main","title":"Set '"$path"'"}' "$cfg/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])') || return 1
-  [ "$(gitea_api "$approver" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$cfg/pulls/$pr/reviews")" = 200 ] || { echo "cannot approve #$pr"; return 1; }
+  [ "$file" = - ] && verb=Remove
+  [ "$(git_post alice "$cfg/commits" "$(files_json main "$branch" "$verb $path" "$path=$file")")" = 201 ] || { echo "cannot write $path: $(head -c 300 "$tmp/git-post.json")"; return 1; }
+  pr=$(open_change alice "$cfg" "$branch" "Set $path") || return 1
+  [ "$(approve "$approver" "$cfg" "$pr")" = 201 ] || { echo "cannot approve #$pr: $(head -c 300 "$tmp/git-post.json")"; return 1; }
   for i in $(seq 60); do
-    st=$(gitea_api "" "$cfg/commits/$(gitea_api "" "$cfg/pulls/$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break' 2>/dev/null)
+    st=$(check_of "$cfg" "$pr" garrison/approval 2>/dev/null)
     case $st in success*) break ;; failure*) echo "approval: $st"; return 1 ;; esac
     sleep 2
   done
-  # Gitea checks a pull request before it merges it, and says to try again
-  # later until it has.
+  # The approval check is posted again within seconds of an approval.
   for i in $(seq 15); do
-    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$cfg/pulls/$pr/merge")" = 200 ] && return 0
+    [ "$(merge_at alice "$cfg" "$pr")" = 200 ] && return 0
     sleep 2
   done
-  echo "cannot merge #$pr ($st)"; return 1
+  echo "cannot merge #$pr ($st): $(head -c 300 "$tmp/git-post.json")"; return 1
 }
 # set_stack NS NAME FILE|- [APPROVER]: set_config for config/stacks/NAME.yaml.
 set_stack() { set_config "$1" "stacks/$2.yaml" "$3" "${4:-}"; }
@@ -617,111 +653,95 @@ if [ ! -s $ETC/llm-api-key ]; then
 fi
 hp=$api/repos/todo
 for u in alice bob carol; do
-  sso_login "$tmp/git-$u.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/git-$u.html" $u >/dev/null 2>&1
   check "$u signs in to the app" until_true 120 home_login $u
 done
-gitea_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
-gitea_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
+git_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
+git_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
 }
 # make_branch AS REPO_URL NAME [FROM]: AS makes the branch NAME of the repo at
-# REPO_URL from FROM (main), and it exists. It looks at the branch, not at the
-# answer: Gitea can take longer than web's 20 s on a fresh clone and make it anyway.
+# REPO_URL from FROM (main), and it exists.
 make_branch() {
   local as=$1 repo=$2 name=$3 from=${4:-main}
-  gitea_api "$as" -o /dev/null -X POST -H 'Content-Type: application/json' \
-    -d "{\"new_branch_name\":\"$name\",\"old_branch_name\":\"$from\"}" "$repo/branches" || true
-  until_true 60 gitea_api "$as" -f -o /dev/null "$repo/branches/$name"
+  git_post "$as" "$repo/branches" "$(json_obj "name=$name" "from=$from")" >/dev/null || true
+  until_true 60 has_branch "$repo" "$name"
 }
+# has_branch REPO_URL NAME: the repo has the branch NAME.
+has_branch() { git_api "" "$1/branches" | python3 -c 'import json,sys; sys.exit(0 if any(b["name"]==sys.argv[1] for b in json.load(sys.stdin)) else 1)' "$2"; }
+# changes_py REPO STATE CODE: CODE, Python, on the changes cs of todo/REPO
+# in STATE (open, merged, closed, all), sys.argv[1:] the rest.
+changes_py() { local r=$1 st=$2 code=$3; shift 3; git_api "" "$hp/$r/changes?state=$st" | python3 -c "import json,sys; cs=json.load(sys.stdin) or []
+$code" "$@"; }
 # newest_pr REPO AUTHOR [AFTER]: the newest open pull request of todo/REPO by AUTHOR, numbered above AFTER.
 newest_pr() {
-  gitea_api "" "$hp/$1/pulls?state=open&limit=50" | python3 -c '
-import json,sys
-prs=[p["number"] for p in json.load(sys.stdin) if p["user"]["login"]==sys.argv[1] and p["number"] > int(sys.argv[2])]
-print(max(prs) if prs else "")' "$2" "${3:-0}"
+  changes_py "$1" open 'n=[c["number"] for c in cs if c["author"]==sys.argv[1] and c["number"] > int(sys.argv[2])]; print(max(n) if n else "")' "$2" "${3:-0}"
 }
 # newest_any_pr REPO AUTHOR AFTER: as newest_pr, merged and closed ones too.
 newest_any_pr() {
-  gitea_api "" "$hp/$1/pulls?state=all&limit=50" | python3 -c '
-import json,sys
-prs=[p["number"] for p in json.load(sys.stdin) if p["user"]["login"]==sys.argv[1] and p["number"] > int(sys.argv[2])]
-print(max(prs) if prs else "")' "$2" "$3"
+  changes_py "$1" all 'n=[c["number"] for c in cs if c["author"]==sys.argv[1] and c["number"] > int(sys.argv[2])]; print(max(n) if n else "")' "$2" "$3"
 }
-last_pr() { gitea_api "" "$hp/$1/pulls?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
-head_sha() { gitea_api "" "$hp/$1/pulls/$2" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])'; }
+last_pr() { changes_py "$1" all 'print(max([c["number"] for c in cs], default=0))'; }
+head_sha() { git_api "" "$hp/$1/changes/$2" | jval 'd["head_sha"]'; }
 # roster REF: members.yaml of todo/config at REF, as "admins=a,b members=c".
 roster() {
-  gitea_api "" "$hp/config/raw/members.yaml?ref=$1" | python3 -c '
+  git_api "" "$hp/config/raw/members.yaml?ref=$1" | python3 -c '
 import sys,yaml
 d=yaml.safe_load(sys.stdin) or {}
 print("admins=" + ",".join(sorted(d.get("admins") or [])) + " members=" + ",".join(sorted(d.get("members") or [])))'
 }
-approval() { gitea_api "" "$hp/config/commits/$(head_sha config "$1")/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+approval() { check_of "$hp/config" "$1" garrison/approval; }
 approval_is() { approval "$1" | grep -q "^$2"; }
-review() { gitea_api "$2" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$hp/$1/pulls/$3/reviews"; }
-merge() { gitea_api "$2" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$hp/$1/pulls/$3/merge"; }
-# merges REPO USER PR [REVIEWER]: USER merges, retrying while Gitea still
-# checks the pull request ("try again later"); an approval given meanwhile
-# can go uncounted, so REVIEWER gives it again now and then.
+review() { approve "$2" "$hp/$1" "$3"; }
+merge() { merge_at "$2" "$hp/$1" "$3"; }
+# merges REPO USER PR [REVIEWER]: USER merges, retrying while the approval
+# check is posted again after an approval; REVIEWER, if given, approves
+# again now and then, in case the head moved.
 merges() {
   local code i
   for i in $(seq 15); do
     code=$(merge "$1" "$2" "$3")
     [ "$code" = 200 ] && return 0
-    [ "$code" = 405 ] && [ -n "${4:-}" ] && [ $((i % 5)) = 0 ] && review "$1" "$4" "$3" >/dev/null
+    [ "$code" = 409 ] && [ -n "${4:-}" ] && [ $((i % 5)) = 0 ] && review "$1" "$4" "$3" >/dev/null
     sleep 2
   done
-  echo "      $2's merge of #$3: $code: $(gitea_api "$2" -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$hp/$1/pulls/$3/merge" | head -c 300)"
+  echo "      $2's merge of #$3: $code: $(head -c 300 "$tmp/git-post.json")"
   return 1
 }
 team_has() {
-  local id
-  id=$(gitea_api "" "$api/orgs/todo/teams" | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin) if t["name"]==sys.argv[1]))' "$1")
-  gitea_api "" "$api/teams/$id/members" | grep -q "\"login\":\"$2\""
+  git_api "" "$api/units/todo" | python3 -c 'import json,sys; sys.exit(0 if sys.argv[2] in (json.load(sys.stdin).get(sys.argv[1]) or []) else 1)' "$1" "$2"
 }
 # The agents are garrison's: alice, a root admin, proposes them in
 # garrison/config, and another root admin approves them. todo gives them
 # rights and routines in its own config (grants.yaml, routines.yaml).
 gc=$api/repos/garrison/config
-gc_approval() { gitea_api "" "$gc/commits/$(gitea_api "" "$gc/pulls/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+gc_approval() { check_of "$gc" "$1" garrison/approval; }
 gc_approval_is() { gc_approval "$1" | grep -q "^$2"; }
 # lands PR: the local admin, a root admin, approves garrison/config's pull
 # request PR, and alice merges it once the approval check passes.
 lands() {
-  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$gc/pulls/$1/reviews")" = 200 ] &&
+  [ "$(approve "" "$gc" "$1")" = 201 ] &&
     until_true 90 gc_approval_is "$1" success &&
-    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$gc/pulls/$1/merge")" = 200 ]
+    until_true 30 merged_now alice "$gc" "$1"
 }
+# merged_now AS REPO_URL N: AS merges change N, now.
+merged_now() { [ "$(merge_at "$1" "$2" "$3")" = 200 ]; }
 # add_agent BRANCH NAME TOOLS DESCRIPTION PROMPT [SKILLS] [SKILL_FILE...]:
 # alice proposes agents/NAME in garrison/config, with the shared skills
 # SKILLS (comma-separated) and the files skills/... given as PATH=FILE;
 # prints the pull request's number.
 add_agent() {
-  local files
-  files=$(python3 -c '
-import base64,json,sys
-branch,name,tools,desc,prompt=sys.argv[1:6]
-skills=sys.argv[6] if len(sys.argv) > 6 else ""
-b=lambda s: base64.b64encode(s.encode()).decode()
-cfg="description: %s\ntools: [%s]\n" % (desc, tools) + ("skills: [%s]\n" % skills if skills else "")
-ops=[{"operation":"create","path":"agents/%s/agent.yaml" % name,"content":b(cfg)},
-     {"operation":"create","path":"agents/%s/prompt.md" % name,"content":b(prompt + "\n")}]
-for spec in sys.argv[7:]:
-    path,_,file=spec.partition("=")
-    ops.append({"operation":"create","path":path,"content":b(open(file).read())})
-print(json.dumps({"branch":"main","new_branch":branch,"message":"Add the %s agent" % name,"files":ops}))' "$@")
-  gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d "$files" "$gc/contents"
-  gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$1"'","base":"main","title":"Add the '"$2"' agent"}' "$gc/pulls" |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])'
+  local branch=$1 name=$2 tools=$3 desc=$4 prompt=$5 skills=${6:-} specs=() spec
+  printf 'description: %s\ntools: [%s]\n' "$desc" "$tools" > "$tmp/agent-$name.yaml"
+  [ -n "$skills" ] && printf 'skills: [%s]\n' "$skills" >> "$tmp/agent-$name.yaml"
+  printf '%s\n' "$prompt" > "$tmp/prompt-$name.md"
+  specs=("agents/$name/agent.yaml=$tmp/agent-$name.yaml" "agents/$name/prompt.md=$tmp/prompt-$name.md")
+  shift 6 2>/dev/null || shift $#
+  for spec in "$@"; do specs+=("$spec"); done
+  git_post alice "$gc/commits" "$(files_json main "$branch" "Add the $name agent" "${specs[@]}")" >/dev/null
+  open_change alice "$gc" "$branch" "Add the $name agent"
 }
 # png_size REPO PATH REF: WIDTHxHEIGHT of a PNG in todo/REPO at REF, or none.
 png_size() {
-  gitea_api "" "$hp/$1/raw/$2?ref=$3" | python3 -c '
+  git_api "" "$hp/$1/raw/$2?ref=$3" | python3 -c '
 import struct,sys
 d=sys.stdin.buffer.read()[:24]  # all of it: closing early fails the download
 print("%dx%d" % struct.unpack(">II", d[16:24]) if d[1:4] == b"PNG" else "none")'
@@ -730,10 +750,8 @@ print("%dx%d" % struct.unpack(">II", d[16:24]) if d[1:4] == b"PNG" else "none")'
 # PERSON, numbered above AFTER, that adds PATH, and its head commit.
 pr_with() {
   local n
-  for n in $(gitea_api "" "$hp/$1/pulls?state=open&limit=50" | python3 -c '
-import json,sys
-[print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]==sys.argv[1] and p["number"] > int(sys.argv[2])]' "$2" "$3"); do
-    if gitea_api "" "$hp/$1/pulls/$n/files" | grep -q "\"filename\":\"$4\""; then
+  for n in $(changes_py "$1" open '[print(c["number"]) for c in cs if c["author"]==sys.argv[1] and c["number"] > int(sys.argv[2])]' "$2" "$3"); do
+    if git_api "" "$hp/$1/changes/$n/files" | grep -q "\"path\":\"$4\""; then
       echo "$n $(head_sha "$1" "$n")"
       return 0
     fi
@@ -753,64 +771,32 @@ has_agent() {
   [ "$(api_send "$who" GET "/v1/chats/agents?unit=${1%%/*}")" = 200 ] && grep -q "\"id\":\"$1\"" "$tmp/api-$who.json" && return 0
   [ "$(api_send "$who" GET /v1/chats/agents)" = 200 ] && grep -q "\"name\":\"${1#*/}\"" "$tmp/api-$who.json"
 }
-can_push() { gitea_api "$1" "$hp/app" | grep -q '"push":true'; }
+can_push() { [ "$(git_api "$1" "$hp/app" | jval 'd["level"]')" -ge 2 ] 2>/dev/null; }
 cannot_push() { ! can_push "$1"; }
 
 # set_file REPO BRANCH PATH FILE MESSAGE: alice writes FILE to PATH on BRANCH
-# of todo/REPO, directly (she may, on every branch but a protected main).
-set_file() {
-  local sha body
-  sha=$(gitea_api "" "$hp/$1/contents/$3?ref=$2" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sha",""))' 2>/dev/null)
-  body=$(python3 -c 'import base64,json,sys; d={"branch":sys.argv[1],"message":sys.argv[3],"content":base64.b64encode(open(sys.argv[2],"rb").read()).decode()}; d.update({"sha":sys.argv[4]} if sys.argv[4] else {}); print(json.dumps(d))' "$2" "$4" "$5" "$sha")
-  gitea_api alice -o /dev/null -w '%{http_code}' -X "$([ -n "$sha" ] && echo PUT || echo POST)" -H 'Content-Type: application/json' -d "$body" "$hp/$1/contents/$3"
-}
+# of todo/REPO, directly (she may, on every branch but a protected main);
+# prints the status (201).
+set_file() { git_post alice "$hp/$1/commits" "$(files_json "$2" "$2" "$5" "$3=$4")"; }
 # to_main REPO PATH FILE MESSAGE: FILE lands on main of todo/REPO as main
 # takes it: alice proposes it, carol approves, alice merges.
 to_main() {
   local branch=land-$(date +%s%N | cut -c1-13) n code i
-  code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"new_branch_name":"'"$branch"'","old_branch_name":"main"}' "$hp/$1/branches")
-  [ "$code" = 201 ] || { echo "      the branch: $code"; return 1; }
-  code=$(set_file "$1" "$branch" "$2" "$3" "$4")
-  case $code in 200|201) ;; *) echo "      the file: $code"; return 1 ;; esac
-  n=$(gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$branch"'","base":"main","title":"'"$4"'"}' "$hp/$1/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])') || { echo "      no pull request"; return 1; }
+  code=$(git_post alice "$hp/$1/commits" "$(files_json main "$branch" "$4" "$2=$3")")
+  [ "$code" = 201 ] || { echo "      the file: $code $(head -c 300 "$tmp/git-post.json")"; return 1; }
+  n=$(open_change alice "$hp/$1" "$branch" "$4") || { echo "      no change"; return 1; }
   code=$(review "$1" carol "$n")
-  [ "$code" = 200 ] || { echo "      carol's review of #$n: $code"; return 1; }
-  # Gitea checks a new pull request before it merges it, and says to try
-  # again later until it has.
-  for i in $(seq 15); do
-    code=$(merge "$1" alice "$n")
-    [ "$code" = 200 ] && return 0
-    # An approval given while Gitea still checked the new pull request can
-    # go uncounted ("Does not have enough approvals"); carol gives it again.
-    [ "$code" = 405 ] && [ $((i % 5)) = 0 ] && review "$1" carol "$n" >/dev/null
-    sleep 2
-  done
-  echo "      alice's merge of #$n: $code: $(gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$hp/$1/pulls/$n/merge" | head -c 300)"
-  return 1
+  [ "$code" = 201 ] || { echo "      carol's review of #$n: $code"; return 1; }
+  merges "$1" alice "$n" carol
 }
 # propose_config BRANCH TITLE PATH=FILE...: alice proposes files in todo/config
 # (or $REPO, e.g. $gc); prints the pull request's number.
 propose_config() {
-  local branch=$1 title=$2 repo=${REPO:-$hp/config} spec specs=() ops; shift 2
-  for spec in "$@"; do
-    # Each with the blob it replaces, if any.
-    specs+=("$spec=$(gitea_api "" "$repo/contents/${spec%%=*}" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("sha",""))' 2>/dev/null)")
-  done
-  ops=$(python3 -c '
-import base64,json,sys
-branch,title=sys.argv[1:3]
-ops=[]
-for spec in sys.argv[3:]:
-    path,file,sha=spec.split("=")
-    op={"operation":"update" if sha else "create","path":path,"content":base64.b64encode(open(file,"rb").read()).decode()}
-    if sha: op["sha"]=sha
-    ops.append(op)
-print(json.dumps({"branch":"main","new_branch":branch,"message":title,"files":ops}))' "$branch" "$title" "${specs[@]}")
-  gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d "$ops" "$repo/contents"
-  gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$branch"'","base":"main","title":"'"$title"'"}' "$repo/pulls" |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])'
+  local branch=$1 title=$2 repo=${REPO:-$hp/config}; shift 2
+  git_post alice "$repo/commits" "$(files_json main "$branch" "$title" "$@")" >/dev/null
+  open_change alice "$repo" "$branch" "$title"
 }
-has_account() { gitea_api "" "$api/users/$1" | grep -q '"full_name":"Agent todo/'; }
+has_account() { git_api "" "$api/accounts/$1" | jval 'd["kind"]' | grep -qx agent; }
 # label_value V: V as a label value, as the agent service writes it on a
 # sandbox's pod (sandbox.labelValue): other characters become _.
 label_value() { printf '%s' "$1" | sed -E 's/[^A-Za-z0-9._-]+/_/g; s/^[_.-]+//; s/[_.-]+$//' | cut -c1-63; }

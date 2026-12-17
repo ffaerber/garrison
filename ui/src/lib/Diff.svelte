@@ -2,7 +2,7 @@
   // A change's diff, file by file: the lines it adds and removes, with
   // their numbers, read from /v1/changes/.../diff when the person asks for
   // it (a diff can be long). Beside the plain words of the change's page,
-  // so nobody needs Gitea to see what a change does.
+  // so nobody needs another tool to see what a change does.
   import { get } from '../lib/api.js';
   import { diffSummary } from '../lib/garrison.js';
   let { ns, repo, n } = $props();

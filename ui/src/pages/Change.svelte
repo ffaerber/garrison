@@ -1,6 +1,6 @@
 <script>
   // One change, a pull request: what it does and who approved it, and the
-  // buttons to approve and merge it as the person. Gitea decides whether
+  // buttons to approve and merge it as the person. The Git server decides whether
   // they may; the API says why not, in plain words.
   import { get, post } from '../lib/api.js';
   import { changeActions, concerns } from '../lib/garrison.js';
@@ -72,7 +72,6 @@
       {#each changeActions(c) as [action, label], i}
         <button class:primary={i === 0} disabled={busy} onclick={() => act(action, label)}>{label}</button>
       {/each}
-      <a class="gitea" href={c.url}>Open in Gitea</a>
     </div>
   </div>
 {:else if !error}

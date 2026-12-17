@@ -114,7 +114,7 @@ export function diffSummary(files) {
   return parts.join(', ');
 }
 
-// changeActions are the buttons a change offers the person: what Gitea
+// changeActions are the buttons a change offers the person: what the Git server
 // may let them do. It decides; the API answers why not.
 export function changeActions(c) {
   if (c.merged || c.closed) return [];
