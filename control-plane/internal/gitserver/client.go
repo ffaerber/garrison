@@ -292,6 +292,11 @@ func (c *Client) MakeTag(ctx context.Context, unit, repo, name, ref string) erro
 	return c.do(ctx, "POST", repoPath(unit, repo)+"/tags", TagIn{Name: name, Ref: ref}, nil)
 }
 
+// MakeRelease tags ref as name with notes, an annotated tag.
+func (c *Client) MakeRelease(ctx context.Context, unit, repo, name, ref, notes string) error {
+	return c.do(ctx, "POST", repoPath(unit, repo)+"/tags", TagIn{Name: name, Ref: ref, Message: notes}, nil)
+}
+
 // Tags lists a repo's tags, newest first.
 func (c *Client) Tags(ctx context.Context, unit, repo string) ([]TagInfo, error) {
 	var out []TagInfo

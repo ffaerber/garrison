@@ -9,11 +9,11 @@
 # upd_prs: todo/speaker's pull requests of the chain, as JSON lines of
 # number, state, merged, author, title and head sha.
 upd_prs() {
-  gitea_api "" "$hp/speaker/pulls?state=all&limit=50" | python3 -c '
+  git_api "" "$hp/speaker/changes?state=all&limit=50" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin):
     if p["title"].startswith("Update"):
-        print(json.dumps({"n": p["number"], "state": p["state"], "merged": p.get("merged", False), "by": p["user"]["login"], "title": p["title"], "sha": p["head"]["sha"]}))'
+        print(json.dumps({"n": p["number"], "state": p["state"], "merged": p["state"] == "merged", "by": p["author"], "title": p["title"], "sha": p["head_sha"]}))'
 }
 # upd_first: the chain's first pull request, as upd_prs prints it.
 upd_first() { upd_prs | sort | head -1 | grep .; }
@@ -48,7 +48,7 @@ YAML
   pr=$(upd_first); n=$(upd_field n <<<"$pr"); sha=$(upd_field sha <<<"$pr")
   echo "      $(upd_field title <<<"$pr") (#$n, by $(upd_field by <<<"$pr"))"
   check "by the coder's own account"        test "$(upd_field by <<<"$pr")" = agent-todo-coder
-  gitea_api "" "$hp/speaker/raw/Dockerfile?ref=$sha" > "$tmp/speaker-new.Dockerfile"
+  git_api "" "$hp/speaker/raw/Dockerfile?ref=$sha" > "$tmp/speaker-new.Dockerfile"
   newer() { python3 - "$tmp/speaker-new.Dockerfile" <<'PY'
 import re, sys
 m = re.search(r"^FROM alpine:(\d+)\.(\d+)", open(sys.argv[1]).read(), re.M)
@@ -57,11 +57,11 @@ PY
   }
   check "it moves Alpine past 3.20"          newer
   check "and leaves the golang image"        grep -q '^FROM golang:1.27-alpine AS source' "$tmp/speaker-new.Dockerfile"
-  green() { [ "$(gitea_api "" "$hp/speaker/commits/$sha/status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')" = success ]; }
+  green() { [ "$(git_api "" "$hp/speaker/checks/$sha" | python3 -c 'import json,sys; c=json.load(sys.stdin) or []; print("success" if c and all(x["state"]=="success" for x in c) else "")')" = success ]; }
   check "its pipeline passes"                until_true 900 green
-  merged() { upd_prs | grep -q "\"n\": $n, \"state\": \"closed\", \"merged\": true"; }
+  merged() { upd_prs | grep -q "\"n\": $n, \"state\": \"merged\", \"merged\": true"; }
   check "a later run merges it, by itself"   until_true 1800 merged
-  main_newer() { gitea_api "" "$hp/speaker/raw/Dockerfile?ref=main" > "$tmp/speaker-new.Dockerfile" && newer; }
+  main_newer() { git_api "" "$hp/speaker/raw/Dockerfile?ref=main" > "$tmp/speaker-new.Dockerfile" && newer; }
   check "main has the newer Alpine"          main_newer
   check "the feed has the chain's runs"      in_feed alice ns=todo "e['kind'] == 'routine' and 'upkeep-speaker-updates' in str(e)"
 }

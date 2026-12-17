@@ -28,7 +28,7 @@ section_iso() {
   check "every pod of the platform runs"     test/e2e/ready.sh 600
   # The first boot ends with the platform still starting: its pods first.
   check "the setup page answers"             until_true 300 setup_answers
-  check "Gitea answers"                      test "$(web -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/api/healthz")" = 200
+  check "the Git server answers"             test "$(web -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/v1/health")" = 200
   check "Keycloak answers"                   test "$(web -o /dev/null -w '%{http_code}' "https://keycloak.$DOMAIN/realms/garrison/.well-known/openid-configuration")" = 200
   check "the pool is a file on the system disk" bash -c 'zpool list -H -o name | grep -qx garrison'
 }

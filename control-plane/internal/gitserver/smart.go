@@ -113,6 +113,10 @@ func hasCap(caps []string, c string) bool {
 func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 	unit, rest, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	name, what, ok := strings.Cut(rest, ".git/")
+	if !ok && r.Method == http.MethodGet && s.App != "" {
+		http.Redirect(w, r, s.pageOf(r.URL.Path), http.StatusFound)
+		return
+	}
 	if !ok || ValidName(unit) != nil || ValidName(name) != nil {
 		http.NotFound(w, r)
 		return
@@ -252,4 +256,21 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 		why[cmd.Ref] = "protected: it changes only by merging a change (push another branch and propose it)"
 	}
 	return why
+}
+
+// pageOf is the app's page for a path of the server a browser opens:
+// /<unit>/<repo>/changes/<n> the change's, /<unit>[/...] the unit's,
+// anything else the app's start.
+func (s *Server) pageOf(path string) string {
+	app := strings.TrimSuffix(s.App, "/")
+	p := strings.Split(strings.Trim(path, "/"), "/")
+	if len(p) >= 4 && p[2] == "changes" && ValidName(p[0]) == nil && ValidName(p[1]) == nil {
+		if n, err := strconv.Atoi(p[3]); err == nil && n > 0 {
+			return fmt.Sprintf("%s/c/%s/%s/%d", app, p[0], p[1], n)
+		}
+	}
+	if p[0] != "" && ValidName(p[0]) == nil {
+		return app + "/u/" + strings.ToLower(p[0])
+	}
+	return app + "/"
 }

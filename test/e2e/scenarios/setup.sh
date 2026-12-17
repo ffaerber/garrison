@@ -53,25 +53,24 @@ section_setup() {
   # The default, tested with a question, then saved.
   check "the default answers a question" bash -c 'grep -q "^200" <<<"$0" && grep -q "It answers" '"$tmp/setup.html" "$(setup_form action=try "default=$SETUP_DEFAULT")"
   check "saving completes the setup"     bash -c 'grep -q "^200" <<<"$0" && grep -q "Garrison is ready" '"$tmp/setup.html" "$(setup_form action=save "default=$SETUP_DEFAULT")"
-  llm() { gitea_api "" "$api/repos/garrison/config/raw/llm/$1?ref=main"; }
+  llm() { git_api "" "$api/repos/garrison/config/raw/llm/$1?ref=main"; }
   check "garrison's config has the providers and the default" grep -qF "default: \"$SETUP_DEFAULT\"" <<<"$(llm providers.yaml)"
   # Only the default is on; a provider may offer no other model.
   check "the default is on, the other models off" bash -c 'grep -qF "\"$1\": {enabled: true" <<<"$0" && [ "$(grep -v "^ *#" <<<"$0" | grep -c "enabled: true")" = 1 ]' "$(llm models.yaml)" "$SETUP_DEFAULT"
   check "the setup is closed now, even with its link" grep -q '^303' <<<"$(web -o /dev/null -w '%{http_code}' "$link")"
-  check "owner signs in; the dashboard first has Gitea make the account" until_true 60 owner_first_visit
-  check "after opening Gitea once, the dashboard is owner's" until_true 60 owner_dashboard
+  check "owner signs in; the dashboard waits for their account, or has it" until_true 60 owner_first_visit
+  check "once the members sync made it, the dashboard is owner's" until_true 120 owner_dashboard
 }
 
 # owner_first_visit: the first root admin signs in to the dashboard, which
-# sends them to make their Gitea account first.
+# says their account is being made, or, if it is already, shows it.
 owner_first_visit() {
   sso_login "$tmp/home-owner.jar" "https://$DOMAIN/" "$(cat "$ETC/test-owner-password")" "$tmp/home-owner.html" owner >/dev/null 2>&1
-  grep -q "Open Gitea once" "$tmp/home-owner.html"
+  grep -q "is being made\|Garrison" "$tmp/home-owner.html"
 }
 
-# owner_dashboard: owner opens Gitea through its sign-in, as the page's
-# button does, and then reads the feed.
+# owner_dashboard: owner reads the feed, which they may once their account
+# in the Git server is made.
 owner_dashboard() {
-  sso_login "$tmp/git-owner.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$(cat "$ETC/test-owner-password")" "$tmp/git-owner.html" owner >/dev/null 2>&1
   web -b "$tmp/home-owner.jar" "https://$DOMAIN/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)'
 }

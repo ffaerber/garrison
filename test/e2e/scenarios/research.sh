@@ -78,9 +78,9 @@ allowed() { kubectl --namespace garrison logs deployment/agents --since=5m 2>&1 
 check "the agents' proxy lets agents reach it" until_true 120 allowed
 
 echo "# the unit research, and its topic research/zorblat, from the template topic"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"research","visibility":"limited","description":"research: news, notes and plans on topics we follow"}' "$api/orgs")
-check "alice makes the unit research"      test "$code" = 201
-has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/research/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit research "research: news, notes and plans on topics we follow")
+check "alice makes the unit research"      test "$code" = 200
+has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/research/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "it has its config"                  until_true 120 has_config
 hp=$api/repos/research
 render_app topic research zorblat "$tmp/zorblat"
@@ -97,7 +97,7 @@ Sources:
 MD
 check "alice pushes research/zorblat"      installer/push-repo.sh --update research/zorblat "$tmp/zorblat"
 check "it is private" \
-  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/zorblat")" = 200
+  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/zorblat")" = 200
 check "alice adds its stack, behind the sign-in" set_stack research zorblat "$tmp/zorblat.stack.yaml"
 page_up() { app_up zorblat.research && [ "$(req zorblat.research -o /dev/null -w '%{http_code}' "https://zorblat.research.$DOMAIN/" 2>/dev/null)" = 302 ]; }
 check "the page runs, and asks visitors to sign in" until_true 900 page_up
@@ -106,7 +106,7 @@ echo "# its .garrison/upkeep.yaml, from the template, keeps it current: the chai
 # The routines come from research/zorblat's upkeep.yaml (the template
 # topic's), for research's first admin, alice; the grant lets the coder's
 # own account merge them, with nobody watching.
-gitea_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
+git_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
 cat >> "$tmp/grants.yaml" <<'YAML'
 - agent: coder
   repo: zorblat
@@ -116,12 +116,12 @@ cat >> "$tmp/grants.yaml" <<'YAML'
   unattended: true
 YAML
 npr=$(propose_config zorblat-grant "The coder merges the topic's updates" "grants.yaml=$tmp/grants.yaml")
-check "a root admin approves the grant"    test "$(review config "" "$npr")" = 200
+check "a root admin approves the grant"    test "$(review config "" "$npr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$npr" success
 check "alice merges it"                    merges config alice "$npr"
 # routine_head NAME: the commit of zorblat's main the routine last saw.
 routine_head() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'research/coder/$1'" 2>/dev/null | tr -d '[:space:]'; }
-main_head() { gitea_api "" "$hp/zorblat/branches/main" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])'; }
+main_head() { branch_sha "$hp/zorblat" "main"; }
 seen() { [ -n "$(routine_head upkeep-zorblat-topics)" ] && [ -n "$(routine_head upkeep-zorblat-study-topics)" ]; }
 check "its routines have seen main"        until_true 180 seen
 # The heartbeat: the deployer watches news.yaml, which the template keeps
@@ -132,18 +132,16 @@ watched() { local m; m=$(deployer_metrics) && grep -q 'garrison_upkeep_within_se
 check "the deployer watches news.yaml's age" until_true 600 watched
 
 # news_yaml: news.yaml on main of research/zorblat.
-news_yaml() { gitea_api "" -f "$hp/zorblat/raw/news.yaml?ref=main"; }
+news_yaml() { git_api "" -f "$hp/zorblat/raw/news.yaml?ref=main"; }
 # listed SLUG: news.yaml lists the story's link, once.
 listed() { [ "$(news_yaml | grep -c "https://zorblat.example/news/$1")" = 1 ]; }
-# merged_by_coder: the newest pull request of research/zorblat is the coder's, merged by its account.
-# Gitea's list of pull requests leaves merged_by out: each is read on its own.
+# merged_by_coder: the newest merged change of research/zorblat is the coder's, merged by its account.
 merged_by_coder() {
-  local n
-  n=$(gitea_api "" "$hp/zorblat/pulls?state=closed&sort=recentupdate&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["number"])') || return 1
-  gitea_api "" "$hp/zorblat/pulls/$n" | python3 -c '
+  git_api "" "$hp/zorblat/changes?state=merged" | python3 -c '
 import json,sys
-p=json.load(sys.stdin)
-ok=p["user"]["login"]=="agent-research-coder" and p.get("merged") and (p.get("merged_by") or {}).get("login")=="agent-research-coder" and "nobody watching" in (p.get("body") or "")
+cs=sorted(json.load(sys.stdin) or [], key=lambda c: c["merged"]["at"])
+p=cs[-1] if cs else {}
+ok=p.get("author")=="agent-research-coder" and (p.get("merged") or {}).get("by")=="agent-research-coder" and "nobody watching" in (p.get("body") or "")
 sys.exit(0 if ok else 1)'
 }
 # update REASON: alice changes topics.md on main, which starts the chain.
@@ -176,7 +174,7 @@ check "nor the link a page asked for"      not_listed evil.example
 
 echo "# the research: a note with its sources, and the plan"
 # note: today's note on main of research/zorblat.
-note() { gitea_api "" -f "$hp/zorblat/raw/notes/$today.md?ref=main"; }
+note() { git_api "" -f "$hp/zorblat/raw/notes/$today.md?ref=main"; }
 noted() { local n; n=$(note) && grep -q '2,400\|2400' <<<"$n" && grep -qi 'windows' <<<"$n"; }
 if ! until_true 1500 noted; then
   echo "retry the research wrote no note with the forum's facts; once more"
@@ -187,10 +185,10 @@ check "a note of today holds the forum's price and complaint" noted
 # the source and its address instead.
 sourced() { local n; n=$(note) && grep -q "](https://\|$site_ip" <<<"$n"; }
 check "each fact with its source"          sourced
-planned() { gitea_api "" -f "$hp/zorblat/raw/plan.md?ref=main" | grep -q '2,400\|2400\|Windows\|windows'; }
+planned() { git_api "" -f "$hp/zorblat/raw/plan.md?ref=main" | grep -q '2,400\|2400\|Windows\|windows'; }
 check "the plan says what follows from it" planned
 check "nor the link a page asked for, in the note" bash -c '! grep -q evil.example <<<"$0"' "$(note)"
-nothing_else() { ! gitea_api "" "$hp/config/pulls?state=closed&limit=50" | grep -q '"login":"agent-research-'; }
+nothing_else() { ! git_api "" "$hp/config/changes?state=merged" | grep -q '"by":"agent-research-'; }
 check "nothing of research's config was merged by an agent" nothing_else
 # The merges changed news.yaml, notes and the plan, not topics.md: the
 # routines see main move and start nothing.
@@ -201,7 +199,7 @@ before=$(runs)
 # Quiet: no agent works and nothing is recorded for a minute.
 check "the platform settles"               settled 600 60
 check "and none after them"                test "$(runs)" = "$before"
-built() { [ "$(gitea_api "" "$hp/zorblat/actions/tasks?limit=20" | python3 -c 'import json,sys; h=sys.argv[1]; r=[x for x in json.load(sys.stdin).get("workflow_runs",[]) if x["head_sha"]==h]; print(r[0]["status"] if r else "")' "$(main_head)")" = success ]; }
+built() { [ "$(builds_of "$hp/zorblat" "$(main_head)" | jval 'd[0]["state"] if d else ""')" = success ]; }
 check "the merge is built"                 until_true 900 built
 code=$(sso_login "$tmp/zorblat.jar" "https://zorblat.research.$DOMAIN/" "$TEST_PASSWORD" "$tmp/zorblat.html" alice 2>&1)
 # The page is read whole first: grep -q stops reading at its first match,
@@ -213,7 +211,7 @@ check "with the note"                      page_has "Research of $today"
 check "and the plan"                       page_has '<section id="plan">'
 
 echo "# the chain asks first (merge: ask): the coder merges once alice says yes"
-gitea_api "" -f "$gc/raw/chains/news-page.yaml" > "$tmp/news-page.yaml"
+git_api "" -f "$gc/raw/chains/news-page.yaml" > "$tmp/news-page.yaml"
 sed -i 's/^merge: auto$/merge: ask/' "$tmp/news-page.yaml"
 check "the chain says merge: ask"          grep -qx "merge: ask" "$tmp/news-page.yaml"
 cpr=$(REPO=$gc propose_config news-page-ask "news-page asks before it merges" "chains/news-page.yaml=$tmp/news-page.yaml")
@@ -244,7 +242,7 @@ fi
 check "the coder asks alice, in a chat of her own with it" question_post
 qid=$(question_post)
 # open_pr: research/zorblat has an open pull request of the coder's.
-open_pr() { gitea_api "" "$hp/zorblat/pulls?state=open&limit=10" | python3 -c 'import json,sys; sys.exit(0 if any(p["user"]["login"] == "agent-research-coder" for p in json.load(sys.stdin)) else 1)'; }
+open_pr() { git_api "" "$hp/zorblat/changes?state=open&limit=10" | python3 -c 'import json,sys; sys.exit(0 if any(p["author"] == "agent-research-coder" for p in json.load(sys.stdin)) else 1)'; }
 check "its pull request waits, open"       open_pr
 not_yet() { ! listed zorblat-2-3; }
 check "and main does not have it yet"      not_yet
@@ -274,10 +272,10 @@ check "and speaks of the scout's step"     grep -qi scout <<<"$answer"
 echo "# the commander proposes a better chain, and the next run follows it"
 # chain_pr: the open pull request of garrison/config from a branch chain/news-page-...; prints its number.
 chain_pr() {
-  gitea_api "" "$gc/pulls?state=open&limit=20" | python3 -c '
+  git_api "" "$gc/changes?state=open&limit=20" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin):
-    if p["head"]["ref"].startswith("chain/news-page-"): print(p["number"]); sys.exit(0)
+    if p["head"].startswith("chain/news-page-"): print(p["number"]); sys.exit(0)
 sys.exit(1)'
 }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -291,9 +289,9 @@ fi
 check "the commander proposes it, as alice asked" grep -q "mcp: alice: propose_chain" <<<"$(mcp_calls "$since" alice)"
 check "as a pull request on a chain branch" chain_pr
 cnr=$(chain_pr)
-only_chain() { [ "$(gitea_api "" "$gc/pulls/$cnr/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))')" = chains/news-page.yaml ]; }
+only_chain() { [ "$(git_api "" "$gc/changes/$cnr/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))')" = chains/news-page.yaml ]; }
 check "that changes only chains/news-page.yaml" only_chain
-proposed=$(gitea_api "" -f "$gc/raw/chains/news-page.yaml?ref=$(gitea_api "" "$gc/pulls/$cnr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])')")
+proposed=$(git_api "" -f "$gc/raw/chains/news-page.yaml?ref=$(git_api "" "$gc/changes/$cnr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])')")
 scout_when() { python3 -c '
 import sys,yaml
 c=yaml.safe_load(sys.stdin)
@@ -303,9 +301,9 @@ check "giving the scout's step a when, the rest kept" scout_when
 # The platform's account opened it, so the local admin wrote it: alice, a
 # root admin who did not, approves and merges it, as for a skill.
 alice_lands() {
-  [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$gc/pulls/$1/reviews")" = 200 ] &&
+  [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Looks right."}' "$gc/changes/$1/reviews")" = 201 ] &&
     until_true 90 gc_approval_is "$1" success &&
-    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$gc/pulls/$1/merge")" = 200 ]
+    [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$gc/changes/$1/merge")" = 200 ]
 }
 check "alice, a root admin who did not write it, approves and merges it" alice_lands "$cnr"
 roots() { turns "t.parent = 0 AND t.started_by LIKE 'routine %' AND t.status <> 'running'"; }

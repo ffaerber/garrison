@@ -36,12 +36,12 @@ answer=$(ASK_WAIT=900 chat_say alice "${cid:-0}" "Yes, that's right, please set 
 # her freeze dryer in assets.yaml.
 home_unit() {
   local u
-  for u in $(gitea_api "" "$api/orgs?limit=50" | python3 -c 'import json,sys; [print(o["username"]) for o in json.load(sys.stdin) if o["username"] not in ("garrison", "research")]'); do
-    gitea_api "" "$api/repos/$u/config/raw/assets.yaml" 2>/dev/null | grep -qi freeze && { echo "$u"; return 0; }
+  for u in $(git_api "" "$api/units" | python3 -c 'import json,sys; [print(o["name"]) for o in json.load(sys.stdin) if o["name"] not in ("garrison", "research")]'); do
+    git_api "" "$api/repos/$u/config/raw/assets.yaml" 2>/dev/null | grep -qi freeze && { echo "$u"; return 0; }
   done
   return 1
 }
-mushrooms() { for r in $(gitea_api "" "$api/orgs/research/repos?limit=50" | python3 -c 'import json,sys; [print(r["name"]) for r in json.load(sys.stdin)]' 2>/dev/null); do gitea_api "" "$api/repos/research/$r/raw/topics.md" 2>/dev/null | grep -qi mushroom && return 0; done; return 1; }
+mushrooms() { for r in $(git_api "" "$api/units/research/repos" | python3 -c 'import json,sys; [print(r["name"]) for r in json.load(sys.stdin)]' 2>/dev/null); do git_api "" "$api/repos/research/$r/raw/topics.md" 2>/dev/null | grep -qi mushroom && return 0; done; return 1; }
 if ! until_true 300 home_unit >/dev/null; then
   printf 'retry nothing was set up; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ASK_WAIT=900 chat_say alice "${cid:-0}" "Please hand it to the operator now with ask_agent, mode answer, to load its skill onboarding: a unit home with unit.yaml (role consumer), situation.md and assets.yaml (the farmhouse, solar panels, EcoFlow battery, UniFi network, freeze dryer bought 2025 for 2900 EUR, spare PC), and the unit research with a topic mushrooms.")
@@ -49,9 +49,9 @@ fi
 home=$(until_true 300 home_unit >/dev/null && home_unit)
 check "her home is a unit of its own"      test -n "$home"
 hc=$api/repos/${home:-none}/config/raw
-check "with her things, and what the freeze dryer cost" bash -c 'grep -qi freeze <<<"$0" && grep -q 2900 <<<"$0" && grep -qiE "pc|computer" <<<"$0"' "$(gitea_api "" "$hc/assets.yaml")"
-check "a consumer"                         grep -qE '^role: *consumer' <<<"$(gitea_api "" "$hc/unit.yaml")"
-check "and her situation, in her words"    bash -c 'grep -qi nurse <<<"$0" && grep -qi mushroom <<<"$0"' "$(gitea_api "" "$hc/situation.md")"
+check "with her things, and what the freeze dryer cost" bash -c 'grep -qi freeze <<<"$0" && grep -q 2900 <<<"$0" && grep -qiE "pc|computer" <<<"$0"' "$(git_api "" "$hc/assets.yaml")"
+check "a consumer"                         grep -qE '^role: *consumer' <<<"$(git_api "" "$hc/unit.yaml")"
+check "and her situation, in her words"    bash -c 'grep -qi nurse <<<"$0" && grep -qi mushroom <<<"$0"' "$(git_api "" "$hc/situation.md")"
 check "growing mushrooms is followed for her" until_true 300 mushrooms
 check "she is told where, in her words"    plain "$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 600 <<<"$answer" | tr '\n' ' ')"

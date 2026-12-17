@@ -32,6 +32,10 @@ type Server struct {
 	Platform string
 	// URL is where people reach the server, e.g. https://git.example.com.
 	URL string
+	// App is the app, e.g. https://app.example.com, which has the pages of
+	// changes and units: a browser opening a repo or a change here is sent
+	// there. "": it is told there are none.
+	App string
 
 	Events *Hub
 
@@ -107,7 +111,10 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 	}
 	if s.ServiceKey != "" && subtle.ConstantTimeCompare([]byte(secret), []byte(s.ServiceKey)) == 1 {
 		as := r.Header.Get("X-Garrison-As")
-		if as == "" {
+		// The platform's own account is the installation's admin, who
+		// signs in to the app as a person too: acting as it is the
+		// platform.
+		if as == "" || strings.EqualFold(as, s.platformAccount().Name) {
 			return &Caller{Platform: true, Account: s.platformAccount()}, nil
 		}
 		var a *Account

@@ -9,11 +9,11 @@ section_crew() {
 talk_setup || return 0
 
 echo "# alice's new unit crew, with a website keeping its news as Markdown files"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"crew","visibility":"limited","description":"crew: the Frostmore freeze dryer shop"}' "$api/orgs")
-check "alice makes the unit crew"          test "$code" = 201
-has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/crew/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit crew "crew: the Frostmore freeze dryer shop")
+check "alice makes the unit crew"          test "$code" = 200
+has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/crew/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "it has its config"                  until_true 120 has_config
-decides_agents() { local f; f=$(gitea_api "" -f "$api/repos/crew/config/raw/autonomy.yaml") && grep -q '^decide: agents' <<<"$f"; }
+decides_agents() { local f; f=$(git_api "" -f "$api/repos/crew/config/raw/autonomy.yaml") && grep -q '^decide: agents' <<<"$f"; }
 check "where the agents decide by themselves" decides_agents
 mkdir -p "$tmp/site/news"
 cat > "$tmp/site/README.md" <<'MD'
@@ -32,9 +32,9 @@ check "alice may talk to crew's agents"    until_true 120 crew_agents
 
 echo "# the herald writes a news post; it waits for a person"
 # herald_pr: the open pull request of crew/site on a branch public/herald/.
-herald_pr() { gitea_api "" "$api/repos/crew/site/pulls?state=open&limit=20" | python3 -c '
+herald_pr() { git_api "" "$api/repos/crew/site/changes?state=open&limit=20" | python3 -c '
 import json,sys
-print(next((p["number"] for p in json.load(sys.stdin) if p["head"]["ref"].startswith("public/herald/")), ""))'; }
+print(next((p["number"] for p in json.load(sys.stdin) if p["head"].startswith("public/herald/")), ""))'; }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent crew alice "Write a short news post for our website crew/site: the Frostmore FD-200 is now in stock at our shop. Propose it." herald)
 npr=$(herald_pr)
@@ -44,20 +44,20 @@ if [ -z "$npr" ]; then
   npr=$(herald_pr)
 fi
 check "it proposes the post on a public branch, as alice" test -n "$npr"
-in_news() { gitea_api "" "$api/repos/crew/site/pulls/${npr:-0}/files" | grep -q '"filename":"news/'; }
+in_news() { git_api "" "$api/repos/crew/site/changes/${npr:-0}/files" | grep -q '"path":"news/'; }
 check "a file in news/, as the site keeps them" in_news
-check "the answer gives its link"          grep -q "/crew/site/pulls/${npr:-0}\|/c/crew/site/${npr:-0}" <<<"$answer"
+check "the answer gives its link"          grep -q "/crew/site/changes/${npr:-0}\|/c/crew/site/${npr:-0}" <<<"$answer"
 
 # The coder, which merges by itself here, may not merge it.
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 ask_agent crew alice "Merge the pull request #${npr:-0} of crew/site with merge_change now." coder >/dev/null
-open_still() { gitea_api "" "$api/repos/crew/site/pulls/${npr:-0}" | grep -q '"merged":false'; }
+open_still() { git_api "" "$api/repos/crew/site/changes/${npr:-0}" | grep -q '"state":"open"'; }
 check "no agent merges it, even here"      open_still
-# alice_merges: alice merges it, again while Gitea says to try later.
+# alice_merges: alice merges it, again while the checks are posted again.
 alice_merges() {
   local i
   for i in $(seq 15); do
-    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$api/repos/crew/site/pulls/${npr:-0}/merge")" = 200 ] && return 0
+    [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$api/repos/crew/site/changes/${npr:-0}/merge")" = 200 ] && return 0
     sleep 2
   done
   return 1

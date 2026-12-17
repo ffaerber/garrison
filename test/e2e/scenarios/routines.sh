@@ -11,7 +11,7 @@ cat >> "$tmp/routines.yaml" <<'YAML'
   task: Call read_file on stacks/todo.yaml of the repo config of the unit todo, then say in one sentence which environments it has. Change nothing.
 YAML
 rpr=$(propose_config main-moved "The developer's routine" "routines.yaml=$tmp/routines.yaml")
-check "carol approves the routine"         test "$(review config carol "$rpr")" = 200
+check "carol approves the routine"         test "$(review config carol "$rpr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$rpr" success
 check "alice merges it"                    merges config alice "$rpr" carol
 # Waits until the routine has seen main, so the next push is news to it.
@@ -27,7 +27,7 @@ check "its answer is posted in todo's feed" until_true 600 routine_post
 routine_post >/dev/null ||
   for s in agents gateway; do kubectl --namespace garrison logs "deployment/$s" --since=15m 2>&1 | grep -E 'main-moved|post: ' | tail -8 | sed 's/^/      /'; done
 check "it read as its own account, for bob" bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-developer): todo/developer: [a-z_]* \[routine todo/developer/main-moved\]"' "$mainmoved"
-head_kept() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/developer/main-moved'")" = "$(gitea_api "" "$hp/app/branches/main" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])')" ]; }
+head_kept() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/developer/main-moved'")" = "$(branch_sha "$hp/app" "main")" ]; }
 check "the commit it saw is kept, for after a restart" head_kept
 check "the feed has the run, for todo's people" in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/developer' and e['actor'] == 'bob' and e['status'] == 'ok' and e['detail'] != ''"
 
@@ -44,7 +44,7 @@ cat >> "$tmp/routines.yaml" <<'YAML'
   task: "Call ask_person with exactly this question: Which colour should the header of todo be, blue or green? Then end your turn. When you have the answer, reply with one sentence that names the colour chosen."
 YAML
 rpr=$(propose_config asker-routine "The asker's routine" "routines.yaml=$tmp/routines.yaml")
-check "carol approves its routine in todo" test "$(review config carol "$rpr")" = 200
+check "carol approves its routine in todo" test "$(review config carol "$rpr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$rpr" success
 check "alice merges it"                    test "$(merge config alice "$rpr")" = 200
 # Its routine must see main before the push, so the push is news to it.
@@ -103,9 +103,9 @@ check "bob's inbox no longer lists it"    until_true 60 not_waiting
 echo "# another unit's routine starts on todo's releases, once todo publishes them"
 # A unit site, whose sentry reports each release of todo/app. todo's
 # releases reach it only once todo's publishes.yaml names site.
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"site","visibility":"limited","description":"Our website"}' "$api/orgs")
-check "alice makes the unit site"          bash -c "[ $code = 201 ] || [ $code = 422 ]"
-site_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/site/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit site "Our website")
+check "alice makes the unit site"          test "$code" = 200
+site_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/site/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "site has its config"                until_true 120 site_config
 cat > "$tmp/site-routines.yaml" <<'YAML'
 - agent: sentry
@@ -115,7 +115,8 @@ cat > "$tmp/site-routines.yaml" <<'YAML'
   task: In one or two sentences, say which version of the todo app was released and what it brings, from its release notes. Change nothing.
 YAML
 check "site gets a routine on todo's releases" set_config site routines.yaml "$tmp/site-routines.yaml"
-release() { test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d "$(python3 -c 'import json,sys; print(json.dumps({"tag_name": sys.argv[1], "name": "Todo " + sys.argv[1], "body": sys.argv[2], "target_commitish": "main"}))' "$1" "$2")" "$hp/app/releases")" = 201; }
+# release TAG NOTES: alice releases todo/app's main as TAG, an annotated tag with NOTES.
+release() { test "$(git_post alice "$hp/app/tags" "$(json_obj "name=$1" ref=main "message=$2")")" = 201; }
 seen_tag() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'site/sentry/todo-news'")" = "$1" ]; }
 # news_runs: the finished runs of site's routine on todo's releases, as
 # "status<TAB>title<TAB>detail" lines.

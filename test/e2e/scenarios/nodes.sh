@@ -158,7 +158,7 @@ check "it answers at its own address, behind the sign-in" status_is 302 filebrow
 fbds=garrison/ns/todo/stacks/filebrowser
 check "its database, named for what it holds, is on the second machine" on_node zfs list "$fbds/filebrowser.todo.database"
 check "and so is todo's media library"     on_node zfs list garrison/ns/todo/shares/todo.shares.media
-gitea_api "" "$hp/config/raw/stacks/todo.yaml" > "$tmp/todo-before.yaml"
+git_api "" "$hp/config/raw/stacks/todo.yaml" > "$tmp/todo-before.yaml"
 # The stack is the agents' (deploy): its database's service is the one
 # with the dataset todo-db, however they wrote it.
 python3 - "$tmp/todo-before.yaml" > "$tmp/todo-media.yaml" <<'PY'
@@ -173,21 +173,18 @@ PY
 check "the change mounts the media library in todo's database" grep -q 'share: media' "$tmp/todo-media.yaml"
 twopr=$(propose_config todo-media "todo's database reads the media library" "stacks/todo.yaml=$tmp/todo-media.yaml")
 check "alice proposes it"                  test -n "$twopr"
-two_status() { gitea_api "" "$hp/config/commits/$(gitea_api "" "$hp/config/pulls/$twopr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+two_status() { check_of "$hp/config" "$twopr" garrison/approval; }
 two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z.-]*todo would mount data of more than one machine"; }
 check "its approval check fails, before anyone merges it" until_true 120 two_refused
 check "naming both machines"               bash -c 'grep -q "the share media on '"$node"'" <<<"$0" && grep -q "its own data on '"$main"'" <<<"$0"' "$(two_status)"
 [ $failed -eq 0 ] || echo "      the check said: $(two_status | head -c 400)"
-two_comment() { gitea_api "" "$hp/config/issues/$twopr/comments" | grep -q "moves/todo.yaml with stack: todo, environment: main, to: $node"; }
+two_comment() { comments_of "$hp/config" "$twopr" | grep -q "moves/todo.yaml with stack: todo, environment: main, to: $node"; }
 check "and comments it in full, with the way out: todo to the second machine first" until_true 120 two_comment
-# Not even a root admin merges past the check: Gitea's branch rule blocks
-# admins' overrides (block_admin_merge_override, members.go).
+# Not even a root admin merges past the check: the Git server holds every
+# merge to main's rule, the platform's too (members.go).
 unmergeable() {
-  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge","force_merge":true}' "$hp/config/pulls/$twopr/merge")" != 200 ] &&
-    [ "$(gitea_api "" "$hp/config/pulls/$twopr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"])')" = False ]
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$hp/config/changes/$twopr/merge")" != 200 ] &&
+    [ "$(git_api "" "$hp/config/changes/$twopr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"]=="merged")')" = False ]
 }
 check "not even a root admin can merge it past the check" unmergeable
 # Should such a stack reach main anyway, the deployer's own code refuses
@@ -200,7 +197,7 @@ check "and names the way out: todo to the second machine first" grep -q "moves/t
 check "todo's database still runs on the main machine" test "$(db_node)" = "$main"
 check "without the media library"          bash -c "! kubectl --namespace app-todo-todo get deployment db -o yaml | grep -q 'claimName: share-media'"
 check "and alice's todos are there"        has_todo 'Move the database'
-check "alice closes the pull request"     gitea_api alice -f -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/$twopr"
+check "alice closes the pull request"     git_api alice -f -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/$twopr"
 # As before the change, the deployer has nothing to do and nothing to refuse.
 back=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 60
 check "and the deployer refuses nothing any more" bash -c "! kubectl --namespace garrison logs deployment/deployer --since-time=$back 2>&1 | grep -q 'more than one machine'"
@@ -211,14 +208,11 @@ tds=garrison/ns/todo/stacks/todo
 printf 'steps:\n  - move: { stack: todo, environment: main, to: %s }\n  - apply: { stack: todo, environment: main }\n' "$node" > "$tmp/migration.yaml"
 migpr=$(propose_config todo-media-migration "todo's database moves to the media library, and reads it" "stacks/todo.yaml=$tmp/todo-media.yaml" "migrations/todo-media.yaml=$tmp/migration.yaml")
 check "alice proposes the move and the library in one change, as the refusal said" test -n "$migpr"
-status_of() { gitea_api "" "$hp/config/commits/$(gitea_api "" "$hp/config/pulls/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+status_of() { check_of "$hp/config" "$1" garrison/approval; }
 mig_not_refused() { ! status_of "$migpr" | grep -q "more than one machine" && status_of "$migpr" | grep -qE '^(pending|success)'; }
 check "its approval check plays the move through: no refusal" until_true 120 mig_not_refused
 [ $failed -eq 0 ] || echo "      the check said: $(status_of "$migpr" | head -c 400)"
-check "a root admin approves it"           test "$(review config "" "$migpr")" = 200
+check "a root admin approves it"           test "$(review config "" "$migpr")" = 201
 mig_passes() { status_of "$migpr" | grep -q '^success'; }
 check "and the check passes"               until_true 120 mig_passes
 check "alice merges it"                    merges config alice "$migpr"
@@ -241,33 +235,23 @@ echo "# shares between units: cinema reads todo's media library"
 # it says write; theirs mount it as <unit>/<share>. The approval check and
 # the deployer hold them to it, and taking it back unmounts it.
 cin=$api/repos/cinema/config
-mk_cinema() {
-  gitea_api "" -f -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"username":"cinema","visibility":"public"}' "$api/orgs" &&
-    gitea_api "" -f -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"name":"config","auto_init":true,"default_branch":"main"}' "$api/orgs/cinema/repos" &&
-    gitea_api "" -f -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"message":"Its people","content":"'"$(printf 'admins: [alice]\n' | base64 -w0)"'"}' "$cin/contents/members.yaml"
-}
+cinema_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cin/raw/members.yaml?ref=main")" = 200 ]; }
+mk_cinema() { [ "$(make_unit cinema "Films from todo's library")" = 200 ] && until_true 120 cinema_config; }
 check "a second unit, cinema, with alice its admin" mk_cinema
-cinema_admin() {
-  local id
-  id=$(gitea_api "" "$api/orgs/cinema/teams" | python3 -c 'import json,sys; print(next(t["id"] for t in json.load(sys.stdin) if t["name"]=="admins"))') &&
-    gitea_api "" "$api/teams/$id/members" | grep -q '"login":"alice"'
-}
+cinema_admin() { git_api "" "$api/units/cinema" | python3 -c 'import json,sys; sys.exit(0 if "alice" in (json.load(sys.stdin).get("admins") or []) else 1)'; }
 check "alice is in its admins"             until_true 120 cinema_admin
 printf 'entrypoint: web\nservices:\n  web:\n    image: nginx:1.29-alpine\n    port: 80\n    volumes: { films: { share: todo/media, readonly: true, path: /usr/share/nginx/html } }\nenvironments:\n  main: {}\n' > "$tmp/player.yaml"
 playpr=$(REPO=$cin propose_config player "The player shows todo's media" "stacks/player.yaml=$tmp/player.yaml")
 check "alice proposes cinema's player, which reads todo's media library" test -n "$playpr"
-cin_status() { gitea_api "" "$cin/commits/$(gitea_api "" "$cin/pulls/$playpr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+cin_status() { check_of "$cin" "$playpr" garrison/approval; }
 unpublished() { cin_status | grep -q "^failure .*mounts todo/media, which todo does not publish to cinema"; }
 check "its check fails: todo does not publish it to cinema" until_true 120 unpublished
 printf -- '- share: media\n  to: [cinema]\n' > "$tmp/publishes.yaml"
 check "todo's admin, alice, publishes its media library to cinema, read-only" set_config todo publishes.yaml "$tmp/publishes.yaml"
-check "a root admin approves the player"   test "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$cin/pulls/$playpr/reviews")" = 200
+check "a root admin approves the player"   test "$(git_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Looks right."}' "$cin/changes/$playpr/reviews")" = 201
 cin_passes() { cin_status | grep -q '^success'; }
 check "and its check passes now"           until_true 180 cin_passes
-cin_merge() { [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$cin/pulls/$playpr/merge")" = 200 ]; }
+cin_merge() { [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$cin/changes/$playpr/merge")" = 200 ]; }
 check "alice merges it"                    until_true 60 cin_merge
 check "the deployer deploys it"            until_true 300 applied_app cinema/player@main
 player_node() { kubectl --namespace app-cinema-player get pods --selector garrison.io/service=web --field-selector status.phase=Running --output jsonpath='{.items[0].spec.nodeName}'; }
@@ -296,7 +280,7 @@ check "todo's database is in the main machine's pool now too, as a copy" until_t
 check "with its snapshots"                 bash -c "zfs list -H -t snapshot -o name garrison/copies/$node/ns/todo/stacks/todo/todo.todo.todo-db | grep -q '@copy-'"
 check "never mounted there"                test "$(zfs get -H -o value mounted "garrison/copies/$node/ns/todo/stacks/todo/todo.todo.todo-db")" = no
 check "and so is notes' page"              zfs list "garrison/copies/$node/ns/todo/stacks/notes/notes.todo.html"
-check "the platform's data too: Gitea, Postgres, Keycloak" on_node zfs list "garrison/copies/$main/system"
+check "the platform's data too: the Git server, Postgres, Keycloak" on_node zfs list "garrison/copies/$main/system"
 check "todo's dev database, on the main machine, is on the second as a copy" until_true 60 on_node zfs list "garrison/copies/$main/ns/todo/stacks/dev-todo/dev-todo.todo.todo-db"
 
 echo "# off-site: every machine's data, encrypted, in a restic repository"
@@ -344,19 +328,19 @@ zfs destroy -r garrison/offsite-restore >/dev/null 2>&1
 kubectl delete namespace e2e-offsite --wait=false >/dev/null 2>&1
 
 echo "# a repo kept in step with a copy elsewhere"
-# mirrors.yaml in a unit's config: the deployer makes the repo's push
-# mirror in Gitea, with the token from the unit's secret, which Gitea keeps.
+# mirrors.yaml in a unit's config: the deployer sets the repo's mirror in
+# the Git server, with the token from the unit's secret, which it keeps.
 # GitHub is not reached here (the token is made up): the mirror is checked.
 check "alice sets a token for GitHub as a secret of todo" test "$(set_secret alice todo github-todo ghp_e2e_made_up)" = 200
 printf 'mirrors:\n  - repo: app\n    to: https://github.com/garrison-e2e/todo-app.git\n    token: github-todo\n' > "$tmp/mirrors.yaml"
 check "and asks for todo/app to be copied there" set_config todo mirrors.yaml "$tmp/mirrors.yaml"
-mirrored() { gitea_api "" "$hp/app/push_mirrors" | grep -q '"remote_address":"https://github.com/garrison-e2e/todo-app.git"'; }
-check "Gitea pushes todo/app there after every push" until_true 120 mirrored
-token_hidden() { ! gitea_api "" "$hp/app/push_mirrors" | grep -q ghp_e2e; }
+mirrored() { git_api "" "$hp/app" | grep -q '"url":"https://github.com/garrison-e2e/todo-app.git"'; }
+check "the Git server pushes todo/app there after every push" until_true 120 mirrored
+token_hidden() { ! git_api "" "$hp/app" | grep -q ghp_e2e; }
 check "with the token, which nobody reads back" token_hidden
 printf 'mirrors: []\n' > "$tmp/mirrors.yaml"
 check "she takes it out"                   set_config todo mirrors.yaml "$tmp/mirrors.yaml"
-unmirrored() { ! gitea_api "" "$hp/app/push_mirrors" | grep -q 'todo-app.git'; }
+unmirrored() { ! git_api "" "$hp/app" | grep -q 'todo-app.git'; }
 check "and the mirror is gone"             until_true 120 unmirrored
 
 echo "# the Storage dashboard: every machine's pool and data"

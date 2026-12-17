@@ -539,6 +539,21 @@ func (b *Bare) Tag(ctx context.Context, name, commit string) error {
 	return b.SetRef(ctx, "refs/tags/"+name, commit, "")
 }
 
+// AnnotatedTag makes the tag name at commit with message, by who; an
+// existing tag of that name is refused.
+func (b *Bare) AnnotatedTag(ctx context.Context, name, commit, message string, who Ident) error {
+	if err := ValidBranch(name); err != nil {
+		return fmt.Errorf("%w: tag %q", ErrInvalid, name)
+	}
+	if _, err := b.run(ctx, who.env("COMMITTER"), []byte(message), "tag", "-a", "-F", "-", "--end-of-options", name, commit); err != nil {
+		if strings.Contains(err.Error(), "already exists") {
+			return fmt.Errorf("%w: tag %s", ErrExists, name)
+		}
+		return err
+	}
+	return nil
+}
+
 // TagInfo is a tag: a release of a repo, when its name is a version.
 type TagInfo struct {
 	Name    string    `json:"name"`

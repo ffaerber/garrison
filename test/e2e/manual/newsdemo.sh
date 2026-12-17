@@ -14,11 +14,11 @@ render_app news todo news "$tmp/news"
 [ -z "${NEWS_TOPICS:-}" ] || cp "$NEWS_TOPICS" "$tmp/news/topics.md"
 check "alice pushes todo/news"             installer/push-repo.sh --update todo/news "$tmp/news"
 check "it is private" \
-  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/news")" = 200
+  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/news")" = 200
 check "alice adds its stack, behind the sign-in" set_stack todo news "$tmp/news.stack.yaml"
 
 echo "# its routines"
-gitea_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
+git_api "" -f "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml" 2>/dev/null || : > "$tmp/grants.yaml"
 cat >> "$tmp/grants.yaml" <<'YAML'
 - agent: coder
   repo: news
@@ -27,7 +27,7 @@ cat >> "$tmp/grants.yaml" <<'YAML'
   for: members
   unattended: true
 YAML
-gitea_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
+git_api "" -f "$hp/config/raw/routines.yaml" > "$tmp/routines.yaml" 2>/dev/null || : > "$tmp/routines.yaml"
 cat >> "$tmp/routines.yaml" <<'YAML'
 - chain: news-page
   name: news-daily
@@ -50,7 +50,7 @@ check "its routine has seen main"          until_true 180 seen
 echo "# the agents look on the web"
 printf '\n<!-- Look now -->\n' >> "$tmp/news/topics.md"
 check "alice touches the topics"           test "$(set_file news main topics.md "$tmp/news/topics.md" "Look now")" = 200
-news_yaml() { gitea_api "" -f "$hp/news/raw/news.yaml?ref=main"; }
+news_yaml() { git_api "" -f "$hp/news/raw/news.yaml?ref=main"; }
 some() { news_yaml | grep -q '^  - title:\|^- title:'; }
 if ! until_true 1800 some; then
   echo "note  nothing listed after 30 minutes; the feed says what the chain did"

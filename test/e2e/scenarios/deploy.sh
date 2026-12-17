@@ -6,22 +6,17 @@ echo "# deploying an app through its pipeline"
 # alice and bob follow their live feeds throughout, as with the app open.
 listen alice; listen bob
 repo=$api/repos/todo/app
-for u in alice bob; do sso_login "$tmp/git-$u.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/git-$u.html" $u >/dev/null 2>&1; done
 check "bob cannot create a unit" \
-  test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"bobs-unit"}' "$api/orgs")" = 403
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"todo","visibility":"limited","description":"Our todo list"}' "$api/orgs")
-check "alice creates the unit todo" bash -c "[ $code = 201 ] || [ $code = 422 ]"
-has_build_account() { gitea_api "" "$api/orgs/todo/actions/secrets" | grep -q '"name":"REGISTRY_TOKEN"'; }
-check "the unit gets its build account" until_true 150 has_build_account
-check "its build account is a member"     test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/todo/members/todo-builder")" = 204
+  test "$(git_api bob -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"admins":["bob"],"members":[]}' "$api/units/bobs-unit")" = 403
+check "alice creates the unit todo"     test "$(make_unit todo "Our todo list")" = 200
 check "alice signs in to the app"           until_true 120 home_login alice
 # Only garrison/* repos have the branch upstream, for releases; an app's
 # default stays main, the branch agents propose to.
-default_main() { gitea_api "" "$api/repos/todo/app" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["default_branch"] != "main")'; }
+default_main() { has_branch "$api/repos/todo/app" main; }
 # A config repo is there once its files are: members.yaml, on main.
-has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/${1:-todo}/config/raw/members.yaml?ref=main")" = 200 ]; }
+has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/${1:-todo}/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "todo has its config"            until_true 120 has_config
-starts_off() { gitea_api "" -f "$api/repos/todo/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
+starts_off() { git_api "" -f "$api/repos/todo/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
 check "a new unit starts with the human in the loop off" starts_off
 
 up() { [ "$(web -b "$tmp/$1.jar" -o /dev/null -w '%{http_code}' "https://$1.$DOMAIN/healthz")" = 200 ]; }
@@ -39,10 +34,10 @@ echo "# the agents make the todo app"
 # missing of what she asked for.
 todo_ready() {
   local miss=0 page
-  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo")" = 200 ] || { echo "there is no repo todo/app"; return 1; }
-  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/config/raw/stacks/todo.yaml?ref=main")" = 200 ] ||
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$repo")" = 200 ] || { echo "there is no repo todo/app"; return 1; }
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/config/raw/stacks/todo.yaml?ref=main")" = 200 ] ||
     { echo "todo/config has no stacks/todo.yaml on main"; miss=1; }
-  [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200 ] || { echo "todo/app has no branch dev"; miss=1; }
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200 ] || { echo "todo/app has no branch dev"; miss=1; }
   garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo (is its pipeline green?)"; return 1; }
   { status_is 302 todo.todo / 5 >/dev/null && sso_login "$tmp/todo.todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.todo.html" alice >/dev/null 2>&1 && up todo.todo; } ||
     { echo "https://todo.todo.$DOMAIN/healthz does not answer 200 for a signed-in person"; return 1; }
@@ -56,7 +51,7 @@ todo_ready() {
 }
 check "alice asks for a todo app; the agents make and deploy it" app_by_agents todo alice test/apps/todo.md todo_ready
 check "its default branch is main"     default_main
-check "with no branch upstream"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/todo/app/branches/upstream")" = 404
+check "with no branch upstream"        no_branch "$api/repos/todo/app" "upstream"
 # The scenarios from here on are about people approving: todo has it on.
 check "alice turns it on, on todo's page"  human_on todo
 # The talk step's quotes app, which fails for a missing setting: pushed now,
@@ -64,11 +59,11 @@ check "alice turns it on, on todo's page"  human_on todo
 # protects main of every repo, and a push right after making the repo would
 # race it.
 check "the quotes app's source goes to todo/quotes" installer/push-repo.sh --update todo/quotes test/e2e/apps/quotes
-# head_of BRANCH: the branch's commit, waiting for Gitea to have it.
+# head_of BRANCH: the branch's commit, waiting for it to be there.
 head_of() {
   local i sha
   for i in $(seq 30); do
-    sha=$(gitea_api "" "$repo/branches/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])' 2>/dev/null)
+    sha=$(branch_sha "$repo" "$1")
     [ -n "$sha" ] && { echo "$sha"; return 0; }
     sleep 2
   done
@@ -76,27 +71,26 @@ head_of() {
 }
 good=$(head_of main)
 check "main's commit is known"            test -n "$good"
-# pipeline SHA: success when every job of that commit succeeded, failure when one failed.
+# pipeline SHA: success when every build of that commit succeeded, failure
+# when one failed (.garrison/build.yaml, on the user runner).
 pipeline() {
-  gitea_api "" "$repo/actions/tasks?limit=50" | python3 -c '
+  builds_of "$repo" "$1" | python3 -c '
 import json,sys
-sha=sys.argv[1]
-runs=[r for r in json.load(sys.stdin).get("workflow_runs",[]) if r["head_sha"]==sha]
-st={r["status"] for r in runs}
-print("failure" if "failure" in st else "success" if runs and st=={"success"} else "running")' "$1"
+st={b["state"] for b in json.load(sys.stdin)}
+print("failure" if st & {"failure","error"} else "success" if st=={"success"} else "running")'
 }
 pipeline_is() { [ "$(pipeline "$1")" = "$2" ]; }
 pipeline_done() { [ "$(pipeline "$1")" != running ]; }
 pipeline_logs() {
-  local run job
-  for job in $(gitea_api "" "$repo/actions/tasks?limit=50" | python3 -c 'import json,sys; [print(r["id"]) for r in json.load(sys.stdin)["workflow_runs"] if r["head_sha"]==sys.argv[1]]' "$1"); do
-    echo "--- job $job"; gitea_api "" "$repo/actions/jobs/$job/logs" | grep -vE "evaluat|Writing entry|Extracting|expression" | tail -n 25
+  local id
+  for id in $(builds_of "$repo" "$1" | python3 -c 'import json,sys; [print(b["id"]) for b in json.load(sys.stdin)]'); do
+    echo "--- build $id"; git_api "" "$api/builds/$id/log" | tail -n 25
   done
 }
 until_true 900 pipeline_done "$good"
 [ "$(pipeline "$good")" = success ] || pipeline_logs "$good"
 check "the pipeline tests, builds and pushes the image" pipeline_is "$good" success
-check "the image is in todo's registry" test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/todo/container/app/${good:0:12}")" = 200
+check "the image is in todo's registry" test "$(image_of todo/app "${good:0:12}")" = 200
 deployed() { garrison applied | grep -q "^app todo/todo@$1 [a-z.-]* $2"; }
 check "the deployer deploys main as todo" until_true 300 deployed main "$good"
 check "todo is behind the sign-in"         status_is 302 todo.todo / 120
@@ -132,24 +126,23 @@ check "alice may talk to todo's agents in the app" until_true 120 todo_agents
 
 echo "# a dev environment"
 # The agents made the branch dev, as alice asked.
-check "todo/app has the branch dev"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$repo/branches/dev")" = 200
+check "todo/app has the branch dev"        has_branch "$repo" "dev"
 check "the deployer deploys dev as dev-todo" until_true 900 deployed dev "$(head_of dev)"
 check "alice opens dev-todo"               until_true 120 app_login dev-todo.todo
 dev_empty() { [ "$(todo_api dev-todo.todo "https://dev-todo.todo.$DOMAIN/api/todos")" = "[]" ]; }
 check "dev has its own, empty database"    until_true 60 dev_empty
 
 echo "# a failing test stops the deploy"
-fail=$(printf 'package main\n\nimport "testing"\n\nfunc TestFailsOnPurpose(t *testing.T) { t.Fatal("on purpose") }\n' | base64 -w0)
-gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"message":"Add a failing test","branch":"main","content":"'$fail'"}' "$repo/contents/fail_test.go"
+printf 'package main\n\nimport "testing"\n\nfunc TestFailsOnPurpose(t *testing.T) { t.Fatal("on purpose") }\n' > "$tmp/fail_test.go"
+git_post alice "$repo/commits" "$(files_json main main "Add a failing test" "fail_test.go=$tmp/fail_test.go")" >/dev/null
 bad=$(head_of main)
 until_true 900 pipeline_done "$bad"
 check "the pipeline fails"                 pipeline_is "$bad" failure
-check "no image is built for it"           test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/packages/todo/container/app/${bad:0:12}")" = 404
+check "no image is built for it"           test "$(image_of todo/app "${bad:0:12}")" = 404
 sleep 30
 check "main keeps running the last good commit" deployed main "$good"
 check "todo still answers"                 up todo.todo
-sha=$(gitea_api alice "$repo/contents/fail_test.go" | grep -o '"sha":"[^"]*"' | head -n1 | cut -d'"' -f4)
-gitea_api alice -o /dev/null -X DELETE -H 'Content-Type: application/json' -d '{"message":"Remove the failing test","branch":"main","sha":"'$sha'"}' "$repo/contents/fail_test.go"
+git_post alice "$repo/commits" "$(files_json main main "Remove the failing test" "fail_test.go=-")" >/dev/null
 fixed=$(head_of main)
 until_true 900 pipeline_done "$fixed"
 [ "$(pipeline "$fixed")" = success ] || pipeline_logs "$fixed"
@@ -206,14 +199,23 @@ not_to_bob() { ! where_is bob; }
 check "but not to bob, who is not in todo" not_to_bob
 
 echo "# the user runner's limits"
-gitea_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
-gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"name":"escape","auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos"
-escape=$(printf 'on: push\njobs:\n  out:\n    runs-on: garrison-user\n    container:\n      image: alpine:3.25\n      options: --pid=host --cap-add SYS_PTRACE --security-opt apparmor=unconfined\n    steps:\n      - run: cat /proc/1/cmdline\n' | base64 -w0)
-gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"message":"Try to get out","branch":"main","content":"'$escape'"}' "$api/repos/todo/escape/contents/.gitea/workflows/out.yaml"
-escape_failed() { gitea_api "" "$api/repos/todo/escape/actions/tasks?limit=5" | grep -q '"status":"failure"'; }
-check "a job asking for the host's processes fails" until_true 300 escape_failed
-check "the guard refused it"               bash -c 'kubectl --namespace garrison logs "deployment/guard" --since=10m 2>&1 | grep -q "refused.*pid namespace host"'
-gitea_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
+# A step runs in a container of its own on the builds network, made through
+# the guard: a build file cannot ask for more (unknown fields fail it), and
+# what a step sees of processes is its own.
+git_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
+git_api alice -o /dev/null -X PUT -H 'Content-Type: application/json' -d '{}' "$api/repos/todo/escape"
+printf 'steps:\n  - name: out\n    image: alpine:3.25\n    options: --pid=host --cap-add SYS_PTRACE\n    run: cat /proc/1/cmdline\n' > "$tmp/out.yaml"
+git_post alice "$api/repos/todo/escape/commits" "$(files_json main main "Try to get out" ".garrison/build.yaml=$tmp/out.yaml")" >/dev/null
+escape_state() { builds_of "$api/repos/todo/escape" | jval 'd[0]["state"] if d else ""'; }
+escape_failed() { escape_state | grep -qx 'failure\|error'; }
+check "a build asking for the host's processes fails" until_true 300 escape_failed
+printf 'steps:\n  - name: look\n    image: alpine:3.25\n    run: tr "\\\\0" " " < /proc/1/cmdline; echo\n' > "$tmp/look.yaml"
+git_post alice "$api/repos/todo/escape/commits" "$(files_json main main "Look around" ".garrison/build.yaml=$tmp/look.yaml")" >/dev/null
+look_done() { escape_state | grep -qx 'success\|failure\|error'; }
+look_log() { git_api "" "$api/builds/$(builds_of "$api/repos/todo/escape" | jval 'd[0]["id"]')/log"; }
+check "a plain step runs"                  until_true 300 look_done
+check "and sees its own processes, not the machine's" bash -c '! grep -q "systemd\|/sbin/init" <<<"$0"' "$(look_log)"
+git_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 
 echo "# hostnames"
 # The unit is in every app's address, so an app named like a part of the
@@ -228,7 +230,7 @@ check "Grafana is still at grafana.<domain>" status_is 200 grafana /api/health 3
 check "alice removes it"                   set_stack todo grafana -
 
 echo "# taking an environment down"
-check "alice deletes the branch dev"       test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X DELETE "$repo/branches/dev")" = 204
+check "alice deletes the branch dev"       test "$(git_api alice -o /dev/null -w '%{http_code}' -X DELETE "$repo/branches/dev")" = 204
 gone() { app_gone dev-todo.todo; }
 check "the deployer takes dev-todo down" until_true 120 gone
 check "its data is kept"                   zfs list garrison/ns/todo/stacks/dev-todo/dev-todo.todo.todo-db
@@ -264,11 +266,11 @@ token=$(openssl rand -hex 16)
 check "alice sets a secret of todo in the app" test "$(set_secret alice todo smoke-token "$token")" = 200
 check "bob may not: he is not in todo"     test "$(set_secret bob todo smoke-token stolen)" = 403
 check "an app's page cannot set it"       test "$(api_as alice /v1/secrets/todo/smoke-token -o /dev/null -w '%{http_code}' -X PUT -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' -d '{"value":"forged"}')" = 403
-stored() { gitea_api "" -f "$api/repos/todo/config/raw/secrets/smoke-token.yaml"; }
+stored() { git_api "" -f "$api/repos/todo/config/raw/secrets/smoke-token.yaml"; }
 encrypted() { local f; f=$(stored) && grep -q 'ENC\[AES256_GCM' <<<"$f" && ! grep -q "$token" <<<"$f" && [ "$(grep -c 'recipient: age1' <<<"$f")" = 2 ]; }
 check "it is in todo's config, encrypted for todo's key and the recovery key" encrypted
-check "with .sops.yaml beside it"          bash -c 'grep -q "age: age1" <<<"$0"' "$(gitea_api "" "$api/repos/todo/config/raw/.sops.yaml")"
-author() { gitea_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token.yaml&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["commit"]["author"]["name"])'; }
+check "with .sops.yaml beside it"          bash -c 'grep -q "age: age1" <<<"$0"' "$(git_api "" "$api/repos/todo/config/raw/.sops.yaml")"
+author() { git_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token.yaml&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["commit"]["author"]["name"])'; }
 check "committed with alice as its author" test "$(author)" = alice
 listed() { local p; p=$(api_as alice "/v1/secrets?ns=todo") && grep -q '"smoke-token"' <<<"$p" && ! grep -q "$token" <<<"$p"; }
 check "the page lists it, never its value" listed

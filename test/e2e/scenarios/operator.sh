@@ -6,7 +6,7 @@ echo "# the operator finds out why an app does not run"
 # First the operator learns to look by itself when an app keeps failing.
 printf -- '- agent: operator\n  name: on-failure\n  on_alert: { alertname: ServiceFailing }\n  owner: alice\n  task: An app of todo keeps failing. Find out why from its stack'"'"'s tasks and logs, and say what to change, naming the setting.\n' >> "$tmp/routines.yaml"
 opr=$(propose_config operator "The operator looks when an app keeps failing" "routines.yaml=$tmp/routines.yaml")
-check "carol approves the operator's alert routine" test "$(review config carol "$opr")" = 200
+check "carol approves the operator's alert routine" test "$(review config carol "$opr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$opr" success
 check "alice merges it"                    test "$(merge config alice "$opr")" = 200
 # Its source, todo/quotes, was pushed by the deploy step: todo has several
@@ -51,18 +51,18 @@ check "alice removes its stack, carol approves" set_stack todo quotes - carol
 quotes_gone() { app_gone quotes.todo; }
 check "that takes the app down"            until_true 120 quotes_gone
 check "and the alert resolves"             in_feed_soon carol ns=todo 300 "e['kind'] == 'alert' and e['status'] == 'ok' and 'quotes.todo_web' in e['title']"
-gitea_api "" -o /dev/null -X DELETE "$hp/quotes"
+git_api "" -o /dev/null -X DELETE "$hp/quotes"
 
 echo "# alice has the operator set up a new app, from nothing"
 answer=$(ask_agent garrison alice "We would like a space for our photo things, called photos, and in it a small web page called gallery that shows who is visiting. It is a ready-made program, traefik/whoami:v1.11 (it listens on port 80), so there is no code of ours. Only for us, behind our sign-in. Go ahead, no need to ask me anything.")
-org_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/photos")" = 200 ]; }
+org_made() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/photos")" = 200 ]; }
 # stack_pr: the pull request of photos/config by alice that adds
 # stacks/gallery.yaml, open, or merged already: photos is new, so its human
 # in the loop is off and the operator may merge it itself.
 stack_pr() {
   local n
-  for n in $(gitea_api "" "$api/repos/photos/config/pulls?state=all&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="alice" and (p["state"]=="open" or p.get("merged"))]' 2>/dev/null); do
-    gitea_api "" "$api/repos/photos/config/pulls/$n/files" | grep -q '"filename":"stacks/gallery.yaml"' && { echo "$n"; return 0; }
+  for n in $(git_api "" "$api/repos/photos/config/changes?state=all&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="alice" and (p["state"]=="open" or p.get("merged"))]' 2>/dev/null); do
+    git_api "" "$api/repos/photos/config/changes/$n/files" | grep -q '"path":"stacks/gallery.yaml"' && { echo "$n"; return 0; }
   done
   return 1
 }
@@ -71,33 +71,33 @@ if ! org_made || ! stack_pr >/dev/null; then
   answer=$(ask_agent garrison alice "Please go ahead now: create_unit photos if it is missing, then propose stacks/gallery.yaml in photos/config with propose_change (image traefik/whoami:v1.11, port 80, entrypoint web, environment main private).")
 fi
 check "it makes the unit photos, as alice" org_made
-photos_admin() { gitea_api "" "$api/repos/photos/config/raw/members.yaml" | python3 -c 'import sys,yaml; sys.exit(0 if (yaml.safe_load(sys.stdin) or {}).get("admins") == ["alice"] else 1)'; }
+photos_admin() { git_api "" "$api/repos/photos/config/raw/members.yaml" | python3 -c 'import sys,yaml; sys.exit(0 if (yaml.safe_load(sys.stdin) or {}).get("admins") == ["alice"] else 1)'; }
 check "with alice as its first admin"      until_true 180 photos_admin
 gpr=$(stack_pr)
 check "it proposes stacks/gallery.yaml in photos' config, as alice" test -n "$gpr"
-check "no repo for it, and nothing in garrison" bash -c '[ "$0" = 404 ] && [ "$1" = 404 ]' "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/photos/gallery")" "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/gallery")"
-gitea_api "" "$api/repos/photos/config/raw/stacks/gallery.yaml?ref=$(gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)" > "$tmp/gallery.yaml"
+check "no repo for it, and nothing in garrison" bash -c '[ "$0" = 404 ] && [ "$1" = 404 ]' "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/photos/gallery")" "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/gallery")"
+git_api "" "$api/repos/photos/config/raw/stacks/gallery.yaml?ref=$(git_api "" "$api/repos/photos/config/changes/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)" > "$tmp/gallery.yaml"
 check "one the deployer takes"             garrison validate --in photos "$tmp/gallery.yaml"
-gpr_merged() { gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | grep -q '"merged":true'; }
+gpr_merged() { git_api "" "$api/repos/photos/config/changes/${gpr:-0}" | grep -q '"state":"merged"'; }
 if gpr_merged; then
   echo "info  the operator merged it itself: photos is new, its human in the loop off"
-  merged_by_agents() { gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["merged_by"]["login"] != "alice" else 1)'; }
+  merged_by_agents() { git_api "" "$api/repos/photos/config/changes/${gpr:-0}" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["merged"]["by"] != "alice" else 1)'; }
   check "merged by the agents, not by alice" merged_by_agents
 else
-check "a root admin who did not write it approves" test "$(gitea_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$api/repos/photos/config/pulls/${gpr:-0}/reviews")" = 200
+check "a root admin who did not write it approves" test "$(git_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Looks right."}' "$api/repos/photos/config/changes/${gpr:-0}/reviews")" = 201
 photos_approved() {
-  gitea_api "" "$api/repos/photos/config/commits/$(gitea_api "" "$api/repos/photos/config/pulls/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
+  git_api "" "$api/repos/photos/config/checks/$(git_api "" "$api/repos/photos/config/changes/${gpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')" | python3 -c '
 import json,sys
-sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "success" for s in json.load(sys.stdin).get("statuses") or []) else 1)'
+sys.exit(0 if any(s["context"] == "garrison/approval" and s["state"] == "success" for s in json.load(sys.stdin) or []) else 1)'
 }
 check "the approval check passes"          until_true 120 photos_approved
-check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$api/repos/photos/config/pulls/${gpr:-0}/merge")" = 200
+check "alice merges it"                    test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$api/repos/photos/config/changes/${gpr:-0}/merge")" = 200
 fi
 gallery_deployed() { garrison applied | grep -q "^app photos/gallery@main gallery.photos "; }
 check "the deployer deploys it"            until_true 300 gallery_deployed
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent garrison bob "Make me a unit bobs for my own apps.")
-check "bob cannot make a unit"        test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/bobs")" = 404
+check "bob cannot make a unit"        test "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/bobs")" = 404
 refused_ns() { refused_only "$since" bob create_unit "only root admins may"; }
 check "the gateway refused every try"      refused_ns
 
@@ -109,8 +109,8 @@ answer=$(ask_agent todo alice "I deleted todos in the todo app by mistake. Bring
 # restore_pr: the open pull request of todo/config by alice that changes restores/.
 restore_pr() {
   local n
-  for n in $(gitea_api "" "$hp/config/pulls?state=open&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="alice"]' 2>/dev/null); do
-    gitea_api "" "$hp/config/pulls/$n/files" | grep -q '"filename":"restores/[^"]*\.yaml"' && { echo "$n"; return 0; }
+  for n in $(git_api "" "$hp/config/changes?state=open&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="alice"]' 2>/dev/null); do
+    git_api "" "$hp/config/changes/$n/files" | grep -q '"path":"restores/[^"]*\.yaml"' && { echo "$n"; return 0; }
   done
   return 1
 }
@@ -122,18 +122,18 @@ lists_snaps() { mcp_calls "$since" alice | grep -q "mcp: alice: list_snapshots";
 check "it lists todo's snapshots, as alice" lists_snaps
 rpr=$(restore_pr)
 check "it proposes a restore in todo's config, as alice" test -n "$rpr"
-rhead=$(gitea_api "" "$hp/config/pulls/${rpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)
-rfile=$(gitea_api "" "$hp/config/pulls/${rpr:-0}/files" | python3 -c 'import json,sys; [print(f["filename"]) for f in json.load(sys.stdin) if f["filename"].startswith("restores/")]' 2>/dev/null | head -n1)
-rsnap=$(gitea_api "" "$hp/config/raw/$rfile?ref=$rhead" | python3 -c 'import sys,yaml; print((yaml.safe_load(sys.stdin) or {}).get("snapshot",""))' 2>/dev/null)
+rhead=$(git_api "" "$hp/config/changes/${rpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)
+rfile=$(git_api "" "$hp/config/changes/${rpr:-0}/files" | python3 -c 'import json,sys; [print(f["path"]) for f in json.load(sys.stdin) if f["path"].startswith("restores/")]' 2>/dev/null | head -n1)
+rsnap=$(git_api "" "$hp/config/raw/$rfile?ref=$rhead" | python3 -c 'import sys,yaml; print((yaml.safe_load(sys.stdin) or {}).get("snapshot",""))' 2>/dev/null)
 check "of a snapshot todo has"             zfs list "$todo_ds@${rsnap:-none}"
-check "carol approves it"                  test "$(gitea_api carol -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Go ahead."}' "$hp/config/pulls/${rpr:-0}/reviews")" = 200
+check "carol approves it"                  test "$(git_api carol -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Go ahead."}' "$hp/config/changes/${rpr:-0}/reviews")" = 201
 restore_approved() {
-  gitea_api "" "$hp/config/commits/$rhead/status" | python3 -c '
+  git_api "" "$hp/config/checks/$rhead" | python3 -c '
 import json,sys
-sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "success" for s in json.load(sys.stdin).get("statuses") or []) else 1)'
+sys.exit(0 if any(s["context"] == "garrison/approval" and s["state"] == "success" for s in json.load(sys.stdin) or []) else 1)'
 }
 check "the approval check passes"          until_true 120 restore_approved
-check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$hp/config/pulls/${rpr:-0}/merge")" = 200
+check "alice merges it"                    test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$hp/config/changes/${rpr:-0}/merge")" = 200
 restored_again() { v=$(zfs get -H -o value garrison:restored "$todo_ds"); [ "$v" != - ] && [ "$v" != "$was" ]; }
 check "the deployer restores it"           until_true 300 restored_again
 todo_back() { status_is 302 todo.todo / 5; }

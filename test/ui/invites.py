@@ -1,14 +1,14 @@
 """Invited with a link, as each person sees it in the browser. carol, an
 admin of todo, makes a link on the app's People page and sends it to
 frank, who has no account: he opens it, chooses his username and password,
-and signs in, sent to Gitea once on his first visit. Accepting proposes him
-in todo's members.yaml in carol's name: alice approves it in Gitea, carol
-merges it, and frank is a member of todo. Later bob forgets his password:
+and signs in, his account in the Git server made within a minute of his
+first visit. Accepting proposes him in todo's members.yaml in carol's
+name: alice approves it in the app, carol merges it, and frank is a member of todo. Later bob forgets his password:
 alice makes him a link, and he sets a new one with it and signs in. See
 docs/scenarios.md, "Invited with a link". Run by test/ui/run.sh invites.
 """
 
-from lib import HOME, Person, browser, check, done, gitea, newest_pr, section, until
+from lib import HOME, Person, browser, check, done, newest_change, section, unit_people, until
 
 NS = "todo"
 b = browser()
@@ -16,11 +16,6 @@ alice, carol = Person(b, "alice"), Person(b, "carol")
 # Fresh browsers, as someone opening a link they were sent.
 frank = Person(b, "frank", password="frank-pass-0123")
 bob = Person(b, "bob", password="bob-new-pass-0123")
-
-
-def team_members(team: str) -> list:
-    t = next((t for t in gitea(f"/orgs/{NS}/teams") or [] if t["name"] == team), None)
-    return [u["login"] for u in gitea(f"/teams/{t['id']}/members") or []] if t else []
 
 
 section("carol invites frank into todo")
@@ -46,16 +41,14 @@ heading = check("frank makes his account with it", frank.join, link or "", "fran
 check("he is welcome", lambda: heading == "Welcome, frank")
 check("the page says carol proposes him in todo", lambda: "carol proposes you as member of todo" in frank.page.content())
 check("the link works once", lambda: not Person(b, "stranger").link_works(link or ""))
-check("he signs in: Garrison has him open Gitea once, then the app is his", frank.first_visit)
+check("he signs in: once his account is made, the app is his", frank.first_visit)
 
 section("todo's rules hold: another admin approves")
 pr = check("accepting proposed frank in members.yaml, in carol's name",
-           lambda: until(60, lambda: newest_pr(NS, "config", "carol", file="members.yaml")))
-check("alice signs in to Gitea", alice.sign_in_gitea)
-check("alice approves it", alice.approve, NS, "config", pr)
-check("carol signs in to Gitea", carol.sign_in_gitea)
+           lambda: until(60, lambda: newest_change(NS, "config", "carol", file="members.yaml")))
+check("alice approves it in the app", alice.approve, NS, "config", pr)
 check("carol merges it", carol.merge, NS, "config", pr)
-check("frank is a member of todo", lambda: until(90, lambda: "frank" in team_members("members")))
+check("frank is a member of todo", lambda: until(90, lambda: "frank" in unit_people(NS, "members")))
 
 section("bob forgot his password")
 check("alice signs in to the app", alice.sign_in_home)

@@ -13,13 +13,13 @@ if [ -z "$rpr" ]; then
 fi
 check "the agent proposes it, as alice"    test -n "$rpr"
 check "it removes bob and keeps the rest"  grep -q "^admins=alice,carol members=$" <<<"$(roster "$(head_sha config "$rpr")")"
-check "carol approves it"                  test "$(review config carol "$rpr")" = 200
+check "carol approves it"                  test "$(review config carol "$rpr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$rpr" success
 check "alice merges it"                    test "$(merge config alice "$rpr")" = 200
 gone_from_members() { ! team_has members bob; }
 check "bob leaves the members"             until_true 90 gone_from_members
 check "bob may no longer push"             until_true 60 cannot_push bob
-check "bob can still read everything"      test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$hp/app")" = 200
+check "bob can still read everything"      test "$(git_api bob -o /dev/null -w '%{http_code}' "$hp/app")" = 200
 
 # The app follows the members within a minute.
 no_talk() { [ "$(api_send bob GET "/v1/chats/agents?unit=todo")" = 404 ]; }
@@ -37,14 +37,14 @@ if [ -z "$opr" ]; then
   opr=$(newest_pr app agent-todo-desk "$since")
 fi
 check "the desk proposes it with its own account" test -n "$opr"
-check "it says for whom"                   grep -q 'Asked by bob (not in todo) through todo/desk' <<<"$(gitea_api "" "$hp/app/pulls/${opr:-0}")"
-check "on a branch of the desk's"          grep -q '"ref":"agent/desk/bob-' <<<"$(gitea_api "" "$hp/app/pulls/${opr:-0}")"
-[ -n "$opr" ] && gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$opr"
+check "it says for whom"                   grep -q 'Asked by bob (not in todo) through todo/desk' <<<"$(git_api "" "$hp/app/changes/${opr:-0}")"
+check "on a branch of the desk's"          grep -q '"head":"agent/desk/bob-' <<<"$(git_api "" "$hp/app/changes/${opr:-0}")"
+[ -n "$opr" ] && git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$opr"
 
 echo "# a private repo has a private agent"
-check "alice makes a private repo secret"  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"secret","private":true,"auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos")" = 201
+check "alice makes a private repo secret"  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"private":true}' "$api/repos/todo/secret")" = 201
 check "carol's feed shows it"              in_feed_soon carol ns=todo 60 "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
-# The dashboard asks Gitea again after at most 20 seconds.
+# The dashboard asks the Git server again after at most 20 seconds.
 sleep 21
 check "bob's, out of todo, does not"       not_in_feed bob ns=todo "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
 printf 'description: Knows a unit'"'"'s repo secret\ntools: [read_file]\n' > "$tmp/keeper.yaml"
@@ -55,29 +55,29 @@ check "a root admin approves the keeper, alice merges it" lands "$kpr"
 # people's only.
 printf -- '- {agent: keeper, repo: secret, level: propose}\n' >> "$tmp/grants.yaml"
 kgr=$(propose_config keeper-grant "The keeper may propose in secret" "grants.yaml=$tmp/grants.yaml")
-check "carol approves its grant in todo"   test "$(review config carol "$kgr")" = 200
+check "carol approves its grant in todo"   test "$(review config carol "$kgr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$kgr" success
 check "alice merges it"                    test "$(merge config alice "$kgr")" = 200
 check "the app offers carol the keeper in todo" until_true 120 has_agent todo/keeper carol
 answer=$(ask_agent todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
 check "it answers carol, in her chat with it" grep -qi secret <<<"$answer"
-gitea_api "" -o /dev/null -X DELETE "$hp/secret"
+git_api "" -o /dev/null -X DELETE "$hp/secret"
 
 echo "# alice adds an agent that may only read"
 check "todo has no agents of its own; the operator is garrison's" \
-  bash -c '[ "$0" = 404 ] && [ "$1" = 200 ] || { echo "todo: $0, garrison: $1"; false; }' "$(gitea_api "" -o /dev/null -w '%{http_code}' "$hp/config/raw/agents/operator/prompt.md?ref=main")" "$(gitea_api "" -o /dev/null -w '%{http_code}' "$gc/raw/agents/operator/prompt.md?ref=main")"
+  bash -c '[ "$0" = 404 ] && [ "$1" = 200 ] || { echo "todo: $0, garrison: $1"; false; }' "$(git_api "" -o /dev/null -w '%{http_code}' "$hp/config/raw/agents/operator/prompt.md?ref=main")" "$(git_api "" -o /dev/null -w '%{http_code}' "$gc/raw/agents/operator/prompt.md?ref=main")"
 reader() { add_agent "$1" reader "$2" "Reads the unit's repos" "You read files of the unit's repos and explain them."; }
 bad=$(reader reader-bad 'read_file, rm_rf')
 check "an agent with a tool that does not exist fails the check" until_true 90 gc_approval_is "$bad" failure
 check "the check names the tool"           grep -q 'rm_rf' <<<"$(gc_approval "$bad")"
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/pulls/$bad"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/changes/$bad"
 good=$(reader reader read_file)
 check "a root admin approves the reader, alice merges it" lands "$good"
 check "the app offers the reader in todo"  until_true 120 has_agent todo/reader alice
 own=$(REPO=$hp/config propose_config own-agent "An agent of todo's own" "agents/mine/agent.yaml=$tmp/keeper.yaml" "agents/mine/prompt.md=$tmp/keeper.md")
 check "an agent folder in todo fails the check" until_true 90 approval_is "$own" failure
 check "the check says agents are garrison's" grep -q 'agents are defined in garrison/config only' <<<"$(approval "$own")"
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/$own"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/$own"
 since=$(last_pr app)
 answer=$(ask_agent todo alice "Propose a change to the repo app: add a file reader.txt containing hello. Title: Reader test." reader)
 check "the reader answers"                 test -n "$answer"

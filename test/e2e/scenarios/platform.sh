@@ -4,35 +4,35 @@ section_platform() {
 echo "# deployer"
 
 check "the deployer runs in the cluster"  test "$(kubectl --namespace garrison get deployment deployer -o jsonpath='{.status.readyReplicas}')" = 1
-check "it runs an image built in Gitea"    bash -c "case '$(deployer_image)' in git.$DOMAIN/garrison/control-plane:bootstrap) exit 1 ;; git.$DOMAIN/garrison/control-plane:*) exit 0 ;; *) exit 1 ;; esac"
+check "it runs an image built by the platform's runner"    bash -c "case '$(deployer_image)' in git.$DOMAIN/garrison/control-plane:bootstrap) exit 1 ;; git.$DOMAIN/garrison/control-plane:*) exit 0 ;; *) exit 1 ;; esac"
 tag=$(deployer_image | sed 's/.*://')
-check "the image is in Gitea's registry"   test "$(json -o /dev/null -w '%{http_code}' "$api/packages/garrison/container/control-plane/$tag")" = 200
-check "its build succeeded in Gitea Actions" grep -q '"status":"success"' <<<"$(json "$api/repos/garrison/control-plane/actions/tasks?limit=1")"
+check "the image is in garrison's registry" test "$(image_of garrison/control-plane "$tag")" = 200
+check "its build succeeded"                test "$(builds_of "$api/repos/garrison/control-plane" | jval '[b["state"] for b in d if b["sha"].startswith(sys.argv[2])][0]' "$tag")" = success
 check "the runner is up"                 test "$(kubectl --namespace garrison get deployment runner -o jsonpath='{.status.readyReplicas}')" = 1
-check "bob cannot see the build's secrets" test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$api/orgs/garrison/actions/secrets")" = 403
+check "bob cannot start a build"           test "$(git_post bob "$api/repos/garrison/control-plane/builds" '{"ref":"main"}')" = 403
 check "the deployer no longer runs on the host" bash -c '! systemctl is-active --quiet garrison-controller'
 check "the deployer deployed grafana, prometheus and loki" \
   bash -c 'a=$(garrison applied | cut -d" " -f1); for n in grafana prometheus loki; do grep -qx $n <<<"$a" || exit 1; done'
 
 kubectl delete all --all-namespaces --selector garrison.io/stack=smoke >/dev/null 2>&1 || true
-gitea_api "" -o /dev/null -X DELETE "$api/repos/garrison/smoke" 2>/dev/null || true
-manifest=$(printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: smoke }\nspec:\n  selector: { matchLabels: { app: smoke } }\n  template:\n    metadata: { labels: { app: smoke } }\n    spec:\n      automountServiceAccountToken: false\n      containers: [{ name: web, image: "traefik/whoami:v1.11" }]\n' | base64 -w0)
-check "bob cannot add a repo to the garrison organisation" \
-  test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"bobs-stack"}' "$api/orgs/garrison/repos")" = 403
-check "alice adds a repo to the garrison organisation" \
-  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"name":"smoke","auto_init":true,"default_branch":"main"}' "$api/orgs/garrison/repos")" = 201
-check "alice gives it a kubernetes.yaml"   test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"message":"smoke test","branch":"main","content":"'$manifest'"}' "$api/repos/garrison/smoke/contents/kubernetes.yaml")" = 201
+git_api "" -o /dev/null -X DELETE "$api/repos/garrison/smoke" 2>/dev/null || true
+printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: { name: smoke }\nspec:\n  selector: { matchLabels: { app: smoke } }\n  template:\n    metadata: { labels: { app: smoke } }\n    spec:\n      automountServiceAccountToken: false\n      containers: [{ name: web, image: "traefik/whoami:v1.11" }]\n' > "$tmp/smoke.yaml"
+check "bob cannot add a repo to the unit garrison" \
+  test "$(git_api bob -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' "$api/repos/garrison/bobs-stack")" = 403
+check "alice adds a repo to the unit garrison" \
+  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{}' "$api/repos/garrison/smoke")" = 201
+check "alice gives it a kubernetes.yaml"   test "$(git_post alice "$api/repos/garrison/smoke/commits" "$(files_json main main "smoke test" "kubernetes.yaml=$tmp/smoke.yaml")")" = 201
 check "the deployer deploys it as the stack smoke" until_true 120 smoke_running
-check "alice deletes the repo"             test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X DELETE "$api/repos/garrison/smoke")" = 204
+check "alice deletes the repo"             test "$(git_api alice -o /dev/null -w '%{http_code}' -X DELETE "$api/repos/garrison/smoke")" = 204
 check "the deployer takes the stack down" until_true 120 smoke_gone
-check "the other system stacks are untouched" bash -c "$(declare -f stack_objects); for s in grafana gitea control-plane; do [ -n \"\$(stack_objects \$s)\" ] || exit 1; done"
+check "the other system stacks are untouched" bash -c "$(declare -f stack_objects); for s in grafana keycloak control-plane; do [ -n \"\$(stack_objects \$s)\" ] || exit 1; done"
 
 echo "# monitoring data"
 check "Prometheus scrapes the node"        poll 180 '"job":"node"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
 check "Prometheus scrapes the agent service" poll 180 '"job":"agents"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
 check "Prometheus scrapes the containers"  poll 180 '"job":"kubelet"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
-check "container metrics join their stack's service" poll 180 'gitea' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=count%20by%20(service)%20(container_memory_usage_bytes%7Bcontainer!%3D%22%22%7D%20*%20on%20(namespace%2C%20pod)%20group_left%20(service)%20garrison_pod_info)"
-check "Loki has the logs of the Gitea stack" poll 180 '"values":\[\[' "$g/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bstack%3D%22gitea%22%7D&limit=1"
+check "container metrics join their stack's service" poll 180 '"service":"git"' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=count%20by%20(service)%20(container_memory_usage_bytes%7Bcontainer!%3D%22%22%7D%20*%20on%20(namespace%2C%20pod)%20group_left%20(service)%20garrison_pod_info)"
+check "Loki has the logs of the control plane's stack" poll 180 '"values":\[\[' "$g/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bstack%3D%22control-plane%22%7D&limit=1"
 check "Prometheus is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://prometheus.$DOMAIN/)" = 404
 check "Loki is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://loki.$DOMAIN/)" = 404
 check "Prometheus and Loki publish no port on the host" bash -c '! (ss -ltn | grep -Eq ":(9090|3100) ")'
@@ -57,7 +57,7 @@ check "the machine has smartctl for its drives' health" command -v smartctl
 check "Prometheus has the alerts for lost and failing drives" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q ZfsDiskNotOnline"
 # Space (docs/storage.md): headroom no app can take, room for the platform.
 check "the pool keeps a tenth free as headroom" bash -c '[ "$(zfs get -Hp -o value refreservation garrison/reserved)" -ge $(( $(zpool list -Hp -o size garrison) / 10 )) ]'
-check "and room for Git and Postgres"      bash -c '[ "$(zfs get -H -o value reservation garrison/system/gitea)" = 2G ] && [ "$(zfs get -H -o value reservation garrison/system/postgres)" = 1G ]'
+check "and room for Git and Postgres"      bash -c '[ "$(zfs get -H -o value reservation garrison/system/git)" = 2G ] && [ "$(zfs get -H -o value reservation garrison/system/postgres)" = 1G ]'
 check "Prometheus warns before a disk or a volume fills" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q DiskFullWithinADay.*VolumeAlmostFull"
 check "and when a copy to another machine is late" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q CopyLate"
 reserved_shown() { python3 -c 'import json,sys; p=json.loads(sys.argv[1])["pools"]; sys.exit(0 if p and p[0].get("reserved",0) > 0 else 1)' "$(api_as alice /v1/storage)"; }
@@ -108,13 +108,12 @@ check "Prometheus scrapes Traefik"        until_true 180 prom_has 'up{job="traef
 check "the traffic dashboard has requests" until_true 120 prom_has 'sum(rate(traefik_entrypoint_requests_total[5m])) > 0'
 check "Traefik's metrics are not reachable from outside" bash -c 'test "$(curl -s -o /dev/null -w "%{http_code}" "http://$(hostname -I | cut -d" " -f1):8082/metrics")" != 200'
 # A dashboard committed to a repo appears; deleting the file removes it.
-smoke_dash=$(printf '{"uid":"smoke-test","title":"Smoke test","panels":[]}' | base64 -w0)
-gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"message":"Add a dashboard","branch":"main","content":"'$smoke_dash'"}' "$api/repos/garrison/platform/contents/dashboards/smoke.json"
+printf '{"uid":"smoke-test","title":"Smoke test","panels":[]}' > "$tmp/smoke-dash.json"
+git_post alice "$api/repos/garrison/platform/commits" "$(files_json main main "Add a dashboard" "dashboards/smoke.json=$tmp/smoke-dash.json")" >/dev/null
 dash_there() { test "$(grafana_api "" -o /dev/null -w '%{http_code}' "$g/api/dashboards/uid/smoke-test")" = 200; }
 dash_gone()  { ! dash_there; }
 check "a dashboard committed by alice appears" until_true 120 dash_there
-sha=$(gitea_api alice "$api/repos/garrison/platform/contents/dashboards/smoke.json" | grep -o '"sha":"[^"]*"' | head -n1 | cut -d'"' -f4)
-gitea_api alice -o /dev/null -X DELETE -H 'Content-Type: application/json' -d '{"message":"Remove a dashboard","branch":"main","sha":"'$sha'"}' "$api/repos/garrison/platform/contents/dashboards/smoke.json"
+git_post alice "$api/repos/garrison/platform/commits" "$(files_json main main "Remove a dashboard" "dashboards/smoke.json=-")" >/dev/null
 check "deleting it in Git removes it"      until_true 120 dash_gone
 # An edit made in Grafana is put back.
 overview=$(grafana_api "" "$g/api/dashboards/uid/garrison-overview" | python3 -c 'import json,sys; d=json.load(sys.stdin)["dashboard"]; d["title"]="Edited in Grafana"; print(json.dumps({"dashboard": d, "overwrite": True}))')
@@ -161,8 +160,8 @@ echo "# hostname claims"
 check "a stack claiming a held hostname is rejected"     bash -c "! $CTL apply -domain $DOMAIN -reserved $ETC/reserved-hostnames.yaml $STACKS/hello-clash.yaml"
 # Its namespace would be hello's dev environment's, app-demo-dev-hello.
 check "it was not deployed there"          bash -c '[ -z "$(kubectl --namespace app-demo-dev-hello get deployments --selector garrison.app=dev-hello --output name)" ]'
-check "a stack named like Gitea is its unit's own" $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/git-reserved.yaml
-check "git.<domain> is still Gitea"        status_is 200 git /api/healthz 30
+check "a stack named like the Git server is its unit's own" $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/git-reserved.yaml
+check "git.<domain> is still the Git server" status_is 200 git /v1/health 30
 kubectl delete namespace app-demo-git --wait=false >/dev/null 2>&1
 check "hello still answers after the rejected deploys"   status_is 200 hello.demo / 30
 
@@ -171,13 +170,13 @@ echo "# models"
 # current by the model sync. A fake provider, a static
 # file served on this machine, stands in for OpenRouter and the like.
 sys=$api/repos/garrison/config
-llm_file() { gitea_api "" "$sys/raw/llm/$1?ref=${2:-main}"; }
+llm_file() { git_api "" "$sys/raw/llm/$1?ref=${2:-main}"; }
 seeded() { llm_file providers.yaml | grep -q '^default: ' && llm_file models.yaml | grep -q 'enabled: true'; }
 check "garrison's config has the model list from the setup" until_true 180 seeded
 install_model=$(llm_file providers.yaml | sed -n 's#^default: *"\{0,1\}[^/"]*/\([^"]*\)"\{0,1\}.*#\1#p')
 check "its default is the setup's model, enabled" \
   bash -c 'grep -qF "/$1\"" <<<"$2" && grep -qF "/$1\": {enabled: true" <<<"$3"' _ "$install_model" "$(llm_file providers.yaml)" "$(llm_file models.yaml)"
-check "everyone signed in may read it" test "$(gitea_api bob -o /dev/null -w '%{http_code}' "$sys/raw/llm/models.yaml")" = 200
+check "everyone signed in may read it" test "$(git_api bob -o /dev/null -w '%{http_code}' "$sys/raw/llm/models.yaml")" = 200
 check "the agent service reads keys from a root-only folder" test "$(stat -c %a $ETC/llm-keys)" = 700
 
 fake=$tmp/fake-llm
@@ -190,16 +189,13 @@ llm_file providers.yaml > "$tmp/providers.yaml"
 printf '  fake:\n    url: "%s"\n    include: ["fake-*"]\n' "$fake_url" >> "$tmp/providers.yaml"
 check "alice adds a provider; another root admin approves" set_config garrison llm/providers.yaml "$tmp/providers.yaml"
 
-models_pr() { gitea_api "" "$sys/pulls?state=open&limit=50" | python3 -c '
+models_pr() { git_api "" "$sys/changes?state=open&limit=50" | python3 -c '
 import json,sys
-print(next((str(p["number"]) for p in json.load(sys.stdin) if p["head"]["ref"].startswith("garrison/models-")),""))'; }
+print(next((str(p["number"]) for p in json.load(sys.stdin) if p["head"].startswith("garrison/models-")),""))'; }
 # models_branch: the branch of the model sync's open pull request.
-models_branch() { gitea_api "" "$sys/pulls/$(models_pr)" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])'; }
-models_pr_with() { local n; n=$(models_pr); [ -n "$n" ] && gitea_api "" "$sys/pulls/$n" | grep -qF "$1"; }
-sys_approval() { gitea_api "" "$sys/commits/$(gitea_api "" "$sys/pulls/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
-import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"], s["description"]); break'; }
+models_branch() { git_api "" "$sys/changes/$(models_pr)" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"])'; }
+models_pr_with() { local n; n=$(models_pr); [ -n "$n" ] && git_api "" "$sys/changes/$n" | grep -qF "$1"; }
+sys_approval() { check_of "$sys" "$1" garrison/approval; }
 fake_listed() { grep -qF '"fake/fake-small": {enabled: false' <<<"$(llm_file models.yaml)"; }
 check "the model sync lists the provider's models on main by itself" until_true 180 fake_listed
 listed=$(llm_file models.yaml)
@@ -208,28 +204,25 @@ check "they come turned off, only those include names" \
 check "the install's models are kept"      grep -qF "/$install_model\": {enabled: true" <<<"$listed"
 check "without a pull request"             test -z "$(models_pr)"
 approval_has() { sys_approval "$1" | grep -q "$2"; }
-sys_review() { gitea_api "$1" -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$sys/pulls/$2/reviews"; }
+sys_review() { git_api "$1" -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Looks right."}' "$sys/changes/$2/reviews"; }
 
 # An agent may name only an enabled model: refused while fake-small is off,
 # taken once the same pull request enables it.
 agent_pr() {
-  local branch=models-agent-$1 ops
-  ops=$(python3 -c '
-import base64,json,sys
-b=lambda s: base64.b64encode(s.encode()).decode()
-files=[{"operation":"create","path":"agents/tester/agent.yaml","content":b("description: Tests\nmodel: fake/fake-small\ntools: [list_repos]\n")},
-       {"operation":"create","path":"agents/tester/prompt.md","content":b("You test.\n")}]
-if sys.argv[2]: files.append({"operation":"update","path":"llm/models.yaml","sha":sys.argv[3],"content":b(sys.argv[2])})
-print(json.dumps({"branch":"main","new_branch":sys.argv[1],"message":"An agent on fake","files":files}))' "$branch" "${2:-}" "$(gitea_api "" "$sys/contents/llm/models.yaml" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')")
-  gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d "$ops" "$sys/contents"
-  gitea_api alice -X POST -H 'Content-Type: application/json' -d '{"head":"'"$branch"'","base":"main","title":"An agent on fake"}' "$sys/pulls" | python3 -c 'import json,sys; print(json.load(sys.stdin)["number"])'
+  local branch=models-agent-$1 specs
+  printf 'description: Tests\nmodel: fake/fake-small\ntools: [list_repos]\n' > "$tmp/tester-agent.yaml"
+  printf 'You test.\n' > "$tmp/tester-prompt.md"
+  specs=("agents/tester/agent.yaml=$tmp/tester-agent.yaml" "agents/tester/prompt.md=$tmp/tester-prompt.md")
+  if [ -n "${2:-}" ]; then printf '%s' "$2" > "$tmp/models-$1.yaml"; specs+=("llm/models.yaml=$tmp/models-$1.yaml"); fi
+  git_post alice "$sys/commits" "$(files_json main "$branch" "An agent on fake" "${specs[@]}")" >/dev/null
+  open_change alice "$sys" "$branch" "An agent on fake"
 }
 refused_pr=$(agent_pr off)
 check "an agent naming a model that is off is refused" until_true 90 approval_has "$refused_pr" "^failure.*fake/fake-small is not enabled"
 enabled_pr=$(agent_pr on "$(llm_file models.yaml | sed 's#"fake/fake-small": {enabled: false#"fake/fake-small": {enabled: true#')")
 check "the same, enabling the model, waits only for approval" until_true 90 approval_has "$enabled_pr" "^pending"
 for n in "$refused_pr" "$enabled_pr"; do
-  gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/pulls/$n"
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/changes/$n"
 done
 
 # A model the provider stops offering is marked gone, in the next sync.
@@ -244,7 +237,7 @@ sys_review bob "$pr"; sleep 25
 check "bob's approval does not count"      approval_has "$pr" "^pending"
 sys_review alice "$pr"
 check "alice's does"                       until_true 60 approval_has "$pr" "^success"
-check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sys/pulls/$pr/merge")" = 200
+check "alice merges it"                    test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$sys/changes/$pr/merge")" = 200
 check "main marks fake-large retired"      grep -qE '"fake/fake-large": \{enabled: false, added: [0-9-]+, gone: ' <<<"$(llm_file models.yaml)"
 kill "$fake_pid" 2>/dev/null || true
 
@@ -260,9 +253,9 @@ check "alice adds the provider smoke with its key: a change" proposed "$(api_sen
 smoke_pr=$(api_answer alice change)
 check "the change adds it to providers.yaml, as alice" python3 -c '
 import json,sys
-p=json.loads(sys.argv[1]); sys.exit(0 if p["user"]["login"] == "alice" else 1)' "$(gitea_api "" "$api/repos/garrison/config/pulls/${smoke_pr:-0}")"
-check "with its URL, without its key"      bash -c 'grep -q "smoke:" <<<"$0" && grep -q "http://127.0.0.1:9/v1" <<<"$0" && ! grep -q tok-smoke <<<"$0"' "$(gitea_api "" "$api/repos/garrison/config/pulls/${smoke_pr:-0}.diff")"
-stored=$(gitea_api "" "$api/repos/garrison/config/raw/secrets/llm-smoke.yaml")
+p=json.loads(sys.argv[1]); sys.exit(0 if p["author"] == "alice" else 1)' "$(git_api "" "$api/repos/garrison/config/changes/${smoke_pr:-0}")"
+check "with its URL, without its key"      bash -c 'grep -q "smoke:" <<<"$0" && grep -q "http://127.0.0.1:9/v1" <<<"$0" && ! grep -q tok-smoke <<<"$0"' "$(git_api "" "$api/repos/garrison/config/changes/${smoke_pr:-0}/diff")"
+stored=$(git_api "" "$api/repos/garrison/config/raw/secrets/llm-smoke.yaml")
 check "its key is in garrison's config, encrypted" bash -c 'grep -q "ENC\[" <<<"$0" && ! grep -q tok-smoke <<<"$0"' "$stored"
 key_is() { [ "$(cat $ETC/llm-keys/smoke 2>/dev/null)" = "$1" ] && [ "$(stat -c %a $ETC/llm-keys/smoke)" = 600 ]; }
 check "the deployer writes it where the agent service reads it, root only" until_true 90 key_is tok-smoke
@@ -270,7 +263,7 @@ check "the page lists it, waiting for its change, never its key" python3 -c '
 import json,sys
 m = json.loads(sys.argv[1])
 sys.exit(0 if any(p["name"] == "smoke" and p["pending"] and p["key"] for p in m["providers"]) and "tok-smoke" not in sys.argv[1] else 1)' "$(api_as alice /v1/models)"
-gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/pulls/${smoke_pr:-0}"
+git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/changes/${smoke_pr:-0}"
 check "alice deletes the key"              test "$(api_send alice DELETE /v1/models/providers/smoke/key)" = 200
 key_gone() { [ ! -e $ETC/llm-keys/smoke ]; }
 check "and the deployer removes its file"  until_true 90 key_gone
@@ -284,11 +277,11 @@ sys.exit(0 if "fake/fake-small" in offered and "fake/fake-small" not in m["enabl
 default=$(llm_file providers.yaml | sed -n 's/^default: *"\{0,1\}\([^"]*\)"\{0,1\}.*/\1/p')
 check "alice puts the coder on fake-small: a change" proposed "$(api_send alice POST /v1/models/choice "{\"default\":\"$default\",\"agents\":{\"coder\":\"fake/fake-small\"}}")"
 choose_pr=$(api_answer alice change)
-check "one change: the coder's agent.yaml, and the model turned on" test "$(gitea_api "" "$sys/pulls/${choose_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(sorted(f["filename"] for f in json.load(sys.stdin))))')" = "agents/coder/agent.yaml llm/models.yaml"
+check "one change: the coder's agent.yaml, and the model turned on" test "$(git_api "" "$sys/changes/${choose_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(sorted(f["path"] for f in json.load(sys.stdin))))')" = "agents/coder/agent.yaml llm/models.yaml"
 check "it waits for another root admin: alice wrote it" until_true 90 approval_has "${choose_pr:-0}" "^pending"
 check "a model the providers no longer offer is refused" test "$(api_send alice POST /v1/models/choice '{"agents":{"coder":"fake/fake-large"}}')" = 400
 check "bob may not choose"                 test "$(api_send bob POST /v1/models/choice '{"agents":{"coder":"fake/fake-small"}}')" = 403
-gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/pulls/${choose_pr:-0}"
+git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/changes/${choose_pr:-0}"
 
 echo "# an agent proposes a skill for the agent it asks; a root admin approves it"
 # The coder leads the chain news-page, so it asks the scout. It calls
@@ -307,13 +300,13 @@ skill_args=$(python3 -c 'import json,sys; print(json.dumps({"agent":"scout","ski
 out=$(as_coder propose_skill "$skill_args")
 skill_pr=$(grep -oE 'garrison/config#[0-9]+' <<<"$out" | grep -oE '[0-9]+$')
 check "the coder proposes a skill for the scout" test -n "$skill_pr" || echo "      it said: $out"
-skill_pull=$(gitea_api "" "$sys/pulls/${skill_pr:-0}")
+skill_pull=$(git_api "" "$sys/changes/${skill_pr:-0}")
 check "opened by the platform's account, on a skill branch, naming the agent and alice" python3 -c '
 import json,sys
 p=json.loads(sys.argv[1])
-ok = p["user"]["login"] == sys.argv[2] and p["head"]["ref"].startswith("skill/scout/e2e-sources-") and "Proposed by the agent garrison/coder, working for alice" in p["body"]
+ok = p["author"] == sys.argv[2] and p["head"].startswith("skill/scout/e2e-sources-") and "Proposed by the agent garrison/coder, working for alice" in p["body"]
 sys.exit(0 if ok else 1)' "$skill_pull" "$ADMIN_USER"
-check "it changes only the scout's SKILL.md" test "$(gitea_api "" "$sys/pulls/${skill_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))')" = "agents/scout/skills/e2e-sources/SKILL.md"
+check "it changes only the scout's SKILL.md" test "$(git_api "" "$sys/changes/${skill_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))')" = "agents/scout/skills/e2e-sources/SKILL.md"
 check "the coder may not propose one for an agent it does not ask" grep -q "only for yourself and the agents you ask" <<<"$(as_coder propose_skill '{"agent":"operator","skill":"x","content":"---\nname: x\ndescription: y\n---\n","description":"d"}')"
 check "it waits for a root admin's approval" until_true 90 approval_has "${skill_pr:-0}" "^pending"
 # alice acts through the API, as the front end at app.<domain> does.
@@ -324,7 +317,7 @@ check "alice approves it from the app: she did not write it" grep -q '"approved"
 check "the approval counts"                until_true 60 approval_has "${skill_pr:-0}" "^success"
 check "alice merges it from the app"       until_true 60 api_merged alice garrison config "${skill_pr:-0}"
 check "the feed says she did, in the app"  in_feed_soon alice ns=garrison 30 "e['title'] == 'alice merged garrison/config#${skill_pr:-0} in the app'"
-check "the scout has the skill on main"    grep -q "name: e2e-sources" <<<"$(gitea_api "" "$sys/raw/agents/scout/skills/e2e-sources/SKILL.md")"
+check "the scout has the skill on main"    grep -q "name: e2e-sources" <<<"$(git_api "" "$sys/raw/agents/scout/skills/e2e-sources/SKILL.md")"
 # The feed's Lessons: the proposal, done once merged, and that the scout
 # learnt it.
 check "the feed's lessons say it proposed"  in_feed_soon alice view=lessons 60 "e['kind'] == 'lesson' and e['agent'] == 'garrison/scout' and e['pr'] == ${skill_pr:-0} and 'may learn the skill e2e-sources' in e['title'] and e['status'] == 'ok'"
@@ -332,12 +325,11 @@ check "and that the scout learnt it"       in_feed_soon alice view=lessons 60 "e
 # Anything else on a skill branch is refused, whoever pushed it.
 out=$(as_coder propose_skill "$(sed 's/e2e-sources/e2e-more/g' <<<"$skill_args")")
 more_pr=$(grep -oE 'garrison/config#[0-9]+' <<<"$out" | grep -oE '[0-9]+$')
-more_branch=$(gitea_api "" "$sys/pulls/${more_pr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])')
-gitea_api "" -o /dev/null -X POST -H 'Content-Type: application/json' \
-  -d "$(python3 -c 'import base64,json,sys; print(json.dumps({"branch":sys.argv[1],"message":"more","content":base64.b64encode(b"tools: all\n").decode()}))' "$more_branch")" \
-  "$sys/contents/agents/scout/skills/e2e-more/agent.yaml"
+more_branch=$(git_api "" "$sys/changes/${more_pr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"])')
+printf 'tools: all\n' > "$tmp/more-agent.yaml"
+git_post "" "$sys/commits" "$(files_json "$more_branch" "$more_branch" more "agents/scout/skills/e2e-more/agent.yaml=$tmp/more-agent.yaml")" >/dev/null
 check "a skill branch with another file is refused" until_true 90 approval_has "${more_pr:-0}" "^failure.*a skill branch changes only"
-gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/pulls/${more_pr:-0}"
+git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sys/changes/${more_pr:-0}"
 
 # The agents' web search: SearXNG answers the agent service as JSON (results
 # depend on the search engines, so only the shape is checked), and no one

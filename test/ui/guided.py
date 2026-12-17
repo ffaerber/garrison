@@ -11,7 +11,7 @@ cannot start without. See docs/scenarios.md,
 
 import re
 
-from lib import Person, attempt, browser, check, done, gitea, newest_pr, pr_files, section, until
+from lib import Person, attempt, browser, change_files, changes, check, done, git, newest_change, section, until
 
 NS, REPO, STACK = "todo", "app", "todo"
 HOST = f"{STACK}.{NS}"  # its address below the domain
@@ -26,12 +26,11 @@ def asks_back(text: str, *words: str) -> bool:
 
 
 def newest(repo: str, after: int = 0):
-    return newest_pr(NS, repo, "bob", after=after)
+    return newest_change(NS, repo, "bob", after=after)
 
 
 def last(repo: str) -> int:
-    prs = gitea(f"/repos/{NS}/{repo}/pulls?state=all&limit=1") or []
-    return prs[0]["number"] if prs else 0
+    return max((c["number"] for c in changes(NS, repo, "all")), default=0)
 
 
 def blue(colour: str) -> bool:
@@ -56,7 +55,7 @@ def bg_of(diff: str) -> list[str]:
 
 section("bob asks, vaguely, for a blue background")
 check("bob signs in to the app", bob.sign_in_home)
-check("carol signs in to Gitea", carol.sign_in_gitea)
+check("carol signs in to the app", carol.sign_in_home)
 before = last(REPO)
 # bob is in todo alone: the unit is plain, the app is not.
 first = check("the commander answers", bob.commander, "In todo, please make the background blue.", True) or ""
@@ -64,12 +63,12 @@ print(f"it said: {first[:300]!r}", flush=True)
 check("it asks which app: todo has two", lambda: asks_back(first, "quotes", "which", "todo"))
 check("and changes nothing yet", lambda: newest(REPO, before) is None and newest("quotes") is None)
 check("told, it goes on", bob.commander, "The todo list, its page.")
-pr = attempt("a pull request on todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
+pr = attempt("a change of todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
 if not pr:
     print("retry nothing proposed yet; asking plainly", flush=True)
     bob.commander("Please propose it now: in todo/app, set the page's background colour (--bg in page.html) to a blue.")
-    pr = check("asked plainly, a pull request on todo/app", until, 900, lambda: newest(REPO, before), every=10)
-diff = (gitea(f"/repos/{NS}/{REPO}/pulls/{pr}.diff") if pr else "") or ""
+    pr = check("asked plainly, a change of todo/app", until, 900, lambda: newest(REPO, before), every=10)
+diff = (git(f"/repos/{NS}/{REPO}/changes/{pr}/diff") if pr else "") or ""
 def sets_blue():
     if not any(blue(c) for c in bg_of(diff)):
         raise AssertionError(f"it sets {bg_of(diff) or 'no background'}")
@@ -77,9 +76,9 @@ def sets_blue():
 
 
 check("it sets the background to a blue", sets_blue)
-check("in the app's code, page.html, not its stack", lambda: pr_files(NS, REPO, pr) == ["page.html"])
+check("in the app's code, page.html, not its stack", lambda: change_files(NS, REPO, pr) == ["page.html"])
 check("todo/config is left alone", lambda: newest("config") is None)
-check("carol approves it in Gitea", carol.approve, NS, REPO, pr)
+check("carol approves it in the app", carol.approve, NS, REPO, pr)
 check("and merges it", carol.merge, NS, REPO, pr)
 check("the todo list turns blue, as carol sees it", until, 1200, lambda: blue(carol.background(HOST)), every=15)
 
@@ -94,9 +93,9 @@ if not newest("config", before_cfg):
     check("told, it goes on", bob.commander, "Yes, please propose it.")
 cfg = check("a pull request on todo/config, as bob", until, 900, lambda: newest("config", before_cfg), every=10)
 # A stack's file name is its address: stacks/sayings.yaml answers at sayings.todo.<domain>.
-check("it changes the stacks, in todo/config", lambda: all(f.startswith("stacks/") for f in pr_files(NS, "config", cfg)))
-check("for the address sayings", lambda: "stacks/sayings.yaml" in pr_files(NS, "config", cfg)
-      or re.search(r"^\+.*\bsayings\b", gitea(f"/repos/{NS}/config/pulls/{cfg}.diff") or "", re.M))
+check("it changes the stacks, in todo/config", lambda: all(f.startswith("stacks/") for f in change_files(NS, "config", cfg)))
+check("for the address sayings", lambda: "stacks/sayings.yaml" in change_files(NS, "config", cfg)
+      or re.search(r"^\+.*\bsayings\b", git(f"/repos/{NS}/config/changes/{cfg}/diff") or "", re.M))
 check("and leaves the app's code alone", lambda: newest("quotes", before_app) is None)
 
 done()

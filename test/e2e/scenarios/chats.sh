@@ -77,9 +77,9 @@ check "bob's turn with the coder is on its page" test -n "$run"
 code=$(api_send bob POST "/v1/runs/${run:-0}/eval")
 made=$(api_answer bob number)
 check "bob makes it an eval"               test "$code" = 200 -a -n "$made"
-made_file() { gitea_api "" "$api/repos/todo/config/pulls/${made:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))'; }
-check "a change of todo's evals.yaml, by bob" bash -c 'test "$0" = evals.yaml && grep -q "\"login\":\"bob\"" <<<"$1"' "$(made_file)" "$(gitea_api "" "$api/repos/todo/config/pulls/${made:-0}")"
-[ -n "$made" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/todo/config/pulls/$made"
+made_file() { git_api "" "$api/repos/todo/config/changes/${made:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))'; }
+check "a change of todo's evals.yaml, by bob" bash -c 'test "$0" = evals.yaml && grep -q "\"login\":\"bob\"" <<<"$1"' "$(made_file)" "$(git_api "" "$api/repos/todo/config/changes/${made:-0}")"
+[ -n "$made" ] && git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/todo/config/changes/$made"
 
 echo "# todo's own evals (garrison/evals on todo/config)"
 # A unit's cases are in its config (evals.yaml, under cases:): a pull
@@ -101,21 +101,21 @@ cases:
       answer: '\bapp\b'
 CASES
 unit_pr=$(REPO=$uc propose_config unit-evals "todo's first eval" evals.yaml="$tmp/unit-evals.yaml")
-unit_head=$(gitea_api "" "$uc/pulls/$unit_pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)
+unit_head=$(git_api "" "$uc/changes/$unit_pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)
 unit_state() {
-  gitea_api "" "$uc/commits/$unit_head/status" | python3 -c '
+  git_api "" "$uc/checks/$unit_head" | python3 -c '
 import json,sys
-print(next((s["status"] for s in json.load(sys.stdin).get("statuses") or [] if s["context"] == "garrison/evals"), ""))'
+print(next((s["state"] for s in json.load(sys.stdin) or [] if s["context"] == "garrison/evals"), ""))'
 }
 unit_ended() { case $(unit_state) in success|warning|failure) return 0 ;; esac; return 1; }
 check "the check takes todo's pull request up, and ends" until_true 900 unit_ended
 unit_comment() {
-  gitea_api "" "$uc/issues/$unit_pr/comments" | python3 -c '
+  comments_of "$uc" "$unit_pr" | python3 -c '
 import json,sys
 print("\n".join(c["body"] for c in json.load(sys.stdin) if "garrison/evals" in c["body"]))'
 }
 check "its comment has todo's case, run with the change" \
   bash -c 'grep -qE "^\| coder \| knows todo.s repos \| — \| [0-9]/3" <<<"$0" || { echo "$0" | head -8; exit 1; }' "$(unit_comment)"
 [ $failed -eq 0 ] || echo "      state: $(unit_state)"
-[ -n "$unit_pr" ] && gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$uc/pulls/$unit_pr"
+[ -n "$unit_pr" ] && git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$uc/changes/$unit_pr"
 }

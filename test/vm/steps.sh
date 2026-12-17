@@ -159,7 +159,7 @@ QUICK=" platform crud deploy "
 # on main.
 DEV=" platform crud deploy "
 # The boot tier (--boot): the trunk alone, install (with its own checks:
-# Gitea, Keycloak, the deployer, the agent service), login and models, no
+# the Git server, Keycloak, the deployer, the agent service), login and models, no
 # unit and no app, and on it vmwork, the operator starting a VM, working in
 # it and throwing it away. No evals. For a change to the base of the system.
 BOOT=" vmwork "
@@ -281,7 +281,7 @@ step_login() {
   smoke login
 }
 
-# The deployer deploying from Gitea, monitoring data, app stacks.
+# The deployer deploying from the Git server, monitoring data, app stacks.
 step_platform() {
   sync_repo
   smoke platform
@@ -456,9 +456,9 @@ step_research() {
   smoke research
 }
 
-# The browser scenarios (test/ui/NAME.py): people click and type in Gitea
-# and the app, its chats with the agents too. ui: from the unit todo to its
-# todo app deployed, a screenshot, a scheduled job and a routine's question;
+# The browser scenarios (test/ui/NAME.py): people click and type in the app,
+# its chats with the agents and its changes too. ui: from the unit todo to its
+# todo app deployed, a screenshot and a routine's question;
 # people: joining and leaving todo; guided: vague requests, and the agents
 # asking what is meant; threads: going on in a chat. Talk to the real LLM. The screenshots
 # of every step land in bin/ui-shots/NAME/.

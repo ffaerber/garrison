@@ -18,7 +18,7 @@ there.
 
 import re
 
-from lib import APP, Person, _steady, browser, check, done, gitea, pulls, raw, section, until, url
+from lib import APP, Person, _steady, browser, change, change_files, changes, check, done, git, merged_by, raw, section, until, url
 
 NS = "deals"
 b = browser()
@@ -73,15 +73,13 @@ def decide():
 
 
 def stacks_on_main():
-    return [f["name"][:-5] for f in gitea(f"/repos/{NS}/config/contents/stacks?ref=main") or []
-            if isinstance(f, dict) and f["name"].endswith(".yaml")]
+    return [f["name"][:-5] for f in (git(f"/repos/{NS}/config/files/stacks?ref=main") or {}).get("entries") or []
+            if f["name"].endswith(".yaml")]
 
 
 def merged_prs(repo):
-    """The merged pull requests of repo, each read on its own: Gitea's list
-    leaves out who merged them."""
-    return [x for x in (gitea(f"/repos/{NS}/{repo}/pulls/{p['number']}") for p in pulls(NS, repo, "closed"))
-            if x.get("merged")]
+    """The merged changes of repo."""
+    return changes(NS, repo, "merged")
 
 
 def waits_for(person, repo, n):
@@ -109,13 +107,13 @@ def nothing_waits(person):
 
 
 def act(person, repo, n, action):
-    """Opens repo#n in the app and acts on it until it is merged: Gitea
-    may answer "try again later" right after an approval."""
-    title = gitea(f"/repos/{NS}/{repo}/pulls/{n}")["title"]
+    """Opens repo#n in the app and acts on it until it is merged: right
+    after an approval its checks are posted again."""
+    title = change(NS, repo, n)["title"]
     for _ in range(3):
         said = person.act_in_app(title, action)
         print(f"info  the app says: {said[:200]!r}", flush=True)
-        if soon(lambda: gitea(f"/repos/{NS}/{repo}/pulls/{n}").get("merged"), 60):
+        if soon(lambda: change(NS, repo, n).get("state") == "merged", 60):
             return True
         action = "merge" if action == "approve_merge" else action
     return False
@@ -142,7 +140,7 @@ stack = check("alice asks for a page; the operator makes it and merges its stack
               stack_merged)
 stack = stack or "page"
 check("merged by the agents, not by alice",
-      lambda: any(p["merged_by"]["login"] != "alice" for p in merged_prs("config")))
+      lambda: any(p["merged"]["by"] != "alice" for p in merged_prs("config")))
 check("nothing of deals waits in alice's inbox", until, 30, nothing_waits, alice)
 host = f"{stack}.{NS}"
 
@@ -159,8 +157,8 @@ section("S9: members wait for a person, even with the human in the loop off")
 
 
 def members_pr():
-    return next((p["number"] for p in pulls(NS, "config")
-                 if "members.yaml" in [f["filename"] for f in gitea(f"/repos/{NS}/config/pulls/{p['number']}/files") or []]),
+    return next((p["number"] for p in changes(NS, "config")
+                 if "members.yaml" in change_files(NS, "config", p["number"])),
                 None)
 
 
@@ -169,7 +167,7 @@ mpr = check("alice asks for bob and carol; the operator proposes members.yaml", 
             f"Please do it now: propose members.yaml in {NS}/config with propose_change, keeping alice as admin, "
             "adding carol as an admin and bob as a member.",
             members_pr)
-check("and leaves it open for a person", lambda: not gitea(f"/repos/{NS}/config/pulls/{mpr or 0}").get("merged"))
+check("and leaves it open for a person", lambda: change(NS, "config", mpr or 0).get("state") != "merged")
 check("it waits for alice", until, 60, waits_for, alice, "config", mpr or 0)
 check("and in her inbox, counted in the header", until, 60, in_inbox, alice, "config", mpr or 0)
 alice.snap("the inbox: a member's change waits for alice")
@@ -205,7 +203,7 @@ check("he may talk to deals' agents", until, 120, bob.may_talk_in, NS, every=5)
 
 
 def seo_pr():
-    return next((p["number"] for p in pulls(NS, stack) if p["user"]["login"] == "bob"), None)
+    return next((p["number"] for p in changes(NS, stack) if p["author"] == "bob"), None)
 
 
 spr = check("bob asks the coder to make the page SEO friendly; it proposes the change, as bob", retry, bob, "coder",
@@ -213,13 +211,13 @@ spr = check("bob asks the coder to make the page SEO friendly; it proposes the c
             f"Please do it now: in {NS}/{stack}, add <meta name=\"description\" content=\"Frostmore freeze dryer deals\"> "
             "to the head of page.html, with propose_patch.",
             seo_pr)
-check("it is not merged: the human in the loop is on", lambda: not gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}").get("merged"))
+check("it is not merged: the human in the loop is on", lambda: change(NS, stack, spr or 0).get("state") != "merged")
 check("it waits in alice's inbox", until, 120, waits_for, alice, stack, spr or 0)
 check("alice reads its lines in the app: the description is added", until, 60,
       lambda: any('name="description"' in line for line in alice.change_lines(NS, stack, spr or 0)), every=10)
 check("alice approves and merges it in the app", act, alice, stack, spr or 0, "approve_merge")
 check("merged by alice",
-      lambda: gitea(f"/repos/{NS}/{stack}/pulls/{spr or 0}")["merged_by"]["login"] == "alice")
+      lambda: merged_by(NS, stack, spr or 0) == "alice")
 check("the live page has its description, once deployed", until, 1500,
       lambda: alice.page_shows(host, 'name="description"'), every=20)
 alice.snap("the page with its description")
@@ -229,7 +227,7 @@ check("alice clicks Turn off", turn, alice, "Turn off")
 
 
 def off_pr():
-    return next((p["number"] for p in pulls(NS, "config") if "Human in the loop off" in p["title"]), None)
+    return next((p["number"] for p in changes(NS, "config") if "Human in the loop off" in p["title"]), None)
 
 
 opr = check("a change to turn it off is proposed", until, 30, off_pr)
@@ -262,7 +260,7 @@ def app_inbox_has(person, repo, n):
 def app_merges(person, repo, n):
     """person opens the change from the inbox and clicks its first button,
     Approve and merge; the app says they merged it. Right after an approval
-    Gitea may ask to try again: then the button is Merge."""
+    its checks are posted again: then the button is Merge."""
     p = person.page
     p.locator(f"[data-change='{NS}/{repo}#{n}'] a.title").click()
     p.locator(".actions button").first.wait_for(timeout=20000)
@@ -294,7 +292,7 @@ def app_change_open(page, repo, n):
 check("alice opens the change in the app, not merged yet", app_change_open, alice_change, "config", opr or 0)
 check("the change is in carol's inbox in the app, counted in its header", until, 60, app_inbox_has, carol, "config", opr or 0)
 check("carol approves and merges it in the app", app_merges, carol, "config", opr or 0)
-check("merged by carol", lambda: gitea(f"/repos/{NS}/config/pulls/{opr or 0}")["merged_by"]["login"] == "carol")
+check("merged by carol", lambda: merged_by(NS, "config", opr or 0) == "carol")
 check("alice's app shows it at once, without reloading", until, 30,
       lambda: watch.locator("[data-testid=feed] li", has_text=f"carol merged {NS}/config#{opr or 0} in the app").count() > 0)
 check("and her open change says merged, without reloading", until, 30,

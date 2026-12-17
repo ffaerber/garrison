@@ -47,21 +47,19 @@ echo "# a build after the reset"
 # and builds with BuildKit, which runs in Docker beside the cluster.
 local repo=$api/repos/todo/app branch=after-reset sha
 hp=$api/repos/todo
-sso_login "$tmp/git-alice.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/git-alice.html" alice >/dev/null 2>&1
 make_branch alice "$repo" "$branch" >/dev/null
 date > "$tmp/reset.txt"
-pushed() { case $(set_file app "$branch" RESET.txt "$tmp/reset.txt" "After a reset") in 200|201) ;; *) return 1 ;; esac; }
+pushed() { [ "$(set_file app "$branch" RESET.txt "$tmp/reset.txt" "After a reset")" = 201 ]; }
 check "alice pushes a change to a branch" pushed
-tip() { gitea_api "" "$repo/branches/$1" | python3 -c 'import json,sys; print(json.load(sys.stdin)["commit"]["id"])' 2>/dev/null; }
+tip() { branch_sha "$repo" "$1"; }
 sha=$(tip "$branch")
 check "the branch has a commit of its own"  test -n "$sha" -a "$sha" != "$(tip main)"
-# build: success, failure or running, of every job of that commit.
+# build: success, failure or running, of every build of that commit.
 build() {
-  gitea_api "" "$repo/actions/tasks?limit=20" | python3 -c '
+  builds_of "$repo" "$sha" | python3 -c '
 import json,sys
-runs=[r for r in json.load(sys.stdin).get("workflow_runs",[]) if r["head_sha"]==sys.argv[1]]
-st={r["status"] for r in runs}
-print("failure" if "failure" in st else "success" if runs and st=={"success"} else "running")' "$sha"
+st={b["state"] for b in json.load(sys.stdin)}
+print("failure" if st & {"failure","error"} else "success" if st=={"success"} else "running")'
 }
 build_done() { [ "$(build)" != running ]; }
 build_ok() { [ "$(build)" = success ]; }

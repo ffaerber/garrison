@@ -41,7 +41,7 @@ check "which the agent finishes"           in_feed_soon bob ns=todo 300 "e['kind
 
 echo "# the operator guides: it asks for what it cannot know, then does it"
 # orgs: the names of every unit.
-orgs() { gitea_api "" "$api/admin/orgs?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(o["username"] for o in json.load(sys.stdin))))'; }
+orgs() { git_api "" "$api/units" | python3 -c 'import json,sys; print(" ".join(sorted(o["name"] for o in json.load(sys.stdin))))'; }
 before=$(orgs)
 answer=$(ask_agent garrison alice "Please create an organization for me.")
 check "asked for an organisation, it makes none" test "$(orgs)" = "$before"
@@ -50,21 +50,21 @@ printf 'it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
 asked_back=$answer
 # It may also ask what the unit is for: the answer says both.
 answer=$(ask_agent garrison alice "Call it family. It is for our family's apps and photos.")
-family_made() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/orgs/family")" = 200 ]; }
+family_made() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/family")" = 200 ]; }
 check "told the name, it makes the unit family, as alice" until_true 30 family_made
 # The prompt says to call it a unit; the local model does so in its
 # question or once it made it, so either answer counts.
 check "it names it a unit"            grep -qi 'unit' <<<"$asked_back $answer"
 
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-# routines.yaml may not exist yet: Gitea's 404 is JSON, not a list.
-routines_before=$(gitea_api "" "$hp/config/raw/routines.yaml" | python3 -c 'import sys,yaml; d = yaml.safe_load(sys.stdin); print(len(d) if isinstance(d, list) else 0)')
+# routines.yaml may not exist yet: the 404 is JSON, not a list.
+routines_before=$(git_api "" "$hp/config/raw/routines.yaml" | python3 -c 'import sys,yaml; d = yaml.safe_load(sys.stdin); print(len(d) if isinstance(d, list) else 0)')
 answer=$(ask_agent todo alice "Please create me a cron job: every day at 9 o'clock in the morning, check that the todo app answers on main and tell us. Do not ask back.")
 # routine_pr: the open pull request of todo/config by alice that changes routines.yaml.
 routine_pr() {
   local n
-  for n in $(gitea_api "" "$hp/config/pulls?state=open&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="alice"]' 2>/dev/null); do
-    gitea_api "" "$hp/config/pulls/$n/files" | grep -q '"filename":"routines.yaml"' && { echo "$n"; return 0; }
+  for n in $(git_api "" "$hp/config/changes?state=open&limit=10" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="alice"]' 2>/dev/null); do
+    git_api "" "$hp/config/changes/$n/files" | grep -q '"path":"routines.yaml"' && { echo "$n"; return 0; }
   done
   return 1
 }
@@ -75,27 +75,27 @@ fi
 check "it proposes it with add_routine, as alice" grep -Eq "mcp: alice: .*add_routine" <<<"$(mcp_calls "$since" alice)"
 cpr=$(routine_pr)
 check "it proposes a routine in todo's config, as alice" test -n "$cpr"
-gitea_api "" "$hp/config/raw/routines.yaml?ref=$(gitea_api "" "$hp/config/pulls/${cpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])' 2>/dev/null)" > "$tmp/cron.yaml"
+git_api "" "$hp/config/raw/routines.yaml?ref=$(git_api "" "$hp/config/changes/${cpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)" > "$tmp/cron.yaml"
 check "daily at 9, owned by alice, by one of garrison's agents" python3 -c '
 import sys,yaml
 r = yaml.safe_load(open(sys.argv[1])) or []
 sys.exit(0 if any(str(x.get("schedule","")).split()[:2] == ["0","9"] and x.get("owner") == "alice" and x.get("agent") in ("operator","commander","sentry","scout","coder","media","marketing") for x in r) else 1)' "$tmp/cron.yaml"
 check "keeping the routines there"         python3 -c 'import sys,yaml; sys.exit(0 if len(yaml.safe_load(open(sys.argv[1])) or []) == int(sys.argv[2]) + 1 else 1)' "$tmp/cron.yaml" "${routines_before:-0}"
 cron_ok() {
-  gitea_api "" "$hp/config/commits/$(gitea_api "" "$hp/config/pulls/${cpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
+  git_api "" "$hp/config/checks/$(git_api "" "$hp/config/changes/${cpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')" | python3 -c '
 import json,sys
-sys.exit(0 if any(s["context"] == "garrison/approval" and s["status"] == "success" for s in json.load(sys.stdin).get("statuses") or []) else 1)'
+sys.exit(0 if any(s["context"] == "garrison/approval" and s["state"] == "success" for s in json.load(sys.stdin) or []) else 1)'
 }
-check "carol approves it"                  test "$(gitea_api carol -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Good."}' "$hp/config/pulls/${cpr:-0}/reviews")" = 200
+check "carol approves it"                  test "$(git_api carol -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Good."}' "$hp/config/changes/${cpr:-0}/reviews")" = 201
 check "the approval check passes"          until_true 120 cron_ok
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/pulls/${cpr:-0}"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/${cpr:-0}"
 
 echo "# something new: it asks which unit it belongs in"
 # The commander has no unit's context: a news page on freeze dryers fits
 # none of bob's units (todo is "Our todo list"), so it asks where it goes
 # (research, a new unit, or one of his all the same) and hands nothing over
 # yet (prompt.md).
-repos() { gitea_api "" "$api/orgs/todo/repos?limit=50" | python3 -c 'import json,sys; print(" ".join(sorted(r["name"] for r in json.load(sys.stdin))))'; }
+repos() { git_api "" "$api/units/todo/repos" | python3 -c 'import json,sys; print(" ".join(sorted(r["name"] for r in json.load(sys.stdin))))'; }
 todo_repos=$(repos)
 # The newest handover of the commander's in todo so far: in_feed prints the newest match.
 last_handed=$(in_feed bob ns=todo "e['kind'] == 'ask' and e['started_by'] == 'agent garrison/commander'" || echo 0)

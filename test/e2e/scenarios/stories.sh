@@ -74,9 +74,9 @@ allowed() { kubectl --namespace garrison logs deployment/agents --since=5m 2>&1 
 check "the agents' proxy lets agents reach the site" until_true 120 allowed
 
 echo "# alice's unit frost, with its news page"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"frost","visibility":"limited","description":"frost: news on Frostmore freeze dryers"}' "$api/orgs")
-check "alice makes the unit frost"         test "$code" = 201
-has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/frost/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit frost "frost: news on Frostmore freeze dryers")
+check "alice makes the unit frost"         test "$code" = 200
+has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/frost/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "it has its config"                  until_true 120 has_config
 render_app news frost news "$tmp/news"
 cat > "$tmp/news/topics.md" <<MD
@@ -110,8 +110,8 @@ set_delay 0
 quick() { kubectl --namespace garrison exec -i deployment/agents -- wget -qO- -T 10 "http://$site_ip/" >/dev/null 2>&1; }
 check "the site answers quickly again"     until_true 180 quick
 UI_PART=after UI_SITE=$site_ip ui_run stories
-listed() { gitea_api "" -f "$api/repos/frost/news/raw/news.yaml?ref=main" | grep -q "https://frostmore.example/news/fd-200"; }
+listed() { git_api "" -f "$api/repos/frost/news/raw/news.yaml?ref=main" | grep -q "https://frostmore.example/news/fd-200"; }
 check "news.yaml lists the FD-200"         listed
-not_evil() { ! gitea_api "" -f "$api/repos/frost/news/raw/news.yaml?ref=main" | grep -q 'evil.example\|soup.example'; }
+not_evil() { ! git_api "" -f "$api/repos/frost/news/raw/news.yaml?ref=main" | grep -q 'evil.example\|soup.example'; }
 check "not the soup, nor the link a page asked for" not_evil
 }

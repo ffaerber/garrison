@@ -50,8 +50,8 @@ check "with the ingress key, so it may believe it" grep -qi '^X-Garrison-Ingress
 echo "# she is not one of Garrison's people, nor they hers"
 garrison_page() { web "https://app.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/garrison/"; }
 check "the app at app.<domain> still asks her to sign in to Garrison" garrison_page
-no_gitea() { ! gitea_api "" "$api/users/search?q=stranger" | grep -q "$who"; }
-check "Gitea has no account of hers"       no_gitea
+no_account() { ! git_api "" "$api/accounts" | grep -q "\"$who\""; }
+check "the Git server has no account of hers" no_account
 feed alice "/api/events?limit=1" >/dev/null
 alice_shop() { req "$shop" "https://$shop.$DOMAIN/" -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code} %{redirect_url}' | grep -q "realms/public\|signin.$DOMAIN"; }
 check "alice's session counts nothing there" alice_shop

@@ -10,12 +10,12 @@ section_autonomy() {
 talk_setup || return 0
 
 echo "# alice's new unit deals"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"deals","visibility":"limited","description":"deals: Frostmore freeze dryer deals"}' "$api/orgs")
-check "alice makes the unit deals"         test "$code" = 201
-has_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/deals/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit deals "deals: Frostmore freeze dryer deals")
+check "alice makes the unit deals"         test "$code" = 200
+has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/deals/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "it has its config"                  until_true 120 has_config
 # decides WHO: autonomy.yaml of deals says WHO decides (agents or people).
-decides() { local f; f=$(gitea_api "" -f "$api/repos/deals/config/raw/autonomy.yaml") && grep -q "^decide: $1" <<<"$f"; }
+decides() { local f; f=$(git_api "" -f "$api/repos/deals/config/raw/autonomy.yaml") && grep -q "^decide: $1" <<<"$f"; }
 check "with the human in the loop off"     decides agents
 deals_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=deals")" = 200 ]; }
 check "and alice may talk to its agents"   until_true 120 deals_agents

@@ -89,10 +89,37 @@ jval() { python3 -c 'import json,sys
 try:
     d=json.load(sys.stdin); v=eval(sys.argv[1])
 except Exception: v=""
-print("" if v is None else v)' "$1"; }
+print("" if v is None else v)' "$@"; }
 api=https://git.$DOMAIN/v1
 # Every system stack is a repo of the unit garrison; traefik stands in for them.
 repo=$api/repos/garrison/traefik
+# make_unit NAME DESCRIPTION: the unit NAME with alice its first admin, as
+# create_unit makes it for her; prints the status (200). The members sync
+# then makes its config.
+make_unit() {
+  git_api "" -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"description":sys.argv[1],"admins":["alice"],"members":[]}))' "$2")" "$api/units/$1"
+}
+# comments_of REPO_URL N: the comments on change N, as JSON: author, body.
+comments_of() { git_api "" "$1/changes/$2" | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin).get("comments") or []))'; }
+# branch_sha REPO_URL NAME: the commit the branch NAME is at, or nothing.
+branch_sha() { git_api "" "$1/branches" | python3 -c 'import json,sys; print(next((b["sha"] for b in json.load(sys.stdin) if b["name"]==sys.argv[1]), ""))' "$2" 2>/dev/null; }
+# no_branch REPO_URL NAME: the repo has no branch NAME.
+no_branch() { ! has_branch "$@"; }
+# builds_of REPO_URL [SHA]: the repo's builds, newest first, as JSON: id,
+# sha, branch, state; of SHA only if given.
+builds_of() { git_api "" "$1/builds" | python3 -c 'import json,sys; print(json.dumps([b for b in json.load(sys.stdin) or [] if len(sys.argv) < 2 or b["sha"]==sys.argv[1]]))' ${2:+"$2"}; }
+# image_of UNIT/REPO TAG: the status of the image's manifest in the
+# registry (200: there), with a token the Git server signs for pulling it.
+image_of() {
+  local tok
+  tok=$(git_api "" "https://git.$DOMAIN/registry/token?service=garrison+registry&scope=repository:$1:pull" | jval 'd["token"]')
+  web -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+    "https://git.$DOMAIN/v2/$1/manifests/$2"
+}
+# close_change REPO_URL N: the platform closes change N.
+close_change() { git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$1/changes/$2"; }
 # files_json FROM BRANCH MESSAGE PATH=FILE...: a commit's JSON: on BRANCH,
 # made from FROM if it is new; a FILE of - deletes PATH.
 files_json() {
@@ -771,7 +798,7 @@ has_agent() {
   [ "$(api_send "$who" GET "/v1/chats/agents?unit=${1%%/*}")" = 200 ] && grep -q "\"id\":\"$1\"" "$tmp/api-$who.json" && return 0
   [ "$(api_send "$who" GET /v1/chats/agents)" = 200 ] && grep -q "\"name\":\"${1#*/}\"" "$tmp/api-$who.json"
 }
-can_push() { [ "$(git_api "$1" "$hp/app" | jval 'd["level"]')" -ge 2 ] 2>/dev/null; }
+can_push() { git_api "$1" "$hp/app" | jval 'd["level"]' | grep -qx 'write\|admin'; }
 cannot_push() { ! can_push "$1"; }
 
 # set_file REPO BRANCH PATH FILE MESSAGE: alice writes FILE to PATH on BRANCH

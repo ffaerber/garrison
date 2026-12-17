@@ -680,6 +680,7 @@ func gitCmd(args []string) error {
 	listen := fs.String("listen", ":3000", "address to serve on")
 	data := fs.String("data", "/data/git", "the repos (repos/<id>.git) and their database (garrison.db)")
 	public := fs.String("url", "", "where people reach the server, e.g. https://git.example.com (default: https://git.$DOMAIN)")
+	app := fs.String("app", "", "the app, where a browser is sent for a repo's or a change's page (default: https://app.$DOMAIN)")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
 	config := fs.String("config", etcDir+"/install.env", "installation settings: DOMAIN, and ADMIN_USER, the platform's own account")
 	fs.Parse(args)
@@ -689,6 +690,9 @@ func gitCmd(args []string) error {
 	}
 	if *public == "" {
 		*public = "https://git." + vars["DOMAIN"]
+	}
+	if *app == "" {
+		*app = "https://app." + vars["DOMAIN"]
 	}
 	password, err := os.ReadFile(*passwordFile)
 	if err != nil {
@@ -702,7 +706,7 @@ func gitCmd(args []string) error {
 		return err
 	}
 	defer st.Close()
-	s := &gitserver.Server{Store: st, Root: filepath.Join(*data, "repos"), URL: *public, Platform: vars["ADMIN_USER"],
+	s := &gitserver.Server{Store: st, Root: filepath.Join(*data, "repos"), URL: *public, App: *app, Platform: vars["ADMIN_USER"],
 		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
 	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()

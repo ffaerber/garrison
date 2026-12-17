@@ -10,7 +10,7 @@ choice() { python3 -c 'import json,sys; print(json.dumps({"default": sys.argv[1]
 section_models() {
   [ -n "${AGENT_MODELS:-}" ] || { echo "skip  no AGENT_MODELS: every agent keeps the default model"; return 0; }
   local cfg=$api/repos/garrison/config pr pair agent model fields=() provider
-  llm() { gitea_api "" "$cfg/raw/llm/$1?ref=main"; }
+  llm() { git_api "" "$cfg/raw/llm/$1?ref=main"; }
   check "alice signs in" until_true 60 home_login alice
   for pair in $AGENT_MODELS; do
     provider=${pair#*=}; provider=${provider%%/*}
@@ -34,7 +34,7 @@ sys.exit(0 if all(m in offered for m in sys.argv[2:]) else 1)' "$(api_as alice /
   check "the install's admin approves it, alice merges it" lands "${pr:-0}"
   for pair in $AGENT_MODELS; do
     agent=${pair%%=*} model=${pair#*=}
-    check "$agent uses $model" grep -qF "model: \"$model\"" <<<"$(gitea_api "" "$cfg/raw/agents/$agent/agent.yaml?ref=main")"
+    check "$agent uses $model" grep -qF "model: \"$model\"" <<<"$(git_api "" "$cfg/raw/agents/$agent/agent.yaml?ref=main")"
     check "which is turned on" grep -qF "\"$model\": {enabled: true" <<<"$(llm models.yaml)"
   done
 }

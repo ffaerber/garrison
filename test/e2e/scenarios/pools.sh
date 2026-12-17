@@ -12,7 +12,7 @@ mkdir -p /var/lib/garrison/disks && { [ -e "$disk" ] || truncate -s 3G "$disk"; 
 printf 'pools:\n  - machine: %s\n    name: hdd\n    layout: mirror\n    disks: [%s]\n' "$main" "$disk" > "$tmp/pools.yaml"
 bad=$(REPO=$gc propose_config pools-bad "A mirror of one disk" "storage/pools.yaml=$tmp/pools.yaml")
 check "a mirror of one disk is refused by the approval check" until_true 120 gc_approval_is "$bad" failure
-gitea_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/pulls/$bad"
+git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/changes/$bad"
 printf 'pools:\n  - machine: %s\n    name: hdd\n    disks: [%s]\n    label: the test disk\n' "$main" "$disk" > "$tmp/pools.yaml"
 pr=$(REPO=$gc propose_config pools "A pool for bulk data" "storage/pools.yaml=$tmp/pools.yaml")
 check "alice asks for the pool hdd; another root admin approves; she merges" lands "$pr"

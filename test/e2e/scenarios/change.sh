@@ -12,13 +12,13 @@ if [ -z "$tpr" ]; then
   tpr=$(newest_pr app bob "$since")
 fi
 check "the agent proposes it, as bob"      test -n "$tpr"
-check "it changes the heading"             grep -q '^+.*Our todos' <<<"$(gitea_api "" "$hp/app/pulls/$tpr.diff")"
+check "it changes the heading"             grep -q '^+.*Our todos' <<<"$(git_api "" "$hp/app/changes/$tpr/diff")"
 # With three people in todo, main of its app repos takes only pull requests
 # another of them approved.
 check "carol cannot merge it unapproved"   test "$(merge app carol "$tpr")" != 200
-check "carol approves it"                  test "$(review app carol "$tpr")" = 200
+check "carol approves it"                  test "$(review app carol "$tpr")" = 201
 check "and merges it"                      merges app carol "$tpr" carol
-merged=$(gitea_api "" "$hp/app/pulls/$tpr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merge_commit_sha"])')
+merged=$(git_api "" "$hp/app/changes/$tpr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"]["commit"])')
 deployed_at() { garrison applied | grep -q "^app todo/todo@main todo.todo $1"; }
 check "its pipeline builds it and the deployer deploys it" until_true 1200 deployed_at "$merged"
 sso_login "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
@@ -50,21 +50,21 @@ fi
 check "it clones todo/app, as bob"             bash -c 'kubectl --namespace garrison logs deployment/agents --since-time="$0" 2>&1 | grep -q "git: bob: todo/developer: fetch todo/app"' "$at"
 check "it proposes a patch, as bob"        grep -q "mcp: bob: propose_patch" <<<"$(mcp_calls "$at" bob)"
 check "a pull request by bob holds it"     test -n "$gpr"
-diff=$(gitea_api "" "$hp/app/pulls/$gpr.diff")
+diff=$(git_api "" "$hp/app/changes/$gpr/diff")
 check "it renames the heading"             bash -c 'grep -q "^+.*Team todos" <<<"$0" && grep -q "^-.*Our todos" <<<"$0" && ! grep -q "^+.*Our todos" <<<"$0"' "$diff"
-check "on a branch of its own"             grep -q '"ref":"change/bob-' <<<"$(gitea_api "" "$hp/app/pulls/$gpr")"
-pr_files() { gitea_api "" "$hp/app/pulls/$gpr/files" | python3 -c 'import json,sys; print(" ".join(f["filename"] for f in json.load(sys.stdin)))'; }
+check "on a branch of its own"             grep -q '"head":"change/bob-' <<<"$(git_api "" "$hp/app/changes/$gpr")"
+pr_files() { git_api "" "$hp/app/changes/$gpr/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))'; }
 answer=$(ask_agent todo bob "Also add a file CHANGELOG.md to your checkout of app, with the line: Renamed the heading to Team todos. Add it to the same pull request." developer)
 if ! grep -qw CHANGELOG.md <<<"$(pr_files)"; then
   printf 'retry the pull request has no CHANGELOG.md; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent todo bob "Please call propose_workspace_changes on your checkout of app now, so CHANGELOG.md goes into the same pull request." developer)
 fi
 check "the follow-up goes into the same pull request" grep -qw CHANGELOG.md <<<"$(pr_files)"
-commits=$(gitea_api "" "$hp/app/pulls/$gpr/commits" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+commits=$(git_api "" "$hp/app/changes/$gpr/commits" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
 check "as another commit, with no new pull request" test "$commits" -ge 2 -a -z "$(newest_pr app bob "$gpr")"
 sb=$(sandbox_of todo/developer "$(talk_chat bob todo developer)")
 check "the sandbox cannot push"            test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/git/todo/app.git/info/refs?service=git-receive-pack"')" = 403
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$gpr"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$gpr"
 
 echo "# bob has the developer change dev and merge it there"
 check "alice makes the branch dev"         make_branch alice "$hp/app" dev
@@ -77,21 +77,21 @@ if [ -z "$dvpr" ]; then
   answer=$(ask_agent todo bob "Please propose your checkout of app now with propose_workspace_changes, base dev, then merge it into dev with merge_change." developer)
   dvpr=$(newest_any_pr app bob "$since")
 fi
-merged_by() { gitea_api "" "$hp/app/pulls/$1" | python3 -c 'import json,sys; p=json.load(sys.stdin); print((p.get("merged_by") or {}).get("login","") if p.get("merged") else "")'; }
+merged_by() { git_api "" "$hp/app/changes/$1" | python3 -c 'import json,sys; p=json.load(sys.stdin); print((p.get("merged") or {}).get("by",""))'; }
 if [ -n "$dvpr" ] && [ -z "$(merged_by "$dvpr")" ]; then
   printf 'retry the agent did not merge; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent todo bob "Please merge pull request $dvpr of todo/app into dev now, with merge_change." developer)
 fi
-check "it proposes it for dev, as bob"     grep -q '"ref":"dev"' <<<"$(gitea_api "" "$hp/app/pulls/${dvpr:-0}")"
+check "it proposes it for dev, as bob"     grep -q '"base":"dev"' <<<"$(git_api "" "$hp/app/changes/${dvpr:-0}")"
 check "it merges it with its own account"  test "$(merged_by "${dvpr:-0}")" = agent-todo-developer
 check "the gateway says it merged for bob" bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob: todo/developer: merge_change \[person\]$"' "$at"
 dev_heading() { web -b "$tmp/dev.jar" "https://dev-todo.todo.$DOMAIN/" | grep -q "Dev todos" && return 0; sso_login "$tmp/dev.jar" "https://dev-todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/dev.html" bob >/dev/null 2>&1; return 1; }
 check "dev-todo deploys it"                until_true 1200 dev_heading
-main_untouched() { ! gitea_api "" "$hp/app/raw/page.html?ref=main" | grep -q "Dev todos"; }
+main_untouched() { ! git_api "" "$hp/app/raw/page.html?ref=main" | grep -q "Dev todos"; }
 check "main is untouched"                  main_untouched
 
 echo "# previews, and the tester tries one for the developer"
-printf '%s\n  preview: { private: true }\n' "$(gitea_api "" "$hp/config/raw/stacks/todo.yaml?ref=main")" > "$tmp/todo-stack.yaml"
+printf '%s\n  preview: { private: true }\n' "$(git_api "" "$hp/config/raw/stacks/todo.yaml?ref=main")" > "$tmp/todo-stack.yaml"
 check "alice gives todo previews, carol approves" set_stack todo todo "$tmp/todo-stack.yaml" carol
 # Waits until the routine has seen main, so this push is news to it.
 mainmoved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -109,7 +109,7 @@ answer=$(ask_agent todo bob "Ask todo/tester to open https://pr-$ppr-todo.todo.$
 check "the tester browses it, for bob, asked by the developer" \
   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob: todo/tester: browse \[agent todo/developer\]$"' "$at"
 check "the answer names the heading"       grep -q "Our todos" <<<"$answer"
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$ppr"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$ppr"
 unpreviewed() { ! garrison applied | grep -q "^app todo/todo@pr-$ppr "; }
 check "closing it takes the preview down"  until_true 300 unpreviewed
 

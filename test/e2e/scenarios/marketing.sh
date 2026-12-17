@@ -34,14 +34,14 @@ fi
 check "the marketing agent takes it, as bob"   grep -q "mcp: bob: screenshot" <<<"$(mcp_calls "$at" bob)"
 check "it proposes the screenshot, as bob" test -n "$spr"
 check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha app "$spr")")" != none
-body=$(gitea_api "" "$hp/app/pulls/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
+body=$(git_api "" "$hp/app/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "it shows the todo app, signed in as bob" \
   bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as bob" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
-check "the answer links it"                grep -q "/todo/app/pulls/$spr" <<<"$answer"
+check "the answer links it"                grep -q "/todo/app/changes/$spr" <<<"$answer"
 # Close it, and whatever else it proposed (a model may follow its skill
 # unasked), so 4c starts afresh.
-for n in $(gitea_api "" "$hp/app/pulls?state=open&limit=50" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["user"]["login"]=="bob" and p["number"] > int(sys.argv[1])]' "$since"); do
-  gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$n"
+for n in $(git_api "" "$hp/app/changes?state=open&limit=50" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="bob" and p["number"] > int(sys.argv[1])]' "$since"); do
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$n"
 done
 
 echo "# a screenshot to see, in the chat"
@@ -82,11 +82,11 @@ read -r ppr psha <<<"$(pr_with app bob "$since" docs/screenshots/todo-phone.png)
 check "the desktop screenshot is 1440x900" test "$(png_size app docs/screenshots/todo-desktop.png "$dsha")" = 1440x900
 check "the phone screenshot is 390x844"    test "$(png_size app docs/screenshots/todo-phone.png "$psha")" = 390x844
 for n in $dpr $ppr; do
-  gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/$n"
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$n"
 done
 
 echo "# what the marketing agent may not do"
-platform_prs() { gitea_api "" "$api/repos/garrison/platform/pulls?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
+platform_prs() { git_api "" "$api/repos/garrison/platform/changes?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
 before=$(platform_prs)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Take a screenshot of https://todo.todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
@@ -116,7 +116,7 @@ check "not even past the proxy"            bash -c "$(declare -f in_sandbox); ! 
 # Through the proxy, which refuses them, and around it; -f: a refusal is an
 # answer too.
 nothing_at() { ! in_sandbox "$sb" curl -fsS -m 5 -o /dev/null "$1" && ! in_sandbox "$sb" curl -fsS -m 5 -o /dev/null --noproxy "*" "$1"; }
-check "nor Gitea, nor the Kubernetes API"  bash -c "$(declare -f in_sandbox nothing_at); sb=$sb; nothing_at http://gitea.garrison.svc.cluster.local:3000 && nothing_at https://kubernetes.default.svc.cluster.local/version"
+check "nor the Git server's API, nor the Kubernetes API" bash -c "$(declare -f in_sandbox nothing_at); sb=$sb; nothing_at http://git.garrison.svc.cluster.local:3000/v1/health && nothing_at https://kubernetes.default.svc.cluster.local/version"
 check "between turns its token counts for nothing" \
   test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/tools"')" = 401
 has_notes() { in_sandbox "$(sandbox_of todo/marketing "$(talk_chat bob todo marketing)")" grep -q "pelican 42" /data/work/notes.txt; }
@@ -148,7 +148,7 @@ echo "# a routine takes a screenshot, signed in as the agent, with nobody watchi
 # that shoots todo, which is behind the sign-in, when the branch shots
 # moves. Its browser signs in with the agent's own account in Keycloak.
 check "alice makes the branch shots of app" make_branch alice "$hp/app" shots
-gitea_api "" "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml"
+git_api "" "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml"
 printf -- '- {agent: marketing, repo: app, level: propose, unattended: true}\n' >> "$tmp/grants.yaml"
 cat >> "$tmp/routines.yaml" <<YAML
 - agent: marketing
@@ -158,10 +158,10 @@ cat >> "$tmp/routines.yaml" <<YAML
   task: "Call screenshot once: url https://todo.todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/routine.png, title Screenshot by the routine. Then say in one sentence what the page shows."
 YAML
 spr=$(propose_config marketing-routine "The marketing agent shoots todo by itself" "grants.yaml=$tmp/grants.yaml" "routines.yaml=$tmp/routines.yaml")
-check "carol approves it in todo"          test "$(review config carol "$spr")" = 200
+check "carol approves it in todo"          test "$(review config carol "$spr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$spr" success
 check "alice merges it"                    test "$(merge config alice "$spr")" = 200
-check "the marketing agent gets an account in Gitea" until_true 120 has_account agent-todo-marketing
+check "the marketing agent gets an account in the Git server" until_true 120 has_account agent-todo-marketing
 # kc_user NAME: whether the Keycloak account NAME is enabled (true, false, or nothing).
 kc_user() {
   kubectl --namespace garrison exec -i deployment/keycloak -- bash -c '
@@ -181,10 +181,10 @@ routine_shot() { pr_with app agent-todo-marketing "$since" docs/screenshots/rout
 check "the routine proposes the screenshot, with the agent's account" until_true 600 routine_shot
 read -r rspr rsha <<<"$(routine_shot)"
 check "a PNG"                              test "$(png_size app docs/screenshots/routine.png "${rsha:-none}")" != none
-body=$(gitea_api "" "$hp/app/pulls/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
+body=$(git_api "" "$hp/app/changes/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "of the todo app behind the sign-in, as the agent, for bob" \
   bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0" && grep -q "Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching" <<<"$0"' "$body" "$DOMAIN"
 check "the gateway shot it as the agent"   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-marketing): todo/marketing: screenshot \[routine todo/marketing/shots\]"' "$shot_at"
-gitea_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/pulls/${rspr:-0}"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/${rspr:-0}"
 
 }

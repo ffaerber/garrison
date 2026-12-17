@@ -340,3 +340,48 @@ func TestEventsStream(t *testing.T) {
 	_, err := ts.c.As("bob").Events(c, 0, func(Event) {})
 	wantErr(t, err, ErrForbidden, "a person listens to every event")
 }
+
+func TestABrowserIsSentToTheApp(t *testing.T) {
+	s := &Server{App: "https://app.example.com/"}
+	for path, want := range map[string]string{
+		"/todo/app/changes/4":      "https://app.example.com/c/todo/app/4",
+		"/todo/app/changes/x":      "https://app.example.com/u/todo",
+		"/todo/app":                "https://app.example.com/u/todo",
+		"/Todo":                    "https://app.example.com/u/todo",
+		"/":                        "https://app.example.com/",
+		"/user/login":              "https://app.example.com/u/user",
+		"/../etc/passwd/changes/1": "https://app.example.com/",
+	} {
+		if got := s.pageOf(path); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+}
+
+func TestAReleaseHasItsNotes(t *testing.T) {
+	c := newServer(t).c.As("alice")
+	if err := c.MakeRelease(ctx, "todo", "app", "v1", "main", "Lists can be shared."); err != nil {
+		t.Fatal(err)
+	}
+	tags, err := c.Tags(ctx, "todo", "app")
+	if err != nil || len(tags) != 1 || tags[0].Name != "v1" || tags[0].Message != "Lists can be shared." || tags[0].SHA == "" {
+		t.Fatalf("%v %+v", err, tags)
+	}
+	if err := c.MakeRelease(ctx, "todo", "app", "v1", "main", "Again"); !errors.Is(err, ErrExists) {
+		t.Errorf("the same tag again: %v", err)
+	}
+}
+
+func TestActingAsThePlatformsAccountIsThePlatform(t *testing.T) {
+	ts := newServer(t)
+	units, err := ts.c.As("garrison").Units(ctx)
+	if err != nil || len(units) != 1 {
+		t.Fatalf("%v %v", err, units)
+	}
+	if a, err := ts.c.Account(ctx, "garrison"); err != nil || !a.Root {
+		t.Errorf("the platform's account: %v %+v", err, a)
+	}
+	if _, err := ts.c.As("nobody").Units(ctx); !errors.Is(err, ErrForbidden) {
+		t.Errorf("an account that is not there: %v", err)
+	}
+}

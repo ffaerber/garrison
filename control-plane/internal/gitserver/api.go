@@ -121,6 +121,8 @@ type BranchIn struct {
 type TagIn struct {
 	Name string `json:"name"`
 	Ref  string `json:"ref"`
+	// Message, if set, makes an annotated tag: a release's notes.
+	Message string `json:"message,omitempty"`
 }
 
 // CompareOut is what head has that base has not.
@@ -276,7 +278,14 @@ func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request, c *Caller)
 
 func (s *Server) getAccount(w http.ResponseWriter, r *http.Request, c *Caller) error {
 	var a *Account
-	if err := s.Store.View(func(tx *Tx) (err error) { a, err = tx.Account(r.PathValue("name")); return }); err != nil {
+	name := r.PathValue("name")
+	err := s.Store.View(func(tx *Tx) (err error) { a, err = tx.Account(name); return })
+	if errors.Is(err, ErrNotFound) && strings.EqualFold(name, s.platformAccount().Name) {
+		// The platform's own account, a root admin, as whom its admin
+		// signs in to the app too.
+		a, err = s.platformAccount(), nil
+	}
+	if err != nil {
 		return err
 	}
 	writeJSON(w, 200, a)
@@ -1019,7 +1028,12 @@ func (s *Server) makeTag(w http.ResponseWriter, r *http.Request, c *Caller) erro
 	if err != nil {
 		return err
 	}
-	if err := b.Tag(r.Context(), in.Name, sha); err != nil {
+	if in.Message != "" {
+		err = b.AnnotatedTag(r.Context(), in.Name, sha, in.Message, s.author(c))
+	} else {
+		err = b.Tag(r.Context(), in.Name, sha)
+	}
+	if err != nil {
 		return err
 	}
 	writeJSON(w, 201, map[string]string{"name": in.Name, "sha": sha})

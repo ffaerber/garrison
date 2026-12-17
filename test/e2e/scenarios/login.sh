@@ -3,37 +3,37 @@
 section_login() {
 echo "# signing in"
 check "the garrison realm serves OIDC discovery" status_is 200 keycloak /realms/garrison/.well-known/openid-configuration
-check "Gitea settings need a login"        bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $ETC/tls.crt --resolve git.$DOMAIN:443:127.0.0.1 https://git.$DOMAIN/user/settings)\" != 200 ]"
-sso_login "$tmp/git.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$PASSWORD" "$tmp/git.html" >/dev/null 2>&1
-check "the admin signs in to Gitea through Keycloak" test "$(web -b "$tmp/git.jar" -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/user/settings")" = 200
+check "the Git server's API needs a token"   bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $ETC/tls.crt --resolve git.$DOMAIN:443:127.0.0.1 https://git.$DOMAIN/v1/units)\" = 401 ]"
+check "a browser opening it is sent to the app" \
+  test "$(web -o /dev/null -w '%{redirect_url}' "https://git.$DOMAIN/garrison/traefik")" = "https://app.$DOMAIN/u/garrison"
 
-echo "# roles in Gitea"
-
-for u in alice bob; do
-  sso_login "$tmp/$u.jar" "https://git.$DOMAIN/user/oauth2/keycloak" "$TEST_PASSWORD" "$tmp/$u.html" $u >/dev/null 2>&1
-  check "$u signs in to Gitea through Keycloak" test "$(web -b "$tmp/$u.jar" -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/user/settings")" = 200
-done
-check "alice is a Gitea admin"             grep -q '"is_admin":true'  <<<"$(gitea_api "" "https://git.$DOMAIN/api/v1/users/alice")"
-check "bob is not a Gitea admin"           grep -q '"is_admin":false' <<<"$(gitea_api "" "https://git.$DOMAIN/api/v1/users/bob")"
-check "every system stack is a repo of the garrison organisation" \
-  bash -c 'for n in postgres traefik keycloak sso gitea runner control-plane grafana prometheus loki; do grep -q "\"full_name\":\"garrison/$n\"" <<<"$0" || { echo "missing garrison/$n"; exit 1; }; done' "$(gitea_api "" "$api/orgs/garrison/repos?limit=50")"
-check "the traefik repo holds its stack"   test "$(gitea_api "" -o /dev/null -w '%{http_code}' $repo/contents/kubernetes.yaml)" = 200
-check "alice can administer the garrison repos"    grep -q '"permissions":{"admin":true' <<<"$(gitea_api alice $repo)"
+echo "# roles in the Git server"
+# account_is NAME KEY VALUE: the account NAME's KEY is VALUE (as Python prints it).
+account_is() { [ "$(git_api "" "$api/accounts/$1" | jval "d.get('$2')")" = "$3" ]; }
+check "alice's account is made from Keycloak"  until_true 120 account_is alice kind person
+check "bob's too"                              until_true 60 account_is bob kind person
+check "alice is a root admin"                  account_is alice root True
+check "bob is not"                             account_is bob root ""
+check "every system stack is a repo of the unit garrison" \
+  bash -c 'for n in postgres traefik keycloak sso control-plane grafana prometheus loki; do grep -q "\"name\":\"$n\"" <<<"$0" || { echo "missing garrison/$n"; exit 1; }; done' "$(git_api "" "$api/units/garrison/repos")"
+check "the traefik repo holds its stack"   test "$(git_api "" -o /dev/null -w '%{http_code}' $repo/files/kubernetes.yaml)" = 200
+check "alice can administer the garrison repos"  test "$(git_api alice $repo | jval 'd["level"]')" = admin
 check "alice can change a garrison repo" \
-  test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"YWxpY2UK","message":"smoke test","new_branch":"smoke-'$RANDOM$RANDOM'"}' $repo/contents/smoke-test.txt)" = 201
-check "bob can see the garrison repos, read-only"  grep -q '"permissions":{"admin":false,"push":false,"pull":true}' <<<"$(gitea_api bob $repo)"
-check "bob can read the system stack"      test "$(gitea_api bob -o /dev/null -w '%{http_code}' $repo/contents/kubernetes.yaml)" = 200
-check "bob can see it in the browser too"  test "$(web -b "$tmp/bob.jar" -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/garrison/traefik")" = 200
+  test "$(git_post alice $repo/commits '{"branch":"main","new_branch":"smoke-'$RANDOM$RANDOM'","message":"smoke test","files":[{"path":"smoke-test.txt","content":"YWxpY2UK"}]}')" = 201
+check "bob can see the garrison repos, read-only" test "$(git_api bob $repo | jval 'd["level"]')" = read
+check "bob can read the system stack"      test "$(git_api bob -o /dev/null -w '%{http_code}' $repo/files/kubernetes.yaml)" = 200
 check "bob cannot change a garrison repo" \
-  test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"Ym9iCg==","message":"smoke test"}' $repo/contents/bob-was-here.txt)" = 403
+  test "$(git_post bob $repo/commits '{"branch":"main","message":"smoke test","files":[{"path":"bob-was-here.txt","content":"Ym9iCg=="}]}')" = 403
 check "bob cannot change it on a new branch either" \
-  test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"content":"Ym9iCg==","message":"smoke test","new_branch":"bob"}' $repo/contents/bob-was-here.txt)" = 403
-check "bob's change did not land"          test "$(gitea_api "" -o /dev/null -w '%{http_code}' $repo/contents/bob-was-here.txt)" = 404
-check "bob cannot change the repo's settings" test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"description":"bob"}' $repo)" = 403
+  test "$(git_post bob $repo/commits '{"branch":"main","new_branch":"bob","message":"smoke test","files":[{"path":"bob-was-here.txt","content":"Ym9iCg=="}]}')" = 403
+check "bob's change did not land"          test "$(git_api "" -o /dev/null -w '%{http_code}' $repo/files/bob-was-here.txt)" = 404
+check "bob cannot change the repo's settings" \
+  test "$(git_api bob -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"description":"bob"}' $repo)" = 403
 check "someone not signed in cannot read the garrison repos" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $ETC/tls.crt --resolve git.$DOMAIN:443:127.0.0.1 $repo)\" != 200 ]"
-check "someone not signed in cannot browse it either" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $ETC/tls.crt --resolve git.$DOMAIN:443:127.0.0.1 https://git.$DOMAIN/garrison/traefik)\" != 200 ]"
-check "bob cannot make himself admin"      test "$(gitea_api bob -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"login_name":"bob","source_id":0,"admin":true}' "https://git.$DOMAIN/api/v1/admin/users/bob")" = 403
-check "bob is still not a Gitea admin"     grep -q '"is_admin":false' <<<"$(gitea_api "" "https://git.$DOMAIN/api/v1/users/bob")"
+check "or clone them" bash -c "[ \"\$(curl -s -o /dev/null -w '%{http_code}' --cacert $ETC/tls.crt --resolve git.$DOMAIN:443:127.0.0.1 'https://git.$DOMAIN/garrison/traefik.git/info/refs?service=git-upload-pack')\" = 401 ]"
+check "bob cannot make himself a root admin" \
+  test "$(git_api bob -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"name":"bob","kind":"person","root":true}' "$api/accounts/bob")" = 403
+check "bob is still not"                   account_is bob root ""
 
 echo "# the agents, in the app"
 for u in alice bob; do
@@ -47,7 +47,7 @@ check "it refuses a made-up token" \
   test "$(agents_api -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' -d '{"text":"hi"}' /app/chats/1/messages)" = 401
 check "the agent service is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' "https://agents.$DOMAIN/healthz")" = 404
 check "garrison has its config repo with the operator" \
-  test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/config/raw/agents/operator/agent.yaml")" = 200
+  test "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/garrison/config/raw/agents/operator/agent.yaml")" = 200
 check "the gateway is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' "https://gateway.$DOMAIN/mcp")" = 404
 check "its MCP endpoint wants a token"     test "$(mcp -o /dev/null -w '%{http_code}' -X POST -d '{}')" = 401
 check "it refuses a made-up token"         test "$(mcp -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ4In0.c2ln' -d '{}')" = 401

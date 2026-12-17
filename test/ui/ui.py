@@ -1,16 +1,21 @@
-"""The UI scenarios: everything a person does, clicked and typed in Gitea
-and the app (its chats with the agents too), from the unit todo to its todo app deployed, a
-screenshot, a scheduled job and a question a routine asks. See
-docs/scenarios.md, "In the browser". Run by test/ui/run.sh ui.
+"""The UI scenarios: everything a person does, clicked and typed in the
+app (its chats with the agents too, the changes they approve and merge),
+from the unit todo to its todo app deployed, a screenshot and a question a
+routine asks. What people do with git itself, push a commit or a branch,
+goes to the Git server as them. See docs/scenarios.md, "In the browser".
+Run by test/ui/run.sh ui.
 """
 
 import os
 import time
+import urllib.error
+import urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from lib import (APP, DOMAIN, GIT, Person, approval, browser, check, done, gitea, newest_pr, pr_files,
-                 raw, runs_of, section, until)
+import lib
+from lib import (APP, DOMAIN, Person, approval, browser, change, change_files, check, done, git, newest_change,
+                 open_change, push, raw, section, until)
 
 # The app is todo's, which its agents write as alice asks
 # (test/apps/todo.md): the repo REPO, deployed as the stack STACK of the
@@ -43,22 +48,15 @@ def retry(person, ask, again, found, wait=300):
 
 
 section("people sign in through Keycloak")
-check("alice signs in to Gitea", alice.sign_in_gitea)
-check("and to the app, without signing in again", alice.sign_in_home)
-check("bob signs in to Gitea", bob.sign_in_gitea)
-check("and to the app", bob.sign_in_home)
-check("the admin signs in to Gitea", admin.sign_in_gitea)
+check("alice signs in to the app", alice.sign_in_home)
+check("bob signs in to the app", bob.sign_in_home)
+check("the admin signs in to the app", admin.sign_in_home)
 
-section(f"alice makes the unit {NS} in Gitea's form")
-check("she fills in New Organisation", alice.create_org, NS)
-check("within seconds it has its config, alice its first admin", until, 20,
-      lambda: "alice" in (raw(NS, "config", "members.yaml") or ""))
-def config_listed():
-    alice.page.goto(f"{GIT}/{NS}")
-    return alice.page.get_by_role("link", name="config").count() > 0
-
-
-check("Gitea shows its repo config", until, 20, config_listed)
+section(f"alice has the commander make the unit {NS}")
+check("it makes it, with its config, alice its first admin", retry, alice,
+      f"We need a place for our todo list: a unit called {NS}. Do not ask back.",
+      f"Please call create_unit now: name {NS}, description Our todo list.",
+      lambda: "alice" in (raw(NS, "config", "members.yaml") or ""), wait=300)
 check("alice may talk to its agents in the app", until, 20, alice.may_talk_in, NS)
 check("bob, not in it, may not", lambda: not bob.may_talk_in(NS))
 
@@ -116,16 +114,16 @@ code_pr = check("the coder writes the app, as a proposal", retry, alice,
                 BRIEF + "\nYou have everything you need; do not ask back.",
                 f"Please do it now: create_repo {REPO} in {NS} with template web if it is missing, and have the coder propose "
                 f"the app in it as I described, with page.html headed {HEADING}.",
-                lambda: newest_pr(NS, REPO, "alice", file="page.html"), wait=1800)
+                lambda: newest_change(NS, REPO, "alice", file="page.html"), wait=1800)
 check("its page is the todo list",
-      lambda: HEADING in (raw(NS, REPO, "page.html", ref=gitea(f"/repos/{NS}/{REPO}/pulls/{code_pr or 0}")["head"]["sha"]) or ""))
+      lambda: HEADING in (raw(NS, REPO, "page.html", ref=change(NS, REPO, code_pr or 0).get("head_sha", "main")) or ""))
 check("alice merges it", alice.merge, NS, REPO, code_pr or 0)
 stack_pr = check("the operator proposes the stack", retry, alice,
                  f"Now propose the stack of {NS}/{REPO}, stacks/{STACK}.yaml in {NS}/config, as its README says, with the "
                  "environments main and dev, its database's volume the dataset todo-db. Do not ask back.",
                  f"Please propose stacks/{STACK}.yaml in {NS}/config now with propose_change: the yaml block of the README.md "
                  f"of {NS}/{REPO}, with source {REPO}.",
-                 lambda: newest_pr(NS, "config", "alice", file=f"stacks/{STACK}.yaml"))
+                 lambda: newest_change(NS, "config", "alice", file=f"stacks/{STACK}.yaml"))
 # alice is the unit's only person: nobody else could approve, so her own needs no other approval.
 check(f"as {NS}'s only person, her own passes the approval check", until, 60, lambda: approval(NS, stack_pr or 0) == "success")
 
@@ -144,66 +142,77 @@ check(f"https://{HOST}.{DOMAIN} shows her todo list", until, 900, alice.page_sho
 check("on light grey", lambda: alice.background(HOST) == GREY)
 alice.snap("todo on main")
 
-section("dev: a branch in Gitea, a colour by the operator, a merge into main")
-check("alice makes the branch dev in Gitea", alice.create_branch, NS, REPO, "dev")
+section("dev: a branch, a colour by the operator, a merge into main")
+check("alice pushes the branch dev, made from main",
+      lambda: git(f"/repos/{NS}/{REPO}/branches", "POST", {"name": "dev", "from": "main"}, as_="alice")["name"] == "dev")
 check(f"https://dev-{HOST}.{DOMAIN} comes up", until, 600, alice.page_shows, f"dev-{HOST}", HEADING, every=10)
 colour_pr = check("the operator proposes a green background for dev", retry, alice,
                   f"Change the background colour of the todo list of {NS}/{REPO} to #2e7d32, on its branch dev: read page.html there and "
                   "propose it with --bg: #2e7d32 instead of #f6f7f9, with base dev. Change nothing else. Do not ask back.",
                   f"Please propose it now: page.html of {NS}/{REPO} on branch dev, with --bg: #2e7d32 instead of --bg: #f6f7f9, "
-                  "as a pull request with base dev.",
-                  lambda: newest_pr(NS, REPO, "alice", base="dev", file="page.html"))
+                  "as a change with base dev.",
+                  lambda: newest_change(NS, REPO, "alice", base="dev", file="page.html"))
 # The app's tests are the agents' own and may check the colour: they change with it.
-check("changing page.html alone, and its tests", lambda: "page.html" in (f := pr_files(NS, REPO, colour_pr or 0)) and all(n == "page.html" or n.endswith("_test.go") for n in f))
+check("changing page.html alone, and its tests", lambda: "page.html" in (f := change_files(NS, REPO, colour_pr or 0)) and all(n == "page.html" or n.endswith("_test.go") for n in f))
 check("alice merges it into dev", alice.merge, NS, REPO, colour_pr or 0)
 check(f"dev-{STACK} turns green", until, 900, lambda: alice.background(f"dev-{HOST}") == GREEN, every=10)
 check(f"{STACK}, on main, is still grey", lambda: alice.background(HOST) == GREY)
-main_pr = check("alice opens a pull request from dev to main in Gitea", alice.open_pr, NS, REPO, "dev", "main", "Green background")
+main_pr = check("alice proposes dev for main", open_change, "alice", NS, REPO, "dev", "Green background")
 check("and merges it", alice.merge, NS, REPO, main_pr or 0)
 check(f"{STACK}, on main, turns green", until, 900, lambda: alice.background(HOST) == GREEN, every=10)
 alice.snap("todo is green")
 
 section("the operator takes a screenshot of the todo list")
-shot_pr = check("it proposes the screenshot in a pull request", retry, alice,
+shot_pr = check("it proposes the screenshot as a change", retry, alice,
                 f"Take a screenshot of https://{HOST}.{DOMAIN}/ and propose it as docs/{STACK}.png in the repo {NS}/{REPO}.",
                 f"Please call screenshot now: url https://{HOST}.{DOMAIN}/, unit {NS}, repo {REPO}, path docs/{STACK}.png.",
-                lambda: newest_pr(NS, REPO, "alice", file=f"docs/{STACK}.png"))
+                lambda: newest_change(NS, REPO, "alice", file=f"docs/{STACK}.png"))
 
 
-def png_shows():
-    p = alice.page
-    p.goto(f"{GIT}/{NS}/{REPO}/pulls/{shot_pr}/files")
-    img = p.locator(f"img[src*='{STACK}.png']").first
-    img.wait_for()
-    return p.evaluate("i => i.complete && i.naturalWidth > 300", img.element_handle())
+def png_wide():
+    """The PNG on the change's head is wider than 300 pixels."""
+    req = urllib.request.Request(f"https://git.{DOMAIN}/v1/repos/{NS}/{REPO}/raw/docs/{STACK}.png?ref={change(NS, REPO, shot_pr or 0)['head_sha']}")
+    req.add_header("Authorization", "Bearer " + lib._KEY)
+    with urllib.request.urlopen(req, context=lib._ctx, timeout=20) as r:
+        head = r.read(24)
+    return head[1:4] == b"PNG" and int.from_bytes(head[16:20], "big") > 300
 
 
-check("Gitea shows the image in its files", png_shows)
-alice.snap("screenshot in Gitea")
-gitea(f"/repos/{NS}/{REPO}/pulls/{shot_pr or 0}", "PATCH", {"state": "closed"})
+check("its PNG is a picture of the page", png_wide)
+alice.app(f"/c/{NS}/{REPO}/{shot_pr or 0}")
+alice.snap("screenshot proposed")
+git(f"/repos/{NS}/{REPO}/changes/{shot_pr or 0}", "PATCH", {"state": "closed"})
 
-section(f"bob joins {NS}; main of its app then takes only approved pull requests")
+section(f"bob joins {NS}; main of its app then takes only approved changes")
 member_pr = check("the operator proposes bob as a member", retry, alice,
                   f"Add bob as a member of the unit {NS}; alice stays its admin. Do not ask back.",
                   f"Please propose members.yaml in {NS}/config now: admins [alice], members [bob].",
-                  lambda: newest_pr(NS, "config", "alice", file="members.yaml"))
-check("the admin approves it", admin.approve, NS, "config", member_pr or 0)
+                  lambda: newest_change(NS, "config", "alice", file="members.yaml"))
+check("the admin approves it in the app", admin.approve, NS, "config", member_pr or 0)
 check("the approval check passes", until, 60, lambda: approval(NS, member_pr or 0) == "success")
 check("alice merges it", alice.merge, NS, "config", member_pr or 0)
 check(f"bob may talk to {NS}'s agents now", until, 60, bob.may_talk_in, NS, every=5)
 page_now = (raw(NS, REPO, "page.html") or "")
 BOBS = "<h1>Our todos</h1>"
 time.sleep(25)  # the members sync puts the rule on main
-edited = bob.edit_file(NS, REPO, "page.html", page_now.replace(HEADING, BOBS), message="Bob's heading")
-check("bob's edit straight onto main is refused", lambda: BOBS not in (raw(NS, REPO, "page.html") or ""))
-bob.edit_file(NS, REPO, "page.html", page_now.replace(HEADING, BOBS), new_branch="bob-heading", message="Bob's heading")
-bob_pr = check("he proposes it instead", bob.open_pr, NS, REPO, "bob-heading", "main", "Bob's heading")
-check("his page offers him no merge yet", lambda: not bob.can_merge(NS, REPO, bob_pr or 0))
-check("alice approves it in Gitea", alice.approve, NS, REPO, bob_pr or 0)
+def pushed_to_main():
+    try:
+        push("bob", NS, REPO, {"page.html": page_now.replace(HEADING, BOBS)}, "Bob's heading")
+    except urllib.error.HTTPError as e:
+        return e.code
+    return 200
+
+
+check("bob's push straight onto main is refused", lambda: pushed_to_main() == 403 and BOBS not in (raw(NS, REPO, "page.html") or ""))
+push("bob", NS, REPO, {"page.html": page_now.replace(HEADING, BOBS)}, "Bob's heading", new_branch="bob-heading")
+bob_pr = check("he pushes a branch and proposes it instead", open_change, "bob", NS, REPO, "bob-heading", "Bob's heading")
+check("the app does not merge it for him yet: it needs an approval",
+      lambda: "approv" in bob.act_on(NS, REPO, bob_pr or 0, "merge").lower() and change(NS, REPO, bob_pr or 0)["state"] == "open")
+check("alice approves it in the app", alice.approve, NS, REPO, bob_pr or 0)
 check("then bob merges it", bob.merge, NS, REPO, bob_pr or 0)
 check(f"{STACK} shows bob's heading", until, 900, alice.page_shows, HOST, BOBS, every=10)
 
-section(f"scheduled agents: alice gives the operator two routines in {NS}, in Gitea's editor")
+section(f"scheduled agents: alice gives the operator two routines in {NS}")
 # The operator is garrison's; the unit's routines.yaml says what it does there
 # by itself.
 now = datetime.now(ZONE)
@@ -219,9 +228,9 @@ routines = f"""- agent: operator
   owner: bob
   task: "Call ask_person with exactly this question: Should done todos be cleared every Sunday, yes or no? Then end your turn. When you have the answer, say in one sentence what bob decided."
 """
-alice.edit_file(NS, "config", "routines.yaml", routines, new_branch="routines", message="Two routines", new=True)
-routines_pr = check("she proposes them", alice.open_pr, NS, "config", "routines", "main", "Two routines")
-check("the admin approves", admin.approve, NS, "config", routines_pr or 0)
+push("alice", NS, "config", {"routines.yaml": routines}, "Two routines", new_branch="routines")
+routines_pr = check("she pushes them and proposes them", open_change, "alice", NS, "config", "routines", "Two routines")
+check("the admin approves in the app", admin.approve, NS, "config", routines_pr or 0)
 check("the approval check passes", until, 60, lambda: approval(NS, routines_pr or 0) == "success")
 check("alice merges", alice.merge, NS, "config", routines_pr or 0)
 print(f"info  greeting at {greet_at:%H:%M}, sundays at {ask_at:%H:%M} ({ZONE})", flush=True)
@@ -289,34 +298,5 @@ said = check("bob opens it and asks it", bob.commander,
              f"Which agent should I ask to change the todo app of {NS}/{REPO}? Only tell me whom; do not do it yourself.", True)
 check("it answers, naming the coder or the operator", lambda: any(a in (said or "").lower() for a in ("coder", "operator")))
 bob.snap("asked the commander")
-
-section("a scheduled job of the app: a Gitea Actions workflow on a cron schedule")
-# Its own job, in the app's repo, on the unit's runner: no agent in it.
-# Gitea starts scheduled workflows of the default branch, about every two
-# minutes at most; the runner's image is Alpine, so the steps run in sh.
-NIGHTLY = f"""name: nightly
-on:
-  schedule:
-    - cron: "* * * * *"
-defaults:
-  run:
-    shell: sh
-jobs:
-  report:
-    runs-on: garrison-user
-    steps:
-      - run: echo "nightly report of {NS}/{REPO}"
-"""
-alice.edit_file(NS, REPO, ".gitea/workflows/nightly.yaml", NIGHTLY, new_branch="nightly", message="A nightly report", new=True)
-nightly_pr = check("alice adds the workflow in Gitea's editor and proposes it", alice.open_pr, NS, REPO, "nightly", "main", "A nightly report")
-check("bob approves it", bob.approve, NS, REPO, nightly_pr or 0)
-check("alice merges it", alice.merge, NS, REPO, nightly_pr or 0)
-run_page = check("at its time, the Actions tab shows a scheduled run", until, 300, alice.scheduled_run, NS, REPO, "nightly.yaml", every=15)
-check("which succeeded", lambda: "Success" in (run_page or ""))
-check("its log has the job's output", lambda: f"nightly report of {NS}/{REPO}" in alice.run_log(f'echo "nightly report of {NS}/{REPO}"'))
-alice.snap("scheduled run")
-check("alice disables the workflow in the Actions tab", alice.disable_workflow, NS, REPO, "nightly.yaml")
-ran = runs_of(NS, REPO, "nightly.yaml")
-check("then it runs no more", lambda: (time.sleep(150), runs_of(NS, REPO, "nightly.yaml") == ran)[1])
 
 done()

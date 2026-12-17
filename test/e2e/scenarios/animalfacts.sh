@@ -32,9 +32,9 @@ check "a text-to-speech service answers"   bash -c \
 check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# the unit animalfacts, with its file browser"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"animalfacts","visibility":"limited","description":"Our YouTube channel Animal Facts"}' "$api/orgs")
-check "alice creates the unit animalfacts" bash -c "[ $code = 201 ] || [ $code = 422 ]"
-af_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/animalfacts/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit animalfacts "Our YouTube channel Animal Facts")
+check "alice creates the unit animalfacts" test "$code" = 200
+af_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/animalfacts/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "animalfacts has its config"         until_true 120 af_config
 # animalfacts is new, so its agents would merge by themselves; here alice
 # merges what they propose, so she turns the human in the loop on.
@@ -63,7 +63,7 @@ check "alice may talk to its agents"       until_true 120 af_agents
 
 echo "# @designer sets the project up: no workflow given, it writes them"
 af_setup_pr() {
-  gitea_api "" "$pa/pulls?state=open&limit=20" | python3 -c '
+  git_api "" "$pa/changes?state=open&limit=20" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin):
     print(p["number"]); sys.exit(0)
@@ -82,14 +82,14 @@ check "it proposes the setup as a pull request" test -n "$pr"
 # What the pull request adds, as it would be on main. By its commit: an
 # agent's branch has a / in its name (change/...), which a path cannot take.
 af_pr_files() {
-  local head; head=$(gitea_api "" "$pa/pulls/$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')
+  local head; head=$(git_api "" "$pa/changes/$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')
   rm -rf "$tmp/af-pr" && mkdir -p "$tmp/af-pr"
-  gitea_api "" "$pa/git/trees/$head?recursive=true" | python3 -c '
+  git_api "" "$pa/git/trees/$head?recursive=true" | python3 -c '
 import json,sys
 for e in json.load(sys.stdin).get("tree", []):
     if e["type"] == "blob": print(e["path"])' | while read -r f; do
     mkdir -p "$tmp/af-pr/$(dirname "$f")"
-    gitea_api "" "$pa/raw/$f?ref=$head" > "$tmp/af-pr/$f"
+    git_api "" "$pa/raw/$f?ref=$head" > "$tmp/af-pr/$f"
   done
 }
 af_pr_files
@@ -139,18 +139,18 @@ PY
 }
 check "a picture style, and a video style that starts from a picture" af_kinds
 check "and the project's voice"            bash -c 'grep -qE "^voice: *[a-z]{2}_[a-z]+" "$0/narration.yaml"' "$tmp/af-pr"
-check "alice merges it"                    test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$pa/pulls/$pr/merge")" = 200
+check "alice merges it"                    test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$pa/changes/$pr/merge")" = 200
 
 echo "# five narrated shorts of about 30 seconds"
 # af_merge_fixes: alice merges what @designer proposed in the project since,
 # as a person would when it says a fix waits for her.
 af_merge_fixes() {
   local n
-  for n in $(gitea_api "" "$pa/pulls?state=open&limit=20" | python3 -c '
+  for n in $(git_api "" "$pa/changes?state=open&limit=20" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin): print(p["number"])'); do
-    echo "      alice merges #$n: $(gitea_api "" "$pa/pulls/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
-    gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$pa/pulls/$n/merge"
+    echo "      alice merges #$n: $(git_api "" "$pa/changes/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["title"])')"
+    git_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{}' "$pa/changes/$n/merge"
   done
 }
 af_shorts() { find "$lib/shorts/shorts" -name '*.mp4' -size +0 2>/dev/null | wc -l; }
@@ -273,20 +273,20 @@ echo "# a public website of the channel, from the template channel"
 # channel; prints "<number> <stack>".
 site_pr() {
   local n f
-  for n in $(gitea_api "" "$api/repos/animalfacts/config/pulls?state=open&limit=20" | python3 -c '
+  for n in $(git_api "" "$api/repos/animalfacts/config/changes?state=open&limit=20" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin):
-    if p["user"]["login"] == "alice": print(p["number"])'); do
-    for f in $(gitea_api "" "$api/repos/animalfacts/config/pulls/$n/files" | python3 -c '
+    if p["author"] == "alice": print(p["number"])'); do
+    for f in $(git_api "" "$api/repos/animalfacts/config/changes/$n/files" | python3 -c '
 import json,sys
 for f in json.load(sys.stdin):
-    if f["filename"].startswith("stacks/") and f["filename"].endswith(".yaml"): print(f["filename"])'); do
+    if f["path"].startswith("stacks/") and f["path"].endswith(".yaml"): print(f["path"])'); do
       local head body repo
-      head=$(gitea_api "" "$api/repos/animalfacts/config/pulls/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')
-      body=$(gitea_api "" "$api/repos/animalfacts/config/raw/$f?ref=$head")
+      head=$(git_api "" "$api/repos/animalfacts/config/changes/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')
+      body=$(git_api "" "$api/repos/animalfacts/config/raw/$f?ref=$head")
       grep -q 'share: *media' <<<"$body" || continue
       repo=$(sed -n 's/^source: *"\{0,1\}\([A-Za-z0-9._-]*\).*/\1/p' <<<"$body")
-      [ -n "$repo" ] && gitea_api "" "$api/repos/animalfacts/$repo/raw/README.md" | grep -q "public page of the unit" || continue
+      [ -n "$repo" ] && git_api "" "$api/repos/animalfacts/$repo/raw/README.md" | grep -q "public page of the unit" || continue
       echo "$n $(basename "$f" .yaml)"; return 0
     done
   done
@@ -304,17 +304,17 @@ read -r site_n site <<<"$(until_true 120 site_pr >/dev/null && site_pr)"
 check "the operator makes the site and proposes its stack" test -n "$site"
 site_merged() {
   local cfg=$api/repos/animalfacts/config st i
-  gitea_api "" -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"event":"APPROVED","body":"Looks right."}' "$cfg/pulls/$site_n/reviews"
+  git_api "" -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"state":"approved","body":"Looks right."}' "$cfg/changes/$site_n/reviews"
   for i in $(seq 60); do
-    st=$(gitea_api "" "$cfg/commits/$(gitea_api "" "$cfg/pulls/$site_n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["sha"])')/status" | python3 -c '
+    st=$(git_api "" "$cfg/checks/$(git_api "" "$cfg/changes/$site_n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')" | python3 -c '
 import json,sys
-for s in json.load(sys.stdin).get("statuses") or []:
-    if s["context"] == "garrison/approval": print(s["status"]); break' 2>/dev/null)
+for s in json.load(sys.stdin) or []:
+    if s["context"] == "garrison/approval": print(s["state"]); break' 2>/dev/null)
     [ "$st" = success ] && break
     sleep 2
   done
   for i in $(seq 15); do
-    [ "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$cfg/pulls/$site_n/merge")" = 200 ] && return 0
+    [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$cfg/changes/$site_n/merge")" = 200 ] && return 0
     sleep 2
   done
   return 1
@@ -347,14 +347,14 @@ echo "# storyboards: stories written by agents, reviewed by alice, made into sho
 sb=$api/repos/animalfacts/storyboards
 answer=$(ask_agent animalfacts alice "We want to write the stories of our shorts first, so we can read them before the shorts are made. Set up a place for those stories, called storyboards. Go ahead, no need to ask me anything." operator)
 echo "$answer" >> "$answers"
-sb_repo() { gitea_api "" "$sb/raw/README.md" | grep -q "chain of command \`storyboards\`"; }
+sb_repo() { git_api "" "$sb/raw/README.md" | grep -q "chain of command \`storyboards\`"; }
 if ! until_true 60 sb_repo; then
   printf 'retry the operator made no storyboards repo; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent animalfacts alice "Please call create_repo now: unit animalfacts, name storyboards, template storyboards." operator)
 fi
 check "the operator makes storyboards from its template" until_true 60 sb_repo
 # The routine that makes a merged story's short, as the repo's README gives it.
-gitea_api "" -f "$api/repos/animalfacts/config/raw/routines.yaml" > "$tmp/af-routines.yaml" 2>/dev/null || : > "$tmp/af-routines.yaml"
+git_api "" -f "$api/repos/animalfacts/config/raw/routines.yaml" > "$tmp/af-routines.yaml" 2>/dev/null || : > "$tmp/af-routines.yaml"
 cat >> "$tmp/af-routines.yaml" <<'YAML'
 - agent: designer
   name: shorts-from-stories
@@ -368,10 +368,10 @@ sleep 90
 # sb_prs: the open pull requests of storyboards, "NUMBER SHA" each; the
 # coder may propose the stories together or one per pull request.
 sb_prs() {
-  gitea_api "" "$sb/pulls?state=open&limit=20" | python3 -c '
+  git_api "" "$sb/changes?state=open&limit=20" | python3 -c '
 import json,sys
 ps = json.load(sys.stdin)
-for p in ps: print(p["number"], p["head"]["sha"])
+for p in ps: print(p["number"], p["head_sha"])
 sys.exit(0 if ps else 1)'
 }
 answer=$(ASK_WAIT=900 ask_agent animalfacts alice "Write two new stories for animalfacts/storyboards. Do not ask back." commander)
@@ -389,10 +389,10 @@ sb_fetch() {
   local n sha f
   rm -rf "$tmp/sb" && mkdir -p "$tmp/sb"
   while read -r n sha; do
-    for f in $(gitea_api "" "$sb/pulls/$n/files" | python3 -c '
+    for f in $(git_api "" "$sb/changes/$n/files" | python3 -c '
 import json,sys
-for f in json.load(sys.stdin): print(f["filename"])'); do
-      case $f in stories/*.md) gitea_api "" "$sb/raw/$f?ref=$sha" > "$tmp/sb/${f#stories/}" ;; *) echo "      not a story: $f"; return 1 ;; esac
+for f in json.load(sys.stdin): print(f["path"])'); do
+      case $f in stories/*.md) git_api "" "$sb/raw/$f?ref=$sha" > "$tmp/sb/${f#stories/}" ;; *) echo "      not a story: $f"; return 1 ;; esac
     done
   done < <(sb_prs)
 }
@@ -425,7 +425,7 @@ sb_open=$(sb_prs | cut -d' ' -f1 | tr '\n' ' ')
 sb_none_merged() {
   local n
   for n in $sb_open; do
-    [ "$(gitea_api "" "$sb/pulls/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"])')" = False ] || return 1
+    [ "$(git_api "" "$sb/changes/$n" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"]=="merged")')" = False ] || return 1
   done
 }
 check "they wait for a person: not merged by the chain" sb_none_merged
@@ -435,7 +435,7 @@ sb_first=$(ls "$tmp/sb" | sort | head -n1); sb_first=${sb_first%.md}
 sb_merge_all() {
   local n
   for n in $sb_open; do
-    until_true 120 test "$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"Do":"merge"}' "$sb/pulls/$n/merge")" = 200 || return 1
+    until_true 120 test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$sb/changes/$n/merge")" = 200 || return 1
   done
 }
 check "alice reviews and merges them"      sb_merge_all

@@ -12,9 +12,9 @@ lib=$tmp/library
 check "alice signs in to the app"          until_true 120 home_login alice
 
 echo "# the unit media, with its file browser"
-code=$(gitea_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"username":"media","visibility":"limited","description":"Our pictures and videos"}' "$api/orgs")
-check "alice creates the unit media"  bash -c "[ $code = 201 ] || [ $code = 422 ]"
-media_config() { [ "$(gitea_api "" -o /dev/null -w '%{http_code}' "$api/repos/media/config/raw/members.yaml?ref=main")" = 200 ]; }
+code=$(make_unit media "Our pictures and videos")
+check "alice creates the unit media"  test "$code" = 200
+media_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/media/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "media has its config"               until_true 120 media_config
 # The file browser exactly as the unit's README gives it.
 python3 -c '
@@ -45,7 +45,7 @@ sed -i '/^COMFYUI_URL=/d' $ETC/install.env && echo "COMFYUI_URL=$comfy" >> $ETC/
 kubectl --namespace garrison rollout restart deployment/agents >/dev/null && kubectl --namespace garrison rollout status deployment/agents --timeout 300s >/dev/null 2>&1
 agents_say() { kubectl --namespace garrison logs "deployment/agents" --since=3m 2>&1 | grep -qF "generate_media uses ComfyUI at $comfy"; }
 check "the agent service uses it"          until_true 120 agents_say
-check "the project media/demo goes to Gitea" installer/push-repo.sh --update media/demo test/e2e/media/demo
+check "the project media/demo goes to the Git server" installer/push-repo.sh --update media/demo test/e2e/media/demo
 
 echo "# @designer makes pictures and a video in the project's styles"
 media_agents() { [ "$(api_send alice GET "/v1/chats/agents?unit=media")" = 200 ]; }
@@ -154,11 +154,11 @@ answer=$(ask_agent media alice "Are there software updates for the apps of the u
 # one; other files of the same pull request may change too.
 update_pr() {
   local n
-  for n in $(gitea_api "" "$api/repos/media/config/pulls?state=open&limit=50" | python3 -c '
+  for n in $(git_api "" "$api/repos/media/config/changes?state=open&limit=50" | python3 -c '
 import json,sys
 for p in json.load(sys.stdin):
-    if p["user"]["login"] == "alice": print(p["number"])'); do
-    gitea_api "" "$api/repos/media/config/pulls/$n.diff" | python3 -c '
+    if p["author"] == "alice": print(p["number"])'); do
+    git_api "" "$api/repos/media/config/changes/$n/diff" | python3 -c '
 import re,sys
 file, image, old = sys.argv[1:4]
 d = sys.stdin.read()
