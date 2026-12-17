@@ -208,7 +208,7 @@ check "but not to bob, who is not in todo" not_to_bob
 echo "# the user runner's limits"
 gitea_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"name":"escape","auto_init":true,"default_branch":"main"}' "$api/orgs/todo/repos"
-escape=$(printf 'on: push\njobs:\n  out:\n    runs-on: garrison-user\n    container:\n      image: alpine:3.22\n      options: --pid=host --cap-add SYS_PTRACE --security-opt apparmor=unconfined\n    steps:\n      - run: cat /proc/1/cmdline\n' | base64 -w0)
+escape=$(printf 'on: push\njobs:\n  out:\n    runs-on: garrison-user\n    container:\n      image: alpine:3.25\n      options: --pid=host --cap-add SYS_PTRACE --security-opt apparmor=unconfined\n    steps:\n      - run: cat /proc/1/cmdline\n' | base64 -w0)
 gitea_api alice -o /dev/null -X POST -H 'Content-Type: application/json' -d '{"message":"Try to get out","branch":"main","content":"'$escape'"}' "$api/repos/todo/escape/contents/.gitea/workflows/out.yaml"
 escape_failed() { gitea_api "" "$api/repos/todo/escape/actions/tasks?limit=5" | grep -q '"status":"failure"'; }
 check "a job asking for the host's processes fails" until_true 300 escape_failed

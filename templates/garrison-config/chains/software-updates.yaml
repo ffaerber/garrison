@@ -11,7 +11,7 @@ lead: sentry
 merge: review          # its pull requests wait for a person
 steps:
   - agent: sentry
-    does: "List the software and the tags in use. In garrison, each repo with a kubernetes.yaml pins its images in its image: lines (list_repos, then read_file of each kubernetes.yaml), e.g. gitea/gitea:1.25, postgres:17-alpine or searxng/searxng:2026.11.9-57ff753ad; for a unit asked about, also the images of its stacks/*.yaml. Keep to what was asked, if it names repos or software."
+    does: "List the software and the tags in use. In garrison, each repo with a kubernetes.yaml pins its images in its image: lines (list_repos, then read_file of each kubernetes.yaml), e.g. gitea/gitea:28.4, postgres:17-alpine or searxng/searxng:2026.12.16-8394d4f5b; for a unit asked about, also the images of its stacks/*.yaml. Keep to what was asked, if it names repos or software."
   - agent: scout
     does: "For each image and its tag (only these, nothing else of Garrison), look at the project's own pages (its releases page, changelog, README and registry tags) and report: how it tags its images (semantic versions, dates, a browser's frequent majors, variants such as -alpine or -slim, a line such as 1.25); what it published after the tag in use, newest first, in the same variant; whether the line or variant in use is still built and supported, or discontinued or at its end of life, and if so what the project recommends instead; and the links to the release notes, with any breaking change, migration or upgrade step they name."
   - agent: sentry

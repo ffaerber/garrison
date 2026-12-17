@@ -5,7 +5,7 @@
 # else of its own but K3S_VERSION.
 
 # k3s's version, the same on every machine.
-K3S_VERSION=v1.37.2+k3s1
+K3S_VERSION=v1.37.3+k3s1
 
 # apt waits for dpkg's lock instead of failing: on a freshly booted machine
 # cloud-init or unattended-upgrades often holds it for a few minutes. The

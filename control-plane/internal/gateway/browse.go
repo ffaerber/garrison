@@ -13,11 +13,10 @@ import (
 
 	"garrison/control-plane/internal/secrets"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/fetch"
-	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
+	"github.com/chromedp/chromedp/remote"
 )
 
 // Browsing: an agent uses a page as the person would, click by click, in the
@@ -104,8 +103,7 @@ func typeJS(sel, text string) string {
 
 // isSelect tells whether the element sel is a list to choose from.
 func isSelect(ctx context.Context, sel string) bool {
-	var yes bool
-	chromedp.Run(ctx, chromedp.Evaluate(fmt.Sprintf(`(document.querySelector(%q) || {}).tagName === 'SELECT'`, sel), &yes))
+	yes, _ := chromedp.Run(ctx, chromedp.Evaluate[bool](fmt.Sprintf(`(document.querySelector(%q) || {}).tagName === 'SELECT'`, sel)))
 	return yes
 }
 
@@ -151,44 +149,32 @@ func (b *Browser) webTab(ctx context.Context, key, agent string) (*tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	actx, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), devtools)
+	actx, cancelAlloc := remote.NewAllocator(context.Background(), devtools)
 	tctx, cancelTab := chromedp.NewContext(actx, chromedp.WithNewBrowserContext())
 	t := &tab{web: true, ctx: tctx, cancel: func() { cancelTab(); cancelAlloc() }, last: time.Now()}
 	password := BrowserProxyPassword(b.ProxyKey, agent)
-	chromedp.ListenTarget(tctx, func(ev any) {
-		switch e := ev.(type) {
-		case *fetch.EventAuthRequired:
-			go func() {
-				c := chromedp.FromContext(tctx)
-				if c == nil || c.Target == nil {
-					return
-				}
-				exec := cdp.WithExecutor(tctx, c.Target)
-				// Only the proxy gets the agent's name; a site asking for a
-				// password gets none.
-				resp := &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseCancelAuth}
-				if e.AuthChallenge != nil && e.AuthChallenge.Source == fetch.AuthChallengeSourceProxy {
-					resp = &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseProvideCredentials, Username: agent, Password: password}
-				}
-				fetch.ContinueWithAuth(e.RequestID, resp).Do(exec)
-			}()
-		case *fetch.EventRequestPaused:
-			go func() {
-				c := chromedp.FromContext(tctx)
-				if c == nil || c.Target == nil {
-					return
-				}
-				exec := cdp.WithExecutor(tctx, c.Target)
-				if u, err := url.Parse(e.Request.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
-					t.blocked.Add(1)
-					fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(exec)
-					return
-				}
-				fetch.ContinueRequest(e.RequestID).Do(exec)
-			}()
+	auth := chromedp.Events(tctx, fetch.AuthRequired)
+	go func() {
+		for e, err := range auth {
+			if err != nil {
+				return
+			}
+			// Only the proxy gets the agent's name; a site asking for a
+			// password gets none.
+			resp := &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseCancelAuth}
+			if e.AuthChallenge != nil && e.AuthChallenge.Source == fetch.AuthChallengeSourceProxy {
+				resp = &fetch.AuthChallengeResponse{Response: fetch.AuthChallengeResponseResponseProvideCredentials, Username: agent, Password: password}
+			}
+			go chromedp.Call(tctx, fetch.ContinueWithAuth, fetch.ContinueWithAuthParams{RequestID: e.RequestID, AuthChallengeResponse: resp})
 		}
+	}()
+	intercept(tctx, &t.blocked, func(e *fetch.EventRequestPaused) (fetch.ContinueRequestParams, bool) {
+		if u, err := url.Parse(e.Request.URL); err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			return fetch.ContinueRequestParams{}, false
+		}
+		return fetch.ContinueRequestParams{RequestID: e.RequestID}, true
 	})
-	if err := chromedp.Run(tctx, fetch.Enable().WithHandleAuthRequests(true), chromedp.EmulateViewport(1280, 900)); err != nil {
+	if err := chromedp.Do(tctx, enableFetch(true), chromedp.EmulateViewport(1280, 900)); err != nil {
 		t.cancel()
 		return nil, fmt.Errorf("browser: %w", err)
 	}
@@ -211,30 +197,17 @@ func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
 	if err != nil {
 		return nil, err
 	}
-	actx, cancelAlloc := chromedp.NewRemoteAllocator(context.Background(), devtools)
+	actx, cancelAlloc := remote.NewAllocator(context.Background(), devtools)
 	tctx, cancelTab := chromedp.NewContext(actx, chromedp.WithNewBrowserContext())
 	t := &tab{ctx: tctx, cancel: func() { cancelTab(); cancelAlloc() }, last: time.Now()}
 	t.token.Store(token)
-	chromedp.ListenTarget(tctx, func(ev any) {
-		e, ok := ev.(*fetch.EventRequestPaused)
-		if !ok {
-			return
+	intercept(tctx, &t.blocked, func(e *fetch.EventRequestPaused) (fetch.ContinueRequestParams, bool) {
+		if !b.Allowed(e.Request.URL) {
+			return fetch.ContinueRequestParams{}, false
 		}
-		go func() {
-			c := chromedp.FromContext(tctx)
-			if c == nil || c.Target == nil {
-				return
-			}
-			exec := cdp.WithExecutor(tctx, c.Target)
-			if !b.Allowed(e.Request.URL) {
-				t.blocked.Add(1)
-				fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(exec)
-				return
-			}
-			b.continueAs(e, t.token.Load().(string)).Do(exec)
-		}()
+		return b.continueAs(e, t.token.Load().(string)), true
 	})
-	if err := chromedp.Run(tctx, fetch.Enable(), chromedp.EmulateViewport(1280, 900)); err != nil {
+	if err := chromedp.Do(tctx, enableFetch(false), chromedp.EmulateViewport(1280, 900)); err != nil {
 		t.cancel()
 		return nil, fmt.Errorf("browser: %w", err)
 	}
@@ -305,16 +278,16 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	stop := context.AfterFunc(ctx, cancel) // the caller gave up
 	defer stop()
 	sel := func(n int) string { return fmt.Sprintf(`[data-hc="%d"]`, n) }
-	var steps []chromedp.Action
+	var steps []chromedp.Action[chromedp.Void]
 	switch {
 	case a.URL != "":
 		steps = append(steps, chromedp.Navigate(a.URL))
 	case a.Click > 0:
-		steps = append(steps, chromedp.Click(sel(a.Click), chromedp.ByQuery, chromedp.AtLeast(0)))
+		steps = append(steps, chromedp.Click(chromedp.CSS(sel(a.Click)), chromedp.AtLeast(0)))
 	case a.Type > 0 && isSelect(actx, sel(a.Type)):
 		// A list: the option whose words or value are the text.
 		var ok bool
-		steps = append(steps, chromedp.Evaluate(fmt.Sprintf(choose, sel(a.Type), a.Text), &ok))
+		steps = append(steps, into(chromedp.Evaluate[bool](fmt.Sprintf(choose, sel(a.Type), a.Text)), &ok))
 		defer func() {
 			if !ok && err == nil {
 				err = fmt.Errorf("%w: the list %d has no option %q; read the page for its options", ErrInvalid, a.Type, a.Text)
@@ -326,7 +299,7 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 		// SetValue and SendKeys fail on this Chrome ("could not set value
 		// on node"); Enter then goes to the focused field as a key press.
 		var typed bool
-		steps = append(steps, chromedp.Evaluate(typeJS(sel(a.Type), a.Text), &typed))
+		steps = append(steps, into(chromedp.Evaluate[bool](typeJS(sel(a.Type), a.Text)), &typed))
 		if a.Submit {
 			steps = append(steps, chromedp.KeyEvent(kb.Enter))
 		}
@@ -341,8 +314,8 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 		// password field, so that no page can have it typed where it is
 		// shown, sent elsewhere or read back.
 		var where, kind string
-		if err := chromedp.Run(actx, chromedp.Evaluate(`location.href`, &where),
-			chromedp.Evaluate(fmt.Sprintf(`((document.querySelector('[data-hc="%d"]') || {}).type || '')`, a.Type), &kind)); err != nil {
+		if err := chromedp.Do(actx, into(chromedp.Evaluate[string](`location.href`), &where),
+			into(chromedp.Evaluate[string](fmt.Sprintf(`((document.querySelector('[data-hc="%d"]') || {}).type || '')`, a.Type)), &kind)); err != nil {
 			return Page{}, fmt.Errorf("browser: %w", err)
 		}
 		if !a.Site.For(where) {
@@ -354,16 +327,15 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	}
 	if a.Click > 0 || a.Type > 0 {
 		// The numbers are those of the last look at the page.
-		var exists bool
 		n := a.Click + a.Type
-		if err := chromedp.Run(actx, chromedp.Evaluate(fmt.Sprintf(`!!document.querySelector('[data-hc="%d"]')`, n), &exists)); err != nil || !exists {
+		if exists, err := chromedp.Run(actx, chromedp.Evaluate[bool](fmt.Sprintf(`!!document.querySelector('[data-hc="%d"]')`, n))); err != nil || !exists {
 			return Page{}, fmt.Errorf("%w: there is no element %d on the page now; read the page again for the current numbers", ErrInvalid, n)
 		}
 	}
 	steps = append(steps, chromedp.Sleep(time.Second)) // let the page react
 	var raw string
-	steps = append(steps, chromedp.Evaluate(snapshot, &raw))
-	if err := chromedp.Run(actx, steps...); err != nil {
+	steps = append(steps, into(chromedp.Evaluate[string](snapshot), &raw))
+	if err := chromedp.Do(actx, steps...); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return Page{}, errors.New("browser: the page did not answer within 45 seconds")
 		}

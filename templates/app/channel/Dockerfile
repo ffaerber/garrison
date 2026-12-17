@@ -2,7 +2,7 @@
 # run here too, in the stage test: if one fails, there is no image, and the
 # page keeps its last good version. Go's module and build caches are cache
 # mounts, kept by BuildKit between builds.
-FROM golang:1.26-alpine AS source
+FROM golang:1.27-alpine AS source
 WORKDIR /src
 COPY go.mod ./
 COPY *.go page.html ./
@@ -17,7 +17,7 @@ COPY --from=test /tested /tmp/tested
 RUN --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -o /channel .
 
-FROM alpine:3.22
+FROM alpine:3.25
 COPY --from=build /channel /usr/local/bin/channel
 USER nobody
 EXPOSE 8080

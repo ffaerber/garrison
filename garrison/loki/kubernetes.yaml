@@ -33,7 +33,7 @@ spec:
       securityContext: { runAsUser: 0 }
       containers:
         - name: loki
-          image: grafana/loki:3.6.0
+          image: grafana/loki:3.7.11
           args: [-config.file=/etc/loki/local-config.yaml]
           ports: [{ containerPort: 3100 }]
           volumeMounts: [{ name: data, mountPath: /loki }]
@@ -79,7 +79,7 @@ spec:
       serviceAccountName: alloy
       containers:
         - name: alloy
-          image: grafana/alloy:v1.12.0
+          image: grafana/alloy:v1.23.0
           args: [run, /etc/alloy/config.alloy, --storage.path=/var/lib/alloy/data]
           env:
             # Each Alloy ships only its own node's pods.

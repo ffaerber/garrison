@@ -78,7 +78,7 @@ func job(host map[string]any) map[string]any {
 	for k, v := range host {
 		h[k] = v
 	}
-	return map[string]any{"Image": "golang:1.26-alpine", "HostConfig": h}
+	return map[string]any{"Image": "golang:1.27-alpine", "HostConfig": h}
 }
 
 func TestAJobRuns(t *testing.T) {
@@ -235,7 +235,7 @@ func TestOnlySandboxesAreCreated(t *testing.T) {
 		t.Fatalf("a sandbox: %d", code)
 	}
 	for name, change := range map[string]func(c, h map[string]any){
-		"other image":     func(c, h map[string]any) { c["Image"] = "alpine:3.22" },
+		"other image":     func(c, h map[string]any) { c["Image"] = "alpine:3.25" },
 		"lookalike image": func(c, h map[string]any) { c["Image"] = "git.example.com/garrison/sandbox-evil:1" },
 		"no label":        func(c, h map[string]any) { delete(c, "Labels") },
 		"no memory limit": func(c, h map[string]any) { delete(h, "Memory") },

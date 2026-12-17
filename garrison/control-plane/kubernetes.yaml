@@ -597,7 +597,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: swagger
-          image: swaggerapi/swagger-ui:v5.17.14
+          image: swaggerapi/swagger-ui:v5.36.0
           env:
             # The API's own description, on the same name; its calls carry
             # the sign-in's cookie.
@@ -687,7 +687,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: browser
-          image: chromedp/headless-shell:156.0.8078.48
+          image: chromedp/headless-shell:161.0.8219.4
           command: [/bin/bash, -c]
           args:
             - |
@@ -727,7 +727,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: webbrowser
-          image: chromedp/headless-shell:156.0.8078.48
+          image: chromedp/headless-shell:161.0.8219.4
           command: [/bin/bash, -c]
           args:
             - |
@@ -795,11 +795,11 @@ spec:
       # once Gitea answers, e.g. after a reboot.
       initContainers:
         - name: wait-for-gitea
-          image: busybox:1.37
+          image: busybox:1.38
           command: [sh, -c, "until wget -q -O /dev/null http://gitea.garrison.svc.cluster.local:3000/api/healthz; do sleep 2; done"]
       containers:
         - name: runner
-          image: gitea/act_runner:0.2.13
+          image: gitea/act_runner:0.6.1
           env:
             - { name: CONFIG_FILE, value: /etc/act_runner/config.yaml }
             - { name: DOCKER_HOST, value: "tcp://guard:2375" }
@@ -807,7 +807,7 @@ spec:
             - { name: GITEA_INSTANCE_URL, value: "http://gitea.garrison.svc.cluster.local:3000" }
             - { name: GITEA_RUNNER_REGISTRATION_TOKEN_FILE, value: /run/secrets/gitea-user-runner-token }
             - { name: GITEA_RUNNER_NAME, value: garrison-user }
-            - { name: GITEA_RUNNER_LABELS, value: "garrison-user:docker://alpine:3.22" }
+            - { name: GITEA_RUNNER_LABELS, value: "garrison-user:docker://alpine:3.25" }
           volumeMounts:
             - name: config
               mountPath: /etc/act_runner/config.yaml

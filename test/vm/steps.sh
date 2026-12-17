@@ -741,7 +741,7 @@ settle() {
       systemctl restart garrison-buildkit.service
       for j in $(seq 1 10); do
         sleep 3
-        docker run --rm --network garrison-builds --entrypoint buildctl moby/buildkit:v0.34.1 \
+        docker run --rm --network garrison-builds --entrypoint buildctl moby/buildkit:v0.35.2 \
           --addr tcp://garrison-buildkit:1234 debug workers >/dev/null 2>&1 && exit 0
       done
       echo "BuildKit is not reachable on the builds network; restarting it" >&2

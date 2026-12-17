@@ -1,4 +1,4 @@
-# Tests of alerts.yml: docker run --rm -v "$PWD":/c -w /c --entrypoint promtool prom/prometheus:v3.7.3 test rules alerts_test.yml
+# Tests of alerts.yml: docker run --rm -v "$PWD":/c -w /c --entrypoint promtool prom/prometheus:v3.17.0 test rules alerts_test.yml
 rule_files: [alerts.yml]
 evaluation_interval: 30s
 tests:

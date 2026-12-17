@@ -95,7 +95,7 @@ spec:
       dnsPolicy: ClusterFirstWithHostNet
       containers:
         - name: traefik
-          image: traefik:v3.6
+          image: traefik:v3.8
           # With TLS_MODE letsencrypt, the certificates of the installation's
           # names come from an ACME server (Let's Encrypt) by DNS challenge:
           # <domain> and *.<domain> for the platform, which a router of

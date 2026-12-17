@@ -28,11 +28,11 @@ echo "# who reaches whom (garrison/platform's NetworkPolicies)"
 reaches() {
   local from=$1 host=$2 port=$3
   case $from in
-    job) docker run --rm --network garrison-builds --dns 10.43.0.10 busybox:1.37 nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
+    job) docker run --rm --network garrison-builds --dns 10.43.0.10 busybox:1.38 nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
     pod|garrison)
       local ns=garrison-check; [ "$from" = garrison ] && ns=garrison
       kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns" >/dev/null
-      kubectl --namespace "$ns" run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.37 \
+      kubectl --namespace "$ns" run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.38 \
         --overrides='{"spec":{"automountServiceAccountToken":false}}' -- nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
   esac
 }

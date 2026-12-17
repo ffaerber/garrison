@@ -17,6 +17,7 @@ import (
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 // Browser takes screenshots with the control plane's headless Chrome, as a
@@ -107,9 +108,10 @@ func (b *Browser) SendsToken(u string) bool {
 
 // continueAs lets a paused request go on: with the person's token where
 // SendsToken says so, as the page made it elsewhere.
-func (b *Browser) continueAs(e *fetch.EventRequestPaused, token string) *fetch.ContinueRequestParams {
+func (b *Browser) continueAs(e *fetch.EventRequestPaused, token string) fetch.ContinueRequestParams {
+	p := fetch.ContinueRequestParams{RequestID: e.RequestID}
 	if !b.SendsToken(e.Request.URL) {
-		return fetch.ContinueRequest(e.RequestID)
+		return p
 	}
 	headers := []*fetch.HeaderEntry{{Name: "Authorization", Value: "Bearer " + token}}
 	for k, v := range e.Request.Headers {
@@ -117,7 +119,50 @@ func (b *Browser) continueAs(e *fetch.EventRequestPaused, token string) *fetch.C
 			headers = append(headers, &fetch.HeaderEntry{Name: k, Value: fmt.Sprint(v)})
 		}
 	}
-	return fetch.ContinueRequest(e.RequestID).WithHeaders(headers)
+	p.Headers = headers
+	return p
+}
+
+// intercept answers each request of the tab tctx, which Fetch pauses: pass
+// says how it goes on, or false to block it, counted in blocked.
+func intercept(tctx context.Context, blocked *atomic.Int32, pass func(e *fetch.EventRequestPaused) (fetch.ContinueRequestParams, bool)) {
+	paused := chromedp.Events(tctx, fetch.RequestPaused)
+	go func() {
+		for e, err := range paused {
+			if err != nil {
+				return
+			}
+			go func() {
+				if p, ok := pass(&e); ok {
+					chromedp.Call(tctx, fetch.ContinueRequest, p)
+					return
+				}
+				blocked.Add(1)
+				chromedp.Call(tctx, fetch.FailRequest, fetch.FailRequestParams{RequestID: e.RequestID, ErrorReason: network.ErrorReasonBlockedByClient})
+			}()
+		}
+	}()
+}
+
+// enableFetch pauses the tab's requests for intercept; auth, also the
+// requests that need a password.
+func enableFetch(auth bool) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
+		var p fetch.EnableParams
+		if auth {
+			p.HandleAuthRequests = new(true)
+		}
+		_, err := cdp.Call(ctx, t, fetch.Enable, p)
+		return err
+	})
+}
+
+// into runs a, which gives a value, as a step, and puts the value in dst.
+func into[T any](a chromedp.Action[T], dst *T) chromedp.Action[chromedp.Void] {
+	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) (err error) {
+		*dst, err = a(ctx, t)
+		return err
+	})
 }
 
 // devtools is Chrome's DevTools URL with the host as an IP: Chrome refuses
@@ -151,46 +196,33 @@ func (b *Browser) Shoot(ctx context.Context, token, page string, width, height i
 	if err != nil {
 		return Shot{}, err
 	}
-	actx, cancelAlloc := chromedp.NewRemoteAllocator(ctx, devtools)
+	actx, cancelAlloc := remote.NewAllocator(ctx, devtools)
 	defer cancelAlloc()
 	tctx, cancelTab := chromedp.NewContext(actx, chromedp.WithNewBrowserContext())
 	defer cancelTab()
 
 	var blocked atomic.Int32
-	chromedp.ListenTarget(tctx, func(ev any) {
-		e, ok := ev.(*fetch.EventRequestPaused)
-		if !ok {
-			return
+	intercept(tctx, &blocked, func(e *fetch.EventRequestPaused) (fetch.ContinueRequestParams, bool) {
+		if !b.Allowed(e.Request.URL) {
+			return fetch.ContinueRequestParams{}, false
 		}
-		go func() {
-			c := chromedp.FromContext(tctx)
-			if c == nil || c.Target == nil {
-				return
-			}
-			exec := cdp.WithExecutor(tctx, c.Target)
-			if !b.Allowed(e.Request.URL) {
-				blocked.Add(1)
-				fetch.FailRequest(e.RequestID, network.ErrorReasonBlockedByClient).Do(exec)
-				return
-			}
-			b.continueAs(e, token).Do(exec)
-		}()
+		return b.continueAs(e, token), true
 	})
 
 	var shot Shot
-	capture := chromedp.CaptureScreenshot(&shot.PNG)
+	capture := chromedp.CaptureScreenshot()
 	if fullPage {
-		capture = chromedp.FullScreenshot(&shot.PNG, 100)
+		capture = chromedp.FullScreenshot(100)
 	}
-	err = chromedp.Run(tctx,
-		fetch.Enable(),
+	err = chromedp.Do(tctx,
+		enableFetch(false),
 		chromedp.EmulateViewport(int64(width), int64(height)),
 		chromedp.Navigate(page),
 		// Let scripts draw what they load after the load event.
 		chromedp.Sleep(time.Second),
-		chromedp.Title(&shot.Title),
-		chromedp.Location(&shot.URL),
-		capture,
+		into(chromedp.Title(), &shot.Title),
+		into(chromedp.Location(), &shot.URL),
+		into(capture, &shot.PNG),
 	)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {

@@ -1,7 +1,7 @@
 # The agents' sandbox: one container per chat, started by the agent service
 # (control-plane/internal/sandbox). Built with the control plane by its
 # workflow; context: this folder.
-FROM node:22-alpine3.22
+FROM node:26-alpine3.25
 # What agents work with besides Pi's own tools.
 RUN apk add --no-cache bash git ripgrep fd curl jq
 # Pictures and videos: cutting, joining and captions (the media agent).
