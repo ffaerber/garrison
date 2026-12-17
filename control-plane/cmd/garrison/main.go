@@ -41,6 +41,7 @@ import (
 	"garrison/control-plane/internal/gate"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/gitops"
+	"garrison/control-plane/internal/gitserver"
 	"garrison/control-plane/internal/guard"
 	"garrison/control-plane/internal/health"
 	"garrison/control-plane/internal/home"
@@ -73,6 +74,7 @@ const usage = `usage:
   garrison api [-listen ADDR] ...   (the dashboard's API at api.<domain>; home's flags)
   garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
                   [-image REPOSITORY -label LABEL -max-memory BYTES]
+  garrison git [-listen ADDR] [-data DIR] [-url URL] [-password-file FILE]   (the Git server, docs/git.md)
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
   garrison eval -llm URL -model MODEL [-agent NAME] [-case REGEXP] [-runs N]   (the agents' evals, on this machine's Docker)
 `
@@ -108,6 +110,8 @@ func main() {
 		err = guardCmd(args)
 	case "gate":
 		err = gateCmd(args)
+	case "git":
+		err = gitCmd(args)
 	case "api":
 		err = apiCmd(args)
 	case "home":
@@ -666,6 +670,36 @@ func gateCmd(args []string) error {
 		Writers: gate.Writers(os.Getenv("GARRISON_WRITERS")), ReadPosts: gate.Writers(*readPosts), Closed: gate.Writers(*closed)}
 	log.Printf("gate on %s for %s; %d may change things", *listen, *upstream, len(g.Writers))
 	return (&http.Server{Addr: *listen, Handler: g, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
+}
+
+// gitCmd runs the Git server: the repos and their database in -data, Git
+// over HTTPS and the API for the control plane's parts (docs/git.md).
+func gitCmd(args []string) error {
+	fs := flag.NewFlagSet("git", flag.ExitOnError)
+	listen := fs.String("listen", ":3000", "address to serve on")
+	data := fs.String("data", "/data/git", "the repos (repos/<id>.git) and their database (garrison.db)")
+	public := fs.String("url", "", "where people reach the server, e.g. https://git.example.com (default: https://git.$DOMAIN)")
+	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
+	fs.Parse(args)
+	if *public == "" {
+		*public = "https://git." + os.Getenv("DOMAIN")
+	}
+	password, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(*data, "repos"), 0o755); err != nil {
+		return err
+	}
+	st, err := gitserver.OpenStore(filepath.Join(*data, "garrison.db"))
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	s := &gitserver.Server{Store: st, Root: filepath.Join(*data, "repos"), URL: *public, Platform: "garrison",
+		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
+	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
+	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
 }
 
 func guardCmd(args []string) error {

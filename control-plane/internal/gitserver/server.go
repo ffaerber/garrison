@@ -2,6 +2,7 @@ package gitserver
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -225,4 +226,12 @@ func readJSON(r *http.Request, v any) error {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	return nil
+}
+
+// KeyFrom is the service key of the Git server, which the control plane's
+// parts derive from the admin password they hold, as the agent service's.
+func KeyFrom(adminPassword string) string {
+	m := hmac.New(sha256.New, []byte(adminPassword))
+	m.Write([]byte("garrison git v1"))
+	return hex.EncodeToString(m.Sum(nil))
 }

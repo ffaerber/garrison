@@ -27,6 +27,73 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
 subjects: [{ kind: ServiceAccount, name: deployer, namespace: garrison }]
 ---
+# ---------- the Git server ----------
+# The repos and their database (docs/git.md), at https://git.<domain>/ for
+# git and, in the cluster, its API for the control plane's parts. One at a
+# time: its database is a file that one process holds.
+apiVersion: v1
+kind: Service
+metadata:
+  name: git
+spec:
+  selector: { app: git }
+  ports: [{ name: http, port: 3000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: git
+spec:
+  rules:
+    - host: git.${DOMAIN}
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: git, port: { name: http } } } }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: git
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: git } }
+  template:
+    metadata:
+      labels: { app: git, garrison.io/net: system }
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: registry-pull }]
+      containers:
+        - name: git
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args:
+            - git
+            - -data=/data/git
+            - -url=https://git.${DOMAIN}
+            - -password-file=/run/secrets/admin-password
+          ports: [{ containerPort: 3000 }]
+          volumeMounts:
+            - { name: data, mountPath: /data/git }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+          startupProbe:
+            httpGet: { path: /v1/health, port: 3000 }
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /v1/health, port: 3000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /v1/health, port: 3000 }
+            periodSeconds: 10
+            failureThreshold: 6
+      volumes:
+        # A dataset of its own (install.sh), snapshotted with the system's.
+        - { name: data, hostPath: { path: /garrison/system/git, type: Directory } }
+        - name: secrets
+          projected:
+            sources:
+              - secret: { name: admin-password }
+---
 apiVersion: v1
 kind: Service
 metadata:
