@@ -291,7 +291,18 @@ func (m *Manager) Turn(ctx context.Context, want Want, run Run, fn func(*Session
 			return err
 		}
 	}
-	return fn(s)
+	err := fn(s)
+	// Pi gone in the turn: what its attachment said on the way out (e.g.
+	// kubectl attach's error) is the only clue, and is gone with the
+	// sandbox unless said now.
+	if pi := s.Pi(); err != nil && pi != nil {
+		select {
+		case <-pi.Done():
+			log.Printf("sandbox %s: Pi stopped in a turn of %s: %v; %s", s.name, want.Agent, pi.Err(), s.stderr)
+		default:
+		}
+	}
+	return err
 }
 
 func lock(ctx context.Context, mu *sync.Mutex) error {
