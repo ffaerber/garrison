@@ -191,6 +191,9 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = io.NopCloser(body)
 	r.ContentLength = -1
+	// git sends a push over its buffer (1 MB) chunked, which Go's CGI
+	// refuses (400): http-backend reads the body to its end anyway.
+	r.TransferEncoding = nil
 	h := &cgi.Handler{
 		Path: gitPath(),
 		Args: []string{"http-backend"},

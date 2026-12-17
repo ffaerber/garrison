@@ -114,6 +114,11 @@ func TestBuild(t *testing.T) {
 	if b.State != gitserver.Failure || b.Steps[1].State != "skipped" {
 		t.Fatalf("a failing build: %+v", b.Build)
 	}
+	// The same push again, as after the runner started anew: no second build.
+	r.build(ctx, gitserver.Event{Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Branch: "main", Before: c.SHA, After: c2.SHA})
+	if all, _ := git.Builds(ctx, "todo", "app"); len(all) != 2 {
+		t.Fatalf("a push seen again was built again: %d builds", len(all))
+	}
 	// No build file: nothing.
 	c3, _ := git.Commit(ctx, "todo", "app", gitserver.CommitIn{Message: "m", Files: []gitserver.FileChange{{Path: File, Delete: true}}})
 	r.build(ctx, gitserver.Event{Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Branch: "main", After: c3.SHA})

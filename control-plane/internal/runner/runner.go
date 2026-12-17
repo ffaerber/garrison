@@ -180,7 +180,9 @@ func (r *Runner) Run(ctx context.Context) {
 			}
 		}
 	}()
-	var since int64
+	// From every push the Git server still keeps: one made while the
+	// runner started, or before, is built too; build skips what was.
+	since := int64(-1)
 	for ctx.Err() == nil {
 		var err error
 		since, err = r.Git.Events(ctx, since, func(e gitserver.Event) {
@@ -260,6 +262,13 @@ func (r *Runner) build(ctx context.Context, e gitserver.Event) {
 	bf, perr := Parse(data)
 	if perr == nil && !bf.Wants(e.Branch, files) {
 		return
+	}
+	if built, err := r.Git.Builds(ctx, e.Unit, e.Repo); err == nil {
+		for _, old := range built {
+			if old.SHA == e.After && old.Branch == e.Branch {
+				return // a push seen again, after the runner started anew
+			}
+		}
 	}
 	b, err := r.Git.StartBuild(ctx, e.Unit, e.Repo, gitserver.BuildIn{SHA: e.After, Branch: e.Branch})
 	if err != nil {

@@ -63,7 +63,10 @@ for dir in "$ROOT"/garrison/*/; do
     src=$work/control-plane-tree
     "$ROOT/installer/control-plane-tree.sh" "$src"
   fi
-  printf '  garrison/%s: %s\n' "$name" "$("$ROOT/installer/push-repo.sh" "garrison/$name" "$src")"
+  # Through a variable: set -e stops at a failed push, which inside
+  # printf's arguments it would not.
+  result=$("$ROOT/installer/push-repo.sh" "garrison/$name" "$src")
+  printf '  garrison/%s: %s\n' "$name" "$result"
 done
 # Repos of system stacks Garrison no longer has, on an installation from
 # before: once its repo is gone, the deployer takes the stack off the

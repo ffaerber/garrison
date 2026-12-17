@@ -93,16 +93,17 @@ func (h *Hub) Publish(e Event) {
 	}
 }
 
-// Subscribe listens from after the event since (0: only new ones).
+// Subscribe listens from after the event since (0: only new ones; below
+// 0: every event still kept, for a listener that just started).
 func (h *Hub) Subscribe(since int64) (<-chan Event, []Event, func()) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := make(chan Event, 256)
 	h.subs[c] = struct{}{}
 	var missed []Event
-	if since > 0 {
+	if since != 0 {
 		for _, e := range h.last {
-			if e.ID > since {
+			if since < 0 || e.ID > since {
 				missed = append(missed, e)
 			}
 		}

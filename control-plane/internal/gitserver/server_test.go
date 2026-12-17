@@ -2,6 +2,7 @@ package gitserver
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"net/http/httptest"
 	"net/url"
@@ -287,6 +288,16 @@ func TestGitOverHTTP(t *testing.T) {
 	if e := ts.events(EvPush); len(e) == 0 || e[len(e)-1].Commits[0] != "x" {
 		t.Fatalf("push events: %+v", e)
 	}
+	// A push over git's buffer (1 MB) comes chunked, through the CGI too.
+	big := make([]byte, 3<<20)
+	rand.Read(big)
+	os.WriteFile(filepath.Join(app, "big.bin"), big, 0o644)
+	git(t, app, "add", ".")
+	git(t, app, "commit", "-qm", "big")
+	if out, err := git(t, app, "push", "-q", "origin", "HEAD:big"); err != nil {
+		t.Fatalf("a push of 3 MB: %v\n%s", err, out)
+	}
+	git(t, app, "reset", "-q", "--hard", "HEAD~1")
 	out, err = git(t, app, "push", "-q", "origin", ":main")
 	if err == nil {
 		t.Fatalf("main deleted: %s", out)
@@ -384,5 +395,22 @@ func TestActingAsThePlatformsAccountIsThePlatform(t *testing.T) {
 	}
 	if _, err := ts.c.As("nobody").Units(ctx); !errors.Is(err, ErrForbidden) {
 		t.Errorf("an account that is not there: %v", err)
+	}
+}
+
+// A listener that just started gets every event still kept (since < 0);
+// one that names an event, those after it; 0, only new ones.
+func TestTheHubKeepsEventsForThoseWhoStartLate(t *testing.T) {
+	h := NewHub()
+	h.Publish(Event{Kind: EvPush, Repo: "a"})
+	h.Publish(Event{Kind: EvPush, Repo: "b"})
+	_, all, stop := h.Subscribe(-1)
+	stop()
+	_, after, stop2 := h.Subscribe(all[0].ID)
+	stop2()
+	_, none, stop3 := h.Subscribe(0)
+	stop3()
+	if len(all) != 2 || len(after) != 1 || after[0].Repo != "b" || len(none) != 0 {
+		t.Errorf("all %v, after the first %v, new only %v", all, after, none)
 	}
 }
