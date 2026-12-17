@@ -3,7 +3,7 @@
   "private": true,
   "description": "The agents' harness, installed into the sandbox image",
   "dependencies": {
-    "@mariozechner/pi-coding-agent": "0.73.1",
+    "@earendil-works/pi-coding-agent": "1.7.0",
     "playwright-core": "1.52.0"
   }
 }

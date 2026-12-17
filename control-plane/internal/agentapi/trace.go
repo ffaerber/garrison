@@ -63,7 +63,11 @@ func (tr *tracing) keep(ev sandbox.Event) {
 			}
 			ev.Result = &r
 		}
-	case "message_end", "tool_execution_start", "auto_retry_start", "extension_error":
+	case "message_end":
+		if ev.Message != nil && ev.Message.Role == "system" {
+			return // Pi 1.x repeats the system prompt at each start
+		}
+	case "tool_execution_start", "auto_retry_start", "extension_error":
 	default:
 		return // what the harness does not read
 	}

@@ -4,7 +4,7 @@ The image every chat with an agent runs in: one container per chat and agent, st
 
 | File | Does |
 | --- | --- |
-| `Dockerfile` | Node, Pi (`@mariozechner/pi-coding-agent`, pinned in `package.json` and `package-lock.json`), bash, git, ripgrep, fd, curl, jq |
+| `Dockerfile` | Node, Pi (`@earendil-works/pi-coding-agent`, pinned in `package.json` and `package-lock.json`), bash, git, ripgrep, fd, curl, jq |
 | `start.sh` | The main process: Pi in RPC mode, driven over stdin and stdout, with the agent's prompt and model, its session and workspace in the chat's volume at `/data` |
 | `garrison.ts` | Pi extension: the agent's platform tools, each call run by the agent service at the gateway as the person whose turn it is; with `propose_patch`, the tool `propose_workspace_changes`, which proposes a checkout's changes as a pull request and adds later ones to it |
 

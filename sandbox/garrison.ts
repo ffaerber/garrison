@@ -10,7 +10,7 @@
 // allow it, by the agent's own account, and adds later changes of the same
 // checkout to it. ask_agent and merge_change come from the agent service and
 // the gateway like any other tool.
-import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { execFile } from "node:child_process";
 import { createWriteStream } from "node:fs";
