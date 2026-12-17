@@ -2,8 +2,9 @@
   // People: links for new people, which the inviter sends by hand (Garrison
   // sends no mail), into a unit with a role; links to set a new password,
   // for root admins; the open links, which can be revoked; and, for root
-  // admins, everyone who signs in.
+  // admins, everyone who signs in. Below, the person's own tokens for git.
   import { get, post, del } from '../lib/api.js';
+  import Tokens from '../lib/Tokens.svelte';
   let p = $state(null);
   let error = $state('');
   let made = $state(null); // a link just made, shown once
@@ -92,3 +93,4 @@
 {:else if !error}
   <p class="empty">Loading…</p>
 {/if}
+<Tokens />

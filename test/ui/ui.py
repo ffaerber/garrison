@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import lib
-from lib import (APP, DOMAIN, Person, approval, browser, change, change_files, check, done, git, newest_change,
+from lib import (APP, DOMAIN, Person, approval, browser, change, change_files, check, done, git, git_fetch_works, newest_change,
                  open_change, push, raw, section, until)
 
 # The app is todo's, which its agents write as alice asks
@@ -95,6 +95,13 @@ def set_up_in_feed():
 
 check("alice's feed says it is set up", until, 20, set_up_in_feed)
 alice.snap(f"feed: {NS} is set up")
+
+section("alice makes a token for git")
+token = check("the People page shows it once", alice.make_token, "laptop") or ""
+check("git takes it, as alice", lambda: git_fetch_works("alice", token, NS, "config") == 200)
+check("but not as someone else", lambda: git_fetch_works("bob", token, NS, "config") in (401, 403))
+check("she deletes it", alice.delete_token, "laptop")
+check("then git refuses it", lambda: git_fetch_works("alice", token, NS, "config") in (401, 403))
 
 section("alice sets a secret in the app")
 p = alice.app(f"/secrets?ns={NS}")

@@ -1,6 +1,6 @@
 # Garrison's own Git server
 
-Status: built on the branch `feature/own-git`, where it has replaced Gitea, its Actions runners and its container registry in one switch; it is merged once every scenario passes on it. Still to come: the app's pages for builds with their logs and for personal tokens (until then a person's token is made through the API).
+Status: built on the branch `feature/own-git`, where it has replaced Gitea, its Actions runners and its container registry in one switch; it is merged once every scenario passes on it. Still to come: the app's page of a repo's builds with their logs.
 
 Why: Gitea, which Garrison used before, was the source of most traps Garrison had found (teams that miss new repos, branch rules rewritten at every sync, merges refused for a while after an approval, approvals that do not count, merges scheduled that never happen), and its upgrades break what Garrison relies on (Gitea 28 stopped delivering webhooks to the cluster's own services). Garrison uses a small part of a forge: repos, branches, pull requests, approvals, merges, commit statuses, and builds of a Dockerfile. It now owns that part.
 
@@ -11,7 +11,7 @@ One more role of the control plane's binary, `garrison git`, at `https://git.<do
 | Part | How |
 | --- | --- |
 | Repositories | Bare Git repos, `/data/git/<unit>/<repo>.git`, on a ZFS dataset (`garrison/system/git`, with a reservation) with Sanoid's snapshots |
-| Git over HTTPS | Smart HTTP through `git http-backend`. People use a personal token, made in the app (Account, Tokens); agents and the platform their accounts' tokens. No SSH |
+| Git over HTTPS | Smart HTTP through `git http-backend`. People use a personal token, made in the app (People, "Your tokens for git": shown once; git asks for the username and the token); agents and the platform their accounts' tokens. No SSH |
 | Branch rules | Checked by the server itself, in Go, before it accepts a push (a pre-receive step): who may push to a protected branch, and that `main` of a protected repo changes only by a merge |
 | Metadata | An embedded database (bbolt), `/data/git/garrison.db`, on the same dataset as the repos, so one snapshot holds both as they were together, and the server needs no Postgres to start: people and agents' accounts, units and their teams, tokens, repos, branch rules, pull requests, reviews, comments, commit statuses, builds |
 | API | Its own, made for Garrison (below), with a typed Go client (`gitserver.Client`) that every part of the control plane uses. It is not Gitea's API, nor GitHub's |
@@ -19,7 +19,7 @@ One more role of the control plane's binary, `garrison git`, at `https://git.<do
 | Merges | `git merge-tree --write-tree` makes the merge commit without a work tree; a pull request is mergeable when it has no conflict, its approvals are enough and its required checks passed. The merge happens at once, or is refused with why: there is no "please try again later" and no scheduled merge |
 | Builds | `.garrison/build.yaml` in a repo (below), run by `garrison runner` |
 | Images | A registry of its own (`distribution`, `registry:3`), at `git.<domain>/v2/`, so image names are `git.<domain>/<unit>/<repo>:<tag>`. It trusts tokens that the Git server issues (Docker's token auth), with the same rights: a unit's build account pushes that unit's images |
-| Pages | None of its own: a browser opening one of its addresses is sent to the app (`app.<domain>`), to the change or unit it names. The app shows changes: the list, one with its diff, its checks and comments, and the buttons approve and merge |
+| Pages | None of its own: a browser opening one of its addresses is sent to the app (`app.<domain>`), to the change or unit it names. The app shows changes: the list, one with its diff, its checks and comments, and the buttons approve and merge; a person's tokens for git |
 
 People sign in only to the app, through Keycloak. The Git server knows a person by their Keycloak username; the members sync makes their account within a minute of their first visit, which waits for it.
 

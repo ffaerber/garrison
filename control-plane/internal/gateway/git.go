@@ -636,3 +636,29 @@ func (g *Git) reservedHostnames(ctx context.Context) []string {
 	}
 	return append(f.Reserved, builtinReserved...)
 }
+
+// Tokens lists person's own tokens for git over HTTPS, without their
+// secrets, which are shown once only.
+func (g *Git) Tokens(ctx context.Context, person string) ([]gitserver.Token, error) {
+	if !userName.MatchString(person) {
+		return nil, fmt.Errorf("%w: user %q", ErrInvalid, person)
+	}
+	return g.as(person).Tokens(ctx, person)
+}
+
+// MakeToken makes person a token named name, as them: the Git server
+// lets an account make only its own. Its secret is in the answer only.
+func (g *Git) MakeToken(ctx context.Context, person, name string) (*gitserver.TokenOut, error) {
+	if !userName.MatchString(person) {
+		return nil, fmt.Errorf("%w: user %q", ErrInvalid, person)
+	}
+	return g.as(person).MakeToken(ctx, person, name)
+}
+
+// DeleteToken deletes person's token id, as them.
+func (g *Git) DeleteToken(ctx context.Context, person string, id int64) error {
+	if !userName.MatchString(person) {
+		return fmt.Errorf("%w: user %q", ErrInvalid, person)
+	}
+	return g.as(person).DeleteToken(ctx, person, id)
+}

@@ -44,6 +44,8 @@ type Server struct {
 	Access  Access
 	// Secrets, if set, backs the secrets page (secrets.Store).
 	Secrets Secrets
+	// Tokens, if set, backs a person's tokens for git (tokens.go).
+	Tokens Tokens
 	// Providers, if set with Secrets, backs the Models page, where root
 	// admins add LLM providers and set their keys.
 	Providers Providers

@@ -209,6 +209,18 @@ def unit_people(org: str, role: str) -> list:
     return (git(f"/units/{org}") or {}).get(role) or []
 
 
+def git_fetch_works(user: str, secret: str, org: str, repo: str) -> int:
+    """git_fetch_works(user, secret, org, repo): the status git gets asking
+    for repo's refs with user and secret, as git clone would."""
+    req = urllib.request.Request(f"{GIT}/{org}/{repo}.git/info/refs?service=git-upload-pack")
+    req.add_header("Authorization", "Basic " + base64.b64encode(f"{user}:{secret}".encode()).decode())
+    try:
+        with urllib.request.urlopen(req, context=_ctx, timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
 def push(person: str, org: str, repo: str, files: dict, message: str, branch: str = "main", new_branch: str = "") -> str:
     """push(person, org, repo, files, message, branch, new_branch): what
     git push does for person: one commit of files (path: text) on branch, or
@@ -504,6 +516,27 @@ class Person:
             self.app("/")
         status = self.page.evaluate("url => fetch(url, {credentials: 'include'}).then(r => r.status)", f"{API}/v1/chats/agents?unit={unit}")
         return status == 200
+
+    # ---------- tokens for git ----------
+
+    def make_token(self, name: str) -> str:
+        """Makes a token for git on the People page; returns its secret,
+        which the page shows once."""
+        p = self.app("/people")
+        p.fill("input[name='token-name']", name)
+        p.get_by_role("button", name="Make a token").click()
+        p.wait_for_selector("[data-testid=token] code, [data-testid=token-error]", timeout=30_000)
+        self.snap(f"token {name}")
+        return p.locator("[data-testid=token] code").first.inner_text()
+
+    def delete_token(self, name: str) -> bool:
+        """Deletes the token named name on the People page."""
+        p = self.app("/people")
+        row = p.locator("[data-testid=tokens] li", has_text=name).first
+        row.wait_for(timeout=30_000)
+        row.get_by_role("button", name="Delete").click()
+        p.locator("[data-testid=tokens] li", has_text=name).first.wait_for(state="detached", timeout=30_000)
+        return True
 
     # ---------- changes, in the app ----------
 
