@@ -12,7 +12,7 @@ RUN apk add --no-cache chromium
 WORKDIR /opt/garrison
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && ln -s /opt/garrison/node_modules/.bin/pi /usr/local/bin/pi
-COPY garrison.ts start.sh web.mjs ./
+COPY garrison.ts start.sh web.mjs slim.mjs ./
 RUN ln -s /opt/garrison/web.mjs /usr/local/bin/web && chmod 755 web.mjs
 # The extension imports Pi's packages from here.
 ENV NODE_PATH=/opt/garrison/node_modules PI_OFFLINE=1
