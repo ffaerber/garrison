@@ -13,9 +13,9 @@ One more role of the control plane's binary, `garrison git`, at `https://git.<do
 | Repositories | Bare Git repos, `/data/git/<unit>/<repo>.git`, on a ZFS dataset (`garrison/git`) with Sanoid's snapshots, as Gitea's data was |
 | Git over HTTPS | Smart HTTP through `git http-backend`. People use a personal token, made in the app (Account, Tokens); agents and the platform their accounts' tokens. No SSH |
 | Branch rules | Checked by the server itself, in Go, before it accepts a push (a pre-receive step): who may push to a protected branch, and that `main` of a protected repo changes only by a merge |
-| Metadata | Postgres, database `garrison`, schema `git`: users, units (organisations), teams and their members and repos, tokens, repos, branch rules, pull requests, reviews, comments, commit statuses, webhooks, builds |
-| API | The subset of Gitea's API `/api/v1` that Garrison calls, with the same paths and JSON (below), so the control plane and the tests change little. Behaviour is Garrison's own and is tested in Go |
-| Events | After every push, pull request, review, status and build the server calls the webhooks registered (the deployer's, the gateway's) with the same payloads and signature as before; no host list to configure, since the server is Garrison's |
+| Metadata | An embedded database (bbolt), `/data/git/garrison.db`, on the same dataset as the repos, so one snapshot holds both as they were together, and the server needs no Postgres to start: people and agents' accounts, units and their teams, tokens, repos, branch rules, pull requests, reviews, comments, commit statuses, builds |
+| API | Its own, made for Garrison (below), with a typed Go client (`gitserver.Client`) that every part of the control plane uses. Nothing of Gitea's API is kept |
+| Events | After every push, pull request, review, status and build the server records the event in the feed itself and wakes the deployer and the gateway through a stream they hold open (`GET /v1/events`): no webhooks to register, sign or allow |
 | Merges | `git merge-tree --write-tree` makes the merge commit without a work tree; a pull request is mergeable when it has no conflict, its approvals are enough and its required checks passed. The merge happens at once, or is refused with why: there is no "please try again later" and no scheduled merge |
 | Builds | `.garrison/build.yaml` in a repo (below), run by `garrison runner` |
 | Images | A registry of its own (`distribution`, `registry:3`), at `git.<domain>/v2/` as Gitea's was, so image names stay `git.<domain>/<unit>/<repo>:<tag>`. It trusts tokens that the Git server issues (Docker's token auth), with the same rights: a unit's build account pushes that unit's images |
@@ -44,18 +44,22 @@ steps:
 - Two runners as before: one for `garrison`'s repos (it may build the platform's images), one for every other unit's.
 - The app templates' `.gitea/workflows/pipeline.yaml` becomes `.garrison/build.yaml` with the same script.
 
-## The API it answers
+## Its API
 
-Paths as Gitea's, below `/api/v1`. Everything else answers 404.
+JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.<domain>`) is what the app and people use, and it calls this one. A caller is the platform's service account, acting as a person or an agent (`As: <name>`), whose rights the server checks; or a build, with its build token.
 
-- Users and admin: `GET/POST/PATCH/DELETE /admin/users`, `GET /users/{name}`, `POST /users/{name}/tokens`, `GET /admin/orgs`; the header `Sudo: <user>` from the platform's admin account.
-- Units: `GET/POST /orgs`, `GET /orgs/{org}`, `GET /orgs/{org}/repos`, `/orgs/{org}/teams`, `/teams/{id}/members`, `/teams/{id}/repos`, `/orgs/{org}/hooks`.
-- Repos: `GET/POST/PATCH/DELETE /repos/{o}/{r}`, `POST /repos/{o}/{r}/transfer`, `/branches`, `/branch_protections`, `/commits`, `/commits/{ref}/status`, `/statuses/{sha}`, `/compare/{a}...{b}`, `/contents/{path}` (read, create, update, delete in one commit), `/raw/{path}`, `/git/trees/{ref}`, `/diffpatch`, `/tags`, `/push_mirrors`, `/releases/latest`.
-- Pull requests: `/pulls` (list, open), `/pulls/{n}` (read, edit, close), `/pulls/{n}.diff`, `/pulls/{n}/files`, `/pulls/{n}/reviews`, `/pulls/{n}/merge`, `/issues/{n}/comments` (a pull request's comments).
-- Builds: `/repos/{o}/{r}/builds`, `/builds/{id}`, `/builds/{id}/log`.
-- Registry: `GET /v2/token` (Docker's token auth).
+- Accounts: `PUT /v1/accounts/{name}` (made at a person's first sign-in, or an agent's, a unit's build account), `GET /v1/accounts/{name}`, `DELETE`; `POST /v1/accounts/{name}/tokens`, `GET`, `DELETE /v1/tokens/{id}`.
+- Units: `PUT /v1/units/{unit}` with its admins and members (from `members.yaml`, which the gateway applies in one call: no teams to keep in step), `GET /v1/units`, `GET /v1/units/{unit}`, `DELETE`.
+- Repos: `PUT /v1/repos/{unit}/{repo}` (private, description, branch rules), `GET`, `DELETE`, `POST .../move` (to another unit), `GET /v1/units/{unit}/repos`.
+- Files: `GET /v1/repos/{unit}/{repo}/files/{path}?ref=` (a file, or a folder's entries), `GET .../tree?ref=` (every path), `POST .../commits` (several files changed, added or removed in one commit, on a new or existing branch, or a patch applied), `GET .../commits?ref=&path=`, `GET .../branches`, `POST`/`DELETE .../branches/{name}`, `GET .../compare/{base}...{head}`, `POST .../tags`.
+- Changes (pull requests): `POST /v1/repos/{unit}/{repo}/changes`, `GET .../changes?state=&head=`, `GET .../changes/{n}` (with its checks, approvals, whether it can merge and why not), `GET .../changes/{n}/diff`, `PATCH .../changes/{n}` (title, text, close), `POST .../changes/{n}/reviews` (approve, ask for changes, comment), `POST .../changes/{n}/comments`, `POST .../changes/{n}/merge`.
+- Checks: `POST /v1/repos/{unit}/{repo}/checks/{sha}` (a commit's status, such as `garrison/approval` or `build`), `GET`.
+- Builds: `GET /v1/repos/{unit}/{repo}/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/log`.
+- Mirrors: `PUT /v1/repos/{unit}/{repo}/mirrors` (copies pushed elsewhere after every push, e.g. to GitHub).
+- Events: `GET /v1/events` (a stream: pushes, branches, changes, reviews, merges, checks, builds).
+- Registry: `GET /v2/token` (Docker's token auth, for the registry).
 
-Left out: issues, wikis, projects, stars, forks, releases beyond the latest's tag, OAuth applications, Gitea's own web pages.
+Left out: issues, wikis, projects, stars, forks, releases, OAuth applications, web pages.
 
 ## Install
 
@@ -66,15 +70,15 @@ Left out: issues, wikis, projects, stars, forks, releases beyond the latest's ta
 ## Tests
 
 - Go tests for every endpoint and rule: branch rules, approvals by members of the approving team at the time, merges and conflicts, tokens and Sudo, transfers, the registry's token scopes, build steps.
-- `test/e2e/lib.sh` keeps `gitea_api` (renamed `git_api`): the paths are the same.
+- `test/e2e/lib.sh`'s `gitea_api` becomes `git_api` on the new API; every scenario's calls move to it.
 - `test/ui/lib.py` signs people in to the app only; what they did on Gitea's pages (a new unit, merging, approving, making a branch) they do in the app.
 - AGENTS.md's Gitea traps go with Gitea.
 
 ## Steps on the branch
 
-1. This design; the schema; the server with repos, users, units, teams, tokens, Git over HTTPS and branch rules; Go tests.
-2. Pull requests, reviews, statuses, merges, comments, contents and webhooks; Go tests against the calls the control plane makes.
+1. This design; the store; the server with accounts, units, tokens, repos, Git over HTTPS and branch rules; Go tests.
+2. Files, commits, changes, reviews, checks, merges, comments, the event stream; `gitserver.Client`; Go tests.
 3. The registry and its token auth; `garrison runner` and `.garrison/build.yaml`; the templates moved.
 4. The app's pages: pull requests, builds, tokens.
-5. The installer and the stacks; the control plane pointed at `git`; Gitea removed.
+5. The control plane moved to `gitserver.Client`, package by package; the installer and the stacks; Gitea removed.
 6. The scenarios and the browser tests moved; the full tier green; docs (spec, status, kubernetes, scenarios, AGENTS.md) in step.

@@ -1,5 +1,8 @@
 # Go runs in a container so the host needs only Docker. Set GO=go to use a local toolchain.
-GO_IMAGE ?= golang:1.27-alpine
+# The tests of the Git server (internal/gitserver) need git: the image is Go's
+# with git added, built once (test/go.Dockerfile).
+GO_BASE ?= golang:1.27-alpine
+GO_IMAGE ?= garrison-go:1.27
 GO ?= docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/src -w /src \
 	-v garrison-gocache:/cache -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e CGO_ENABLED=0 $(GO_IMAGE) go
 
@@ -10,6 +13,7 @@ GO_CACHE_OWNER = docker run --rm -v garrison-gocache:/cache $(GO_IMAGE) chown $(
 .PHONY: test check build tidy golden cache evals release
 cache:
 ifneq ($(GO),go)
+	@docker build -q -t $(GO_IMAGE) --build-arg BASE=$(GO_BASE) - < test/go.Dockerfile >/dev/null
 	@$(GO_CACHE_OWNER)
 endif
 
