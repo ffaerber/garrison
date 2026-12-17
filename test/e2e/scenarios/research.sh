@@ -97,7 +97,7 @@ Sources:
 MD
 check "alice pushes research/zorblat"      installer/push-repo.sh --update research/zorblat "$tmp/zorblat"
 check "it is private" \
-  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/zorblat")" = 200
+  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"private":true}' "$hp/zorblat")" = 200
 check "alice adds its stack, behind the sign-in" set_stack research zorblat "$tmp/zorblat.stack.yaml"
 page_up() { app_up zorblat.research && [ "$(req zorblat.research -o /dev/null -w '%{http_code}' "https://zorblat.research.$DOMAIN/" 2>/dev/null)" = 302 ]; }
 check "the page runs, and asks visitors to sign in" until_true 900 page_up

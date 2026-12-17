@@ -14,7 +14,7 @@ render_app news todo news "$tmp/news"
 [ -z "${NEWS_TOPICS:-}" ] || cp "$NEWS_TOPICS" "$tmp/news/topics.md"
 check "alice pushes todo/news"             installer/push-repo.sh --update todo/news "$tmp/news"
 check "it is private" \
-  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d '{"private":true}' "$hp/news")" = 200
+  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"private":true}' "$hp/news")" = 200
 check "alice adds its stack, behind the sign-in" set_stack todo news "$tmp/news.stack.yaml"
 
 echo "# its routines"
