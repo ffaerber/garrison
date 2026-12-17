@@ -135,8 +135,9 @@ if [ -z "$cpr" ]; then
   cpr=$(lab_pr example alice dev page.html)
 fi
 check "it proposes it for dev, as alice"   test -n "$cpr"
-changed() { gitea_api "" "$lab/example/pulls/${cpr:-0}/files" | python3 -c 'import json,sys; sys.exit(0 if [f["filename"] for f in json.load(sys.stdin)] == ["page.html"] else 1)'; }
-check "changing page.html alone"           changed
+# The app's tests are the agents' own and may check the colour: they change with it.
+changed() { gitea_api "" "$lab/example/pulls/${cpr:-0}/files" | python3 -c 'import json,sys; f={f["filename"] for f in json.load(sys.stdin)}; sys.exit(0 if "page.html" in f and all(n == "page.html" or n.endswith("_test.go") for n in f) else 1)'; }
+check "changing page.html alone, and its tests" changed
 check "alice merges it into dev in Gitea"  test "$(lab_merge example "${cpr:-0}")" = 200
 check "dev-example turns green"            until_true 900 shows dev-example.lab "#2e7d32"
 check "example, on main, is still grey"    shows example.lab "#f6f7f9"
