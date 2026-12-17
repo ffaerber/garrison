@@ -276,11 +276,16 @@ chat_start() {
 # chat_say WHO ID TEXT: WHO says TEXT in their chat ID and waits for the
 # agent's answer, streamed back; prints the answer, fails if there is none.
 # A turn still running in the chat (409) is followed to its end first. The
-# whole stream is in $tmp/chat-WHO.sse.
+# whole stream is in $tmp/chat-WHO.sse. A 502 (the events database not
+# reachable yet, as right after a boot) started no turn: sent again, for up
+# to a minute.
 chat_say() {
-  local who=$1 id=$2 code
-  code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
-    -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+  local who=$1 id=$2 code tries=0
+  while
+    code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
+      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+    [ "$code" = 502 ] && [ $((tries += 1)) -le 6 ]
+  do sleep 10; done
   if [ "$code" = 409 ]; then
     chat_follow "$who" "$id" >/dev/null
     code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \

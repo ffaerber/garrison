@@ -84,10 +84,10 @@ check "it proposes the setup as a pull request" test -n "$pr"
 af_pr_files() {
   local head; head=$(git_api "" "$pa/changes/$pr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')
   rm -rf "$tmp/af-pr" && mkdir -p "$tmp/af-pr"
-  git_api "" "$pa/git/trees/$head?recursive=true" | python3 -c '
+  git_api "" "$pa/tree?ref=$head" | python3 -c '
 import json,sys
-for e in json.load(sys.stdin).get("tree", []):
-    if e["type"] == "blob": print(e["path"])' | while read -r f; do
+for e in json.load(sys.stdin):
+    if e["type"] == "file": print(e["path"])' | while read -r f; do
     mkdir -p "$tmp/af-pr/$(dirname "$f")"
     git_api "" "$pa/raw/$f?ref=$head" > "$tmp/af-pr/$f"
   done
