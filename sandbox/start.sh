@@ -13,11 +13,11 @@
 # containers, so a chat resumes where it left off.
 set -eu
 mkdir -p /data/work /data/sessions "$HOME/.pi/agent"
-# The LLM through the agent service, which adds the key; the token is read
-# from the environment by name.
+# The LLM through the agent service, which adds the key; Pi reads the token
+# from the environment at each request ("$NAME"; a bare name is a literal key).
 cat > "$HOME/.pi/agent/models.json" <<EOF
 {"providers": {"garrison": {
-  "baseUrl": "$GARRISON_API/v1", "api": "openai-completions", "apiKey": "GARRISON_TOKEN",
+  "baseUrl": "$GARRISON_API/v1", "api": "openai-completions", "apiKey": "\$GARRISON_TOKEN",
   "compat": {"supportsDeveloperRole": false},
   "models": [{"id": "$GARRISON_MODEL", "reasoning": true,
     "contextWindow": ${GARRISON_CONTEXT:-128000}, "maxTokens": ${GARRISON_MAX_TOKENS:-16384}}]}}}
