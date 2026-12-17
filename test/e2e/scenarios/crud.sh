@@ -247,7 +247,7 @@ for c in json.load(sys.stdin):
     m=re.search(r"Replaced by Garrison with [^#]+#(\d+)", c["body"])
     if m: print(m.group(1)); break')
 check "replaced by a change made again on main" test -n "$newer"
-same_author() { git_api "" "$cfg/changes/${newer:-0}" | python3 -c 'import json,sys; p=json.load(sys.stdin); sys.exit(0 if p["author"] == "alice" and p["title"] == "Publish two" and not p["status"]["conflicts"] else 1)'; }
+same_author() { git_api "" "$cfg/changes/${newer:-0}" | python3 -c 'import json,sys; p=json.load(sys.stdin); sys.exit(0 if p["author"] == "alice" and p["title"] == "Publish two" and not p["status"].get("conflicts") else 1)'; }
 check "by alice, with the same title, and it merges" until_true 30 same_author
 both() { git_api "" "$cfg/changes/${newer:-0}/diff" | grep -q '^+- releases: two' && git_api "" "$cfg/raw/publishes.yaml?ref=$(git_api "" "$cfg/changes/${newer:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])')" | grep -q 'releases: one'; }
 check "holding both entries"               both

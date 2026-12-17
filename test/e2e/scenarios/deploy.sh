@@ -270,7 +270,7 @@ stored() { git_api "" -f "$api/repos/todo/config/raw/secrets/smoke-token.yaml"; 
 encrypted() { local f; f=$(stored) && grep -q 'ENC\[AES256_GCM' <<<"$f" && ! grep -q "$token" <<<"$f" && [ "$(grep -c 'recipient: age1' <<<"$f")" = 2 ]; }
 check "it is in todo's config, encrypted for todo's key and the recovery key" encrypted
 check "with .sops.yaml beside it"          bash -c 'grep -q "age: age1" <<<"$0"' "$(git_api "" "$api/repos/todo/config/raw/.sops.yaml")"
-author() { git_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token.yaml&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["commit"]["author"]["name"])'; }
+author() { git_api "" "$api/repos/todo/config/commits?path=secrets/smoke-token.yaml&limit=1" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["author"])'; }
 check "committed with alice as its author" test "$(author)" = alice
 listed() { local p; p=$(api_as alice "/v1/secrets?ns=todo") && grep -q '"smoke-token"' <<<"$p" && ! grep -q "$token" <<<"$p"; }
 check "the page lists it, never its value" listed

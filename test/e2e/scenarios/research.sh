@@ -291,7 +291,7 @@ check "as a pull request on a chain branch" chain_pr
 cnr=$(chain_pr)
 only_chain() { [ "$(git_api "" "$gc/changes/$cnr/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))')" = chains/news-page.yaml ]; }
 check "that changes only chains/news-page.yaml" only_chain
-proposed=$(git_api "" -f "$gc/raw/chains/news-page.yaml?ref=$(git_api "" "$gc/changes/$cnr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"]["ref"])')")
+proposed=$(git_api "" -f "$gc/raw/chains/news-page.yaml?ref=$(git_api "" "$gc/changes/$cnr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head"])')")
 scout_when() { python3 -c '
 import sys,yaml
 c=yaml.safe_load(sys.stdin)
