@@ -72,7 +72,7 @@ func (t *Tools) login(ctx context.Context, p Person, agent *agents.Agent, name s
 	}
 	ns := agent.Unit
 	// No logins.yaml: no agent may use a login.
-	raw, _, err := t.Gitea.raw(ctx, "", ns, ConfigRepo, LoginsFile, "")
+	raw, _, err := t.Git.raw(ctx, "", ns, ConfigRepo, LoginsFile, "")
 	if err != nil {
 		return secrets.Login{}, err
 	}
@@ -84,7 +84,7 @@ func (t *Tools) login(ctx context.Context, p Person, agent *agents.Agent, name s
 	if p.Unattended {
 		person = p.Owner
 	}
-	role, err := t.Gitea.Role(ctx, ns, person)
+	role, err := t.Git.Role(ctx, ns, person)
 	if err != nil {
 		return secrets.Login{}, err
 	}

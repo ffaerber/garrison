@@ -21,7 +21,7 @@ func TestProposalsAreKeptCurrent(t *testing.T) {
 	env.Write("homepage", "config", "main", "Moved on", map[string]string{"members.yaml": "admins: [bob, carol]\n"})
 	three := env.Change("bob", "homepage", "todo", "change/bob-3", "Current", "", map[string]string{"three.md": "3\n"})
 
-	m := &Members{Gitea: g}
+	m := &Members{Git: g}
 	for range 2 { // the second time, nothing new happens
 		if err := m.keepCurrent(context.Background(), "homepage"); err != nil {
 			t.Fatal(err)

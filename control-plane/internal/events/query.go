@@ -7,9 +7,10 @@ import (
 	"time"
 )
 
-// ErrNoAccount: the person has no Gitea account yet, which Gitea makes the
-// first time they open it; until then nothing tells what they may see.
-var ErrNoAccount = errors.New("no Gitea account yet")
+// ErrNoAccount: the person has no account in the Git server yet, which the
+// members sync makes from Keycloak within a minute of their first sign-in;
+// until then nothing tells what they may see.
+var ErrNoAccount = errors.New("no account yet")
 
 // Store keeps events and answers the dashboard.
 type Store interface {

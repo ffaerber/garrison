@@ -91,7 +91,7 @@ func (s *Server) apiRoutes() []apiRoute {
 			Params: changeParams, handler: s.apiChange, on: hasChanges},
 		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}/diff", Tag: "changes", Summary: "What the change does, file by file and line by line (at most 3000 lines; a file past that is marked cut)", Returns: "Diff",
 			Params: changeParams, handler: s.apiChangeDiff, on: hasChanges},
-		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve", Tag: "changes", Summary: "Approve the change as the person; Gitea decides whether they may. Answers the change as it is then", Returns: "Change",
+		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/approve", Tag: "changes", Summary: "Approve the change as the person; the Git server decides whether they may. Answers the change as it is then", Returns: "Change",
 			Params: changeParams, handler: s.apiAct("approve"), on: hasChanges},
 		{Method: "POST", Path: "/v1/changes/{ns}/{repo}/{n}/merge", Tag: "changes", Summary: "Merge the change as the person, once it has its approvals and checks", Returns: "Change",
 			Params: changeParams, handler: s.apiAct("merge"), on: hasChanges},
@@ -226,12 +226,13 @@ func (s *Server) APIHandler(origins ...string) http.Handler {
 	return cors(origins, mux)
 }
 
-// apiFirstVisit answers someone whose Gitea account is not made yet: the
-// front end sends them to the dashboard, whose first visit's page makes it.
+// apiFirstVisit answers someone whose account in the Git server is not
+// made yet: the front end sends them to the dashboard, whose first visit's
+// page waits for it.
 func (s *Server) apiFirstVisit(w http.ResponseWriter, r *http.Request, who string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusForbidden)
-	writeJSON(w, map[string]string{"error": "Welcome, " + who + ": open Garrison once at https://" + s.Domain + "/ to set up your account.",
+	writeJSON(w, map[string]string{"error": "Welcome, " + who + ": your account is being made, which takes up to a minute; https://" + s.Domain + "/ shows when it is there.",
 		"first_visit": "https://" + s.Domain + "/"})
 }
 

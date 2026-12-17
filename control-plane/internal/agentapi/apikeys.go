@@ -159,10 +159,10 @@ func (p *InternetProxy) keyFor(ctx context.Context, c sandbox.Caller, name, meth
 		return secrets.APIKey{}, "this installation keeps no API keys"
 	}
 	unit, agentName, ok := strings.Cut(c.Agent, "/")
-	if !ok || p.Server.Gitea == nil {
+	if !ok || p.Server.Git == nil {
 		return secrets.APIKey{}, "keys are for agents"
 	}
-	raw, err := p.Server.Gitea.File(ctx, unit, "config", APIKeysFile)
+	raw, err := p.Server.Git.File(ctx, unit, "config", APIKeysFile)
 	if err != nil {
 		return secrets.APIKey{}, "its unit's apikeys.yaml cannot be read"
 	}
@@ -172,7 +172,7 @@ func (p *InternetProxy) keyFor(ctx context.Context, c sandbox.Caller, name, meth
 	}
 	person := c.Person
 	unattended := c.Run.Unattended
-	role, err := p.Server.Gitea.Role(ctx, unit, person)
+	role, err := p.Server.Git.Role(ctx, unit, person)
 	if err != nil {
 		return secrets.APIKey{}, "whose request it is cannot be told"
 	}

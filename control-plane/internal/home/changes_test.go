@@ -36,7 +36,7 @@ func (f *fakeChanges) Card(_ context.Context, person, ns, repo string, n int) (c
 		return changes.Card{}, changes.ErrForbidden
 	}
 	if ns != "todo" || repo != "config" || n != 4 {
-		return changes.Card{}, errors.New("gitea GET /repos/x/pulls/9: 404 not found")
+		return changes.Card{}, errors.New("git: 404 change x/app#9: not found")
 	}
 	c := f.card
 	c.Approvals = f.approved
@@ -61,7 +61,7 @@ func (f *fakeChanges) Waiting(ctx context.Context, person string, limit int) ([]
 
 func (f *fakeChanges) Approve(_ context.Context, person, ns, repo string, n int) error {
 	if person == "alice" {
-		return errors.New("gitea POST /repos/todo/config/pulls/4/reviews: 422 approve your own pull is not allowed")
+		return errors.New("git: 403 forbidden: nobody approves or rejects their own change")
 	}
 	f.approved = append(f.approved, person)
 	return nil
@@ -72,18 +72,18 @@ func (f *fakeChanges) Diff(_ context.Context, person, ns, repo string, n int) (s
 		return "", changes.ErrForbidden
 	}
 	if ns != "todo" || repo != "config" || n != 4 {
-		return "", errors.New("gitea GET /repos/x/pulls/9.diff: 404 not found")
+		return "", errors.New("git: 404 change x/app#9: not found")
 	}
 	return "diff --git a/routines.yaml b/routines.yaml\n--- a/routines.yaml\n+++ b/routines.yaml\n@@ -1,1 +1,2 @@\n routines:\n+  - name: screenshot\n", nil
 }
 
 func (f *fakeChanges) Merge(_ context.Context, person, ns, repo string, n int) error {
 	if len(f.approved) == 0 {
-		return errors.New("gitea POST /repos/todo/config/pulls/4/merge: 405 Does not have enough approvals")
+		return errors.New("git: 409 #4 cannot be merged: it needs 1 approval(s) of admins, has 0")
 	}
 	if f.checking > 0 {
 		f.checking--
-		return errors.New("gitea POST /repos/todo/config/pulls/4/merge: 405 Not all required status checks successful")
+		return errors.New("git: 409 #4 cannot be merged: the check garrison/approval is pending")
 	}
 	f.merged = true
 	return nil

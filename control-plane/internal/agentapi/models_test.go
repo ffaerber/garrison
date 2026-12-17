@@ -62,7 +62,7 @@ func TestModelsRouteAndSeed(t *testing.T) {
 	os.Mkdir(keys, 0o700)
 	rec := &recorded{}
 	m := &Models{
-		Gitea: g, KeyDir: keys,
+		Git: g, KeyDir: keys,
 		InstallURL: provider.URL + "/v1", InstallModel: "small", InstallKey: installKey,
 		Events: rec, Domain: "home.test",
 	}

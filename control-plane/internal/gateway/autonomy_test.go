@@ -9,10 +9,10 @@ import (
 )
 
 // newGit is a test's Git server and the gateway's way to it.
-func newGit(t *testing.T) (*gittest.Env, *Gitea) {
+func newGit(t *testing.T) (*gittest.Env, *Git) {
 	t.Helper()
 	env := gittest.New(t)
-	return env, &Gitea{Git: env.Git, User: gittest.Platform}
+	return env, &Git{Git: env.Git, User: gittest.Platform}
 }
 
 // The approval check, where agents decide: what does not stay with people

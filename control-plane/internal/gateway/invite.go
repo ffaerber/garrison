@@ -13,7 +13,7 @@ import (
 // or member), as the person as who invited them: a pull request on the
 // unit's config, which the unit's approval rules hold like any other. A
 // person listed already with that role is ErrInvalid.
-func (g *Gitea) ProposeMember(ctx context.Context, as, unit, person, role, note string) (Change, error) {
+func (g *Git) ProposeMember(ctx context.Context, as, unit, person, role, note string) (Change, error) {
 	if unit == PlatformUnit {
 		return Change{}, fmt.Errorf("%w: %s has no members.yaml; root admins are made in Keycloak", ErrInvalid, PlatformUnit)
 	}

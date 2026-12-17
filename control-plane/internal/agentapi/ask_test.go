@@ -248,7 +248,7 @@ func TestRoutines(t *testing.T) {
 	poster := &fakePoster{}
 	s.Poster = poster
 	now := time.Date(2026, 11, 13, 8, 0, 0, 0, time.UTC)
-	r := &Routines{Server: s, Gitea: g, Now: func() time.Time { return now }}
+	r := &Routines{Server: s, Git: g, Now: func() time.Time { return now }}
 	wait := func(n int) []gateway.Post {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -307,7 +307,7 @@ func TestARoutineOfAChainNamesItsMergeMode(t *testing.T) {
 	poster := &fakePoster{}
 	s.Poster = poster
 	now := time.Date(2026, 11, 13, 8, 0, 0, 0, time.UTC)
-	r := &Routines{Server: s, Gitea: g, Now: func() time.Time { return now }}
+	r := &Routines{Server: s, Git: g, Now: func() time.Time { return now }}
 	r.Check(context.Background()) // first seen
 	now = now.Add(61 * time.Minute)
 	r.Check(context.Background())
@@ -334,7 +334,7 @@ func TestOnPushWithPaths(t *testing.T) {
 	poster := &fakePoster{}
 	s.Poster = poster
 	now := time.Date(2026, 11, 13, 8, 0, 0, 0, time.UTC)
-	r := &Routines{Server: s, Gitea: g, Now: func() time.Time { return now }}
+	r := &Routines{Server: s, Git: g, Now: func() time.Time { return now }}
 	settle := func() []gateway.Post {
 		time.Sleep(300 * time.Millisecond)
 		return poster.all()
@@ -423,7 +423,7 @@ func TestSchedulesAndRestarts(t *testing.T) {
 	now := time.Date(2026, 11, 13, 22, 0, 0, 0, berlin)
 	state := &memState{}
 	start := func() *Routines {
-		return &Routines{Server: s, Gitea: g, Store: state, Location: berlin, Now: func() time.Time { return now }}
+		return &Routines{Server: s, Git: g, Store: state, Location: berlin, Now: func() time.Time { return now }}
 	}
 	posts := func(n int) []gateway.Post {
 		t.Helper()
@@ -488,7 +488,7 @@ func TestAlertsStartRoutines(t *testing.T) {
 	feed := &events.Memory{}
 	s.Events = feed
 	state := &memState{}
-	r := &Routines{Server: s, Gitea: g, Store: state}
+	r := &Routines{Server: s, Git: g, Store: state}
 	h := r.AlertHandler("tok")
 	send := func(token, body string) int {
 		req := httptest.NewRequest("POST", "/alerts", strings.NewReader(body))
@@ -563,7 +563,7 @@ func TestAPushDuringARunStartsTheRoutineAfterIt(t *testing.T) {
 	poster := &fakePoster{}
 	s.Poster = poster
 	state := &memState{}
-	r := &Routines{Server: s, Gitea: g, Store: state}
+	r := &Routines{Server: s, Git: g, Store: state}
 	const key = "homepage/dev/on-main"
 	busy := func(yes bool) {
 		r.mu.Lock()
@@ -652,7 +652,7 @@ func TestAFiringIsForgottenAWeekAfterItWasLastSent(t *testing.T) {
 		now = now.Add(d)
 		clock.Unlock()
 	}
-	r := &Routines{Server: s, Gitea: g, Store: state,
+	r := &Routines{Server: s, Git: g, Store: state,
 		Now: func() time.Time { clock.Lock(); defer clock.Unlock(); return now }}
 	firing := Alert{Status: "firing", Fingerprint: "f1", StartsAt: now, Labels: map[string]string{"alertname": "ServiceDown", "unit": "homepage"}}
 	const mark = "homepage/dev/down#alert:f1:1794650400"
@@ -698,7 +698,7 @@ func TestFindAgentsNamesTheApps(t *testing.T) {
 	env.Git.PutRepo(context.Background(), "todo", "old", gitserver.RepoIn{Archived: &yes})
 	addUnit(env, "lab", []string{"dave"}, nil, "example")
 	env.Person("carol", false)
-	s.Gitea = g
+	s.Git = g
 	write := func(person, ns string) string {
 		var b strings.Builder
 		s.writeRepos(context.Background(), &b, person, ns)
@@ -887,7 +887,7 @@ func TestOnReleaseOfAnotherUnit(t *testing.T) {
 	s.Gateway.ServiceKey = "k"
 	poster := &fakePoster{}
 	s.Poster = poster
-	r := &Routines{Server: s, Gitea: g, Now: time.Now}
+	r := &Routines{Server: s, Git: g, Now: time.Now}
 	settle := func() []gateway.Post {
 		time.Sleep(300 * time.Millisecond)
 		return poster.all()
@@ -936,7 +936,7 @@ func TestOnCheckRunsOnceANewFailure(t *testing.T) {
 	s.Gateway.ServiceKey = "k"
 	poster := &fakePoster{}
 	s.Poster = poster
-	r := &Routines{Server: s, Gitea: g, Now: time.Now}
+	r := &Routines{Server: s, Git: g, Now: time.Now}
 	settle := func() []gateway.Post {
 		time.Sleep(300 * time.Millisecond)
 		return poster.all()
@@ -977,7 +977,7 @@ func TestOnEventRunsOnceANewEvent(t *testing.T) {
 	s.Gateway.ServiceKey = "k"
 	poster := &fakePoster{}
 	s.Poster = poster
-	r := &Routines{Server: s, Gitea: g, Feed: feed, Now: time.Now}
+	r := &Routines{Server: s, Git: g, Feed: feed, Now: time.Now}
 	r.Check(ctx) // first look: the old failure is remembered
 	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Unit: "todo", Title: "deployed todo/web"})
 	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "shop", Title: "deploy shop/web: no"})

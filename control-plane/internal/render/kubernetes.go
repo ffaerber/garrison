@@ -123,7 +123,7 @@ type Stored struct {
 	Version string // letters and digits, e.g. a hash of the encrypted file
 }
 
-// Registry is the installation's image registry: Gitea's, at git.<domain>.
+// Registry is the installation's image registry: the Git server's, at git.<domain>.
 func Registry(domain string) string { return "git." + domain }
 
 // Image fills in an image's placeholders: {{registry}} is the installation's

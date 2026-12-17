@@ -232,7 +232,7 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 		h := Service{Unit: l[render.LabelUnit], App: l[render.LabelApp], Environment: l[render.LabelEnvironment], Stack: stack,
 			Service: w.Metadata.Name, Namespace: w.Metadata.Namespace}
 		if h.Unit == "" {
-			// The platform's own stacks: postgres, gitea, control-plane ...
+			// The platform's own stacks: postgres, keycloak, control-plane ...
 			h.Unit, h.App, h.Environment = agents.PlatformUnit, stack, "main"
 		} else {
 			// An app's service is <stack>_<service>, as the gateway's tools,

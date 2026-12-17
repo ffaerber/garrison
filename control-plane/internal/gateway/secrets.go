@@ -8,11 +8,11 @@ import (
 	"garrison/control-plane/internal/gitserver"
 )
 
-// What the app's secrets form needs of the Git server (secrets.Gitea), as
+// What the app's secrets form needs of the Git server (secrets.Git), as
 // the platform's own account.
 
 // IsAdmin tells whether person is a root admin.
-func (g *Gitea) IsAdmin(ctx context.Context, person string) (bool, error) {
+func (g *Git) IsAdmin(ctx context.Context, person string) (bool, error) {
 	if !userName.MatchString(person) {
 		return false, fmt.Errorf("%w: user %q", ErrInvalid, person)
 	}
@@ -27,7 +27,7 @@ func (g *Gitea) IsAdmin(ctx context.Context, person string) (bool, error) {
 }
 
 // Orgs are the names of the organisations person sees.
-func (g *Gitea) Orgs(ctx context.Context, person string) ([]string, error) {
+func (g *Git) Orgs(ctx context.Context, person string) ([]string, error) {
 	nss, err := g.Units(ctx, person)
 	if err != nil {
 		return nil, err
@@ -41,7 +41,7 @@ func (g *Gitea) Orgs(ctx context.Context, person string) ([]string, error) {
 
 // Files are the names of the files in a directory of a repo's main branch;
 // none if it does not exist.
-func (g *Gitea) Files(ctx context.Context, org, repo, dir string) ([]string, error) {
+func (g *Git) Files(ctx context.Context, org, repo, dir string) ([]string, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (g *Gitea) Files(ctx context.Context, org, repo, dir string) ([]string, err
 }
 
 // File is a file of a repo's main branch; "" if it does not exist.
-func (g *Gitea) File(ctx context.Context, org, repo, path string) (string, error) {
+func (g *Git) File(ctx context.Context, org, repo, path string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -90,7 +90,7 @@ func (g *Gitea) File(ctx context.Context, org, repo, path string) (string, error
 // by the platform's account, naming author as its author. On config, whose
 // main takes only approved pull requests, only the platform's account may
 // push (see protect): the dashboard writes secrets there for their admins.
-func (g *Gitea) Commit(ctx context.Context, org, repo, message, author string, files map[string][]byte) error {
+func (g *Git) Commit(ctx context.Context, org, repo, message, author string, files map[string][]byte) error {
 	if err := validOrg(org); err != nil {
 		return err
 	}

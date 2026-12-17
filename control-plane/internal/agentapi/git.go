@@ -20,7 +20,7 @@ import (
 // Changes go back as patches, through the gateway's propose_patch, as the
 // person.
 type GitProxy struct {
-	Gitea *gateway.Gitea
+	Git *gateway.Git
 	// Agents, if set, keeps private repos from agents whose sandbox reaches
 	// more of the internet than the package registries.
 	Agents Agents
@@ -35,12 +35,12 @@ var gitPath = regexp.MustCompile(`^/git/([^/]+)/([^/]+?)(?:\.git)?/(info/refs|gi
 
 // Handler serves /git/; caller names the sandbox's person.
 func (g *GitProxy) Handler(caller func(http.ResponseWriter, *http.Request) (sandbox.Caller, bool)) http.Handler {
-	target, _ := url.Parse(g.Gitea.Git.URL)
+	target, _ := url.Parse(g.Git.Git.URL)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.SetURL(target)
 			pr.Out.Host = target.Host
-			pr.Out.Header.Set("Authorization", "Bearer "+g.Gitea.Git.ServiceKey)
+			pr.Out.Header.Set("Authorization", "Bearer "+g.Git.Git.ServiceKey)
 			if c, ok := pr.In.Context().Value(gitPerson{}).(string); ok {
 				pr.Out.Header.Set("X-Garrison-As", c)
 			}
@@ -63,10 +63,10 @@ func (g *GitProxy) Handler(caller func(http.ResponseWriter, *http.Request) (sand
 		if !ok {
 			return
 		}
-		if err := g.Gitea.CanRead(r.Context(), c.Person, org, repo); err != nil {
+		if err := g.Git.CanRead(r.Context(), c.Person, org, repo); err != nil {
 			status := http.StatusBadGateway
 			if errors.Is(err, gateway.ErrForbidden) || errors.Is(err, gateway.ErrInvalid) {
-				status = http.StatusNotFound // as Gitea: what one may not read does not exist
+				status = http.StatusNotFound // what one may not read does not exist
 			}
 			log.Printf("agents: git: %s: %s: %s/%s: %v", c.Person, c.Agent, org, repo, err)
 			http.Error(w, "no repo "+org+"/"+repo+" that "+c.Person+" may read", status)
@@ -79,7 +79,7 @@ func (g *GitProxy) Handler(caller func(http.ResponseWriter, *http.Request) (sand
 				return
 			}
 			if a.Internet.Wide() {
-				private, err := g.Gitea.RepoPrivate(r.Context(), org, repo)
+				private, err := g.Git.RepoPrivate(r.Context(), org, repo)
 				if private || err != nil {
 					log.Printf("agents: git: %s: %s: %s/%s refused: private, and the agent reaches the internet", c.Person, c.Agent, org, repo)
 					http.Error(w, org+"/"+repo+" is private, and "+c.Agent+" reaches more of the internet than the package registries: it clones only public repos", http.StatusForbidden)

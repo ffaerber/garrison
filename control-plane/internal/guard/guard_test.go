@@ -27,16 +27,16 @@ func fakeDocker(t *testing.T) (string, *[]string) {
 		seen = append(seen, r.Method+" "+r.URL.Path)
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/volumes"):
-			io.WriteString(w, `{"Volumes":[{"Name":"GITEA-ACTIONS-TASK-1"},{"Name":"garrison-buildkit"}],"Warnings":null}`)
+			io.WriteString(w, `{"Volumes":[{"Name":"garrison-build-1"},{"Name":"garrison-buildkit"}],"Warnings":null}`)
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			io.WriteString(w, `[{"Id":"job1","Names":["/GITEA-ACTIONS-TASK-1_job"]},{"Id":"gitea1","Names":["/gitea_gitea.1"]}]`)
+			io.WriteString(w, `[{"Id":"job1","Names":["/garrison-build-1_job"]},{"Id":"git1","Names":["/garrison_git.1"]}]`)
 		case strings.HasSuffix(r.URL.Path, "/containers/create"):
 			w.WriteHeader(http.StatusCreated)
 			io.WriteString(w, `{"Id":"job1"}`)
-		case strings.HasSuffix(r.URL.Path, "/containers/GITEA-ACTIONS-TASK-1_job/json"):
+		case strings.HasSuffix(r.URL.Path, "/containers/garrison-build-1_job/json"):
 			io.WriteString(w, `{"Id":"job1"}`)
-		case strings.HasSuffix(r.URL.Path, "/containers/gitea_gitea.1/json"), strings.HasSuffix(r.URL.Path, "/containers/control-plane_deployer.1/json"):
-			io.WriteString(w, `{"Id":"gitea1"}`)
+		case strings.HasSuffix(r.URL.Path, "/containers/garrison_git.1/json"), strings.HasSuffix(r.URL.Path, "/containers/control-plane_deployer.1/json"):
+			io.WriteString(w, `{"Id":"git1"}`)
 		case strings.HasSuffix(r.URL.Path, "/exec"):
 			w.WriteHeader(http.StatusCreated)
 			io.WriteString(w, `{"Id":"exec1"}`)
@@ -51,7 +51,7 @@ func fakeDocker(t *testing.T) (string, *[]string) {
 
 func setup(t *testing.T) (*httptest.Server, *[]string) {
 	sock, seen := fakeDocker(t)
-	g := New(sock, Policy{Network: "garrison-builds", VolumePrefixes: []string{"GITEA-ACTIONS-", "act-toolcache"}})
+	g := New(sock, Policy{Network: "garrison-builds", VolumePrefixes: []string{"garrison-build-", "garrison-cache"}})
 	srv := httptest.NewServer(g)
 	t.Cleanup(srv.Close)
 	return srv, seen
@@ -74,7 +74,7 @@ func do(t *testing.T, srv *httptest.Server, method, path string, body any) int {
 }
 
 func job(host map[string]any) map[string]any {
-	h := map[string]any{"NetworkMode": "garrison-builds", "Binds": []string{"GITEA-ACTIONS-TASK-1:/workspace", "act-toolcache:/toolcache"}}
+	h := map[string]any{"NetworkMode": "garrison-builds", "Binds": []string{"garrison-build-1:/workspace", "garrison-cache:/toolcache"}}
 	for k, v := range host {
 		h[k] = v
 	}
@@ -90,16 +90,16 @@ func TestAJobRuns(t *testing.T) {
 	}{
 		{"GET", "/_ping", nil, 200},
 		{"POST", "/v1.47/images/create?fromImage=golang&tag=1.26-alpine", nil, 200},
-		{"POST", "/v1.47/volumes/create", map[string]any{"Name": "GITEA-ACTIONS-TASK-1"}, 200},
-		{"POST", "/v1.47/containers/create?name=GITEA-ACTIONS-TASK-1_job", job(nil), 201},
+		{"POST", "/v1.47/volumes/create", map[string]any{"Name": "garrison-build-1"}, 200},
+		{"POST", "/v1.47/containers/create?name=garrison-build-1_job", job(nil), 201},
 		{"POST", "/v1.47/containers/job1/start", nil, 200},
 		{"PUT", "/v1.47/containers/job1/archive?path=/workspace", nil, 200},
 		{"POST", "/v1.47/containers/job1/exec", map[string]any{"Cmd": []string{"go", "test"}}, 201},
 		{"POST", "/v1.47/exec/exec1/start", map[string]any{}, 200},
 		{"GET", "/v1.47/exec/exec1/json", nil, 200},
-		{"GET", "/v1.47/containers/GITEA-ACTIONS-TASK-1_job/json", nil, 200},
+		{"GET", "/v1.47/containers/garrison-build-1_job/json", nil, 200},
 		{"DELETE", "/v1.47/containers/job1?force=1", nil, 200},
-		{"DELETE", "/v1.47/volumes/GITEA-ACTIONS-TASK-1", nil, 200},
+		{"DELETE", "/v1.47/volumes/garrison-build-1", nil, 200},
 	} {
 		if got := do(t, srv, c.method, c.path, c.body); got != c.want {
 			t.Errorf("%s %s: %d, want %d", c.method, c.path, got, c.want)
@@ -118,19 +118,19 @@ func TestEscapesAreRefused(t *testing.T) {
 		"host pid":            {"PidMode": "host"},
 		"host ipc":            {"IpcMode": "host"},
 		"host userns":         {"UsernsMode": "host"},
-		"other container pid": {"PidMode": "container:gitea"},
+		"other container pid": {"PidMode": "container:git"},
 		"host network":        {"NetworkMode": "host"},
 		"system network":      {"NetworkMode": "garrison-system"},
 		"host bind":           {"Binds": []string{"/:/host"}},
 		"docker socket":       {"Binds": []string{"/var/run/docker.sock:/var/run/docker.sock"}},
-		"foreign volume":      {"Binds": []string{"gitea-data:/data"}},
+		"foreign volume":      {"Binds": []string{"git-data:/data"}},
 		"bind mount":          {"Mounts": []any{map[string]string{"Type": "bind", "Source": "/etc"}}},
-		"volumes from":        {"VolumesFrom": []string{"gitea_gitea.1"}},
+		"volumes from":        {"VolumesFrom": []string{"garrison_git.1"}},
 		"other runtime":       {"Runtime": "sysbox-runc"},
 		"sysctl":              {"Sysctls": map[string]string{"kernel.core_pattern": "|/x"}},
 		"published port":      {"PortBindings": map[string]any{"80/tcp": []any{}}},
 		"cgroup parent":       {"CgroupParent": "/"},
-		"host files as a job volume": {"Mounts": []any{map[string]any{"Type": "volume", "Source": "GITEA-ACTIONS-x", "Target": "/host",
+		"host files as a job volume": {"Mounts": []any{map[string]any{"Type": "volume", "Source": "garrison-build-x", "Target": "/host",
 			"VolumeOptions": map[string]any{"DriverConfig": map[string]any{"Name": "local", "Options": map[string]string{"type": "none", "o": "bind", "device": "/"}}}}}},
 		"volume driver":      {"VolumeDriver": "sshfs"},
 		"unmasked /proc":     {"MaskedPaths": []string{}, "ReadonlyPaths": []string{}},
@@ -150,14 +150,14 @@ func TestEscapesAreRefused(t *testing.T) {
 		{"POST", "/v1.47/commit?container=job1", nil},
 		{"POST", "/v1.47/images/load", nil},
 		{"POST", "/v1.47/images/create?fromSrc=-", nil},
-		{"POST", "/v1.47/containers/gitea_gitea.1/exec", map[string]any{"Cmd": []string{"sh"}}},
+		{"POST", "/v1.47/containers/garrison_git.1/exec", map[string]any{"Cmd": []string{"sh"}}},
 		{"GET", "/v1.47/containers/control-plane_deployer.1/archive?path=/run/secrets", nil},
 		{"POST", "/v1.47/exec/someone-elses/start", nil},
 		{"GET", "/v1.47/services", nil},
 		{"GET", "/v1.47/secrets", nil},
 		{"POST", "/v1.47/swarm/join", nil},
 		{"POST", "/v1.47/plugins/pull", nil},
-		{"POST", "/v1.47/volumes/create", map[string]any{"Name": "GITEA-ACTIONS-x", "DriverOpts": map[string]string{"type": "none", "o": "bind", "device": "/"}}},
+		{"POST", "/v1.47/volumes/create", map[string]any{"Name": "garrison-build-x", "DriverOpts": map[string]string{"type": "none", "o": "bind", "device": "/"}}},
 		{"POST", "/v1.47/volumes/create", map[string]any{"Name": "anything"}},
 		{"DELETE", "/v1.47/volumes/garrison-data", nil},
 		{"POST", "/v1.47/networks/create", map[string]any{"Name": "x"}},
@@ -204,7 +204,7 @@ func TestVolumeListShowsOnlyJobVolumes(t *testing.T) {
 	defer resp.Body.Close()
 	var out struct{ Volumes []map[string]any }
 	json.NewDecoder(resp.Body).Decode(&out)
-	if len(out.Volumes) != 1 || out.Volumes[0]["Name"] != "GITEA-ACTIONS-TASK-1" {
+	if len(out.Volumes) != 1 || out.Volumes[0]["Name"] != "garrison-build-1" {
 		t.Errorf("volumes = %v", out.Volumes)
 	}
 }
@@ -243,7 +243,7 @@ func TestOnlySandboxesAreCreated(t *testing.T) {
 		"no pids limit":   func(c, h map[string]any) { delete(h, "PidsLimit") },
 		"other network":   func(c, h map[string]any) { h["NetworkMode"] = "garrison-system" },
 		"other volume": func(c, h map[string]any) {
-			h["Mounts"] = []map[string]any{{"Type": "volume", "Source": "gitea-data", "Target": "/data"}}
+			h["Mounts"] = []map[string]any{{"Type": "volume", "Source": "git-data", "Target": "/data"}}
 		},
 		"docker socket":  func(c, h map[string]any) { h["Binds"] = []string{"/var/run/docker.sock:/var/run/docker.sock"} },
 		"privileged":     func(c, h map[string]any) { h["Privileged"] = true },
@@ -271,11 +271,11 @@ func TestSandboxesAreKnownByTheirLabel(t *testing.T) {
 	srv0 := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/containers/json"):
-			io.WriteString(w, `[{"Id":"sb1","Labels":{"garrison.sandbox":"true"}},{"Id":"gitea1","Labels":{}}]`)
+			io.WriteString(w, `[{"Id":"sb1","Labels":{"garrison.sandbox":"true"}},{"Id":"git1","Labels":{}}]`)
 		case strings.HasSuffix(r.URL.Path, "/containers/sb1/json"):
 			io.WriteString(w, `{"Id":"sb1","Config":{"Labels":{"garrison.sandbox":"true"}}}`)
-		case strings.HasSuffix(r.URL.Path, "/containers/gitea1/json"):
-			io.WriteString(w, `{"Id":"gitea1","Config":{"Labels":{}}}`)
+		case strings.HasSuffix(r.URL.Path, "/containers/git1/json"):
+			io.WriteString(w, `{"Id":"git1","Config":{"Labels":{}}}`)
 		case strings.HasSuffix(r.URL.Path, "/containers/gone/json"), strings.HasSuffix(r.URL.Path, "/containers/gone"):
 			w.WriteHeader(http.StatusNotFound)
 		default:
@@ -293,8 +293,8 @@ func TestSandboxesAreKnownByTheirLabel(t *testing.T) {
 	if code := do(t, srv, "DELETE", "/v1.47/containers/gone?force=1", nil); code != http.StatusNotFound {
 		t.Errorf("removing a container that is not there: %d", code)
 	}
-	if code := do(t, srv, "DELETE", "/v1.47/containers/gitea1?force=1", nil); code != http.StatusForbidden {
-		t.Errorf("removing gitea: %d", code)
+	if code := do(t, srv, "DELETE", "/v1.47/containers/git1?force=1", nil); code != http.StatusForbidden {
+		t.Errorf("removing the Git server: %d", code)
 	}
 	resp, err := http.Get(srv.URL + "/v1.47/containers/json?all=1")
 	if err != nil {
@@ -335,7 +335,7 @@ func TestANameIsNotRememberedAfterItsContainer(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/containers/ab/json") && !gone:
 			io.WriteString(w, `{"Id":"1111job"}`) // by name
 		case strings.HasSuffix(r.URL.Path, "/containers/ab/json"):
-			io.WriteString(w, `{"Id":"ab99gitea"}`) // by the start of Gitea's id
+			io.WriteString(w, `{"Id":"ab99git"}`) // by the start of the Git server's id
 		case strings.HasSuffix(r.URL.Path, "/exec"):
 			w.WriteHeader(http.StatusCreated)
 			io.WriteString(w, `{"Id":"exec1"}`)
@@ -345,7 +345,7 @@ func TestANameIsNotRememberedAfterItsContainer(t *testing.T) {
 	})}
 	go srv0.Serve(l)
 	t.Cleanup(func() { srv0.Close() })
-	srv := httptest.NewServer(New(sock, Policy{Network: "garrison-builds", VolumePrefixes: []string{"GITEA-ACTIONS-", "act-toolcache"}}))
+	srv := httptest.NewServer(New(sock, Policy{Network: "garrison-builds", VolumePrefixes: []string{"garrison-build-", "garrison-cache"}}))
 	t.Cleanup(srv.Close)
 
 	if code := do(t, srv, "POST", "/v1.47/containers/create?name=ab", job(nil)); code != http.StatusCreated {
@@ -368,7 +368,7 @@ func TestANameIsNotRememberedAfterItsContainer(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	for _, s := range seen {
-		if strings.Contains(s, "ab99gitea") || s == "POST /v1.47/containers/ab/exec" {
+		if strings.Contains(s, "ab99git") || s == "POST /v1.47/containers/ab/exec" {
 			t.Errorf("reached Docker: %s", s)
 		}
 	}

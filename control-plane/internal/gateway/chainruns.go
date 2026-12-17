@@ -48,7 +48,7 @@ func (t *Tools) chainRuns(ctx context.Context, p Person, chain, unit string, day
 	if days > MaxRunDays {
 		days = MaxRunDays
 	}
-	v, err := t.Gitea.Visibility(ctx, p.asker())
+	v, err := t.Git.Visibility(ctx, p.asker())
 	if err != nil {
 		return "", err
 	}

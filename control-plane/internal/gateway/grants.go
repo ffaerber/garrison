@@ -3,7 +3,7 @@ package gateway
 // Agents' own accounts and grants. By default an agent acts as the person
 // talking to it. A unit can give an agent rights of its own there in
 // grants.yaml of its config, used only for requests of the groups each
-// grant names, with an account of its own in Gitea. See docs/agents.md.
+// grant names, with an account of its own in the Git server. See docs/agents.md.
 
 import (
 	"context"
@@ -22,8 +22,8 @@ import (
 	"garrison/control-plane/internal/stack"
 )
 
-// AgentAccount is the Gitea account of an agent: agent-<unit>-<name>,
-// or a hash of it where that is longer than Gitea allows.
+// AgentAccount is the Git server account of an agent: agent-<unit>-<name>,
+// or a hash of it where that is longer than an account name may be.
 func AgentAccount(a *agents.Agent) string {
 	name := "agent-" + a.Unit + "-" + a.Name
 	if len(name) <= 40 {
@@ -49,7 +49,7 @@ func ServiceKey(adminPassword string) string {
 // Role is a person's role in a unit, from its members.yaml on main:
 // admin, member or "". In garrison, which has none, root admins are its
 // admins.
-func (g *Gitea) Role(ctx context.Context, ns, person string) (string, error) {
+func (g *Git) Role(ctx context.Context, ns, person string) (string, error) {
 	if err := validOrg(ns); err != nil {
 		return "", err
 	}
@@ -80,7 +80,7 @@ func (t *Tools) role(ctx context.Context, p Person, ns string) (string, error) {
 	} else if p.Admin {
 		return "admin", nil
 	}
-	return t.Gitea.Role(ctx, ns, who)
+	return t.Git.Role(ctx, ns, who)
 }
 
 // asker names who a change was for, in pull requests and logs.
@@ -93,7 +93,7 @@ func (p Person) asker() string {
 
 // CanUse tells whether p may talk to agent: anyone, unless it is private
 // (AgentPrivate); then the people of its unit and root admins.
-func (g *Gitea) CanUse(ctx context.Context, a *agents.Agent, p Person) (bool, error) {
+func (g *Git) CanUse(ctx context.Context, a *agents.Agent, p Person) (bool, error) {
 	if a == nil || p.Admin || p.Unattended {
 		return true, nil
 	}
@@ -119,7 +119,7 @@ func (t *Tools) instance(ctx context.Context, p Person, agent *agents.Agent, org
 	if agent == nil || agent.Unit == org || p.Unattended || validOrg(org) != nil {
 		return agent, nil
 	}
-	list, _, err := t.Gitea.Agents(ctx, org, "main")
+	list, _, err := t.Git.Agents(ctx, org, "main")
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +136,7 @@ func (t *Tools) instance(ctx context.Context, p Person, agent *agents.Agent, org
 // lets it propose there for them.
 func (t *Tools) proposer(ctx context.Context, p Person, agent *agents.Agent, org, repo string) (as string, viaAgent bool, err error) {
 	if !p.Unattended {
-		err := t.Gitea.CanWrite(ctx, p.Name, org, repo)
+		err := t.Git.CanWrite(ctx, p.Name, org, repo)
 		if err == nil {
 			return p.Name, false, nil
 		}
@@ -159,10 +159,10 @@ func (t *Tools) proposer(ctx context.Context, p Person, agent *agents.Agent, org
 	if p.Unattended && agent != nil && agent.Unit == org {
 		// Where agents decide, a routine proposes without a grant, by the
 		// platform's account, naming the agent and its owner.
-		if auto, err := t.Gitea.Autonomy(ctx, org); err != nil {
+		if auto, err := t.Git.Autonomy(ctx, org); err != nil {
 			return "", false, err
 		} else if auto.Agents() {
-			return t.Gitea.User, true, nil
+			return t.Git.User, true, nil
 		}
 	}
 	if p.Unattended {
@@ -235,7 +235,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	if err := t.mayRead(ctx, p, org, repo); err != nil {
 		return "", err
 	}
-	g := t.Gitea
+	g := t.Git
 	pr, err := g.Git.Change(ctx, org, repo, int64(number))
 	if notFound(err) {
 		return "", fmt.Errorf("%w: there is no change %s/%s#%d", ErrInvalid, org, repo, number)
@@ -435,7 +435,7 @@ func (t *Tools) proposePatch(ctx context.Context, p Person, agent *agents.Agent,
 		}
 		pp.Note = askedBy(p, agent, role)
 	}
-	c, branch, err := t.Gitea.ProposePatch(ctx, as, pp)
+	c, branch, err := t.Git.ProposePatch(ctx, as, pp)
 	if err != nil {
 		return "", err
 	}
@@ -457,7 +457,7 @@ func (t *Tools) proposePatch(ctx context.Context, p Person, agent *agents.Agent,
 
 // BranchHead is the commit a branch points at, as the admin; "" if there
 // is no such branch.
-func (g *Gitea) BranchHead(ctx context.Context, org, repo, branch string) (string, error) {
+func (g *Git) BranchHead(ctx context.Context, org, repo, branch string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -478,7 +478,7 @@ func (g *Gitea) BranchHead(ctx context.Context, org, repo, branch string) (strin
 
 // ChangedFiles are the files the commits from base to head changed, as
 // the platform.
-func (g *Gitea) ChangedFiles(ctx context.Context, org, repo, base, head string) ([]string, error) {
+func (g *Git) ChangedFiles(ctx context.Context, org, repo, base, head string) ([]string, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -521,7 +521,7 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 	var problems []string
 	if len(paths) > 0 {
 		slices.Sort(paths)
-		more, err := t.bindingProblems(ctx, configFiles{g: t.Gitea, ns: c.Unit, ref: branch}, paths)
+		more, err := t.bindingProblems(ctx, configFiles{g: t.Git, ns: c.Unit, ref: branch}, paths)
 		if err != nil {
 			return err
 		}
@@ -529,7 +529,7 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 	}
 	invalid := false
 	if len(stackPaths) > 0 {
-		at := configFiles{g: t.Gitea, ns: c.Unit, ref: branch}
+		at := configFiles{g: t.Git, ns: c.Unit, ref: branch}
 		files := map[string]string{}
 		for _, p := range stackPaths {
 			data, err := at.Read(ctx, p)
@@ -552,7 +552,7 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 				return err
 			}
 			if len(more) == 0 {
-				more = t.Gitea.placeProblems(ctx, c.Unit, parsedStacks(c.Unit, files), own)
+				more = t.Git.placeProblems(ctx, c.Unit, parsedStacks(c.Unit, files), own)
 			}
 			problems = append(problems, more...)
 			if len(more) > 0 {
@@ -574,7 +574,7 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 		return fmt.Errorf("%w: change %s/%s#%d holds the patch now, but %s. Fix it with another patch on branch %s; %s", ErrInvalid, c.Unit, c.Repo, c.Number, what, branch, hint)
 	}
 	err := fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
-	git := t.Gitea.as(as)
+	git := t.Git.as(as)
 	if cerr := git.CloseChange(ctx, c.Unit, c.Repo, int64(c.Number)); cerr != nil {
 		return fmt.Errorf("%w (change %s/%s#%d holds it; closing it failed: %v)", err, c.Unit, c.Repo, c.Number, cerr)
 	}
@@ -599,7 +599,7 @@ type Release struct {
 
 // LatestRelease is a repo's newest tag, as the platform; a zero Release
 // if it has none.
-func (g *Gitea) LatestRelease(ctx context.Context, org, repo string) (Release, error) {
+func (g *Git) LatestRelease(ctx context.Context, org, repo string) (Release, error) {
 	if err := validOrg(org); err != nil {
 		return Release{}, err
 	}
@@ -624,7 +624,7 @@ func (g *Gitea) LatestRelease(ctx context.Context, org, repo string) (Release, e
 
 // Publishes is a unit's publishes.yaml, what it lets other units use;
 // entries that are wrong are left out.
-func (g *Gitea) Publishes(ctx context.Context, org string) ([]agents.Publish, error) {
+func (g *Git) Publishes(ctx context.Context, org string) ([]agents.Publish, error) {
 	data, err := g.File(ctx, org, "config", agents.PublishesFile)
 	if err != nil || data == "" {
 		return nil, err
@@ -642,7 +642,7 @@ type FailedCheck struct {
 
 // FailedChecks are the open pull requests of org/repo whose head commit
 // has the commit status check failing, as the admin.
-func (g *Gitea) FailedChecks(ctx context.Context, org, repo, check string) ([]FailedCheck, error) {
+func (g *Git) FailedChecks(ctx context.Context, org, repo, check string) ([]FailedCheck, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -679,7 +679,7 @@ func (g *Gitea) FailedChecks(ctx context.Context, org, repo, check string) ([]Fa
 
 // failureComment is what the approval check refused at sha, as its comment
 // on the pull request lists it; "" without one.
-func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int, sha string) (string, error) {
+func (g *Git) failureComment(ctx context.Context, org, repo string, number int, sha string) (string, error) {
 	ch, err := g.Git.Change(ctx, org, repo, int64(number))
 	if err != nil {
 		return "", err
@@ -702,7 +702,7 @@ func (g *Gitea) failureComment(ctx context.Context, org, repo string, number int
 // commitGreen says whether every check on sha of org/repo passed, and
 // there is at least one; else the state that holds it back, e.g. pending
 // or failure.
-func (g *Gitea) commitGreen(ctx context.Context, org, repo, sha string) (bool, string, error) {
+func (g *Git) commitGreen(ctx context.Context, org, repo, sha string) (bool, string, error) {
 	checks, err := g.Git.Checks(ctx, org, repo, sha)
 	if err != nil {
 		return false, "", err

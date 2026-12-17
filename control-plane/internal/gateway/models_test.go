@@ -59,7 +59,7 @@ func TestModelChecks(t *testing.T) {
 	}
 
 	// The tool lists them for agents, and for the people asking them.
-	out, err := (&Tools{Gitea: g}).listModels(ctx)
+	out, err := (&Tools{Git: g}).listModels(ctx)
 	if err != nil || !strings.Contains(out, "The default, for agents whose agent.yaml has model empty: ollama-cloud/gpt-oss:120b") ||
 		!strings.Contains(out, "- openrouter/anthropic/claude-sonnet-5.5\n") || !strings.Contains(out, "not enabled (a root admin may enable one in llm/models.yaml): ollama-cloud/qwen3-coder") ||
 		!strings.Contains(out, "Retired; agents naming one use the default: openrouter/openai/gpt-5-mini (since 2026-11-10)") {
@@ -85,7 +85,7 @@ func TestModelChecks(t *testing.T) {
 	if got, err := g.modelProblems(ctx, "todo", "abc", list); err != nil || len(got) != 0 {
 		t.Errorf("without files: %v %v", got, err)
 	}
-	if out, _ := (&Tools{Gitea: g}).listModels(ctx); !strings.Contains(out, "no model list yet") {
+	if out, _ := (&Tools{Git: g}).listModels(ctx); !strings.Contains(out, "no model list yet") {
 		t.Errorf("list_models without files: %s", out)
 	}
 }

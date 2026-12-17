@@ -134,7 +134,7 @@ func TestActingOnAChange(t *testing.T) {
 		t.Errorf("from an app's page: %d %v", w.Code, f.approved)
 	}
 	w = apiDo(h, "POST", "alice", "/v1/changes/todo/config/4/approve", "Origin", "https://app.home.test")
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) || strings.Contains(w.Body.String(), "gitea POST") {
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) || strings.Contains(w.Body.String(), "git: ") {
 		t.Errorf("alice's own: %d %s", w.Code, w.Body.String())
 	}
 	var c changeJSON

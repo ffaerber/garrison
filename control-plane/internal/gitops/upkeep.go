@@ -17,7 +17,7 @@ import (
 
 // The heartbeat of upkeep (agents.Upkeep): files a repo's upkeep.yaml says
 // must stay fresh, watched without an agent. Every few minutes the deployer
-// reads each unit's repos' upkeep.yaml and asks Gitea when each such file
+// reads each unit's repos' upkeep.yaml and asks the Git server when each such file
 // last changed on main; /metrics says how old each is and how old it may
 // be, and Prometheus raises UpkeepStale when one is older, which may start
 // a task with on_stale. A unit whose config says off: true is left out.

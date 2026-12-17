@@ -29,7 +29,7 @@ import (
 // kept in memory only.
 type Routines struct {
 	Server   *Server
-	Gitea    *gateway.Gitea
+	Git      *gateway.Git
 	Store    RoutineStore   // nil: memory only
 	Feed     FeedReader     // the feed, for on_event routines; nil: they never start
 	Location *time.Location // the time zone schedules are read in; nil: UTC
@@ -211,7 +211,7 @@ func (r *Routines) Check(ctx context.Context) {
 				}
 				why = "it runs every " + rt.Raw
 			} else if rt.OnPush != nil {
-				head, err := r.Gitea.BranchHead(ctx, a.Unit, rt.OnPush.Repo, rt.OnPush.Branch)
+				head, err := r.Git.BranchHead(ctx, a.Unit, rt.OnPush.Repo, rt.OnPush.Branch)
 				if err != nil {
 					log.Printf("routines: %s: %v", key, err)
 					continue
@@ -230,9 +230,9 @@ func (r *Routines) Check(ctx context.Context) {
 					continue
 				}
 				if len(rt.OnPush.Paths) > 0 {
-					// Only a change to its paths starts it. If Gitea cannot
+					// Only a change to its paths starts it. If the Git server cannot
 					// say what changed, it runs: better once too often.
-					files, err := r.Gitea.ChangedFiles(ctx, a.Unit, rt.OnPush.Repo, prev, head)
+					files, err := r.Git.ChangedFiles(ctx, a.Unit, rt.OnPush.Repo, prev, head)
 					if err != nil {
 						log.Printf("routines: %s: what changed from %.12s to %.12s: %v; running it", key, prev, head, err)
 					} else if !rt.OnPush.Touches(files) {
@@ -315,7 +315,7 @@ func (r *Routines) run(ctx context.Context, a agents.Agent, rt agents.Routine, k
 			s.Events.Record(ctx, ev)
 		}
 	}
-	role, err := r.Gitea.Role(ctx, a.Unit, rt.Owner)
+	role, err := r.Git.Role(ctx, a.Unit, rt.Owner)
 	if err != nil {
 		log.Printf("routines: %s: %v", key, err)
 		record(events.StatusFailed, err.Error())
@@ -459,7 +459,7 @@ func (r *Routines) checked(ctx context.Context, a agents.Agent, rt agents.Routin
 	if check == "" {
 		check = agents.DefaultCheck
 	}
-	failed, err := r.Gitea.FailedChecks(ctx, a.Unit, rt.OnCheck.Repo, check)
+	failed, err := r.Git.FailedChecks(ctx, a.Unit, rt.OnCheck.Repo, check)
 	if err != nil {
 		log.Printf("routines: %s: %v", key, err)
 		return "", "", false
@@ -512,7 +512,7 @@ func (r *Routines) released(ctx context.Context, a agents.Agent, rt agents.Routi
 		unit = a.Unit
 	}
 	if unit != a.Unit {
-		ps, err := r.Gitea.Publishes(ctx, unit)
+		ps, err := r.Git.Publishes(ctx, unit)
 		if err != nil {
 			log.Printf("routines: %s: publishes of %s: %v", key, unit, err)
 			return "", "", false
@@ -521,7 +521,7 @@ func (r *Routines) released(ctx context.Context, a agents.Agent, rt agents.Routi
 			return "", "", false // not (or no longer) theirs to see
 		}
 	}
-	rel, err := r.Gitea.LatestRelease(ctx, unit, rt.OnRelease.Repo)
+	rel, err := r.Git.LatestRelease(ctx, unit, rt.OnRelease.Repo)
 	if err != nil {
 		log.Printf("routines: %s: %v", key, err)
 		return "", "", false

@@ -22,7 +22,7 @@ type ConfigPull struct {
 }
 
 // ConfigPulls are the open pull requests of org's config repo.
-func (g *Gitea) ConfigPulls(ctx context.Context, org string) ([]ConfigPull, error) {
+func (g *Git) ConfigPulls(ctx context.Context, org string) ([]ConfigPull, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ const MaxConfigFile = 512 << 10
 
 // ConfigFilesAt are the files of org's config repo at ref, by path. A
 // unit's secrets/ are left out: they are encrypted, and no eval needs them.
-func (g *Gitea) ConfigFilesAt(ctx context.Context, org, ref string) (map[string]string, error) {
+func (g *Git) ConfigFilesAt(ctx context.Context, org, ref string) (map[string]string, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (g *Gitea) ConfigFilesAt(ctx context.Context, org, ref string) (map[string]
 
 // CommitStatus is the state of a commit's status context in a repo; "" if
 // it has none.
-func (g *Gitea) CommitStatus(ctx context.Context, org, repo, sha, context string) (string, error) {
+func (g *Git) CommitStatus(ctx context.Context, org, repo, sha, context string) (string, error) {
 	checks, err := g.Git.Checks(ctx, org, repo, sha)
 	if err != nil {
 		return "", err
@@ -82,7 +82,7 @@ func (g *Gitea) CommitStatus(ctx context.Context, org, repo, sha, context string
 
 // SetStatus sets a commit's status context: state pending, success,
 // warning, failure or error, with a line of description.
-func (g *Gitea) SetStatus(ctx context.Context, org, repo, sha, context, state, description string) error {
+func (g *Git) SetStatus(ctx context.Context, org, repo, sha, context, state, description string) error {
 	if len(description) > 250 {
 		description = description[:250]
 	}
@@ -97,7 +97,7 @@ func (g *Gitea) SetStatus(ctx context.Context, org, repo, sha, context, state, d
 }
 
 // CommentOn comments on a change, as the platform.
-func (g *Gitea) CommentOn(ctx context.Context, org, repo string, number int, body string) error {
+func (g *Git) CommentOn(ctx context.Context, org, repo string, number int, body string) error {
 	_, err := g.Git.Comment(ctx, org, repo, int64(number), strings.TrimSpace(body))
 	return err
 }

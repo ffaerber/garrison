@@ -12,7 +12,7 @@ import (
 
 // Pushers tells who pushed to each branch of a repo since the branch was
 // made, as the platform sees it.
-func (g *Gitea) Pushers(ctx context.Context, org, repo string) (map[string][]string, error) {
+func (g *Git) Pushers(ctx context.Context, org, repo string) (map[string][]string, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}

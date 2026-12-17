@@ -89,12 +89,12 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 
 // writeRepos writes the repos of the unit ns that person may see, so
 // that an agent asked about "the app" knows whether there are several.
-// Without Gitea, or when they cannot be read, it writes nothing.
+// Without the Git server, or when they cannot be read, it writes nothing.
 func (s *Server) writeRepos(ctx context.Context, b *strings.Builder, person, ns string) {
-	if s.Gitea == nil || person == "" {
+	if s.Git == nil || person == "" {
 		return
 	}
-	repos, err := s.Gitea.Repos(ctx, person, ns)
+	repos, err := s.Git.Repos(ctx, person, ns)
 	if err != nil || len(repos) == 0 {
 		return
 	}

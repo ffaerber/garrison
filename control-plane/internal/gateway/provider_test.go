@@ -16,7 +16,7 @@ func TestAddProvider(t *testing.T) {
 	env.Person("root", true)
 	env.Person("alice", false)
 	env.Repo("garrison", "config", map[string]string{"llm/providers.yaml": "# the providers\ndefault: ollama-cloud/gpt-oss:120b\nproviders:\n  ollama-cloud:\n    url: https://ollama.com/v1\n"})
-	tools := &Tools{Gitea: g, Dashboard: "https://home.test"}
+	tools := &Tools{Git: g, Dashboard: "https://home.test"}
 	call := func(who string, args map[string]any) (string, error) {
 		raw, _ := json.Marshal(args)
 		return tools.Call(context.Background(), Person{Name: who}, nil, "add_provider", raw)

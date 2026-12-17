@@ -27,7 +27,7 @@ func TestToolEvents(t *testing.T) {
 	if !ok || e.Status != events.StatusRefused || e.Unit != "todo" || !strings.Contains(e.Title, "browse was refused") || !strings.Contains(e.Title, "example.org") {
 		t.Errorf("refusal: %+v", e)
 	}
-	e, _ = toolEvent(bob, dev, "merge_change", json.RawMessage(`{"unit":"todo","repo":"app","number":5}`), "", errors.New("Gitea is down"))
+	e, _ = toolEvent(bob, dev, "merge_change", json.RawMessage(`{"unit":"todo","repo":"app","number":5}`), "", errors.New("the Git server is down"))
 	if e.Status != events.StatusFailed || e.PR != 5 {
 		t.Errorf("failure: %+v", e)
 	}

@@ -23,7 +23,7 @@ func TestWhoMayUseALogin(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "todo"), 0o700)
 	os.WriteFile(filepath.Join(dir, "todo", "shop.json"), []byte(`{"site":"https://shop.example.com","username":"todo-shop","password":"s3cret"}`), 0o600)
 	os.WriteFile(filepath.Join(dir, "todo", "bank.json"), []byte(`{"site":"https://bank.example.com","username":"todo-bank","password":"b4nk"}`), 0o600)
-	tools := &Tools{Gitea: g, LoginsDir: dir}
+	tools := &Tools{Git: g, LoginsDir: dir}
 	scout := &agents.Agent{Unit: "todo", Name: "scout"}
 	coder := &agents.Agent{Unit: "todo", Name: "coder"}
 	ctx := context.Background()

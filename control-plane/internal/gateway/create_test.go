@@ -19,7 +19,7 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 	env.Person("bob", false)
 	env.Unit("homepage", []string{"alice"}, nil)
 	var readied []string
-	tools := &Tools{Gitea: g,
+	tools := &Tools{Git: g,
 		Ready: func(_ context.Context, ns string) (string, error) {
 			readied = append(readied, ns)
 			return "https://app.home.test/u/" + ns, nil
@@ -115,7 +115,7 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 func TestARepoFromATemplate(t *testing.T) {
 	env, g := newGit(t)
 	env.Unit("lab", []string{"alice"}, nil)
-	tools := &Tools{Gitea: g}
+	tools := &Tools{Git: g}
 	raw, _ := json.Marshal(map[string]any{"unit": "lab", "repo": "example", "template": "web"})
 	out, err := tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestAConfigFileTheDeployerWouldRefuseIsNotProposed(t *testing.T) {
 func TestATemplateFillsARepoMadeEmpty(t *testing.T) {
 	env, g := newGit(t)
 	env.Unit("lab", []string{"alice"}, nil)
-	tools := &Tools{Gitea: g}
+	tools := &Tools{Git: g}
 	call := func(args map[string]any) (string, error) {
 		raw, _ := json.Marshal(args)
 		return tools.Call(context.Background(), Person{Name: "alice"}, nil, "create_repo", raw)
@@ -231,7 +231,7 @@ func TestAnAgentHearsOfAStackOnTwoMachinesBeforeProposing(t *testing.T) {
 		e := &apply.ErrMachines{Env: s.Hostname(env), Stack: s.Name, Environment: env, Own: "main", Shares: map[string]string{"media": "node2"}}
 		return fmt.Errorf("%w (…). %s", e, e.WaysOut())
 	}
-	tools := &Tools{Gitea: g}
+	tools := &Tools{Git: g}
 	ctx := context.Background()
 	err := tools.checkPlace(ctx, "photos", ConfigRepo, map[string]string{"stacks/photos-db.yaml": withShare})
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "nothing was proposed") ||

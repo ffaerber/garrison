@@ -225,15 +225,15 @@ func (s *Server) app() string {
 	return "https://app." + s.Domain
 }
 
-// firstVisit is the page for someone whose Gitea account is not made yet,
-// such as the first root admin right after the setup: Gitea makes it as
-// they sign in there, which, signed in to Keycloak already, takes one click.
+// firstVisit is the page for someone whose account in the Git server is
+// not made yet, such as the first root admin right after the setup: the
+// members sync makes it from Keycloak within a minute, and the page
+// reloads until it is there.
 func (s *Server) firstVisit(w http.ResponseWriter, r *http.Request, who string) {
 	back := "https://" + s.Domain + r.URL.RequestURI()
-	gitea := "https://git." + s.Domain + "/user/oauth2/keycloak?redirect_to=" + url.QueryEscape(back)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	if err := page.ExecuteTemplate(w, "first", map[string]string{"Who": who, "Gitea": gitea, "Back": back, "Domain": s.Domain}); err != nil {
+	if err := page.ExecuteTemplate(w, "first", map[string]string{"Who": who, "Back": back, "Domain": s.Domain}); err != nil {
 		log.Printf("home: first visit: %v", err)
 	}
 }

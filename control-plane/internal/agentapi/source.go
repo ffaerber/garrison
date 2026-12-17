@@ -11,21 +11,21 @@ import (
 	"garrison/control-plane/internal/gateway"
 )
 
-// GiteaAgents reads the agents as they work in each unit: garrison's,
+// RepoAgents reads the agents as they work in each unit: garrison's,
 // with each unit's grants and routines, on main.
 // A chat reads its agent afresh, so a merged change applies to the next
 // message; the list of all agents is kept for a few seconds, as the app
 // asks for it often.
-type GiteaAgents struct {
-	Gitea *gateway.Gitea
-	TTL   time.Duration // of the list; 0: 15 s
+type RepoAgents struct {
+	Git *gateway.Git
+	TTL time.Duration // of the list; 0: 15 s
 
 	mu   sync.Mutex
 	list []agents.Agent
 	at   time.Time
 }
 
-func (g *GiteaAgents) All(ctx context.Context) ([]agents.Agent, error) {
+func (g *RepoAgents) All(ctx context.Context) ([]agents.Agent, error) {
 	ttl := g.TTL
 	if ttl == 0 {
 		ttl = 15 * time.Second
@@ -35,17 +35,17 @@ func (g *GiteaAgents) All(ctx context.Context) ([]agents.Agent, error) {
 	if g.list != nil && time.Since(g.at) < ttl {
 		return g.list, nil
 	}
-	units, err := g.Gitea.Units(ctx, "")
+	units, err := g.Git.Units(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	defs, err := g.Gitea.Definitions(ctx)
+	defs, err := g.Git.Definitions(ctx)
 	if err != nil {
 		return nil, err
 	}
 	list := []agents.Agent{}
 	for _, ns := range units {
-		found, err := g.Gitea.AgentsWith(ctx, defs, ns.Name)
+		found, err := g.Git.AgentsWith(ctx, defs, ns.Name)
 		if err != nil {
 			return nil, err
 		}
@@ -57,15 +57,15 @@ func (g *GiteaAgents) All(ctx context.Context) ([]agents.Agent, error) {
 
 // InUnit: the agents as they work in unit, with its grants; none for a
 // unit that is not there.
-func (g *GiteaAgents) InUnit(ctx context.Context, unit string) ([]agents.Agent, error) {
-	found, _, err := g.Gitea.Agents(ctx, unit, "main")
+func (g *RepoAgents) InUnit(ctx context.Context, unit string) ([]agents.Agent, error) {
+	found, _, err := g.Git.Agents(ctx, unit, "main")
 	if errors.Is(err, gateway.ErrInvalid) {
 		return nil, nil
 	}
 	return found, err
 }
 
-func (g *GiteaAgents) Get(ctx context.Context, id string) (agents.Agent, bool, error) {
+func (g *RepoAgents) Get(ctx context.Context, id string) (agents.Agent, bool, error) {
 	ns, _, ok := strings.Cut(id, "/")
 	if !ok {
 		return agents.Agent{}, false, nil

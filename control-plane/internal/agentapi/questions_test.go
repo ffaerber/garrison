@@ -29,7 +29,7 @@ func TestARoutineAsksItsPersonAndGoesOn(t *testing.T) {
 	store := &events.MemoryQuestions{}
 	q := &Questions{Server: s, Store: store, Now: clock}
 	s.Questions = q
-	r := &Routines{Server: s, Gitea: g, Now: clock}
+	r := &Routines{Server: s, Git: g, Now: clock}
 	ctx := context.Background()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()
@@ -150,7 +150,7 @@ func TestARoutineAsksInTheAppAndGoesOn(t *testing.T) {
 	store := &events.MemoryQuestions{}
 	q := &Questions{Server: s, Store: store, Now: clock}
 	s.Questions = q
-	r := &Routines{Server: s, Gitea: g, Now: clock}
+	r := &Routines{Server: s, Git: g, Now: clock}
 	ctx := context.Background()
 	waitFor := func(what string, ok func() bool) {
 		t.Helper()

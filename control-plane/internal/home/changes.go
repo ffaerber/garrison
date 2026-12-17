@@ -11,7 +11,7 @@ import (
 	"garrison/control-plane/internal/events"
 )
 
-// Changes reads and acts on pull requests as a person (gateway.Gitea), for
+// Changes reads and acts on pull requests as a person (gateway.Git), for
 // the API's changes and inbox (apichanges.go).
 type Changes interface {
 	Card(ctx context.Context, person, ns, repo string, n int) (changes.Card, error)
@@ -26,7 +26,7 @@ func cardArgs(r *http.Request) (ns, repo string, n int, ok bool) {
 	return r.PathValue("ns"), r.PathValue("repo"), n, err == nil && n > 0
 }
 
-// record says in the feed that it was done here; Gitea's own webhook
+// record says in the feed that it was done here; the Git server's own event
 // records the review and the merge themselves.
 func (s *Server) record(r *http.Request, ns, repo string, n int, person, title string) {
 	if s.Events != nil {
@@ -51,7 +51,7 @@ func (s *Server) mergeSoon(ctx context.Context, person, ns, repo string, n int) 
 			return err
 		}
 		m := err.Error()
-		if !strings.Contains(m, "enough approvals") && !strings.Contains(m, "status check") && !strings.Contains(m, "try again later") {
+		if !strings.Contains(m, "approval(s)") && !strings.Contains(m, "the check ") {
 			return err
 		}
 		select {

@@ -25,7 +25,7 @@ import (
 // agents, one of them broken, a skill and two chains; homepage has alice as
 // admin, bob as member, the public repo site, the private secret, and its
 // config, which gives marketing a grant. carol is in no unit.
-func setupGit(t *testing.T) (*gittest.Env, *Gitea) {
+func setupGit(t *testing.T) (*gittest.Env, *Git) {
 	t.Helper()
 	env, g := newGit(t)
 	env.Person("alice", true)
@@ -138,7 +138,7 @@ func setup(t *testing.T) (*MCP, *gittest.Env) {
 		}
 		return []byte("log line\n"), nil
 	}
-	tools := &Tools{Gitea: g, Run: run, WorkDir: dir, Prometheus: prom.URL}
+	tools := &Tools{Git: g, Run: run, WorkDir: dir, Prometheus: prom.URL}
 	return &MCP{Tools: tools, Verifier: fakeVerifier{"tok-alice": {Name: "alice", Admin: true}, "tok-bob": {Name: "bob"}, "tok-carol": {Name: "carol"}}}, env
 }
 
@@ -475,7 +475,7 @@ func TestAgentEndpointsServeOnlyTheirTools(t *testing.T) {
 
 func TestCatalogReadsUnknownAgentsFromGit(t *testing.T) {
 	_, g := setupGit(t)
-	c := &Catalog{Gitea: g}
+	c := &Catalog{Git: g}
 	if a, ok := c.Lookup(context.Background(), "homepage/marketing"); !ok || a.Description != "Media" {
 		t.Errorf("homepage/marketing before any sync: %+v %v", a, ok)
 	}
@@ -496,7 +496,7 @@ func TestCatalogReadsUnknownAgentsFromGit(t *testing.T) {
 // reads the units again: before, the agent stayed as first read.
 func TestCatalogReadsTheUnitsAgain(t *testing.T) {
 	_, g := setupGit(t)
-	c := &Catalog{Gitea: g}
+	c := &Catalog{Git: g}
 	c.Set([]agents.Agent{{Unit: "homepage", Name: "marketing", Description: "as first read"}})
 	if err := c.Refresh(context.Background()); err != nil {
 		t.Fatal(err)
@@ -518,7 +518,7 @@ func TestTheBrowserStaysAtHome(t *testing.T) {
 		"http://todo.example.com/":          false, // not https
 		"https://example.com.evil.org/":     false,
 		"https://evilexample.com/":          false,
-		"https://gitea:3000/":               false,
+		"https://git:3000/":                 false,
 		"https://10.0.0.1/":                 false,
 		"https://user:pw@todo.example.com/": false,
 		"file:///etc/passwd":                false,
@@ -591,7 +591,7 @@ func TestScreenshotChecksBeforeShooting(t *testing.T) {
 		"not a png":     {"unit": "garrison", "repo": "grafana", "path": "a.jpg", "url": "https://grafana.example.com/", "title": "t"},
 		"too wide":      {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.example.com/", "title": "t", "width": 9000},
 		"another site":  {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://example.org/", "title": "t"},
-		"internal host": {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "http://gitea:3000/", "title": "t"},
+		"internal host": {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "http://git:3000/", "title": "t"},
 	} {
 		if text, isErr := callText(t, m, "tok-alice", "screenshot", args); !isErr {
 			t.Errorf("%s: accepted: %q", name, text)

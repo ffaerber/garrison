@@ -140,14 +140,15 @@ func TestLessonsView(t *testing.T) {
 	}
 }
 
-// Someone without a Gitea account yet, as the first root admin right after
-// the setup, is sent to make it, and back.
-func TestTheFirstVisitMakesTheGiteaAccount(t *testing.T) {
+// Someone without an account in the Git server yet, as the first root
+// admin right after the setup, waits on a page that reloads until the
+// members sync has made it.
+func TestTheFirstVisitWaitsForTheAccount(t *testing.T) {
 	s, _ := server()
 	w := get(s, "newcomer", "/models")
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "Open Gitea once") ||
-		!strings.Contains(body, `href="https://git.home.test/user/oauth2/keycloak?redirect_to=https%3A%2F%2Fhome.test%2Fmodels"`) {
+	if w.Code != 200 || !strings.Contains(body, "is being made") || !strings.Contains(body, `http-equiv="refresh"`) ||
+		!strings.Contains(body, `href="https://home.test/models"`) {
 		t.Errorf("%d\n%s", w.Code, body)
 	}
 }

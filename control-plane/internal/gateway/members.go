@@ -38,7 +38,7 @@ import (
 type Members struct {
 	// Wake, when set, starts a sync before the interval is over.
 	Wake   <-chan struct{}
-	Gitea  *Gitea
+	Git    *Git
 	Events events.Recorder // the feed, told when a unit is set up; nil: none
 	// Keycloak, when set, gives each person of the realm their account on
 	// the Git server, and each agent account one of the same name there,
@@ -190,7 +190,7 @@ func (m *Members) Sync(ctx context.Context) error {
 	if err := m.people(ctx); err != nil {
 		return err
 	}
-	units, err := m.Gitea.Units(ctx, "")
+	units, err := m.Git.Units(ctx, "")
 	if err != nil {
 		return err
 	}
@@ -262,7 +262,7 @@ func (m *Members) people(ctx context.Context) error {
 		if i >= 0 && (have[i].Kind != gitserver.KindPerson || (have[i].Root == p.Root && have[i].Email == p.Email && have[i].Locked == !p.Enabled)) {
 			continue
 		}
-		if _, err := m.Gitea.Git.PutAccount(ctx, p.Username, gitserver.AccountIn{Kind: gitserver.KindPerson, Email: p.Email, Root: p.Root, Locked: !p.Enabled}); err != nil {
+		if _, err := m.Git.Git.PutAccount(ctx, p.Username, gitserver.AccountIn{Kind: gitserver.KindPerson, Email: p.Email, Root: p.Root, Locked: !p.Enabled}); err != nil {
 			return fmt.Errorf("the account of %s: %w", p.Username, err)
 		}
 		log.Printf("members: the account of %s is set (root admin: %v, switched off: %v)", p.Username, p.Root, !p.Enabled)
@@ -285,12 +285,12 @@ func (m *Members) keycloak(ctx context.Context, account, id string, enabled bool
 // lock keeps an agent's account from acting: the Git server refuses its
 // tokens and the gateway's acting as it.
 func (m *Members) lock(ctx context.Context, a gitserver.Account) error {
-	_, err := m.Gitea.Git.PutAccount(ctx, a.Name, gitserver.AccountIn{Kind: a.Kind, Email: a.Email, FullName: a.FullName, Root: a.Root, Reader: a.Reader, Locked: true})
+	_, err := m.Git.Git.PutAccount(ctx, a.Name, gitserver.AccountIn{Kind: a.Kind, Email: a.Email, FullName: a.FullName, Root: a.Root, Reader: a.Reader, Locked: true})
 	return err
 }
 
 func (m *Members) users(ctx context.Context) ([]gitserver.Account, error) {
-	return m.Gitea.Git.Accounts(ctx)
+	return m.Git.Git.Accounts(ctx)
 }
 
 // accounts keeps the accounts of a unit's agents that have grants or
@@ -299,7 +299,7 @@ func (m *Members) users(ctx context.Context) ([]gitserver.Account, error) {
 // gone or switched off. Nobody signs in with them: the gateway acts as
 // them.
 func (m *Members) accounts(ctx context.Context, ns string, users []gitserver.Account) error {
-	g := m.Gitea
+	g := m.Git
 	if m.applied == nil {
 		m.applied = map[string]string{}
 	}
@@ -395,7 +395,7 @@ func (m *Members) collaborations(ctx context.Context, ns, account string, grante
 		} else {
 			delete(access, account)
 		}
-		if _, err := m.Gitea.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{Access: &access}); err != nil {
+		if _, err := m.Git.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{Access: &access}); err != nil {
 			return err
 		}
 		if wants {
@@ -409,7 +409,7 @@ func (m *Members) collaborations(ctx context.Context, ns, account string, grante
 }
 
 func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
-	g := m.Gitea
+	g := m.Git
 	u, err := g.Git.Unit(ctx, ns)
 	if err != nil {
 		return err
@@ -452,7 +452,7 @@ func (m *Members) unit(ctx context.Context, ns string, roots []string) error {
 	}
 	// Where agents decide, no approval is needed: garrison/approval still
 	// keeps what stays with people (agents.PeopleDecide).
-	auto, aerr := m.Gitea.Autonomy(ctx, ns)
+	auto, aerr := m.Git.Autonomy(ctx, ns)
 	if aerr != nil {
 		return aerr
 	}
@@ -498,12 +498,12 @@ func nonNilNames(n []string) []string {
 // delete dev, and its environment with it. A repo it cannot set is logged
 // and left for the next sync: the rest of the sync goes on.
 func (m *Members) deleteMerged(ctx context.Context, ns string) {
-	repos, err := m.Gitea.Repos(ctx, "", ns)
+	repos, err := m.Git.Repos(ctx, "", ns)
 	if err != nil {
 		log.Printf("members: %s: deleting merged branches: %v", ns, err)
 		return
 	}
-	envs, err := m.Gitea.environments(ctx, ns)
+	envs, err := m.Git.environments(ctx, ns)
 	if err != nil {
 		log.Printf("members: %s: deleting merged branches: %v", ns, err)
 		return
@@ -519,7 +519,7 @@ func (m *Members) deleteMerged(ctx context.Context, ns string) {
 		if r.DeleteMerged == !keep || r.Archived {
 			continue
 		}
-		if _, err := m.Gitea.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{KeepBranches: &keep}); err != nil {
+		if _, err := m.Git.Git.PutRepo(ctx, ns, r.Name, gitserver.RepoIn{KeepBranches: &keep}); err != nil {
 			log.Printf("members: %s/%s: deleting merged branches: %v", ns, r.Name, err)
 			continue
 		}
@@ -536,7 +536,7 @@ func (m *Members) deleteMerged(ctx context.Context, ns string) {
 // changes.
 func (m *Members) platform(ctx context.Context, roots []string) error {
 	ns := PlatformUnit
-	if _, err := m.Gitea.Git.Repo(ctx, ns, ConfigRepo); notFound(err) {
+	if _, err := m.Git.Git.Repo(ctx, ns, ConfigRepo); notFound(err) {
 		if err := m.createConfig(ctx, ns, "Garrison's agents, for every unit; root admins approve changes", "The operator and the commander", agents.PlatformFiles()); err != nil {
 			return err
 		}
@@ -547,7 +547,7 @@ func (m *Members) platform(ctx context.Context, roots []string) error {
 	// The only root admin has nobody to approve their change: the rule
 	// asks for no approval then, garrison/approval for theirs (see SoleRoot).
 	required := 1
-	if len(people(roots, m.Gitea.User)) == 1 {
+	if len(people(roots, m.Git.User)) == 1 {
 		required = 0
 	}
 	if err := m.protect(ctx, ns, []string{"root"}, required, false); err != nil {
@@ -563,7 +563,7 @@ func (m *Members) platform(ctx context.Context, roots []string) error {
 // repo goes again, so the next pass makes it anew instead of finding it
 // there and taking it as set up.
 func (m *Members) createConfig(ctx context.Context, ns, description, message string, files map[string]string) error {
-	g := m.Gitea
+	g := m.Git
 	public := false
 	if _, err := g.Git.PutRepo(ctx, ns, ConfigRepo, gitserver.RepoIn{Description: &description, Private: &public}); err != nil {
 		return err
@@ -606,10 +606,10 @@ func (m *Members) protect(ctx context.Context, ns string, mergers []string, appr
 	merge := slices.Clone(mergers)
 	// Where agents decide, the platform's account merges what they decide.
 	if platformMerges {
-		merge = append(merge, m.Gitea.User)
+		merge = append(merge, m.Git.User)
 	}
 	return m.setRule(ctx, ns, ConfigRepo, &gitserver.Rule{
-		Branch: "main", Push: []string{m.Gitea.User},
+		Branch: "main", Push: []string{m.Git.User},
 		Approvals: approvals, Approvers: mergers, Mergers: merge,
 		Checks: []string{ApprovalContext}, Rejections: true, DismissStale: true,
 	})
@@ -618,7 +618,7 @@ func (m *Members) protect(ctx context.Context, ns string, mergers []string, appr
 // setRule makes the rule of a repo's main what rule says; nil removes it.
 // It is written only when it differs.
 func (m *Members) setRule(ctx context.Context, ns, repo string, rule *gitserver.Rule) error {
-	r, err := m.Gitea.Git.Repo(ctx, ns, repo)
+	r, err := m.Git.Git.Repo(ctx, ns, repo)
 	if err != nil {
 		return err
 	}
@@ -640,7 +640,7 @@ func (m *Members) setRule(ctx context.Context, ns, repo string, rule *gitserver.
 	if rules == nil {
 		rules = []gitserver.Rule{}
 	}
-	_, err = m.Gitea.Git.PutRepo(ctx, ns, repo, gitserver.RepoIn{Rules: &rules})
+	_, err = m.Git.Git.PutRepo(ctx, ns, repo, gitserver.RepoIn{Rules: &rules})
 	return err
 }
 
@@ -668,7 +668,7 @@ func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, age
 	if len(people) > 1 && !agentsDecide {
 		rule = &gitserver.Rule{Branch: "main", Push: []string{}, Approvals: 1, Approvers: []string{"admins", "members"}, Rejections: true, DismissStale: true}
 	}
-	repos, err := m.Gitea.Repos(ctx, "", ns)
+	repos, err := m.Git.Repos(ctx, "", ns)
 	if err != nil {
 		return err
 	}
@@ -689,7 +689,7 @@ func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, age
 // members.yaml on main; nil for garrison, which has none and whose changes
 // root admins approve.
 func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots []string) error {
-	g := m.Gitea
+	g := m.Git
 	prs, err := g.Git.Changes(ctx, ns, ConfigRepo, gitserver.ChangeQuery{})
 	if err != nil {
 		return err
@@ -864,7 +864,7 @@ func latestReviews(all []gitserver.Review) []gitserver.Review {
 
 // copiesProblem is what is wrong with garrison's storage/copies.yaml at
 // ref, the copies between machines; "" if nothing, or if there is none.
-func (g *Gitea) copiesProblem(ctx context.Context, ref string) (string, error) {
+func (g *Git) copiesProblem(ctx context.Context, ref string) (string, error) {
 	data, err := (configFiles{g: g, ns: PlatformUnit, ref: ref}).Read(ctx, stack.CopiesFile)
 	if errors.Is(err, agents.ErrNotExist) {
 		return "", nil
@@ -880,7 +880,7 @@ func (g *Gitea) copiesProblem(ctx context.Context, ref string) (string, error) {
 
 // poolsProblem is what is wrong with garrison's storage/pools.yaml at ref,
 // the machines' pools; "" if nothing, or if there is none.
-func (g *Gitea) poolsProblem(ctx context.Context, ref string) (string, error) {
+func (g *Git) poolsProblem(ctx context.Context, ref string) (string, error) {
 	data, err := (configFiles{g: g, ns: PlatformUnit, ref: ref}).Read(ctx, stack.PoolsFile)
 	if errors.Is(err, agents.ErrNotExist) {
 		return "", nil
@@ -898,7 +898,7 @@ func (g *Gitea) poolsProblem(ctx context.Context, ref string) (string, error) {
 // at ref, the machines to rename: names that cannot be a machine's, or two
 // requests for one name; "" if nothing. Whether the machine exists the
 // deployer finds, and says in the feed.
-func (g *Gitea) renamesProblem(ctx context.Context, ref string) (string, error) {
+func (g *Git) renamesProblem(ctx context.Context, ref string) (string, error) {
 	f := configFiles{g: g, ns: PlatformUnit, ref: ref}
 	list, err := f.List(ctx, stack.RenameDir)
 	if errors.Is(err, agents.ErrNotExist) {
@@ -933,7 +933,7 @@ func (g *Gitea) renamesProblem(ctx context.Context, ref string) (string, error) 
 
 // offsiteProblem is what is wrong with garrison's storage/offsite.yaml at
 // ref, the off-site backups; "" if nothing, or if there is none.
-func (g *Gitea) offsiteProblem(ctx context.Context, ref string) (string, error) {
+func (g *Git) offsiteProblem(ctx context.Context, ref string) (string, error) {
 	f := configFiles{g: g, ns: PlatformUnit, ref: ref}
 	data, err := f.Read(ctx, stack.OffsiteFile)
 	if errors.Is(err, agents.ErrNotExist) {
@@ -969,7 +969,7 @@ const failureMark = "<!-- garrison/approval %s -->"
 // the approval check refuses, in full: a commit status holds only 250
 // characters, and a refusal names its ways out. The pull request's people
 // read it there; an agent with on_check reads it too.
-func (g *Gitea) commentFailure(ctx context.Context, ns string, number int, sha string, problems []string) error {
+func (g *Git) commentFailure(ctx context.Context, ns string, number int, sha string, problems []string) error {
 	c, err := g.Git.Change(ctx, ns, ConfigRepo, int64(number))
 	if err != nil {
 		return err
@@ -991,7 +991,7 @@ func (g *Gitea) commentFailure(ctx context.Context, ns string, number int, sha s
 }
 
 // Roster reads a unit's members.yaml on main, for the agent.
-func (g *Gitea) Roster(ctx context.Context, as, ns string) (string, error) {
+func (g *Git) Roster(ctx context.Context, as, ns string) (string, error) {
 	return g.Read(ctx, as, ns, ConfigRepo, MembersFile)
 }
 

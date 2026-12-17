@@ -13,7 +13,7 @@ import (
 )
 
 // MirrorsFile in a unit's config names its repos' copies elsewhere, e.g.
-// on GitHub (docs/ideas.md, Repos kept in step with GitHub): Gitea stays
+// on GitHub (docs/ideas.md, Repos kept in step with GitHub): the Git server stays
 // the master and pushes every branch and tag there after each push.
 const MirrorsFile = "mirrors.yaml"
 

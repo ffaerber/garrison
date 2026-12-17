@@ -22,8 +22,8 @@ var ErrForbidden = errors.New("only the unit's admins and root admins manage its
 // ErrInvalid: a name or value that cannot be a secret.
 var ErrInvalid = errors.New("invalid secret")
 
-// Gitea is what the store needs of Gitea, as the platform's own account.
-type Gitea interface {
+// Git is what the store needs of the Git server, as the platform's own account.
+type Git interface {
 	IsAdmin(ctx context.Context, person string) (bool, error)
 	// Role is "admin", "member" or "" (members.yaml on config's main).
 	Role(ctx context.Context, ns, person string) (string, error)
@@ -42,7 +42,7 @@ type Gitea interface {
 // Store writes a unit's secrets for the dashboard's form: it encrypts
 // with the public keys alone, so it can write secrets but never read them.
 type Store struct {
-	Gitea Gitea
+	Git Git
 	// Recipients are the public keys of a unit (the deployer's
 	// Keys.Handler, through Remote).
 	Recipients func(ctx context.Context, ns string) ([]string, error)
@@ -79,18 +79,18 @@ func (s *Store) May(ctx context.Context, ns, person string) (bool, error) {
 	if !unit.MatchString(ns) {
 		return false, nil
 	}
-	admin, err := s.Gitea.IsAdmin(ctx, person)
+	admin, err := s.Git.IsAdmin(ctx, person)
 	if err != nil || admin || ns == PlatformUnit {
 		return admin, err
 	}
-	role, err := s.Gitea.Role(ctx, ns, person)
+	role, err := s.Git.Role(ctx, ns, person)
 	return role == "admin", err
 }
 
 // Units are those whose secrets person may manage on the Secrets page:
 // garrison's are on the Models page.
 func (s *Store) Units(ctx context.Context, person string) ([]string, error) {
-	orgs, err := s.Gitea.Orgs(ctx, person)
+	orgs, err := s.Git.Orgs(ctx, person)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func (s *Store) Units(ctx context.Context, person string) ([]string, error) {
 
 // Names are the secrets a unit has.
 func (s *Store) Names(ctx context.Context, ns string) ([]string, error) {
-	files, err := s.Gitea.Files(ctx, ns, ConfigRepo, Dir)
+	files, err := s.Git.Files(ctx, ns, ConfigRepo, Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -165,12 +165,12 @@ func (s *Store) Set(ctx context.Context, ns, name, value, person string) error {
 	files := map[string][]byte{Path(name): enc}
 	// .sops.yaml says whom secrets/ is for; kept with the keys.
 	want := SOPSFile(s.Domain, recipients)
-	if have, err := s.Gitea.File(ctx, ns, ConfigRepo, SOPSConfig); err != nil {
+	if have, err := s.Git.File(ctx, ns, ConfigRepo, SOPSConfig); err != nil {
 		return err
 	} else if have != want {
 		files[SOPSConfig] = []byte(want)
 	}
-	return s.Gitea.Commit(ctx, ns, ConfigRepo, fmt.Sprintf("Set the secret %s, for %s", name, person), person, files)
+	return s.Git.Commit(ctx, ns, ConfigRepo, fmt.Sprintf("Set the secret %s, for %s", name, person), person, files)
 }
 
 // Delete removes the secret name of ns, for person.
@@ -193,7 +193,7 @@ func (s *Store) Delete(ctx context.Context, ns, name, person string) error {
 	if !slices.Contains(names, name) {
 		return fmt.Errorf("%w: %s has no secret %s", ErrInvalid, ns, name)
 	}
-	return s.Gitea.Commit(ctx, ns, ConfigRepo, fmt.Sprintf("Delete the secret %s, for %s", name, person), person, map[string][]byte{Path(name): nil})
+	return s.Git.Commit(ctx, ns, ConfigRepo, fmt.Sprintf("Delete the secret %s, for %s", name, person), person, map[string][]byte{Path(name): nil})
 }
 
 // Remote asks the deployer at base (e.g. http://deployer:8090)

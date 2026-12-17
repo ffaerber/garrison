@@ -257,7 +257,7 @@ type modelsJSON struct {
 	Offered   map[string][]string `json:"offered"` // provider: the models agents may use, <provider>/<model>
 	Enabled   []string            `json:"enabled"` // of those, the ones turned on
 	Agents    []agentModelJSON    `json:"agents"`
-	ModelsURL string              `json:"models_url"` // models.yaml in Gitea, where models are turned on
+	ModelsURL string              `json:"models_url"` // models.yaml in the Git server, where models are turned on
 }
 
 type providerJSON struct {

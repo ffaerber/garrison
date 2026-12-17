@@ -16,7 +16,7 @@ import (
 
 // Card is one change as person sees it; ErrForbidden if they may not read
 // the repo, an error with status 404 if there is none.
-func (g *Gitea) Card(ctx context.Context, person, ns, repo string, n int) (changes.Card, error) {
+func (g *Git) Card(ctx context.Context, person, ns, repo string, n int) (changes.Card, error) {
 	if err := validOrg(ns); err != nil {
 		return changes.Card{}, err
 	}
@@ -73,7 +73,7 @@ func cardErr(err error) error {
 
 // Diff is the change's diff, as Git writes it, read as person:
 // ErrForbidden if they may not read the repo.
-func (g *Gitea) Diff(ctx context.Context, person, ns, repo string, n int) (string, error) {
+func (g *Git) Diff(ctx context.Context, person, ns, repo string, n int) (string, error) {
 	if err := validOrg(ns); err != nil {
 		return "", err
 	}
@@ -87,7 +87,7 @@ func (g *Gitea) Diff(ctx context.Context, person, ns, repo string, n int) (strin
 // Waiting lists the open changes person could act on: theirs, and others'
 // in the units they are an admin of that they have not approved yet; at
 // most limit.
-func (g *Gitea) Waiting(ctx context.Context, person string, limit int) ([]changes.Card, error) {
+func (g *Git) Waiting(ctx context.Context, person string, limit int) ([]changes.Card, error) {
 	open, err := g.as(person).OpenChanges(ctx, 100)
 	if err != nil {
 		return nil, gerr(err)
@@ -151,7 +151,7 @@ func (g *Gitea) Waiting(ctx context.Context, person string, limit int) ([]change
 }
 
 // Approve approves a change as person.
-func (g *Gitea) Approve(ctx context.Context, person, ns, repo string, n int) error {
+func (g *Git) Approve(ctx context.Context, person, ns, repo string, n int) error {
 	if err := validOrg(ns); err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ func (g *Gitea) Approve(ctx context.Context, person, ns, repo string, n int) err
 
 // Merge merges a change as person. Its branch goes with it, unless an app
 // deploys from that branch (dev).
-func (g *Gitea) Merge(ctx context.Context, person, ns, repo string, n int) error {
+func (g *Git) Merge(ctx context.Context, person, ns, repo string, n int) error {
 	if err := validOrg(ns); err != nil {
 		return err
 	}

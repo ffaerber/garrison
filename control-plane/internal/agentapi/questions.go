@@ -307,11 +307,11 @@ func (q *Questions) resume(ctx context.Context, x events.Question) {
 	if err == nil && !ok {
 		err = errors.New("the agent is gone")
 	}
-	if err == nil && s.Gitea != nil && rec.Owner != "" {
+	if err == nil && s.Git != nil && rec.Owner != "" {
 		// As when a routine starts: its person must still be one of the
 		// unit's.
 		var role string
-		if role, err = s.Gitea.Role(ctx, x.Unit, rec.Owner); err == nil && role == "" {
+		if role, err = s.Git.Role(ctx, x.Unit, rec.Owner); err == nil && role == "" {
 			err = fmt.Errorf("%s is no longer in %s", rec.Owner, x.Unit)
 		}
 	}

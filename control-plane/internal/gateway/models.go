@@ -23,7 +23,7 @@ type LLM struct {
 // LLM reads the model files of garrison's config at ref; ok is false if they
 // are not there yet (an installation from before them, until the agent
 // service writes them).
-func (g *Gitea) LLM(ctx context.Context, ref string) (LLM, bool, error) {
+func (g *Git) LLM(ctx context.Context, ref string) (LLM, bool, error) {
 	read := func(path string) (string, bool, error) {
 		data, err := g.Git.Read(ctx, models.Unit, models.Repo, path, ref)
 		if notFound(err) {
@@ -57,7 +57,7 @@ func (g *Gitea) LLM(ctx context.Context, ref string) (LLM, bool, error) {
 // modelProblems are the agents of a unit that name a model agents may
 // not use. The models are garrison's at ref for garrison's own pull requests,
 // which may change them, and on main for the others.
-func (g *Gitea) modelProblems(ctx context.Context, ns, ref string, list []agents.Agent) ([]string, error) {
+func (g *Git) modelProblems(ctx context.Context, ns, ref string, list []agents.Agent) ([]string, error) {
 	if ns != models.Unit {
 		ref = "main"
 	}
@@ -84,7 +84,7 @@ func (g *Gitea) modelProblems(ctx context.Context, ns, ref string, list []agents
 
 // listModels is the tool list_models.
 func (t *Tools) listModels(ctx context.Context) (string, error) {
-	l, ok, err := t.Gitea.LLM(ctx, "main")
+	l, ok, err := t.Git.LLM(ctx, "main")
 	if err != nil {
 		return "", err
 	}
@@ -121,7 +121,7 @@ func (t *Tools) listModels(ctx context.Context) (string, error) {
 // LLM provider added, as the person as, who must be a root admin. Its API
 // key is never part of it: the dashboard's Models page keeps that. note, if
 // set, ends the pull request's description (whom it was asked for).
-func (g *Gitea) ProposeProvider(ctx context.Context, as, name, apiURL string, include []string, note string) (Change, error) {
+func (g *Git) ProposeProvider(ctx context.Context, as, name, apiURL string, include []string, note string) (Change, error) {
 	if err := models.CheckProvider(name, apiURL, include); err != nil {
 		return Change{}, fmt.Errorf("%w: %s", ErrInvalid, strings.TrimPrefix(err.Error(), models.ErrInvalidProvider.Error()+": "))
 	}
@@ -151,7 +151,7 @@ func (g *Gitea) ProposeProvider(ctx context.Context, as, name, apiURL string, in
 // default). Each model chosen is <provider>/<model> of models.yaml that its
 // provider still offers; the ones not on yet are turned on with it.
 // Agents left out keep theirs. Nothing to change is ErrInvalid.
-func (g *Gitea) ProposeModels(ctx context.Context, as, def string, choose map[string]string, note string) (Change, error) {
+func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[string]string, note string) (Change, error) {
 	if admin, err := g.IsAdmin(ctx, as); err != nil {
 		return Change{}, err
 	} else if !admin {
@@ -276,7 +276,7 @@ func (g *Gitea) ProposeModels(ctx context.Context, as, def string, choose map[st
 // from main. A branch name is never used twice, so a new change is never
 // taken for an old one. It returns the pull request's link. Without
 // files, it closes the open pull requests of prefix.
-func (g *Gitea) ProposeFiles(ctx context.Context, org, repo, prefix, title, body string, files map[string][]byte) (string, error) {
+func (g *Git) ProposeFiles(ctx context.Context, org, repo, prefix, title, body string, files map[string][]byte) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -333,7 +333,7 @@ func (g *Gitea) ProposeFiles(ctx context.Context, org, repo, prefix, title, body
 
 // fileOps are the operations of a change-files request that write files
 // (nil: delete) on main, with content in clear; files as they are left out.
-func (g *Gitea) fileOps(ctx context.Context, org, repo string, files map[string][]byte) ([]gitserver.FileChange, error) {
+func (g *Git) fileOps(ctx context.Context, org, repo string, files map[string][]byte) ([]gitserver.FileChange, error) {
 	var ops []gitserver.FileChange
 	for _, path := range sortedKeys(files) {
 		if err := validPath(path); err != nil || path == "" {

@@ -37,7 +37,7 @@ func TestBudget(t *testing.T) {
 	}
 }
 
-// gitea is garrison/config with one pull request.
+// gitea, a fake of the Git server, is garrison/config with one pull request.
 type gitea struct {
 	mu       sync.Mutex
 	before   map[string]string
@@ -113,7 +113,7 @@ func files(prompt string) map[string]string {
 func TestACheckSaysWhatAChangeDoes(t *testing.T) {
 	g := &gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
 		changed: []string{"agents/commander/prompt.md"}}
-	c := &Checker{Gitea: g, Turns: turns{}}
+	c := &Checker{Git: g, Turns: turns{}}
 	if err := c.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -133,13 +133,13 @@ func TestACheckSaysWhatAChangeDoes(t *testing.T) {
 	g = &gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
 		changed: []string{"agents/commander/prompt.md"}}
 	g.before[SettingsFile] = "block_on_drop: true\nruns: 1\n"
-	(&Checker{Gitea: g, Turns: turns{}}).Once(context.Background())
+	(&Checker{Git: g, Turns: turns{}}).Once(context.Background())
 	if len(g.statuses) != 2 || !strings.HasPrefix(g.statuses[1], "failure:") || !strings.Contains(g.statuses[0], "1 times each") {
 		t.Errorf("blocking: %q", g.statuses)
 	}
 	// A change of no agent is left alone.
 	g = &gitea{before: files("x"), after: files("x"), changed: []string{"README.md"}}
-	(&Checker{Gitea: g, Turns: turns{}}).Once(context.Background())
+	(&Checker{Git: g, Turns: turns{}}).Once(context.Background())
 	if len(g.statuses)+len(g.comments) != 0 {
 		t.Errorf("no agent changed: %q %q", g.statuses, g.comments)
 	}
@@ -208,7 +208,7 @@ cases:
 	after := map[string]string{"evals.yaml": cases, "members.yaml": "admins: [bob]\n",
 		"grants.yaml": "- {agent: commander, repo: app, level: propose}\n"}
 	u := &units{gitea: gitea{before: before, after: after, changed: []string{"grants.yaml"}}, platform: files("p")}
-	c := &Checker{Gitea: u, Turns: granted{}, Units: u}
+	c := &Checker{Git: u, Turns: granted{}, Units: u}
 	if err := c.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -225,17 +225,17 @@ cases:
 
 	// Only the cases changed: they run with the change only.
 	u = &units{gitea: gitea{before: before, after: before, changed: []string{"evals.yaml"}}, platform: files("p")}
-	(&Checker{Gitea: u, Turns: granted{}, Units: u}).Once(context.Background())
+	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	if len(u.comments) != 1 || !strings.Contains(u.comments[0], "| commander | asks which app | — | 3/3 |") || u.statuses[1] != "success: 1 cases, none passed less often" {
 		t.Errorf("only cases: %q %q", u.statuses, u.comments)
 	}
 
 	// Other files of the unit's config, or a unit without cases: nothing.
 	u = &units{gitea: gitea{before: before, after: before, changed: []string{"stacks/app.yaml"}}, platform: files("p")}
-	(&Checker{Gitea: u, Turns: granted{}, Units: u}).Once(context.Background())
+	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	nocases := map[string]string{"grants.yaml": "[]\n"}
 	v := &units{gitea: gitea{before: nocases, after: nocases, changed: []string{"grants.yaml"}}, platform: files("p")}
-	(&Checker{Gitea: v, Turns: granted{}, Units: v}).Once(context.Background())
+	(&Checker{Git: v, Turns: granted{}, Units: v}).Once(context.Background())
 	if len(u.statuses)+len(v.statuses) != 0 {
 		t.Errorf("nothing to check: %q %q", u.statuses, v.statuses)
 	}
@@ -243,7 +243,7 @@ cases:
 	// A case without its agent is refused, and says why.
 	bad := map[string]string{"evals.yaml": "cases:\n  - {name: x, say: hi}\n"}
 	u = &units{gitea: gitea{before: bad, after: bad, changed: []string{"evals.yaml"}}, platform: files("p")}
-	(&Checker{Gitea: u, Turns: granted{}, Units: u}).Once(context.Background())
+	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	if len(u.statuses) != 1 || !strings.Contains(u.statuses[0], "agent is required") {
 		t.Errorf("no agent: %q", u.statuses)
 	}
@@ -294,7 +294,7 @@ cases:
     say: hi
 `},
 	}
-	c := &Checker{Gitea: a, Turns: turns{}, Units: a, Poster: a}
+	c := &Checker{Git: a, Turns: turns{}, Units: a, Poster: a}
 	if err := c.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}

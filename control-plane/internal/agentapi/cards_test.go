@@ -6,7 +6,7 @@ import (
 )
 
 func TestTheAnswerLinksTheCards(t *testing.T) {
-	result := "Opened change lab/config#3. Nothing is changed yet.\nEnd your answer with these two lines…\nReview it: https://example.com/c/lab/config/3\nIn Gitea: https://git.example.com/lab/config/pulls/3"
+	result := "Opened change lab/config#3. Nothing is changed yet.\nEnd your answer with this line…\nReview it: https://example.com/c/lab/config/3"
 	cards := reviewLine.FindAllString(result, -1)
 	if !slices.Equal(cards, []string{"Review it: https://example.com/c/lab/config/3"}) {
 		t.Fatalf("found %q", cards)
@@ -24,7 +24,7 @@ func TestTheAnswerLinksTheCards(t *testing.T) {
 // A new provider's key goes on the Models page: the link is added when the
 // answer only names the page.
 func TestTheAnswerLinksTheModelsPage(t *testing.T) {
-	result := "Opened change garrison/config#1, which adds the LLM provider smoke-chat.\nReview it: https://garrison.test/c/garrison/config/1\nIn Gitea: https://git.garrison.test/garrison/config/pulls/1\nSet its API key: https://garrison.test/models?provider=smoke-chat"
+	result := "Opened change garrison/config#1, which adds the LLM provider smoke-chat.\nReview it: https://garrison.test/c/garrison/config/1\nSet its API key: https://garrison.test/models?provider=smoke-chat"
 	cards := reviewLine.FindAllString(result, -1)
 	if len(cards) != 2 {
 		t.Fatalf("found %q", cards)

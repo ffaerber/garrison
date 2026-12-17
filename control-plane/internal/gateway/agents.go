@@ -32,10 +32,10 @@ var AgentServiceTools = []string{"generate_media", "generate_speech", "web_searc
 // Catalog holds the agents as they work in every unit, as Run last read
 // them, for the MCP endpoints to look up: a merged grant or routine counts
 // from the next read. An agent it does not know yet, e.g. before the first
-// read, is read from Gitea when it is asked for.
+// read, is read from the Git server when it is asked for.
 type Catalog struct {
-	Gitea *Gitea
-	Wake  <-chan struct{} // Gitea's webhook: read again at once
+	Git  *Git
+	Wake <-chan struct{} // the Git server's events: read again at once
 
 	mu       sync.RWMutex
 	agents   map[string]agents.Agent // by ID
@@ -58,14 +58,14 @@ func (c *Catalog) Run(ctx context.Context, interval time.Duration) {
 // Refresh reads the agents of every unit, with their grants and routines
 // on main, and logs what a unit's config leaves out, once.
 func (c *Catalog) Refresh(ctx context.Context) error {
-	units, err := c.Gitea.Units(ctx, "")
+	units, err := c.Git.Units(ctx, "")
 	if err != nil {
 		return err
 	}
 	var list []agents.Agent
 	seen := map[string]bool{}
 	for _, u := range units {
-		found, problems, err := c.Gitea.Agents(ctx, u.Name, "main")
+		found, problems, err := c.Git.Agents(ctx, u.Name, "main")
 		if err != nil {
 			return fmt.Errorf("agents of %s: %w", u.Name, err)
 		}
@@ -102,16 +102,16 @@ func (c *Catalog) Get(id string) (agents.Agent, bool) {
 	return a, ok
 }
 
-// Lookup is Get, reading the agent's unit from Gitea if it is unknown.
+// Lookup is Get, reading the agent's unit from the Git server if it is unknown.
 func (c *Catalog) Lookup(ctx context.Context, id string) (agents.Agent, bool) {
-	if a, ok := c.Get(id); ok || c.Gitea == nil {
+	if a, ok := c.Get(id); ok || c.Git == nil {
 		return a, ok
 	}
 	ns, _, ok := strings.Cut(id, "/")
 	if !ok || validOrg(ns) != nil {
 		return agents.Agent{}, false
 	}
-	found, _, err := c.Gitea.Agents(ctx, ns, "main")
+	found, _, err := c.Git.Agents(ctx, ns, "main")
 	if err != nil {
 		log.Printf("agents of %s: %v", ns, err)
 		return agents.Agent{}, false
@@ -134,7 +134,7 @@ func (c *Catalog) Lookup(ctx context.Context, id string) (agents.Agent, bool) {
 
 // configFiles reads a unit's config repo at ref, as the admin.
 type configFiles struct {
-	g   *Gitea
+	g   *Git
 	ns  string
 	ref string
 }
@@ -170,7 +170,7 @@ func (f configFiles) Read(ctx context.Context, path string) (string, error) {
 // garrison's agents are read at ref for garrison's own pull requests, which
 // may change them, and on main for the others. A unit that does not
 // exist has none.
-func (g *Gitea) Agents(ctx context.Context, ns, ref string) ([]agents.Agent, []string, error) {
+func (g *Git) Agents(ctx context.Context, ns, ref string) ([]agents.Agent, []string, error) {
 	if err := validOrg(ns); err != nil {
 		return nil, nil, err
 	}
@@ -187,14 +187,14 @@ func (g *Gitea) Agents(ctx context.Context, ns, ref string) ([]agents.Agent, []s
 }
 
 // Definitions reads garrison's agents on main, as they work in garrison.
-func (g *Gitea) Definitions(ctx context.Context) ([]agents.Agent, error) {
+func (g *Git) Definitions(ctx context.Context) ([]agents.Agent, error) {
 	defs, _, err := agents.Definitions(ctx, configFiles{g: g, ns: PlatformUnit, ref: "main"}, ToolNames())
 	return defs, err
 }
 
 // AgentsWith is Agents on main with garrison's agents already read (defs),
 // for going through every unit.
-func (g *Gitea) AgentsWith(ctx context.Context, defs []agents.Agent, ns string) ([]agents.Agent, error) {
+func (g *Git) AgentsWith(ctx context.Context, defs []agents.Agent, ns string) ([]agents.Agent, error) {
 	if ns == PlatformUnit {
 		list, _, err := g.Agents(ctx, ns, "main")
 		return list, err

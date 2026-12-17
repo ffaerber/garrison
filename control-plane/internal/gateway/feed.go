@@ -127,7 +127,7 @@ func (m *MCP) record(ctx context.Context, p Person, agent *agents.Agent, tool st
 // Visibility is what the feed shows person: everything to a root admin,
 // else the events of the repos the Git server lets them read and,
 // of the units they are in, those for its people.
-func (g *Gitea) Visibility(ctx context.Context, person string) (events.Visibility, error) {
+func (g *Git) Visibility(ctx context.Context, person string) (events.Visibility, error) {
 	v := events.Visibility{Person: person, Repos: map[string]bool{}, Members: map[string]bool{}}
 	if !userName.MatchString(person) {
 		return v, fmt.Errorf("%w: user %q", ErrInvalid, person)

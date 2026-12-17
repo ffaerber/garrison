@@ -276,8 +276,8 @@ func (s *Server) SandboxHandler() http.Handler {
 	mux.HandleFunc("POST /media/generate", s.sandboxGenerate)
 	mux.HandleFunc("POST /media/speak", s.sandboxSpeak)
 	mux.HandleFunc("GET /media/out/{id}", s.sandboxOutput)
-	if s.Git != nil {
-		mux.Handle("/git/", s.Git.Handler(s.caller))
+	if s.GitProxy != nil {
+		mux.Handle("/git/", s.GitProxy.Handler(s.caller))
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	return mux
@@ -286,10 +286,10 @@ func (s *Server) SandboxHandler() http.Handler {
 // internet is what an agent's sandbox reaches: its agent.yaml, narrowed to
 // the registries for agents on private repos, as the proxy does.
 func (s *Server) internet(ctx context.Context, a agents.Agent) agents.Internet {
-	if !a.Internet.Wide() || s.Gitea == nil {
+	if !a.Internet.Wide() || s.Git == nil {
 		return a.Internet
 	}
-	if private, err := s.Gitea.AgentPrivate(ctx, &a); private || err != nil {
+	if private, err := s.Git.AgentPrivate(ctx, &a); private || err != nil {
 		return a.Internet.Narrowed()
 	}
 	return a.Internet

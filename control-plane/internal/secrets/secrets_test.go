@@ -15,23 +15,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// fakeGitea: alice is todo's admin, bob a member, root a root admin.
-type fakeGitea struct {
+// fakeGit: alice is todo's admin, bob a member, root a root admin.
+type fakeGit struct {
 	files   map[string]string // org/repo/path on main
 	commits []string
 }
 
-func (f *fakeGitea) IsAdmin(_ context.Context, p string) (bool, error) { return p == "root", nil }
-func (f *fakeGitea) Role(_ context.Context, ns, p string) (string, error) {
+func (f *fakeGit) IsAdmin(_ context.Context, p string) (bool, error) { return p == "root", nil }
+func (f *fakeGit) Role(_ context.Context, ns, p string) (string, error) {
 	if ns != "todo" {
 		return "", nil
 	}
 	return map[string]string{"alice": "admin", "bob": "member"}[p], nil
 }
-func (f *fakeGitea) Orgs(context.Context, string) ([]string, error) {
+func (f *fakeGit) Orgs(context.Context, string) ([]string, error) {
 	return []string{"garrison", "todo", "media"}, nil
 }
-func (f *fakeGitea) Files(_ context.Context, org, repo, dir string) ([]string, error) {
+func (f *fakeGit) Files(_ context.Context, org, repo, dir string) ([]string, error) {
 	var out []string
 	for k := range f.files {
 		if name, ok := strings.CutPrefix(k, org+"/"+repo+"/"+dir+"/"); ok && !strings.Contains(name, "/") {
@@ -40,10 +40,10 @@ func (f *fakeGitea) Files(_ context.Context, org, repo, dir string) ([]string, e
 	}
 	return out, nil
 }
-func (f *fakeGitea) File(_ context.Context, org, repo, path string) (string, error) {
+func (f *fakeGit) File(_ context.Context, org, repo, path string) (string, error) {
 	return f.files[org+"/"+repo+"/"+path], nil
 }
-func (f *fakeGitea) Commit(_ context.Context, org, repo, message, author string, files map[string][]byte) error {
+func (f *fakeGit) Commit(_ context.Context, org, repo, message, author string, files map[string][]byte) error {
 	for p, data := range files {
 		if data == nil {
 			delete(f.files, org+"/"+repo+"/"+p)
@@ -77,8 +77,8 @@ func fakeSOPS(t *testing.T) Runner {
 
 func TestTheStore(t *testing.T) {
 	ctx := context.Background()
-	g := &fakeGitea{files: map[string]string{"todo/config/secrets/db-password.yaml": "x", "todo/config/secrets/README.md": "x"}}
-	s := &Store{Gitea: g, Run: fakeSOPS(t), Domain: "home.test",
+	g := &fakeGit{files: map[string]string{"todo/config/secrets/db-password.yaml": "x", "todo/config/secrets/README.md": "x"}}
+	s := &Store{Git: g, Run: fakeSOPS(t), Domain: "home.test",
 		Recipients: func(_ context.Context, ns string) ([]string, error) { return []string{pubTodo, pubRecovery}, nil }}
 
 	// Who manages which unit's secrets on the Secrets page: never

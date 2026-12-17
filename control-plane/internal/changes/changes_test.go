@@ -14,7 +14,6 @@ func TestWhatFilesAreFor(t *testing.T) {
 		{"config", "stacks/shop.yaml", "how the app shop is deployed"},
 		{"config", "restores/x.yaml", "brings an app's data back"},
 		{"config", "agents/designer/prompt.md", "the agent designer"},
-		{"app", ".gitea/workflows/nightly.yaml", "a pipeline or scheduled job"},
 		{"app", ".garrison/build.yaml", "how the repo is built"},
 		{"app", "docs/shots/home.png", "a picture"},
 		{"app", "stacks/x.yaml", ""}, // only config's stacks deploy
@@ -68,11 +67,12 @@ func TestDeploys(t *testing.T) {
 
 func TestPlain(t *testing.T) {
 	for _, c := range []struct{ err, want string }{
-		{"gitea POST x: 405 Does not have enough approvals", "needs an approval first"},
-		{"gitea POST x: 405 Not all required status checks successful", "checks have not all passed"},
-		{"gitea POST x: 422 approve your own pull is not allowed", "someone else approves it"},
-		{"not allowed", "You may not do that here"},
-		{"gitea POST x: 500 boom", "Gitea said: gitea POST x: 500 boom"},
+		{"git: 409 #4 cannot be merged: it needs 1 approval(s) of admins, has 0", "needs an approval first"},
+		{"git: 409 #4 cannot be merged: the check build is failure", "checks have not all passed"},
+		{"git: 403 forbidden: nobody approves or rejects their own change", "someone else approves it"},
+		{"git: 409 #4 cannot be merged: it conflicts with main: a.go; merge main into change/x and solve them", "conflicts with what changed"},
+		{"git: 403 forbidden: you may not merge into main of todo/app", "You may not do that here"},
+		{"git: 500 boom", "The Git server said: git: 500 boom"},
 	} {
 		if got := Plain(errors.New(c.err)); !strings.Contains(got, c.want) {
 			t.Errorf("%q: %q", c.err, got)

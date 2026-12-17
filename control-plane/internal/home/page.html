@@ -127,6 +127,7 @@ button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; back
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="5">
 <title>Welcome to Garrison</title>
 <style>
 {{template "css"}}
@@ -137,8 +138,8 @@ button:disabled, button:disabled:hover { opacity: .45; cursor: not-allowed; back
 <header><div class="bar"><span class="brand">Garrison</span><span class="who">{{.Who}}</span></div></header>
 <main class="setupwrap">
 <h1>Welcome, {{.Who}}</h1>
-<p class="note">One more step on your first visit: your account in Gitea, where Garrison keeps everything, is made the first time you open it. You are signed in already, so it takes one click, and Gitea sends you back here.</p>
-<div class="panel"><a class="primary" id="gitea" href="{{.Gitea}}">Open Gitea once</a> <span class="hint">Then come back to <a href="{{.Back}}">the dashboard</a> if Gitea does not bring you.</span></div>
+<p class="note">Your account in Garrison's Git server, where Garrison keeps everything, is being made: it takes up to a minute after you first signed in. This page opens the dashboard by itself once it is there.</p>
+<div class="panel"><a class="primary" id="again" href="{{.Back}}">Try again now</a></div>
 </main>
 </body>
 </html>

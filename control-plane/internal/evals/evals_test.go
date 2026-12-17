@@ -216,7 +216,7 @@ func TestCheckAnswers(t *testing.T) {
 		`{"kind":"tool","tool":"read_file","text":"{\"repo\":\"app\",\"path\":\"README.md\"}"},` +
 		`{"kind":"result","tool":"read_file","text":"# app\n\nA small todo app on Postgres. Propose stacks/todo.yaml in todo/config."},` +
 		`{"kind":"tool","tool":"read_file","text":"{\"repo\":\"app\",\"path\":\"x.go\"}"},` +
-		`{"kind":"result","tool":"read_file","text":"error: gitea GET /repos/todo/app/raw/x.go: 404 not found","error":true}]}`))
+		`{"kind":"result","tool":"read_file","text":"error: git: 404 todo/app x.go: not found","error":true}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

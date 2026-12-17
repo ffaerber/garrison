@@ -17,7 +17,7 @@ type fakeConfigs struct {
 func (f *fakeConfigs) Files(_ context.Context, org, repo, dir string) ([]string, error) {
 	f.reads++
 	if f.fail {
-		return nil, errors.New("gitea is down")
+		return nil, errors.New("the Git server is down")
 	}
 	var out []string
 	for k := range f.files {
@@ -48,7 +48,7 @@ func TestTheMediaLibrary(t *testing.T) {
 			t.Errorf("%s: %q", ns, got)
 		}
 	}
-	// Remembered a minute; Gitea failing then keeps what was known.
+	// Remembered a minute; the Git server failing then keeps what was known.
 	reads := f.reads
 	s.media(ctx, "media")
 	if f.reads != reads {
@@ -57,7 +57,7 @@ func TestTheMediaLibrary(t *testing.T) {
 	s.mediaCache.at["media"] = s.mediaCache.at["media"].Add(-2 * mediaFor)
 	f.fail = true
 	if got := s.media(ctx, "media"); got == "" {
-		t.Error("lost the library while Gitea was down")
+		t.Error("lost the library while the Git server was down")
 	}
 	// Without Media: nobody has one.
 	if got := (&Server{}).media(ctx, "media"); got != "" {

@@ -20,8 +20,8 @@ import (
 // Keycloak keeps the agents' accounts in Keycloak, so an agent can sign in
 // where a person would: its browser shows the pages behind the sign-in as
 // the agent, also in a run without a person. Each agent with an account in
-// Gitea (see Members.accounts) has one of the same name in the realm
-// garrison, e.g. agent-todo-designer, disabled when its Gitea account is
+// the Git server (see Members.accounts) has one of the same name in the realm
+// garrison, e.g. agent-todo-designer, disabled when its account is
 // locked.
 //
 // Nobody else signs in with them. Their passwords, and the secret of the

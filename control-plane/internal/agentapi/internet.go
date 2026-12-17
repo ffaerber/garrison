@@ -30,7 +30,7 @@ import (
 type InternetProxy struct {
 	Server *Server
 	// Private tells whether an agent works on private repos; nil: the
-	// server's Gitea, or none are.
+	// server's Git server, or none are.
 	Private func(context.Context, *agents.Agent) (bool, error)
 	// Allowed tells whether an address may be dialled; nil: Public.
 	Allowed func(netip.Addr) bool
@@ -130,8 +130,8 @@ func (p *InternetProxy) refuse(ctx context.Context, c sandbox.Caller, target str
 	internet := a.Internet
 	if internet.Wide() {
 		private := p.Private
-		if private == nil && p.Server.Gitea != nil {
-			private = p.Server.Gitea.AgentPrivate
+		if private == nil && p.Server.Git != nil {
+			private = p.Server.Git.AgentPrivate
 		}
 		if private != nil {
 			// A failed check counts as private.

@@ -190,7 +190,7 @@ func (m *MCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if allowed, err := m.Tools.Gitea.CanUse(r.Context(), agent, person); err != nil {
+	if allowed, err := m.Tools.Git.CanUse(r.Context(), agent, person); err != nil {
 		http.Error(w, "cannot read the unit's members", http.StatusBadGateway)
 		return
 	} else if !allowed {

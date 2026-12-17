@@ -120,7 +120,7 @@ func unitPeople(cfgDir string) []string {
 	return out
 }
 
-// personName is what a Gitea user may be called.
+// personName is what an account may be called.
 var personName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$`)
 
 // errNoKeys: the deployer on the host, without the units' keys, leaves

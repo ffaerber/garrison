@@ -10,7 +10,7 @@ import (
 
 // transferGit has what the checks of a transfer read: research's config
 // at h, the change's head, the units and repos, and lab's members.yaml.
-func transferGit(t *testing.T, transfer string) *Gitea {
+func transferGit(t *testing.T, transfer string) *Git {
 	env, g := newGit(t)
 	env.Repo("research", "config", map[string]string{"members.yaml": "admins: [alice, bob]\n"})
 	env.Write("research", "config", "h", "Transfer", map[string]string{

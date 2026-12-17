@@ -161,7 +161,7 @@ func TestAWideAgentClonesOnlyPublicRepos(t *testing.T) {
 	env, git := unitGit(t, "homepage", []string{"alice"}, nil, "todo", "secret")
 	private := true
 	env.Git.PutRepo(context.Background(), "homepage", "secret", gitserver.RepoIn{Private: &private})
-	g := &GitProxy{Gitea: git, Agents: fakeAgents{
+	g := &GitProxy{Git: git, Agents: fakeAgents{
 		{Unit: "homepage", Name: "web", Internet: agents.Internet{Domains: []string{"example.org"}}},
 		{Unit: "homepage", Name: "builder", Internet: agents.Internet{Packages: true}},
 	}}

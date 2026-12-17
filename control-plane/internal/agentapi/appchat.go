@@ -346,7 +346,7 @@ func (s *Server) appAgents(w http.ResponseWriter, r *http.Request) {
 	}
 	// The unit's agents in one read where the source can: each Get reads
 	// every definition and the unit's grants again, and seven of them, one
-	// after another on a busy Gitea, took longer than the API waits (20 s).
+	// after another on a busy Git server, took longer than the API waits (20 s).
 	get := func(id string) (agents.Agent, bool, error) { return s.Agents.Get(r.Context(), id) }
 	if in, ok := s.Agents.(unitAgents); ok && unit != "" {
 		found, err := in.InUnit(r.Context(), unit)
@@ -376,8 +376,8 @@ func (s *Server) appAgents(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 		}
-		if s.Gitea != nil {
-			if ok, err := s.Gitea.CanUse(r.Context(), &a, person); err != nil || !ok {
+		if s.Git != nil {
+			if ok, err := s.Git.CanUse(r.Context(), &a, person); err != nil || !ok {
 				continue
 			}
 		}
@@ -411,8 +411,8 @@ func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.
 	if !found {
 		return nil, http.StatusNotFound, fmt.Errorf("no agent %s any more", chat.Agent)
 	}
-	if s.Gitea != nil {
-		ok, err := s.Gitea.CanUse(ctx, &agent, person)
+	if s.Git != nil {
+		ok, err := s.Git.CanUse(ctx, &agent, person)
 		if err != nil {
 			return nil, http.StatusBadGateway, errors.New("cannot read the unit's members")
 		}

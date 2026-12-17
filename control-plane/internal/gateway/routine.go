@@ -54,7 +54,7 @@ func (t *Tools) addRoutine(ctx context.Context, p Person, agent *agents.Agent, a
 	if a.Unit == PlatformUnit {
 		// garrison's own routines, e.g. updates of the platform's software:
 		// root admins only, who alone merge them anyway.
-		if admin, err := t.Gitea.IsAdmin(ctx, p.Name); err != nil {
+		if admin, err := t.Git.IsAdmin(ctx, p.Name); err != nil {
 			return "", err
 		} else if !admin {
 			return "", fmt.Errorf("%w: only root admins add routines in garrison; name the unit the routine works in", ErrForbidden)
@@ -69,7 +69,7 @@ func (t *Tools) addRoutine(ctx context.Context, p Person, agent *agents.Agent, a
 	var mergers []string
 	mode := ""
 	if chainName != "" {
-		defs, err := t.Gitea.Definitions(ctx)
+		defs, err := t.Git.Definitions(ctx)
 		if err != nil {
 			return "", err
 		}
@@ -114,7 +114,7 @@ func (t *Tools) addRoutine(ctx context.Context, p Person, agent *agents.Agent, a
 		entry.Agent, entry.Chain = "", chainName
 	}
 
-	main := configFiles{g: t.Gitea, ns: a.Unit, ref: "main"}
+	main := configFiles{g: t.Git, ns: a.Unit, ref: "main"}
 	files := map[string]string{}
 	routines, err := main.Read(ctx, agents.RoutinesFile)
 	if err != nil && !errors.Is(err, agents.ErrNotExist) {
@@ -221,7 +221,7 @@ func (t *Tools) addRoutine(ctx context.Context, p Person, agent *agents.Agent, a
 		what = strings.TrimSpace("the chain " + chainName + ". " + task)
 	}
 	desc := strings.TrimSpace(a.Description + fmt.Sprintf("\n\n%s runs %s, for %s: %s", which, when, p.Name, what))
-	c, err := t.Gitea.ProposeAs(ctx, as, a.Unit, ConfigRepo, files, title, desc, newBranch(p, agent, viaAgent), note)
+	c, err := t.Git.ProposeAs(ctx, as, a.Unit, ConfigRepo, files, title, desc, newBranch(p, agent, viaAgent), note)
 	if err != nil {
 		return "", err
 	}
@@ -256,13 +256,13 @@ func appendEntry(file string, entry any) (string, error) {
 // (garrison's too),
 // as they would be with files, if the approval check would refuse them.
 func (t *Tools) checkFiles(ctx context.Context, ns string, files map[string]string) error {
-	return t.checkBindingsAt(ctx, overlay{Files: configFiles{g: t.Gitea, ns: ns, ref: "main"}, files: files}, ns, slices.Sorted(maps.Keys(files)))
+	return t.checkBindingsAt(ctx, overlay{Files: configFiles{g: t.Git, ns: ns, ref: "main"}, files: files}, ns, slices.Sorted(maps.Keys(files)))
 }
 
 // ProposeAs proposes new contents of several files of one repo, as the
 // person or account as: one commit on a new branch from main, and its pull
 // request.
-func (g *Gitea) ProposeAs(ctx context.Context, as, org, repo string, files map[string]string, title, description, branch, note string) (Change, error) {
+func (g *Git) ProposeAs(ctx context.Context, as, org, repo string, files map[string]string, title, description, branch, note string) (Change, error) {
 	if err := validOrg(org); err != nil {
 		return Change{}, err
 	}

@@ -11,14 +11,14 @@ import (
 )
 
 // newGit is a Git server and the gateway's client of it, as the platform.
-func newGit(t *testing.T) (*gittest.Env, *gateway.Gitea) {
+func newGit(t *testing.T) (*gittest.Env, *gateway.Git) {
 	env := gittest.New(t)
-	return env, &gateway.Gitea{Git: env.Git, User: gittest.Platform}
+	return env, &gateway.Git{Git: env.Git, User: gittest.Platform}
 }
 
 // unitGit is a Git server with unit ns: admins and members as given, its
 // config's members.yaml saying so, and the repos named, each with a README.
-func unitGit(t *testing.T, ns string, admins, members []string, repos ...string) (*gittest.Env, *gateway.Gitea) {
+func unitGit(t *testing.T, ns string, admins, members []string, repos ...string) (*gittest.Env, *gateway.Git) {
 	env, g := newGit(t)
 	addUnit(env, ns, admins, members, repos...)
 	return env, g

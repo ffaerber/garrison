@@ -37,7 +37,7 @@ func (t *Tools) readFeed(ctx context.Context, p Person, unit string, hours int) 
 	if hours > MaxFeedHours {
 		hours = MaxFeedHours
 	}
-	v, err := t.Gitea.Visibility(ctx, p.asker())
+	v, err := t.Git.Visibility(ctx, p.asker())
 	if err != nil {
 		return "", err
 	}

@@ -12,12 +12,12 @@ import (
 // Who decides on a unit's changes (agents.Autonomy, autonomy.yaml in its
 // config): where its agents do, the approval check passes what does not
 // stay with people, merge_change merges for any agent working there, the
-// members sync asks Gitea for no approvals, and routines propose without a
+// members sync asks the Git server for no approvals, and routines propose without a
 // grant. Merges the agents decide are made by the platform's account,
 // naming the agent and whom it worked for.
 
 // Autonomy is who decides in ns, by its config's main.
-func (g *Gitea) Autonomy(ctx context.Context, ns string) (agents.Autonomy, error) {
+func (g *Git) Autonomy(ctx context.Context, ns string) (agents.Autonomy, error) {
 	if ns == PlatformUnit {
 		return agents.Autonomy{Decide: agents.DecidePeople}, nil
 	}
@@ -28,7 +28,7 @@ func (g *Gitea) Autonomy(ctx context.Context, ns string) (agents.Autonomy, error
 // approval, where the unit's agents decide: it only gives the decision
 // back to people, or it changes nothing that stays with people. why says
 // so, for the check.
-func (g *Gitea) agentsDecide(ctx context.Context, ns string, number int, head string) (bool, string, error) {
+func (g *Git) agentsDecide(ctx context.Context, ns string, number int, head string) (bool, string, error) {
 	auto, err := g.Autonomy(ctx, ns)
 	if err != nil || !auto.Agents() {
 		return false, "", err
@@ -54,7 +54,7 @@ func (g *Gitea) agentsDecide(ctx context.Context, ns string, number int, head st
 
 // peopleKeep lists the files of a pull request of ns's config whose
 // changes stay with people even where agents decide, with why.
-func (g *Gitea) peopleKeep(ctx context.Context, ns string, number int) ([]string, error) {
+func (g *Git) peopleKeep(ctx context.Context, ns string, number int) ([]string, error) {
 	files, err := g.pullFiles(ctx, ns, ConfigRepo, number)
 	if err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func (g *Gitea) peopleKeep(ctx context.Context, ns string, number int) ([]string
 
 // approvalPassed tells whether garrison/approval is green on a commit of
 // ns's config.
-func (g *Gitea) approvalPassed(ctx context.Context, ns, sha string) (bool, string, error) {
+func (g *Git) approvalPassed(ctx context.Context, ns, sha string) (bool, string, error) {
 	checks, err := g.Git.Checks(ctx, ns, ConfigRepo, sha)
 	if err != nil {
 		return false, "", err
@@ -88,7 +88,7 @@ var ErrNotAdmin = fmt.Errorf("%w: only the unit's admins and root admins decide 
 
 // MayDecide tells whether person may switch who decides in ns: an admin
 // of it, or a root admin.
-func (g *Gitea) MayDecide(ctx context.Context, ns, person string) (bool, error) {
+func (g *Git) MayDecide(ctx context.Context, ns, person string) (bool, error) {
 	if ns == PlatformUnit {
 		return false, nil
 	}
@@ -105,7 +105,7 @@ func (g *Gitea) MayDecide(ctx context.Context, ns, person string) (bool, error) 
 // person as author: taking the decisions back never waits. To the agents,
 // it is a pull request by person, which another admin approves (the
 // approval check keeps autonomy.yaml with people); its number is given.
-func (g *Gitea) SetDecide(ctx context.Context, ns, person, decide string) (int, error) {
+func (g *Git) SetDecide(ctx context.Context, ns, person, decide string) (int, error) {
 	if decide != agents.DecidePeople && decide != agents.DecideAgents {
 		return 0, fmt.Errorf("%w: decide is people or agents", ErrInvalid)
 	}

@@ -257,7 +257,7 @@ func TestPagesGoToTheApp(t *testing.T) {
 	if w := get(s, "dave", "/api/events"); w.Code != 200 {
 		t.Errorf("the dashboard's JSON: %d", w.Code)
 	}
-	if w := get(s, "newcomer", "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "git.home.test/user/oauth2/keycloak") {
+	if w := get(s, "newcomer", "/"); w.Code != 200 || !strings.Contains(w.Body.String(), "is being made") {
 		t.Errorf("a first visit: %d %s", w.Code, w.Body)
 	}
 	w := apiGet(s.APIHandler(), "newcomer", "/v1/me")

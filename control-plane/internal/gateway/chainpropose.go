@@ -43,7 +43,7 @@ func (t *Tools) proposeChain(ctx context.Context, p Person, agent *agents.Agent,
 	if strings.TrimSpace(a.Description) == "" {
 		return "", fmt.Errorf("%w: say in description why, each change with the runs behind it", ErrInvalid)
 	}
-	defs, err := t.Gitea.Definitions(ctx)
+	defs, err := t.Git.Definitions(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -62,7 +62,7 @@ func (t *Tools) proposeChain(ctx context.Context, p Person, agent *agents.Agent,
 	branch := fmt.Sprintf("%s%s-%d", ChainBranch, a.Chain, time.Now().UnixNano()/1e6)
 	// The platform's account opens it: no agent and no person of a unit may
 	// write to garrison/config, and the person asking did not write it.
-	c, err := t.Gitea.Propose(ctx, "", PlatformUnit, ConfigRepo, ChainPath(a.Chain), a.Content, title, a.Description, branch, note)
+	c, err := t.Git.Propose(ctx, "", PlatformUnit, ConfigRepo, ChainPath(a.Chain), a.Content, title, a.Description, branch, note)
 	if err != nil {
 		return "", err
 	}
@@ -90,10 +90,10 @@ func chainOnly(branch string, files []string) string {
 // chainFile is the chain's file as it is on main, for chain_runs, so that
 // a proposal starts from it; "" if it cannot be read.
 func (t *Tools) chainFile(ctx context.Context, chain string) string {
-	if t.Gitea == nil {
+	if t.Git == nil {
 		return ""
 	}
-	raw, err := t.Gitea.File(ctx, PlatformUnit, ConfigRepo, ChainPath(chain))
+	raw, err := t.Git.File(ctx, PlatformUnit, ConfigRepo, ChainPath(chain))
 	if err != nil {
 		return ""
 	}

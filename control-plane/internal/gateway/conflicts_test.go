@@ -64,7 +64,7 @@ func TestConflictsAreRepaired(t *testing.T) {
 	both := env.Change("alice", "todo", "config", "change/alice-2", "Routine topics", "", map[string]string{"routines.yaml": "- name: daily\n- name: topics\n"}) // both added
 	env.Write("todo", "config", "main", "Weekly", all)
 	var feed events.Memory
-	m := &Members{Gitea: g, Events: &feed}
+	m := &Members{Git: g, Events: &feed}
 	ctx := context.Background()
 	m.handleConflict(ctx, "todo", "config", "todo/config#1", conflictOf(env, done.Number, start))
 	m.handleConflict(ctx, "todo", "config", "todo/config#2", conflictOf(env, both.Number, start))
@@ -96,7 +96,7 @@ func TestTheSameChangeIsClosed(t *testing.T) {
 	one := env.Change("alice", "todo", "config", "change/alice-1", "One", "", map[string]string{"publishes.yaml": "- releases: one\n"})
 	two := env.Change("alice", "todo", "config", "change/alice-2", "Two", "", map[string]string{"publishes.yaml": "- releases: two\n"})
 	env.Write("todo", "config", "main", "Another change, the same", map[string]string{"publishes.yaml": "- releases: one\n"})
-	m := &Members{Gitea: g}
+	m := &Members{Git: g}
 	ctx := context.Background()
 	if done, err := m.closeIfDone(ctx, "todo", "config", conflictOf(env, one.Number, "")); err != nil || !strings.Contains(done, "already on main") {
 		t.Errorf("#1: %q %v", done, err)

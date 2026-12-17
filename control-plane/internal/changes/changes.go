@@ -1,4 +1,4 @@
-// Package changes describes a proposed change (a pull request in Gitea) in
+// Package changes describes a proposed change (a change in the Git server) in
 // plain words, for people who would rather not read a diff: what it
 // touches, who proposed it, what it still waits for and what they can do
 // about it. The dashboard shows these as cards; agents link to them.
@@ -15,7 +15,7 @@ import (
 // Path is the dashboard's page of a pull request: its card.
 func Path(ns, repo string, n int) string { return fmt.Sprintf("/c/%s/%s/%d", ns, repo, n) }
 
-// ErrForbidden is Gitea refusing the person.
+// ErrForbidden is the Git server refusing the person.
 var ErrForbidden = errors.New("not allowed")
 
 // Card is one pull request, as a person sees it.
@@ -27,7 +27,7 @@ type Card struct {
 	Body      string
 	Author    string // who it is proposed as: the person an agent worked for, or an agent's own account
 	Base      string // the branch it goes into
-	URL       string // the pull request in Gitea
+	URL       string // the change in the Git server
 	Created   time.Time
 	Files     []File
 	Approvals []string // who approved it, as it is now
@@ -85,8 +85,6 @@ func (f File) What(repo string) string {
 	switch {
 	case p == ".garrison/build.yaml":
 		return "how the repo is built"
-	case strings.HasPrefix(p, ".gitea/workflows/"):
-		return "a pipeline or scheduled job of the repo"
 	case strings.HasSuffix(base, ".png") || strings.HasSuffix(base, ".jpg") || strings.HasSuffix(base, ".jpeg"):
 		return "a picture"
 	case strings.EqualFold(base, "README.md"):
@@ -172,13 +170,13 @@ func (c Card) Waits() string {
 }
 
 // Ready tells whether it looks ready to merge: approved, and no check
-// failed or running. Gitea decides; this is what the card offers first.
+// failed or running. The Git server decides; this is what the card offers first.
 func (c Card) Ready() bool {
 	s := c.CheckState()
 	return c.Open() && (len(c.Approvals) > 0 || c.NoApproval) && (s == "passed" || s == "")
 }
 
-// Plain turns Gitea's refusal of an approval or a merge into words for the
+// Plain turns the Git server's refusal of an approval or a merge into words for the
 // person who clicked.
 func Plain(err error) string {
 	if err == nil {
@@ -186,18 +184,20 @@ func Plain(err error) string {
 	}
 	m := err.Error()
 	switch {
-	case strings.Contains(m, "enough approvals"):
+	case strings.Contains(m, "approval(s)"):
 		return "It needs an approval first, from someone allowed to approve here who did not propose it."
-	case strings.Contains(m, "status check"), strings.Contains(m, "checks"):
+	case strings.Contains(m, "the check "):
 		return "Its checks have not all passed yet."
-	case strings.Contains(m, "approve your own"), strings.Contains(m, "review your own"):
+	case strings.Contains(m, "their own change"):
 		return "You proposed it, so someone else approves it."
-	case strings.Contains(m, "forbidden"), strings.Contains(m, "not allowed"), strings.Contains(m, "permission"):
-		return "You may not do that here."
-	case strings.Contains(m, "try again later"):
-		return "Gitea is still checking it; try again in a moment."
-	case strings.Contains(m, "conflict"):
+	case strings.Contains(m, "asked for changes"):
+		return "Someone asked for changes; it merges once they approve."
+	case strings.Contains(m, "conflicts with"):
 		return "It conflicts with what changed meanwhile; ask the agent to propose it again."
+	case strings.Contains(m, "moved to"):
+		return "It changed while you looked at it; look again."
+	case strings.Contains(m, "forbidden"), strings.Contains(m, "may not"), strings.Contains(m, "not allowed"):
+		return "You may not do that here."
 	}
-	return "Gitea said: " + m
+	return "The Git server said: " + m
 }

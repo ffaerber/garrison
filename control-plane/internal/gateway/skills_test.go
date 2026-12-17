@@ -27,7 +27,7 @@ var skillConfig = map[string]string{
 func skillGit(t *testing.T) (*gittest.Env, *Tools) {
 	env, g := newGit(t)
 	env.Repo("garrison", "config", skillConfig)
-	return env, &Tools{Gitea: g, Dashboard: "https://home.test"}
+	return env, &Tools{Git: g, Dashboard: "https://home.test"}
 }
 
 // proposed is the one open change of garrison/config, with the files it

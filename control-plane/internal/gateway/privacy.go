@@ -40,7 +40,7 @@ type privacyEntry struct {
 
 // RepoPrivate tells whether a repo is private, as the admin sees it. A repo
 // that does not exist counts as private: it may be made so.
-func (g *Gitea) RepoPrivate(ctx context.Context, org, repo string) (bool, error) {
+func (g *Git) RepoPrivate(ctx context.Context, org, repo string) (bool, error) {
 	key := org + "/" + repo
 	g.privacy.mu.Lock()
 	if e, ok := g.privacy.seen[key]; ok && time.Since(e.at) < privacyTTL {
@@ -74,7 +74,7 @@ func (g *Gitea) RepoPrivate(ctx context.Context, org, repo string) (bool, error)
 
 // AgentPrivate tells whether an agent is for its unit's people only:
 // it says so (visible: members), or a repo it works on is private.
-func (g *Gitea) AgentPrivate(ctx context.Context, a *agents.Agent) (bool, error) {
+func (g *Git) AgentPrivate(ctx context.Context, a *agents.Agent) (bool, error) {
 	if a.Visible == agents.VisibleMembers {
 		return true, nil
 	}
@@ -91,7 +91,7 @@ func (g *Gitea) AgentPrivate(ctx context.Context, a *agents.Agent) (bool, error)
 // people outside it act on a private repo: for everyone on a private repo;
 // and private agents that would reach more of the internet than the
 // package registries.
-func (g *Gitea) grantProblems(ctx context.Context, ns string, list []agents.Agent) ([]string, error) {
+func (g *Git) grantProblems(ctx context.Context, ns string, list []agents.Agent) ([]string, error) {
 	var out []string
 	for _, a := range list {
 		for i, gr := range a.Grants {
@@ -124,7 +124,7 @@ func (g *Gitea) grantProblems(ctx context.Context, ns string, list []agents.Agen
 // mayRead refuses when the person a run is for may not read the repo: the
 // agent's account never acts on a repo for someone who cannot see it.
 func (t *Tools) mayRead(ctx context.Context, p Person, org, repo string) error {
-	err := t.Gitea.CanRead(ctx, p.asker(), org, repo)
+	err := t.Git.CanRead(ctx, p.asker(), org, repo)
 	if errors.Is(err, ErrForbidden) {
 		return refused{fmt.Sprintf("%s cannot see %s/%s", p.asker(), org, repo)}
 	}
@@ -134,7 +134,7 @@ func (t *Tools) mayRead(ctx context.Context, p Person, org, repo string) error {
 // stackProblems checks the stacks of a unit's config repo at ref, as
 // the deployer will read them: stacks/<name>.yaml, each valid, its source a
 // repo of the unit. garrison has none: it holds the platform, not apps.
-func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, error) {
+func (g *Git) stackProblems(ctx context.Context, ns, ref string) ([]string, error) {
 	f := configFiles{g: g, ns: ns, ref: ref}
 	entries, err := f.List(ctx, stack.Dir)
 	if errors.Is(err, agents.ErrNotExist) {
@@ -207,7 +207,7 @@ func (g *Gitea) stackProblems(ctx context.Context, ns, ref string) ([]string, er
 
 // mirrorProblems checks mirrors.yaml of a unit's config as f has it: valid,
 // each repo one of the unit's, each token one of its secrets.
-func (g *Gitea) mirrorProblems(ctx context.Context, f configFiles, ns string) ([]string, error) {
+func (g *Git) mirrorProblems(ctx context.Context, f configFiles, ns string) ([]string, error) {
 	data, err := f.Read(ctx, stack.MirrorsFile)
 	if errors.Is(err, agents.ErrNotExist) {
 		return nil, nil
@@ -244,7 +244,7 @@ func (g *Gitea) mirrorProblems(ctx context.Context, f configFiles, ns string) ([
 //
 // own names, for "<stack>/<env>", the machine its own data will be on
 // when it is deployed: a migration moves it there first.
-func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]*stack.Stack, own map[string]string) []string {
+func (g *Git) placeProblems(ctx context.Context, ns string, stacks map[string]*stack.Stack, own map[string]string) []string {
 	if g.Place == nil {
 		return nil
 	}
@@ -281,7 +281,7 @@ func (g *Gitea) placeProblems(ctx context.Context, ns string, stacks map[string]
 // shareProblems are the other units' shares s mounts that they do not
 // publish to its unit, or publish read-only while s would write
 // (docs/storage.md, Shares between units).
-func (g *Gitea) shareProblems(ctx context.Context, path string, s *stack.Stack) ([]string, error) {
+func (g *Git) shareProblems(ctx context.Context, path string, s *stack.Stack) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
 	for _, svc := range s.ServiceNames() {
@@ -335,13 +335,13 @@ func (t *Tools) checkPlace(ctx context.Context, ns, repo string, files map[strin
 	if repo != ConfigRepo || ns == PlatformUnit {
 		return nil
 	}
-	main := overlay{Files: configFiles{g: t.Gitea, ns: ns, ref: "main"}, files: files}
+	main := overlay{Files: configFiles{g: t.Git, ns: ns, ref: "main"}, files: files}
 	own, problems, err := migrationProblems(ctx, main, ns, parsedStacks(ns, files))
 	if err != nil {
 		return err
 	}
 	if len(problems) == 0 {
-		problems = t.Gitea.placeProblems(ctx, ns, parsedStacks(ns, files), own)
+		problems = t.Git.placeProblems(ctx, ns, parsedStacks(ns, files), own)
 	}
 	if len(problems) == 0 {
 		return nil
@@ -536,7 +536,7 @@ func transfers(ctx context.Context, f configFiles, ns string) (map[string]*stack
 // names what the unit has (the repo, a valid stack whose source it is, the
 // routines and secrets), a unit that exists and has none of these names
 // yet, and a stack that mounts no shares, which stay with their unit.
-func (g *Gitea) transferProblems(ctx context.Context, f configFiles, ns string, stacks map[string]*stack.Stack) ([]string, error) {
+func (g *Git) transferProblems(ctx context.Context, f configFiles, ns string, stacks map[string]*stack.Stack) ([]string, error) {
 	list, out, err := transfers(ctx, f, ns)
 	if err != nil || len(list) == 0 {
 		return out, err
@@ -631,7 +631,7 @@ func stackShares(s *stack.Stack) ([]string, bool) {
 // server or not (they are not this unit's people), by an admin of that unit, by its
 // members.yaml on main, or a root admin, who did not write it. why says
 // which unit still has to.
-func (g *Gitea) transferApproval(ctx context.Context, ns, ref string, authors, approvers, roots []string) (bool, string, error) {
+func (g *Git) transferApproval(ctx context.Context, ns, ref string, authors, approvers, roots []string) (bool, string, error) {
 	list, _, err := transfers(ctx, configFiles{g: g, ns: ns, ref: ref}, ns)
 	if err != nil || len(list) == 0 {
 		return true, "", err

@@ -52,7 +52,7 @@ const PlatformUnit = "garrison"
 
 // Tools are what the operator agents may do. Reads of the cluster (stacks,
 // logs, metrics) are open to everyone signed in, as everything is; reads and
-// proposals in Gitea go as the person, so Gitea applies their own rights.
+// proposals go as the person, so the Git server applies their own rights.
 // Nothing here merges or deploys, except merge_change for agents whose
 // grants allow it (grants.go).
 type Tools struct {
@@ -68,7 +68,7 @@ type Tools struct {
 	// Runs are the chains' runs from the agents' traces, for chain_runs;
 	// nil: none.
 	Runs       Runs
-	Gitea      *Gitea
+	Git        *Git
 	Run        apply.Runner // docker CLI
 	WorkDir    string       // the deployer's state, read-only
 	Prometheus string       // e.g. http://prometheus:9090
@@ -158,7 +158,7 @@ func baseSpecs() []Spec {
 		spec("stack_status", "Shows the pods (in garrison) or tasks (in other units) of one stack: their state and any error. Use it to see why a service does not run.", map[string]any{"unit": nsArg, "stack": str("stack name, e.g. grafana")}, "unit", "stack"),
 		spec("service_logs", "Shows the last lines of a service's logs.", map[string]any{
 			"unit":    nsArg,
-			"service": str("service name as list_stacks shows it: in garrison a workload such as gitea or deployer; in other units <stack>_<service>, e.g. todo_web"),
+			"service": str("service name as list_stacks shows it: in garrison a workload such as git or deployer; in other units <stack>_<service>, e.g. todo_web"),
 			"lines":   map[string]any{"type": "integer", "description": "how many lines, at most 500; default 100"},
 		}, "unit", "service"),
 		spec("service_usage", "Shows CPU and memory use of a stack's services over the last minutes, from Prometheus.", map[string]any{"unit": nsArg, "stack": str("stack name, e.g. grafana")}, "unit", "stack"),
@@ -358,7 +358,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 	}
 	switch name {
 	case "list_units":
-		nss, err := t.Gitea.Units(ctx, p.Name)
+		nss, err := t.Git.Units(ctx, p.Name)
 		if err != nil {
 			return "", err
 		}
@@ -469,7 +469,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 			return "", err
 		}
 		if !p.Admin {
-			nss, err := t.Gitea.Units(ctx, p.Name)
+			nss, err := t.Git.Units(ctx, p.Name)
 			if err != nil {
 				return "", err
 			}
@@ -484,7 +484,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		if a.Unit == PlatformUnit {
 			return "The unit garrison is changed by root admins only; it has no members.yaml.", nil
 		}
-		roster, err := t.Gitea.Roster(ctx, p.Name, a.Unit)
+		roster, err := t.Git.Roster(ctx, p.Name, a.Unit)
 		if err != nil {
 			return "", err
 		}
@@ -499,7 +499,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		if agent != nil {
 			note = askedBy(p, agent, "admin")
 		}
-		c, err := t.Gitea.ProposeProvider(ctx, p.Name, a.Name, a.URL, a.Include, note)
+		c, err := t.Git.ProposeProvider(ctx, p.Name, a.Name, a.URL, a.Include, note)
 		if err != nil {
 			return "", err
 		}
@@ -513,7 +513,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return fmt.Sprintf("Opened change %s/%s#%d, which adds the LLM provider %s at %s. Nothing is changed yet: a root admin must review and merge it. Its API key goes on %s, never into this chat: say so, with that link. Once merged, its models come in llm/models.yaml, turned off.\n%s%s",
 			c.Unit, c.Repo, c.Number, a.Name, a.URL, keys, t.links(c), keyLine), nil
 	case "list_repos":
-		repos, err := t.Gitea.Repos(ctx, p.Name, a.Unit)
+		repos, err := t.Git.Repos(ctx, p.Name, a.Unit)
 		if err != nil {
 			return "", err
 		}
@@ -523,7 +523,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		return b.String(), nil
 	case "list_files":
-		entries, err := t.Gitea.List(ctx, p.Name, a.Unit, a.Repo, a.Path)
+		entries, err := t.Git.List(ctx, p.Name, a.Unit, a.Repo, a.Path)
 		if err != nil {
 			return "", err
 		}
@@ -533,13 +533,13 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		return b.String(), nil
 	case "read_file":
-		return t.Gitea.Read(ctx, p.Name, a.Unit, a.Repo, a.Path)
+		return t.Git.Read(ctx, p.Name, a.Unit, a.Repo, a.Path)
 	case "read_feed":
 		return t.readFeed(ctx, p, a.Unit, a.Hours)
 	case "chain_runs":
 		return t.chainRuns(ctx, p, a.Chain, a.Unit, a.Days)
 	case "list_changes":
-		changes, err := t.Gitea.Changes(ctx, p.Name, a.Unit)
+		changes, err := t.Git.Changes(ctx, p.Name, a.Unit)
 		if err != nil {
 			return "", err
 		}
@@ -589,7 +589,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 	case "propose_patch":
 		return t.proposePatch(ctx, p, agent, a)
 	case "create_unit":
-		name, err := t.Gitea.CreateUnit(ctx, p.Name, a.Name, a.Description)
+		name, err := t.Git.CreateUnit(ctx, p.Name, a.Name, a.Description)
 		if err != nil {
 			// One that is there already: where to go instead.
 			if errors.Is(err, ErrInvalid) && t.UnitChannel != nil && strings.Contains(err.Error(), "already") {
@@ -617,12 +617,12 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		case NoTemplate:
 			a.Template = ""
 		}
-		u, err := t.Gitea.CreateRepo(ctx, p.Name, a.Unit, a.Repo, a.Description, a.Private, a.Template)
+		u, err := t.Git.CreateRepo(ctx, p.Name, a.Unit, a.Repo, a.Description, a.Private, a.Template)
 		if err != nil {
 			return "", err
 		}
 		if a.Template != "" {
-			readme, _ := t.Gitea.Read(ctx, p.Name, a.Unit, a.Repo, "README.md")
+			readme, _ := t.Git.Read(ctx, p.Name, a.Unit, a.Repo, "README.md")
 			return fmt.Sprintf("Made the repo %s/%s from the template %s, on main; its pipeline builds its image for every push. To deploy it, propose stacks/%s.yaml in %s/config as its README says; nothing runs until a person merges it.\n%s\n\nREADME.md:\n%s", a.Unit, a.Repo, a.Template, a.Repo, a.Unit, u, readme), nil
 		}
 		return fmt.Sprintf("Made the repo %s/%s, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/%s.yaml in %s/config with source: %s. Nothing runs until a person merges them.\n%s", a.Unit, a.Repo, a.Repo, a.Unit, a.Repo, u), nil
@@ -666,7 +666,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 			}
 			note = askedBy(p, agent, role)
 		}
-		c, err := t.Gitea.Propose(ctx, as, a.Unit, a.Repo, a.Path, a.Content, a.Title, a.Description, newBranch(p, agent, viaAgent), note)
+		c, err := t.Git.Propose(ctx, as, a.Unit, a.Repo, a.Path, a.Content, a.Title, a.Description, newBranch(p, agent, viaAgent), note)
 		if err != nil {
 			return "", err
 		}
@@ -748,7 +748,7 @@ func (t *Tools) screenshot(ctx context.Context, p Person, agent *agents.Agent, a
 	} else if agent != nil {
 		note = askedBy(p, agent, "member")
 	}
-	c, err := t.Gitea.Propose(ctx, as, a.Unit, a.Repo, a.Path, string(shot.PNG), a.Title, desc, branch, note)
+	c, err := t.Git.Propose(ctx, as, a.Unit, a.Repo, a.Path, string(shot.PNG), a.Title, desc, branch, note)
 	if err != nil {
 		return "", err
 	}
@@ -807,7 +807,7 @@ func (t *Tools) checkBindings(ctx context.Context, ns, repo, path, content strin
 	if repo != ConfigRepo || ns == PlatformUnit || (path != agents.GrantsFile && path != agents.RoutinesFile) {
 		return nil
 	}
-	return t.checkBindingsAt(ctx, overlay{Files: configFiles{g: t.Gitea, ns: ns, ref: "main"}, files: map[string]string{path: content}}, ns, []string{path})
+	return t.checkBindingsAt(ctx, overlay{Files: configFiles{g: t.Git, ns: ns, ref: "main"}, files: map[string]string{path: content}}, ns, []string{path})
 }
 
 // checkBindingsAt checks the bindings of a unit's config as f has
@@ -826,7 +826,7 @@ func (t *Tools) checkBindingsAt(ctx context.Context, f agents.Files, ns string, 
 // bindingProblems are what the approval check would refuse in paths of a
 // unit's config as f has it.
 func (t *Tools) bindingProblems(ctx context.Context, f agents.Files, paths []string) ([]string, error) {
-	defs, err := t.Gitea.Definitions(ctx)
+	defs, err := t.Git.Definitions(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -869,17 +869,17 @@ func (t *Tools) skill(ctx context.Context, p Person, agent *agents.Agent, name s
 		if err := validPath(a.Path); err != nil || a.Path == "" {
 			return "", fmt.Errorf("%w: path %q", ErrInvalid, a.Path)
 		}
-		return t.Gitea.Read(ctx, p.Name, PlatformUnit, ConfigRepo, sk.Dir+"/"+a.Path)
+		return t.Git.Read(ctx, p.Name, PlatformUnit, ConfigRepo, sk.Dir+"/"+a.Path)
 	}
 	// Skills are garrison's, with its agents.
-	body, err := t.Gitea.Read(ctx, p.Name, PlatformUnit, ConfigRepo, sk.Dir+"/"+agents.SkillFile)
+	body, err := t.Git.Read(ctx, p.Name, PlatformUnit, ConfigRepo, sk.Dir+"/"+agents.SkillFile)
 	if err != nil {
 		return "", err
 	}
 	var files []string
 	var walk func(dir, prefix string) error
 	walk = func(dir, prefix string) error {
-		entries, err := t.Gitea.List(ctx, p.Name, PlatformUnit, ConfigRepo, dir)
+		entries, err := t.Git.List(ctx, p.Name, PlatformUnit, ConfigRepo, dir)
 		if err != nil {
 			return err
 		}
@@ -1332,12 +1332,12 @@ func (t *Tools) createBranch(ctx context.Context, p Person, a args) (string, err
 	if base == "" {
 		base = "main"
 	}
-	link, err := t.Gitea.CreateBranch(ctx, p.Name, a.Unit, a.Repo, a.Branch, base)
+	link, err := t.Git.CreateBranch(ctx, p.Name, a.Unit, a.Repo, a.Branch, base)
 	if err != nil {
 		return "", err
 	}
 	out := fmt.Sprintf("Made the branch %s of %s/%s from %s, as %s.\n%s", a.Branch, a.Unit, a.Repo, base, p.Name, link)
-	envs, err := t.Gitea.environments(ctx, a.Unit)
+	envs, err := t.Git.environments(ctx, a.Unit)
 	if err != nil {
 		return out, nil
 	}
@@ -1360,7 +1360,7 @@ func (t *Tools) takeSnapshot(ctx context.Context, p Person, unit, envStack strin
 	if err := validOrg(unit); err != nil {
 		return "", err
 	}
-	admin, err := t.Gitea.IsAdmin(ctx, p.Name)
+	admin, err := t.Git.IsAdmin(ctx, p.Name)
 	if err != nil {
 		return "", err
 	}

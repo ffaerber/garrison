@@ -29,9 +29,9 @@ type Followups struct {
 	// Dashboard is the dashboard's address, https://<domain>.
 	Dashboard string
 	// App is the app's address, https://app.<domain>, for the welcome;
-	// "": the welcome points to Gitea.
+	// "": the welcome names no address.
 	App string
-	// Platform is the platform's Gitea account, which merges for the
+	// Platform is the platform's account, which merges for the
 	// agents where a unit's human in the loop is off: a merge by it is
 	// told as the agent's, for its person.
 	Platform string
@@ -269,7 +269,7 @@ func firstLine(s string) string {
 // commander, where units are made: where its page is, what they can ask
 // for, in words, and where what is proposed waits for them.
 func (f *Followups) welcomeText(ns string) string {
-	page, where := ns+"'s page in the app", "in Gitea, as a pull request"
+	page, where := ns+"'s page in the app", "in the app's inbox, as a change"
 	if f.App != "" {
 		app := strings.TrimSuffix(f.App, "/")
 		page = fmt.Sprintf("%s's page in the app, %s/u/%s,", ns, app, ns)

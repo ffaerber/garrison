@@ -21,7 +21,7 @@ import (
 // are while they merge cleanly: they wait for an approval, which a new head
 // would undo; one that conflicts cannot be merged anyway.
 func (m *Members) keepCurrent(ctx context.Context, ns string) error {
-	g := m.Gitea
+	g := m.Git
 	if m.current == nil {
 		m.current = map[string]string{}
 	}
@@ -115,7 +115,7 @@ func (m *Members) handleConflict(ctx context.Context, ns, repo, key string, pr c
 		logRepair(key, what)
 		m.recordConflict(ctx, ns, repo, pr.Number, "ok", what, "")
 	case errors.Is(err, errUnresolved):
-		m.Gitea.Git.Comment(ctx, ns, repo, int64(pr.Number),
+		m.Git.Git.Comment(ctx, ns, repo, int64(pr.Number),
 			fmt.Sprintf("%s has moved on (now %.12s) and this change conflicts with it in %s, so it was not brought up to date. Ask the agent that proposed it to make it again on %s, or resolve it in a checkout: merge %s into %s.",
 				pr.Base, pr.BaseSHA, what, pr.Base, pr.Base, pr.Head))
 		logRepair(key, "conflicts with "+pr.Base+" in "+what+"; said so in it")

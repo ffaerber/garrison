@@ -28,7 +28,7 @@ func TestAnAgentUsesAKeyItNeverSees(t *testing.T) {
 	os.MkdirAll(filepath.Join(dir, "todo"), 0o700)
 	os.WriteFile(filepath.Join(dir, "todo", "github.json"), []byte(`{"site":"`+api.URL+`","header":"Authorization","value":"Bearer s3cret"}`), 0o600)
 	pool := api.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
-	p := &InternetProxy{Server: &Server{Gitea: g}, KeysDir: dir, AnyPort: true,
+	p := &InternetProxy{Server: &Server{Git: g}, KeysDir: dir, AnyPort: true,
 		Allowed: func(netip.Addr) bool { return true }, keyTLS: &tls.Config{RootCAs: pool}}
 	call := func(agent, person, method, path string) (int, string) {
 		r := httptest.NewRequest(method, "http://github.key.garrison"+path, nil)

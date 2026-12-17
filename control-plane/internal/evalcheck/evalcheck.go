@@ -64,8 +64,8 @@ func (s Settings) maxTurns() int {
 	return 50
 }
 
-// Gitea is what the check needs of it (gateway.Gitea).
-type Gitea interface {
+// Git is what the check needs of the Git server (gateway.Git).
+type Git interface {
 	Units(ctx context.Context, as string) ([]gateway.Unit, error)
 	ConfigPulls(ctx context.Context, org string) ([]gateway.ConfigPull, error)
 	ConfigFilesAt(ctx context.Context, org, ref string) (map[string]string, error)
@@ -82,7 +82,7 @@ type UnitMD interface {
 
 // Checker runs the check on the config repos' open pull requests.
 type Checker struct {
-	Gitea Gitea
+	Git   Git
 	Turns evals.Turner
 	// Units, if set, tell a unit's case without a unit_md the unit as it
 	// is; and only then are the units' own pull requests checked.
@@ -115,7 +115,7 @@ func (c *Checker) Run(ctx context.Context, interval time.Duration) {
 func (c *Checker) Once(ctx context.Context) error {
 	var units []string
 	if c.Units != nil {
-		list, err := c.Gitea.Units(ctx, "")
+		list, err := c.Git.Units(ctx, "")
 		if err != nil {
 			return err
 		}
@@ -127,13 +127,13 @@ func (c *Checker) Once(ctx context.Context) error {
 	}
 	orgs := append([]string{agents.PlatformUnit}, units...)
 	for _, org := range orgs {
-		prs, err := c.Gitea.ConfigPulls(ctx, org)
+		prs, err := c.Git.ConfigPulls(ctx, org)
 		if err != nil {
 			log.Printf("evals: %s/config: %v", org, err)
 			continue // a unit without a config repo, say
 		}
 		for _, pr := range prs {
-			if state, err := c.Gitea.CommitStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context); err != nil {
+			if state, err := c.Git.CommitStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context); err != nil {
 				return err
 			} else if state != "" {
 				continue // checked, or being checked
@@ -144,7 +144,7 @@ func (c *Checker) Once(ctx context.Context) error {
 			}
 			if err := check(ctx, pr); err != nil {
 				log.Printf("evals: %s/config#%d: %v", org, pr.Number, err)
-				c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "error", "the evals could not run: "+err.Error())
+				c.Git.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "error", "the evals could not run: "+err.Error())
 			}
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -158,7 +158,7 @@ func (c *Checker) Once(ctx context.Context) error {
 // and after: their own, and units' of them.
 func (c *Checker) check(ctx context.Context, pr gateway.ConfigPull, units []string) error {
 	const org = agents.PlatformUnit
-	changed, err := c.Gitea.ChangedFiles(ctx, org, gateway.ConfigRepo, pr.BaseSHA, pr.HeadSHA)
+	changed, err := c.Git.ChangedFiles(ctx, org, gateway.ConfigRepo, pr.BaseSHA, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
@@ -166,11 +166,11 @@ func (c *Checker) check(ctx context.Context, pr gateway.ConfigPull, units []stri
 	if len(which) == 0 && !all {
 		return nil // no agent changes: nothing to check
 	}
-	after, err := c.Gitea.ConfigFilesAt(ctx, org, pr.HeadSHA)
+	after, err := c.Git.ConfigFilesAt(ctx, org, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
-	before, err := c.Gitea.ConfigFilesAt(ctx, org, pr.BaseSHA)
+	before, err := c.Git.ConfigFilesAt(ctx, org, pr.BaseSHA)
 	if err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func (r UnitRow) worse() bool { return r.After < r.Before }
 // garrison/config before and after, the unit's config as on main, and
 // posts the details into its feed; nil if it has none.
 func (c *Checker) unitCases(ctx context.Context, unit string, pr gateway.ConfigPull, before, after map[string]string, which []string, all bool) (*UnitRow, error) {
-	files, err := c.Gitea.ConfigFilesAt(ctx, unit, "main")
+	files, err := c.Git.ConfigFilesAt(ctx, unit, "main")
 	if err != nil {
 		return nil, err
 	}
@@ -307,25 +307,25 @@ func UnitAffects(files []string) bool {
 // checkUnit runs the cases of unit when pr of its config changes them, or
 // what its agents may do there, before and after.
 func (c *Checker) checkUnit(ctx context.Context, unit string, pr gateway.ConfigPull) error {
-	changed, err := c.Gitea.ChangedFiles(ctx, unit, gateway.ConfigRepo, pr.BaseSHA, pr.HeadSHA)
+	changed, err := c.Git.ChangedFiles(ctx, unit, gateway.ConfigRepo, pr.BaseSHA, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
 	if !UnitAffects(changed) {
 		return nil
 	}
-	after, err := c.Gitea.ConfigFilesAt(ctx, unit, pr.HeadSHA)
+	after, err := c.Git.ConfigFilesAt(ctx, unit, pr.HeadSHA)
 	if err != nil {
 		return err
 	}
 	if _, ok := after[evals.UnitFile]; !ok {
 		return nil // the unit has no cases
 	}
-	before, err := c.Gitea.ConfigFilesAt(ctx, unit, pr.BaseSHA)
+	before, err := c.Git.ConfigFilesAt(ctx, unit, pr.BaseSHA)
 	if err != nil {
 		return err
 	}
-	platform, err := c.Gitea.ConfigFilesAt(ctx, agents.PlatformUnit, "main")
+	platform, err := c.Git.ConfigFilesAt(ctx, agents.PlatformUnit, "main")
 	if err != nil {
 		return err
 	}
@@ -359,10 +359,10 @@ func (c *Checker) checkUnit(ctx context.Context, unit string, pr gateway.ConfigP
 // sets its status.
 func (c *Checker) run(ctx context.Context, org string, pr gateway.ConfigPull, set Settings, cases []evals.Case, before func(evals.Case) *evals.Runner, is *evals.Runner, what string, units []UnitRow) error {
 	if len(cases)+len(units) == 0 {
-		return c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "success", "no cases for what it changes")
+		return c.Git.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "success", "no cases for what it changes")
 	}
 	cases, runs, left := Budget(cases, set.runs(), set.maxTurns())
-	if err := c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "pending",
+	if err := c.Git.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, "pending",
 		fmt.Sprintf("running %d cases, %d times each, before and after", len(cases), runs)); err != nil {
 		return err
 	}
@@ -381,10 +381,10 @@ func (c *Checker) run(ctx context.Context, org string, pr gateway.ConfigPull, se
 	}
 	state, desc := Verdict(rows, set.BlockOnDrop, units...)
 	comment := Comment(rows, runs, left, what) + UnitsComment(units)
-	if err := c.Gitea.CommentOn(ctx, org, gateway.ConfigRepo, pr.Number, comment); err != nil {
+	if err := c.Git.CommentOn(ctx, org, gateway.ConfigRepo, pr.Number, comment); err != nil {
 		return err
 	}
-	return c.Gitea.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, state, desc)
+	return c.Git.SetStatus(ctx, org, gateway.ConfigRepo, pr.HeadSHA, Context, state, desc)
 }
 
 // settings reads the check's settings from an evals.yaml; none: defaults.

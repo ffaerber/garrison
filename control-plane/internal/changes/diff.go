@@ -6,7 +6,7 @@ import (
 )
 
 // The diff of a change, file by file, for the app to show beside the
-// plain words: Git's unified diff (as Gitea gives a pull request's), read
+// plain words: Git's unified diff (as the Git server gives a change's), read
 // into files, hunks and lines.
 
 // DiffFile is one file of a diff.

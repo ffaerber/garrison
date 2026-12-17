@@ -94,7 +94,7 @@ var (
 	projectName = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?)/([A-Za-z0-9._-]{1,100})$`)
 )
 
-// StyleReader reads a project's files as a person; gateway.Gitea.
+// StyleReader reads a project's files as a person; gateway.Git.
 type StyleReader interface {
 	Read(ctx context.Context, as, org, repo, path string) (string, error)
 }

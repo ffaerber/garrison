@@ -24,7 +24,7 @@ import (
 // link opens /join, without signing in: only its token lets one in, once,
 // for KeepInvites. Only a hash of the token is kept.
 
-// People is what the People page needs of Keycloak and Gitea.
+// People is what the People page needs of Keycloak and the Git server.
 type People interface {
 	// List is everyone who signs in, without the platform's account.
 	List(ctx context.Context) ([]Person, error)
@@ -286,7 +286,7 @@ func (s *Server) joinPost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if email == "" {
-			email = name + "@" + s.Domain // Gitea needs one; nothing is sent to it
+			email = name + "@" + s.Domain // an account needs one; nothing is sent to it
 		} else if !validEmail(email) {
 			again("That is not an email address. It may also stay empty.")
 			return

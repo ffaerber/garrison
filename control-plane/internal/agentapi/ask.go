@@ -489,13 +489,13 @@ func instance(id, ns string) string {
 // mayAnswer says why target may not work for the caller's person: one they
 // may not use. "" if it may.
 func (s *Server) mayAnswer(ctx context.Context, c sandbox.Caller, target agents.Agent) (string, error) {
-	if s.Gitea != nil {
+	if s.Git != nil {
 		person := gateway.Person{Name: c.Person, Admin: c.Run.Admin, Unattended: c.Run.Unattended, Owner: c.Run.Owner}
 		if c.Run.Unattended {
 			// Nobody is watching: the owner must be one who may use it.
 			person = gateway.Person{Name: c.Run.Owner}
 		}
-		if ok, err := s.Gitea.CanUse(ctx, &target, person); err != nil {
+		if ok, err := s.Git.CanUse(ctx, &target, person); err != nil {
 			return "", err
 		} else if !ok {
 			return fmt.Sprintf("%s is for the people of %s, and %s is not one of them", target.ID(), target.Unit, person.Name), nil

@@ -20,7 +20,7 @@ import (
 // directory; the installer writes it.
 const RecoveryFile = "recovery.pub"
 
-// unit is what a unit may be called (Gitea's organisations, as
+// unit is what a unit may be called (units, as
 // the deployer takes them).
 var unit = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 

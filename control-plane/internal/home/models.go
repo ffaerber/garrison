@@ -71,7 +71,7 @@ type modelsView struct {
 	Include   string
 	Notice    string
 	Error     string
-	ModelsURL string // models.yaml in Gitea, where models are turned on
+	ModelsURL string // models.yaml in the Git server, where models are turned on
 	// Choosing the models: every model offered, by provider, and the agents.
 	Groups []modelGroup
 	Agents []AgentModel

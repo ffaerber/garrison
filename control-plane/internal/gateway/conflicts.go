@@ -11,7 +11,7 @@ package gateway
 //   - a change whose conflicts are all in the lists of a unit's config
 //     (routines.yaml, grants.yaml, members.yaml, ...) is applied again,
 //     entry by entry, onto the base as it is now: what it adds and
-//     removes, the rest as the base has it. Gitea cannot move a branch, so
+//     removes, the rest as the base has it. A branch is not moved under its author, so
 //     the result is a new pull request by the same author, with the same
 //     title, and the old one is closed with a link to it;
 //   - anything else (code, prose) is left to a person or an agent: the
@@ -52,7 +52,7 @@ var errUnresolved = errors.New("not resolved by itself")
 // base, or replaces it by one made again on the base as it is now; it says
 // what it did, for the pull request and the feed. errUnresolved: neither.
 func (m *Members) repairConflict(ctx context.Context, ns, repo string, pr conflictPR) (string, error) {
-	g := m.Gitea
+	g := m.Git
 	files, err := g.pullFiles(ctx, ns, repo, pr.Number)
 	if err != nil {
 		return "", err
@@ -131,7 +131,7 @@ func (m *Members) repairConflict(ctx context.Context, ns, repo string, pr confli
 // closeIfDone closes pr when every file it changes is already on its base
 // as it wants it, and says so; "" when something is left to do.
 func (m *Members) closeIfDone(ctx context.Context, ns, repo string, pr conflictPR) (string, error) {
-	files, err := m.Gitea.pullFiles(ctx, ns, repo, pr.Number)
+	files, err := m.Git.pullFiles(ctx, ns, repo, pr.Number)
 	if err != nil || len(files) == 0 {
 		return "", err
 	}
@@ -157,12 +157,12 @@ func (m *Members) closeIfDone(ctx context.Context, ns, repo string, pr conflictP
 
 // readAt reads a file of ns/repo at ref; ok is false when it is not there.
 func (m *Members) readAt(ctx context.Context, ns, repo, ref, path string) (string, bool, error) {
-	return m.Gitea.raw(ctx, "", ns, repo, path, ref)
+	return m.Git.raw(ctx, "", ns, repo, path, ref)
 }
 
 // closePR comments on a change and closes it, as the platform.
 func (m *Members) closePR(ctx context.Context, ns, repo string, number int, comment string) error {
-	g := m.Gitea
+	g := m.Git
 	if _, err := g.Git.Comment(ctx, ns, repo, int64(number), comment); err != nil {
 		return err
 	}

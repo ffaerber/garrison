@@ -27,7 +27,7 @@ func (t *Tools) UnitMD(ctx context.Context, as, ns string) (string, error) {
 	if err := validOrg(ns); err != nil {
 		return "", err
 	}
-	g := t.Gitea
+	g := t.Git
 	units, err := g.Units(ctx, as)
 	if err != nil {
 		return "", err
@@ -191,7 +191,7 @@ type commitInfo struct {
 }
 
 // lastCommit is the newest commit of a repo's default branch, as person as.
-func (g *Gitea) lastCommit(ctx context.Context, as, org, repo string) (commitInfo, bool) {
+func (g *Git) lastCommit(ctx context.Context, as, org, repo string) (commitInfo, bool) {
 	list, err := g.as(as).Commits(ctx, org, repo, "", "", 1)
 	if err != nil || len(list) == 0 {
 		return commitInfo{}, false
@@ -222,7 +222,7 @@ func agoText(t time.Time) string {
 // garrison: what an agent in a private chat, which belongs to no unit,
 // needs to know what "my unit" means.
 func (t *Tools) PersonUnitsMD(ctx context.Context, person string) (string, error) {
-	units, err := t.Gitea.Units(ctx, person)
+	units, err := t.Git.Units(ctx, person)
 	if err != nil {
 		return "", err
 	}
@@ -255,7 +255,7 @@ func (t *Tools) PersonUnitsMD(ctx context.Context, person string) (string, error
 // inUnit tells whether person is an admin or member of the unit ns (by its
 // members.yaml), not only someone who may see it.
 func (t *Tools) inUnit(ctx context.Context, person, ns string) bool {
-	raw, err := t.Gitea.Read(ctx, person, ns, ConfigRepo, MembersFile)
+	raw, err := t.Git.Read(ctx, person, ns, ConfigRepo, MembersFile)
 	if err != nil {
 		return false
 	}

@@ -32,7 +32,7 @@ type Chain struct {
 
 // A chain's merge modes.
 const (
-	MergeReview = "review" // a person reviews and merges, in Gitea; the default
+	MergeReview = "review" // a person reviews and merges, in the app; the default
 	MergeAsk    = "ask"    // the lead asks the routine's owner, and merges after the reply
 	MergeAuto   = "auto"   // the lead merges once the grant's checks pass
 )
@@ -156,7 +156,7 @@ func ParseChain(name, raw string, defs []Agent) (Chain, []string) {
 		why = append(why, "description is needed, at most 300 characters")
 	}
 	if c.Merge != "" && !slices.Contains(MergeModes, c.Merge) {
-		why = append(why, fmt.Sprintf("merge must be %s: whether a person reviews its pull requests in Gitea (review, the default), the lead asks the routine's owner first (ask), or it merges by itself (auto)", strings.Join(MergeModes, ", ")))
+		why = append(why, fmt.Sprintf("merge must be %s: whether a person reviews its changes (review, the default), the lead asks the routine's owner first (ask), or it merges by itself (auto)", strings.Join(MergeModes, ", ")))
 	}
 	if strings.TrimSpace(c.When) == "" || len(c.When) > 300 {
 		why = append(why, "when is needed: which requests the chain is for, at most 300 characters")
@@ -236,7 +236,7 @@ func ChainNamed(defs []Agent, name string) (Chain, bool) {
 // mergePrompt tells a chain's lead what to do with the pull requests its
 // run opens; the gateway holds a routine's run to it (merge_change).
 var mergePrompt = map[string]string{
-	MergeReview: "Its pull requests are for people to review: never merge them yourself; give their links, and a person merges in Gitea.\n",
+	MergeReview: "Its changes are for people to review: never merge them yourself; give their links, and a person merges in the app.\n",
 	MergeAsk:    "Its pull requests are merged after the routine's owner says so: in a routine, ask them with ask_person, giving the pull request's link and what it changes, and merge it with merge_change only once they agree; in a chat, ask the person. If they say no, leave it open and say so.\n",
 	MergeAuto:   "Its pull requests are merged without a review: merge each one with merge_change as soon as it is proposed, if your grants allow it; if merge_change refuses, say why and leave it for a person.\n",
 }

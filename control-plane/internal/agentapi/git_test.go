@@ -36,7 +36,7 @@ func TestGitFetchesOnlyWhatThePersonMayRead(t *testing.T) {
 		proxy.ServeHTTP(w, r)
 	}))
 	defer front.Close()
-	g := &GitProxy{Gitea: &gateway.Gitea{Git: &gitserver.Client{URL: front.URL, ServiceKey: gittest.Key}, User: gittest.Platform}}
+	g := &GitProxy{Git: &gateway.Git{Git: &gitserver.Client{URL: front.URL, ServiceKey: gittest.Key}, User: gittest.Platform}}
 	inTurn := true
 	h := g.Handler(func(w http.ResponseWriter, r *http.Request) (sandbox.Caller, bool) {
 		if !inTurn || r.Header.Get("Authorization") != "Bearer sb" {

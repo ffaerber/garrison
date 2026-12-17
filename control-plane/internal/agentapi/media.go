@@ -23,7 +23,7 @@ const MediaLibrary = `
 
 /data/media is this unit's media library: pictures, videos and other files its people and agents share, which its people browse and upload in the browser. Put finished media there, one folder per project (/data/media/<project>/), with names that say what each file is; keep drafts in /data/work. Never delete or overwrite a file there that you did not make in this conversation unless the person asks for it by name.`
 
-// MediaFiles reads a unit's config; gateway.Gitea.
+// MediaFiles reads a unit's config; gateway.Git.
 type MediaFiles interface {
 	Files(ctx context.Context, org, repo, dir string) ([]string, error)
 	File(ctx context.Context, org, repo, path string) (string, error)
@@ -56,7 +56,7 @@ func (s *Server) media(ctx context.Context, ns string) string {
 	s.mediaCache.mu.Unlock()
 	if !fresh {
 		// On an error, what was known stays: a sandbox does not lose its
-		// library because Gitea did not answer once.
+		// library because the Git server did not answer once.
 		if now, err := hasMediaShare(ctx, s.Media, ns); err != nil {
 			log.Printf("media: %s: %v", ns, err)
 		} else {

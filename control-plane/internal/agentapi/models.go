@@ -25,7 +25,7 @@ import (
 // llm/models.yaml of garrison's config say, and keeps models.yaml current:
 // the model sync. Until those files exist, the install's one LLM serves.
 type Models struct {
-	Gitea *gateway.Gitea
+	Git *gateway.Git
 	// KeyDir holds a key file per provider, named after it.
 	KeyDir string
 	// The install's LLM (install.env): written as the first provider when
@@ -53,7 +53,7 @@ func (m *Models) current(ctx context.Context) (gateway.LLM, bool) {
 	if !m.read.IsZero() && time.Since(m.read) < cacheFor {
 		return m.l, m.ok
 	}
-	l, ok, err := m.Gitea.LLM(ctx, "main")
+	l, ok, err := m.Git.LLM(ctx, "main")
 	if err != nil {
 		log.Printf("models: %v", err)
 		m.read = time.Now().Add(-cacheFor + 5*time.Second) // try again soon, with what was read before
@@ -168,7 +168,7 @@ func (m *Models) list(ctx context.Context, name string, p models.Provider) ([]st
 // "" if nothing changed. Without providers.yaml, it writes the install's
 // LLM as the first provider, and the models it offers, to main.
 func (m *Models) Sync(ctx context.Context) (string, error) {
-	g := m.Gitea
+	g := m.Git
 	rawP, err := g.File(ctx, models.Unit, models.Repo, models.ProvidersFile)
 	if err != nil {
 		return "", err
@@ -309,7 +309,7 @@ func (m *Models) describe(ctx context.Context, changes []models.Change, next mod
 	// Agents naming a model that is gone: they use the default until changed.
 	l, _ := m.current(ctx)
 	var stuck []string
-	list, err := m.Gitea.Definitions(ctx)
+	list, err := m.Git.Definitions(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -340,7 +340,7 @@ func (m *Models) Run(ctx context.Context, check, every time.Duration) {
 	var last string
 	var at time.Time
 	for {
-		raw, err := m.Gitea.File(ctx, models.Unit, models.Repo, models.ProvidersFile)
+		raw, err := m.Git.File(ctx, models.Unit, models.Repo, models.ProvidersFile)
 		switch {
 		case err != nil:
 			log.Printf("models: %v", err)
@@ -352,7 +352,7 @@ func (m *Models) Run(ctx context.Context, check, every time.Duration) {
 			}
 			if raw == "" {
 				// Seeded: read what was written next round.
-				raw, _ = m.Gitea.File(ctx, models.Unit, models.Repo, models.ProvidersFile)
+				raw, _ = m.Git.File(ctx, models.Unit, models.Repo, models.ProvidersFile)
 			}
 			last, at = raw, time.Now()
 			if link != "" {

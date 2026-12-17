@@ -54,7 +54,7 @@ type Event struct {
 	Repo     string `json:"repo,omitempty"`
 	Audience string `json:"audience,omitempty"`
 
-	Actor     string `json:"actor,omitempty"`      // the person it was for, or a Gitea account
+	Actor     string `json:"actor,omitempty"`      // the person it was for, or an account of the Git server
 	Agent     string `json:"agent,omitempty"`      // unit/name, when an agent did it
 	StartedBy string `json:"started_by,omitempty"` // person, agent <id>, routine <id>/<name>
 

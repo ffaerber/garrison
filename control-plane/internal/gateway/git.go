@@ -20,10 +20,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Gitea uses Garrison's Git server (internal/gitserver), acting as a
+// Git uses Garrison's Git server (internal/gitserver), acting as a
 // given person: the server then checks that person's own rights, so the
 // gateway and its agents can never do more than the person could.
-type Gitea struct {
+type Git struct {
 	Git *gitserver.Client
 	// User is the platform's own account, which merges what agents decide
 	// and writes the secrets.
@@ -37,7 +37,7 @@ type Gitea struct {
 }
 
 // as is the Git server's client acting as person ("": the platform).
-func (g *Gitea) as(person string) *gitserver.Client {
+func (g *Git) as(person string) *gitserver.Client {
 	if person == "" {
 		return g.Git
 	}
@@ -64,7 +64,7 @@ func notFound(err error) bool { return errors.Is(err, gitserver.ErrNotFound) }
 
 // raw reads a file of org/repo at ref ("": main) as person ("": the
 // platform); found is false if there is none, or none they may see.
-func (g *Gitea) raw(ctx context.Context, as, org, repo, path, ref string) (content string, found bool, err error) {
+func (g *Git) raw(ctx context.Context, as, org, repo, path, ref string) (content string, found bool, err error) {
 	data, err := g.as(as).Read(ctx, org, repo, path, ref)
 	if notFound(err) {
 		return "", false, nil
@@ -126,7 +126,7 @@ type Unit struct {
 
 // Units lists every unit: people see the units' names, as the syncs treat
 // a unit that is not listed as gone.
-func (g *Gitea) Units(ctx context.Context, as string) ([]Unit, error) {
+func (g *Git) Units(ctx context.Context, as string) ([]Unit, error) {
 	units, err := g.as(as).Units(ctx)
 	if err != nil {
 		return nil, gerr(err)
@@ -149,7 +149,7 @@ type Repo struct {
 }
 
 // Repos lists the unit's repos as person sees them.
-func (g *Gitea) Repos(ctx context.Context, as, org string) ([]Repo, error) {
+func (g *Git) Repos(ctx context.Context, as, org string) ([]Repo, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -172,7 +172,7 @@ type Entry struct {
 }
 
 // List lists a directory of a repo's default branch.
-func (g *Gitea) List(ctx context.Context, as, org, repo, path string) ([]Entry, error) {
+func (g *Git) List(ctx context.Context, as, org, repo, path string) ([]Entry, error) {
 	if err := validOrg(org); err != nil {
 		return nil, err
 	}
@@ -197,7 +197,7 @@ func (g *Gitea) List(ctx context.Context, as, org, repo, path string) ([]Entry, 
 }
 
 // Read returns a file of a repo's default branch.
-func (g *Gitea) Read(ctx context.Context, as, org, repo, path string) (string, error) {
+func (g *Git) Read(ctx context.Context, as, org, repo, path string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -224,7 +224,7 @@ type Change struct {
 
 // CanWrite tells whether person may push to a repo, and so propose a
 // change to it: ErrForbidden if not.
-func (g *Gitea) CanWrite(ctx context.Context, as, org, repo string) error {
+func (g *Git) CanWrite(ctx context.Context, as, org, repo string) error {
 	if err := validOrg(org); err != nil {
 		return err
 	}
@@ -245,7 +245,7 @@ func (g *Gitea) CanWrite(ctx context.Context, as, org, repo string) error {
 }
 
 // CanRead tells whether person may read a repo: ErrForbidden if not.
-func (g *Gitea) CanRead(ctx context.Context, as, org, repo string) error {
+func (g *Git) CanRead(ctx context.Context, as, org, repo string) error {
 	if err := validOrg(org); err != nil {
 		return err
 	}
@@ -290,7 +290,7 @@ type Proposal struct {
 // as: on a new branch from base with a new pull request, or, given branch,
 // on top of an earlier change, whose pull request then shows it. Like
 // Propose, it never touches base itself.
-func (g *Gitea) ProposePatch(ctx context.Context, as string, pp Proposal) (Change, string, error) {
+func (g *Git) ProposePatch(ctx context.Context, as string, pp Proposal) (Change, string, error) {
 	org, repo, base, branch, patch, title, description := pp.Org, pp.Repo, pp.Base, pp.Branch, pp.Patch, pp.Title, pp.Description
 	if err := g.CanWrite(ctx, as, org, repo); err != nil {
 		return Change{}, "", err
@@ -357,7 +357,7 @@ func (g *Gitea) ProposePatch(ctx context.Context, as string, pp Proposal) (Chang
 // allowed to merges it; the gateway cannot merge.
 // branch names the new branch (empty: change/<as>-<time>); note, if set,
 // ends the pull request's description (whom it was asked for).
-func (g *Gitea) Propose(ctx context.Context, as, org, repo, path, content, title, description, branch, note string) (Change, error) {
+func (g *Git) Propose(ctx context.Context, as, org, repo, path, content, title, description, branch, note string) (Change, error) {
 	if err := validOrg(org); err != nil {
 		return Change{}, err
 	}
@@ -389,7 +389,7 @@ func (g *Gitea) Propose(ctx context.Context, as, org, repo, path, content, title
 }
 
 // Changes lists the unit's open changes, with their diffs.
-func (g *Gitea) Changes(ctx context.Context, as, org string) ([]Change, error) {
+func (g *Git) Changes(ctx context.Context, as, org string) ([]Change, error) {
 	repos, err := g.Repos(ctx, as, org)
 	if err != nil {
 		return nil, err
@@ -416,7 +416,7 @@ func (g *Gitea) Changes(ctx context.Context, as, org string) ([]Change, error) {
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
 // Exists tells whether the repo org/repo exists.
-func (g *Gitea) Exists(ctx context.Context, org, repo string) (bool, error) {
+func (g *Git) Exists(ctx context.Context, org, repo string) (bool, error) {
 	if err := validOrg(org); err != nil {
 		return false, err
 	}
@@ -431,14 +431,14 @@ func (g *Gitea) Exists(ctx context.Context, org, repo string) (bool, error) {
 }
 
 // isRoot tells whether the account is a root admin.
-func (g *Gitea) isRoot(ctx context.Context, as string) bool {
+func (g *Git) isRoot(ctx context.Context, as string) bool {
 	a, err := g.Git.Account(ctx, as)
 	return err == nil && a.Root
 }
 
 // CreateUnit makes a unit, as person: only root admins may. Its creator
 // is its first admin; the members sync then makes its config repo.
-func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (string, error) {
+func (g *Git) CreateUnit(ctx context.Context, as, name, description string) (string, error) {
 	if err := validOrg(name); err != nil {
 		return "", err
 	}
@@ -469,7 +469,7 @@ func (g *Gitea) CreateUnit(ctx context.Context, as, name, description string) (s
 // the unit's admins and the root admins. It starts with a README on main,
 // so changes can be proposed to it; nothing in it runs until a stack in the
 // unit's config names it as its source.
-func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description string, private bool, template string) (string, error) {
+func (g *Git) CreateRepo(ctx context.Context, as, org, repo, description string, private bool, template string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -536,7 +536,7 @@ func (g *Gitea) CreateRepo(ctx context.Context, as, org, repo, description strin
 // bare: whether org/repo holds nothing but the README it was made with,
 // as create_repo without a template leaves it, so that a template may
 // still fill it.
-func (g *Gitea) bare(ctx context.Context, as, org, repo string) bool {
+func (g *Git) bare(ctx context.Context, as, org, repo string) bool {
 	entries, err := g.List(ctx, as, org, repo, "")
 	return err == nil && len(entries) == 1 && entries[0].Name == "README.md"
 }
@@ -548,7 +548,7 @@ type environment struct{ Stack, Repo, Branch, Host string }
 // environments lists the branches the unit's apps deploy from. Stacks
 // without a source (only main) and files that do not parse are left out:
 // the deployer says what is wrong with them.
-func (g *Gitea) environments(ctx context.Context, ns string) ([]environment, error) {
+func (g *Git) environments(ctx context.Context, ns string) ([]environment, error) {
 	f := configFiles{g: g, ns: ns, ref: "main"}
 	entries, err := f.List(ctx, stack.Dir)
 	if errors.Is(err, agents.ErrNotExist) {
@@ -581,7 +581,7 @@ func (g *Gitea) environments(ctx context.Context, ns string) ([]environment, err
 // CreateBranch makes the branch name of org/repo from the tip of from, as
 // the person: the repo's rules decide whether they may. It answers with
 // the branch's page.
-func (g *Gitea) CreateBranch(ctx context.Context, as, org, repo, name, from string) (string, error) {
+func (g *Git) CreateBranch(ctx context.Context, as, org, repo, name, from string) (string, error) {
 	if err := validOrg(org); err != nil {
 		return "", err
 	}
@@ -623,7 +623,7 @@ var builtinReserved = []string{"keycloak", "sso", "chat", "git", "grafana", "ntf
 // reservedHostnames are the names under the domain that the platform keeps
 // for itself (garrison/platform's reserved-hostnames.yaml): a unit's apps
 // live at <unit>.<domain>, so no unit may be named so.
-func (g *Gitea) reservedHostnames(ctx context.Context) []string {
+func (g *Git) reservedHostnames(ctx context.Context) []string {
 	raw, err := g.File(ctx, PlatformUnit, "platform", "reserved-hostnames.yaml")
 	if err != nil {
 		return builtinReserved

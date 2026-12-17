@@ -155,7 +155,7 @@ func TestWhoPushedToAConfigChangeDoesNotApproveIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m := &Members{Gitea: g, posted: map[string]string{}}
+	m := &Members{Git: g, posted: map[string]string{}}
 	base := Roster{Admins: []string{"bob", "carol", "dave"}, Members: []string{"alice"}}
 	last := func() string {
 		t.Helper()
@@ -191,7 +191,7 @@ func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
 	for _, r := range []string{"config", "example", "notes"} {
 		env.Repo("lab", r, map[string]string{"README.md": r + "\n"})
 	}
-	m := &Members{Gitea: g}
+	m := &Members{Git: g}
 	rule := func(repo string) *gitserver.Rule {
 		r, err := env.Git.Repo(ctx, "lab", repo)
 		if err != nil {
@@ -262,7 +262,7 @@ func TestAConfigRepoWithoutItsFilesGoesAgain(t *testing.T) {
 		proxy.ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	m := &Members{Gitea: &Gitea{Git: &gitserver.Client{URL: srv.URL, ServiceKey: gittest.Key}, User: gittest.Platform}, RetryWait: time.Millisecond}
+	m := &Members{Git: &Git{Git: &gitserver.Client{URL: srv.URL, ServiceKey: gittest.Key}, User: gittest.Platform}, RetryWait: time.Millisecond}
 	files := map[string]string{"members.yaml": "admins: [alice]\n", "README.md": "# lab\n"}
 	ctx := context.Background()
 
@@ -302,7 +302,7 @@ func TestMergedBranchesAreDeleted(t *testing.T) {
 	}
 	env.Git.PutRepo(ctx, "todo", "notes", gitserver.RepoIn{KeepBranches: &keep})
 	env.Git.PutRepo(ctx, "todo", "old", gitserver.RepoIn{KeepBranches: &keep, Archived: &yes})
-	m := &Members{Gitea: g}
+	m := &Members{Git: g}
 	m.deleteMerged(ctx, "todo")
 	for repo, want := range map[string]bool{"config": false, "notes": false, "app": true, "old": true} {
 		if r, err := env.Git.Repo(ctx, "todo", repo); err != nil || r.KeepBranches != want {
@@ -319,7 +319,7 @@ func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
 	env.Unit("todo", []string{"alice"}, nil)
 	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
 	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
-	tools := &Tools{Gitea: g, Dashboard: "https://example.test"}
+	tools := &Tools{Git: g, Dashboard: "https://example.test"}
 	out, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "dev"})
 	if err != nil {
 		t.Fatal(err)

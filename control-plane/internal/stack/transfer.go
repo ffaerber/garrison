@@ -27,7 +27,7 @@ type Transfer struct {
 	Secrets  []string `yaml:"secrets"`  // names in secrets/ that go along, encrypted again for the new unit
 }
 
-// unitName is a unit's name, as Gitea's organisations are named here.
+// unitName is a unit's name, as units are named.
 var unitName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
 // secretName is a secret's name (secrets.Name).

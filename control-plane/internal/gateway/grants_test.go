@@ -44,7 +44,7 @@ func grantsGit(t *testing.T) (*gittest.Env, *Tools) {
 	if _, err := env.Git.PutRepo(ctx, "homepage", "todo", gitserver.RepoIn{Access: &access}); err != nil {
 		t.Fatal(err)
 	}
-	return env, &Tools{Gitea: g}
+	return env, &Tools{Git: g}
 }
 
 // patches are new files, one per call, so that each applies.
@@ -340,18 +340,18 @@ func TestPrivateReposAreForTheUnitsPeople(t *testing.T) {
 	if _, err := tools.Call(ctx, Person{Name: "carol"}, desk, "merge_change", raw); err == nil || !strings.Contains(err.Error(), "cannot see") {
 		t.Errorf("carol learnt about a change she cannot see: %v", err)
 	}
-	problems, err := tools.Gitea.grantProblems(ctx, "homepage", []agents.Agent{*desk})
+	problems, err := tools.Git.grantProblems(ctx, "homepage", []agents.Agent{*desk})
 	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "secret is private") {
 		t.Errorf("approval check: %v %v", problems, err)
 	}
-	if private, _ := tools.Gitea.AgentPrivate(ctx, desk); !private {
+	if private, _ := tools.Git.AgentPrivate(ctx, desk); !private {
 		t.Error("an agent with a grant on a private repo is not private")
 	}
 }
 
 func TestPrivateAgentsReachOnlyTheRegistries(t *testing.T) {
 	_, tools := grantsGit(t)
-	g := tools.Gitea
+	g := tools.Git
 	list := []agents.Agent{
 		{Unit: "homepage", Name: "wide", Grants: []agents.Grant{{Repo: "secret", Level: agents.LevelPropose}}, Internet: agents.Internet{All: true}},
 		{Unit: "homepage", Name: "listed", Visible: agents.VisibleMembers, Internet: agents.Internet{Domains: []string{"example.org"}}},

@@ -62,7 +62,7 @@ func (t *Tools) proposeSkill(ctx context.Context, p Person, agent *agents.Agent,
 	if s.Name != a.Skill {
 		return "", fmt.Errorf("%w: its frontmatter names it %q, but the skill is %q", ErrInvalid, s.Name, a.Skill)
 	}
-	defs, err := t.Gitea.Definitions(ctx)
+	defs, err := t.Git.Definitions(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -85,7 +85,7 @@ func (t *Tools) proposeSkill(ctx context.Context, p Person, agent *agents.Agent,
 	branch := fmt.Sprintf("%s%s/%s-%d", SkillBranch, name, a.Skill, time.Now().UnixNano()/1e6)
 	// The platform's account opens it: no agent and no person of a unit may
 	// write to garrison/config, and the person asking did not write it.
-	c, err := t.Gitea.Propose(ctx, "", PlatformUnit, ConfigRepo, path, a.Content, title, a.Description, branch, note)
+	c, err := t.Git.Propose(ctx, "", PlatformUnit, ConfigRepo, path, a.Content, title, a.Description, branch, note)
 	if err != nil {
 		return "", err
 	}
@@ -107,7 +107,7 @@ func skillOnly(files []string) string {
 }
 
 // pullFiles are the files a pull request changes.
-func (g *Gitea) pullFiles(ctx context.Context, ns, repo string, number int) ([]string, error) {
+func (g *Git) pullFiles(ctx context.Context, ns, repo string, number int) ([]string, error) {
 	files, err := g.Git.ChangeFiles(ctx, ns, repo, int64(number))
 	if err != nil {
 		return nil, err

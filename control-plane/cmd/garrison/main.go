@@ -66,7 +66,7 @@ const usage = `usage:
   garrison render -domain DOMAIN [-env ENV] [-data-root DIR] STACK.yaml
   garrison apply  -domain DOMAIN [-env ENV] [-data-root DIR] [-state FILE] [-reserved FILE] STACK.yaml
   garrison deploy [-once] [-interval DURATION] [-config FILE] [-work DIR]
-                   [-gitea URL] [-password-file FILE]
+                   [-git URL] [-registry URL] [-password-file FILE]
   garrison applied [-work DIR]
   garrison system [-render] [-wait DURATION] DIR...   (a system stack, kubernetes.yaml; ${VAR} from the environment)
   garrison gateway [-listen ADDR] [-git URL] [-prometheus URL] ...
@@ -541,8 +541,8 @@ func gatewayCmd(args []string) error {
 
 	adminPassword := strings.TrimSpace(string(password))
 	g := gitClient(*gitURL, vars["ADMIN_USER"], adminPassword)
-	catalog := &gateway.Catalog{Gitea: g}
-	tools := &gateway.Tools{Gitea: g, Run: apply.Exec, WorkDir: *work, Prometheus: *prometheus}
+	catalog := &gateway.Catalog{Git: g}
+	tools := &gateway.Tools{Git: g, Run: apply.Exec, WorkDir: *work, Prometheus: *prometheus}
 	// The approval check asks where the deployer would put a changed stack.
 	g.Place = func(ctx context.Context, s *stack.Stack, env, own string) error {
 		_, err := apply.PlaceEnvAt(ctx, apply.Exec, s, env, own)
@@ -579,7 +579,7 @@ func gatewayCmd(args []string) error {
 	// they cannot be read.
 	wake := &hooks.Wake{}
 	go hooks.Follow(ctx, g.Git, wake, 2*time.Second, nil)
-	go (&gateway.Members{Gitea: g, Wake: wake.Subscribe(), Events: recorder(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
+	go (&gateway.Members{Git: g, Wake: wake.Subscribe(), Events: recorder(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
 	catalog.Wake = wake.Subscribe()
 	go catalog.Run(ctx, 20*time.Second)
 	// A unit's page in the app, where its people talk to its agents.
@@ -640,8 +640,8 @@ func listenOn(ctx context.Context, listen string, h http.Handler) error {
 
 // gitClient is the platform's way to the Git server at url, as account
 // (ADMIN_USER), with the service key made of the admin password.
-func gitClient(url, account, adminPassword string) *gateway.Gitea {
-	return &gateway.Gitea{Git: &gitserver.Client{URL: url, ServiceKey: gitserver.KeyFrom(adminPassword)}, User: account}
+func gitClient(url, account, adminPassword string) *gateway.Git {
+	return &gateway.Git{Git: &gitserver.Client{URL: url, ServiceKey: gitserver.KeyFrom(adminPassword)}, User: account}
 }
 
 // guardCmd serves the Docker API to the user units' Actions runner,
@@ -786,7 +786,7 @@ func guardCmd(args []string) error {
 	listen := fs.String("listen", ":2375", "address to serve the guarded Docker API on")
 	socket := fs.String("socket", "/var/run/docker.sock", "the Docker daemon's socket")
 	network := fs.String("network", "garrison-builds", "the only network containers may join")
-	volumes := fs.String("volumes", "GITEA-ACTIONS-,act-toolcache", "prefixes of the volumes containers may use, comma-separated")
+	volumes := fs.String("volumes", "garrison-build-", "prefixes of the volumes containers may use, comma-separated")
 	image := fs.String("image", "", "the only image repository containers may run, if set")
 	label := fs.String("label", "", "the label containers must carry, and are known by, if set")
 	maxMemory := fs.Int64("max-memory", 0, "the largest memory limit a container may ask for; if set, it must ask for one")
@@ -921,13 +921,13 @@ func agentsCmd(args []string) error {
 	adminPassword := strings.TrimSpace(string(password))
 	g := gitClient(*gitURL, vars["ADMIN_USER"], adminPassword)
 	srv := &agentapi.Server{
-		Agents:       &agentapi.GiteaAgents{Gitea: g},
+		Agents:       &agentapi.RepoAgents{Git: g},
 		Verifier:     verifier,
 		LLM:          &agentapi.LLM{URL: base, KeyFile: *keyFile},
 		Gateway:      &agentapi.Gateway{URL: *gatewayURL, ServiceKey: gateway.ServiceKey(adminPassword)},
 		Domain:       domain,
 		DefaultModel: model,
-		Gitea:        g,
+		Git:          g,
 		Media:        g,
 		Units:        &agentapi.GatewayPoster{URL: strings.TrimSuffix(*gatewayURL, "/mcp"), ServiceKey: gateway.ServiceKey(adminPassword)},
 		Events:       recorder(store),
@@ -960,7 +960,7 @@ func agentsCmd(args []string) error {
 		go srv.VMs.Serve(ctx, log.Printf)
 	}
 	srv.Models = &agentapi.Models{
-		Gitea: g, KeyDir: *keyDir, InstallURL: base, InstallModel: model, InstallKey: *keyFile,
+		Git: g, KeyDir: *keyDir, InstallURL: base, InstallModel: model, InstallKey: *keyFile,
 		Events: srv.Events, Domain: domain,
 	}
 	go srv.Models.Run(ctx, *modelsCheck, *modelsEvery)
@@ -991,7 +991,7 @@ func agentsCmd(args []string) error {
 			}
 			srv.Sandboxes.Run(ctx)
 		}()
-		srv.Git = &agentapi.GitProxy{Gitea: g, Agents: srv.Agents}
+		srv.GitProxy = &agentapi.GitProxy{Git: g, Agents: srv.Agents}
 		sb := &http.Server{Addr: *sandboxListen, Handler: srv.SandboxHandler(), ReadHeaderTimeout: 10 * time.Second}
 		go func() {
 			<-ctx.Done()
@@ -1030,9 +1030,9 @@ func agentsCmd(args []string) error {
 		// what its agents may do there, has the cases run before and
 		// after, in these sandboxes.
 		if *evalsEvery > 0 {
-			go (&evalcheck.Checker{Gitea: g, Turns: srv, Units: srv.Units, Poster: srv.Poster}).Run(ctx, *evalsEvery)
+			go (&evalcheck.Checker{Git: g, Turns: srv, Units: srv.Units, Poster: srv.Poster}).Run(ctx, *evalsEvery)
 		}
-		routines := &agentapi.Routines{Server: srv, Gitea: g, Location: zone(vars["TIMEZONE"])}
+		routines := &agentapi.Routines{Server: srv, Git: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
 			// Agents say in the person's chat when their changes are merged and live.
 			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain, App: "https://app." + domain, Platform: g.User}).Run(ctx, 10*time.Second)
@@ -1221,7 +1221,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	g := gitClient(*gitURL, vars["ADMIN_USER"], adminPassword)
 	s := &home.Server{Events: store, Access: g, Changes: g, Domain: vars["DOMAIN"]}
 	if *deployer != "" {
-		s.Secrets = &secrets.Store{Gitea: g, Recipients: secrets.Remote(*deployer), Run: secrets.Runner(apply.Exec), Domain: vars["DOMAIN"]}
+		s.Secrets = &secrets.Store{Git: g, Recipients: secrets.Remote(*deployer), Run: secrets.Runner(apply.Exec), Domain: vars["DOMAIN"]}
 		s.Providers = homeProviders{g}
 		s.Apps = home.RemoteApps(*deployer)
 		s.Snapshots = home.RemoteSnapshots(*deployer, gateway.ServiceKey(adminPassword))
@@ -1285,7 +1285,7 @@ func zone(name string) *time.Location {
 
 // homePeople is Keycloak and the Git server for the People page and its links.
 type homePeople struct {
-	g  *gateway.Gitea
+	g  *gateway.Git
 	kc *gateway.Keycloak
 }
 
@@ -1313,7 +1313,7 @@ func (h homePeople) ProposeMember(ctx context.Context, as, unit, person, role st
 
 // homeSetup is Keycloak and garrison's config for the dashboard's setup.
 type homeSetup struct {
-	g       *gateway.Gitea
+	g       *gateway.Git
 	kc      *gateway.Keycloak
 	secrets home.Secrets
 }
@@ -1342,7 +1342,7 @@ func (h homeSetup) Save(ctx context.Context, person string, providers, catalog [
 }
 
 // homeProviders is garrison's config for the dashboard's Models page.
-type homeProviders struct{ g *gateway.Gitea }
+type homeProviders struct{ g *gateway.Git }
 
 func (h homeProviders) Providers(ctx context.Context) (models.Providers, models.Catalog, bool, error) {
 	l, ok, err := h.g.LLM(ctx, "main")

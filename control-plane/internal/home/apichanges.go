@@ -1,7 +1,7 @@
 package home
 
 // The inbox and the changes, for the API: what waits for the person, and
-// approving and merging a change as them (Gitea decides whether they may).
+// approving and merging a change as them (the Git server decides whether they may).
 
 import (
 	"context"
@@ -155,7 +155,7 @@ func (s *Server) apiChangeDiff(w http.ResponseWriter, r *http.Request, v events.
 }
 
 // apiAct approves or merges a change as the person, or both, and answers
-// the change as it is then; 409 with the reason in plain words if Gitea
+// the change as it is then; 409 with the reason in plain words if the Git server
 // refuses.
 func (s *Server) apiAct(action string) handler {
 	return func(w http.ResponseWriter, r *http.Request, v events.Visibility) {

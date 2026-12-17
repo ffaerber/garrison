@@ -22,7 +22,7 @@ import (
 // evals.yaml, which only its people see; garrison's own turns go to the
 // agent's, in garrison/config.
 
-// EvalProposer proposes the case as the person (gateway.Gitea).
+// EvalProposer proposes the case as the person (gateway.Git).
 type EvalProposer interface {
 	File(ctx context.Context, org, repo, path string) (string, error)
 	ProposeAs(ctx context.Context, as, org, repo string, files map[string]string, title, description, branch, note string) (gateway.Change, error)
@@ -82,7 +82,7 @@ func (s *Server) makeEval(ctx context.Context, v events.Visibility, t events.Tra
 		log.Printf("home: %s: eval of turn %d: %v", v.Person, t.ID, err)
 		return gateway.Change{}, refusal{http.StatusForbidden, err.Error()}
 	}
-	return c, nil // the feed has it from Gitea, as every pull request
+	return c, nil // the feed has it from the Git server, as every change
 }
 
 // evalFileOf is where a case of turn t goes: the unit's own evals.yaml
