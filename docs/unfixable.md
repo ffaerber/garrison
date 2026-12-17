@@ -1,28 +1,15 @@
 # Problems we cannot fix
 
-Gaps we know of that the platform cannot close itself, usually because Gitea or Docker offer no way to. For each: why, and what we do instead. Gaps we can and plan to close are in [status.md](status.md), "Known limits".
+Gaps we know of that the platform cannot close itself, usually because Kubernetes or Docker offer no way to. For each: why, and what we do instead. Gaps we can and plan to close are in [status.md](status.md), "Known limit## Repos can be deleted
 
-## Root admins can switch off "changes only by pull request"
+- Root admins, and a unit's admins for its repos, can delete a repo through the Git server's API.
 
-Branch protection keeps everyone, root admins included, from pushing to `main` of a config repo (tested: a Gitea site admin's push to `garrison/config` is refused, by the API and by `git push`). But a site admin can edit or delete the protection rule itself in Gitea's settings, push, and put it back.
+- **Why:** deleting a repo is part of running a unit, and the Git server follows the access level.
+- **Instead:** the Git server's dataset (`<pool>/system/git`) has Sanoid's snapshots, hourly for a day and daily for a month, so a deleted repo comes back from the snapshot before it (by hand, on the machine). Planned: deletion through an approved change done by the gateway, and admin rights below root lowered to write.
 
-- **Why:** Gitea has no setting that binds its site admins; they can change any repo's settings.
-- **Instead:** the gateway writes the rule back whenever it differs, at its next sync, so the window is short. Keep the group `root-admins` small. To come: an alert when a protection rule changes, and the change records of the deployer.
+Since Garrison has its own Git server, branch rules bind root admins too: only the platform's account (the installer's `ADMIN_USER`, whose password only the machine's root reads) changes a repo's rules, and agents' fetches reach the server as the person they work for.
 
-## Repos can be deleted in Gitea's UI
-
-- Root admins (Gitea site admins) can delete any repo, in the UI or the API.
-- Unit admins can delete their unit's repos too, as long as their team has admin access (today). Lowering it to write access, with deletion through an approved pull request done by the gateway, is planned and closes this part.
-
-- **Why:** Gitea has no setting to switch off repo deletion; it follows the access level, and site admins have every level.
-- **Instead:** keep deletion rights with root admins only (planned, see above). A deleted repo's history is gone unless there is a backup: snapshots of Gitea's data are not built yet, so today nothing brings a deleted repo back.
-
-## Gitea logs agents' Git fetches as the admin
-
-Sandboxes clone and fetch through the agent service, which asks Gitea with the admin account after checking, as the person, that they may read the repo.
-
-- **Why:** Gitea's Git protocol has no Sudo, and the agent service holds no token of the person's for Gitea.
-- **Instead:** the agent service logs each fetch with the person and the agent. Changes never go this way: they are patches applied by Gitea's API as the person, so commits, pull requests and branch protection show and bind the person.
+on.
 
 ## Root on the machine can do everything
 

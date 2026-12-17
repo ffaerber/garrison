@@ -37,8 +37,8 @@ func TestBudget(t *testing.T) {
 	}
 }
 
-// gitea, a fake of the Git server, is garrison/config with one pull request.
-type gitea struct {
+// fakeGit, a fake of the Git server, is garrison/config with one change.
+type fakeGit struct {
 	mu       sync.Mutex
 	before   map[string]string
 	after    map[string]string
@@ -47,20 +47,20 @@ type gitea struct {
 	comments []string
 }
 
-func (g *gitea) Units(context.Context, string) ([]gateway.Unit, error) { return nil, nil }
-func (g *gitea) ConfigPulls(context.Context, string) ([]gateway.ConfigPull, error) {
+func (g *fakeGit) Units(context.Context, string) ([]gateway.Unit, error) { return nil, nil }
+func (g *fakeGit) ConfigPulls(context.Context, string) ([]gateway.ConfigPull, error) {
 	return []gateway.ConfigPull{{Number: 7, HeadSHA: "head", BaseSHA: "base", BaseRef: "main"}}, nil
 }
-func (g *gitea) ConfigFilesAt(_ context.Context, _, ref string) (map[string]string, error) {
+func (g *fakeGit) ConfigFilesAt(_ context.Context, _, ref string) (map[string]string, error) {
 	if ref == "head" {
 		return g.after, nil
 	}
 	return g.before, nil
 }
-func (g *gitea) ChangedFiles(context.Context, string, string, string, string) ([]string, error) {
+func (g *fakeGit) ChangedFiles(context.Context, string, string, string, string) ([]string, error) {
 	return g.changed, nil
 }
-func (g *gitea) CommitStatus(context.Context, string, string, string, string) (string, error) {
+func (g *fakeGit) CommitStatus(context.Context, string, string, string, string) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(g.statuses) == 0 {
@@ -68,13 +68,13 @@ func (g *gitea) CommitStatus(context.Context, string, string, string, string) (s
 	}
 	return "set", nil
 }
-func (g *gitea) SetStatus(_ context.Context, _, _, _, _, state, desc string) error {
+func (g *fakeGit) SetStatus(_ context.Context, _, _, _, _, state, desc string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.statuses = append(g.statuses, state+": "+desc)
 	return nil
 }
-func (g *gitea) CommentOn(_ context.Context, _, _ string, _ int, body string) error {
+func (g *fakeGit) CommentOn(_ context.Context, _, _ string, _ int, body string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.comments = append(g.comments, body)
@@ -111,7 +111,7 @@ func files(prompt string) map[string]string {
 // commander's prompt gets each of its cases run before and after, a comment
 // with the table, and a warning where a case passed less often.
 func TestACheckSaysWhatAChangeDoes(t *testing.T) {
-	g := &gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
+	g := &fakeGit{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
 		changed: []string{"agents/commander/prompt.md"}}
 	c := &Checker{Git: g, Turns: turns{}}
 	if err := c.Once(context.Background()); err != nil {
@@ -130,7 +130,7 @@ func TestACheckSaysWhatAChangeDoes(t *testing.T) {
 		t.Errorf("again: %v %q", err, g.statuses)
 	}
 	// It may fail the check, where evals.yaml says so.
-	g = &gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
+	g = &fakeGit{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
 		changed: []string{"agents/commander/prompt.md"}}
 	g.before[SettingsFile] = "block_on_drop: true\nruns: 1\n"
 	(&Checker{Git: g, Turns: turns{}}).Once(context.Background())
@@ -138,7 +138,7 @@ func TestACheckSaysWhatAChangeDoes(t *testing.T) {
 		t.Errorf("blocking: %q", g.statuses)
 	}
 	// A change of no agent is left alone.
-	g = &gitea{before: files("x"), after: files("x"), changed: []string{"README.md"}}
+	g = &fakeGit{before: files("x"), after: files("x"), changed: []string{"README.md"}}
 	(&Checker{Git: g, Turns: turns{}}).Once(context.Background())
 	if len(g.statuses)+len(g.comments) != 0 {
 		t.Errorf("no agent changed: %q %q", g.statuses, g.comments)
@@ -149,7 +149,7 @@ func TestACheckSaysWhatAChangeDoes(t *testing.T) {
 // units is garrison/config and the unit todo's config, with one pull
 // request of todo's.
 type units struct {
-	gitea
+	fakeGit
 	platform map[string]string
 	unitMDs  []string // who it was read as
 }
@@ -167,7 +167,7 @@ func (u *units) ConfigFilesAt(_ context.Context, org, ref string) (map[string]st
 	if org == "garrison" {
 		return u.platform, nil
 	}
-	return u.gitea.ConfigFilesAt(context.Background(), org, ref)
+	return u.fakeGit.ConfigFilesAt(context.Background(), org, ref)
 }
 func (u *units) UnitMD(_ context.Context, unit, person string) (string, error) {
 	u.unitMDs = append(u.unitMDs, unit+" as "+person)
@@ -207,7 +207,7 @@ cases:
 	before := map[string]string{"evals.yaml": cases, "members.yaml": "admins: [bob]\n"}
 	after := map[string]string{"evals.yaml": cases, "members.yaml": "admins: [bob]\n",
 		"grants.yaml": "- {agent: commander, repo: app, level: propose}\n"}
-	u := &units{gitea: gitea{before: before, after: after, changed: []string{"grants.yaml"}}, platform: files("p")}
+	u := &units{fakeGit: fakeGit{before: before, after: after, changed: []string{"grants.yaml"}}, platform: files("p")}
 	c := &Checker{Git: u, Turns: granted{}, Units: u}
 	if err := c.Once(context.Background()); err != nil {
 		t.Fatal(err)
@@ -224,17 +224,17 @@ cases:
 	}
 
 	// Only the cases changed: they run with the change only.
-	u = &units{gitea: gitea{before: before, after: before, changed: []string{"evals.yaml"}}, platform: files("p")}
+	u = &units{fakeGit: fakeGit{before: before, after: before, changed: []string{"evals.yaml"}}, platform: files("p")}
 	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	if len(u.comments) != 1 || !strings.Contains(u.comments[0], "| commander | asks which app | — | 3/3 |") || u.statuses[1] != "success: 1 cases, none passed less often" {
 		t.Errorf("only cases: %q %q", u.statuses, u.comments)
 	}
 
 	// Other files of the unit's config, or a unit without cases: nothing.
-	u = &units{gitea: gitea{before: before, after: before, changed: []string{"stacks/app.yaml"}}, platform: files("p")}
+	u = &units{fakeGit: fakeGit{before: before, after: before, changed: []string{"stacks/app.yaml"}}, platform: files("p")}
 	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	nocases := map[string]string{"grants.yaml": "[]\n"}
-	v := &units{gitea: gitea{before: nocases, after: nocases, changed: []string{"grants.yaml"}}, platform: files("p")}
+	v := &units{fakeGit: fakeGit{before: nocases, after: nocases, changed: []string{"grants.yaml"}}, platform: files("p")}
 	(&Checker{Git: v, Turns: granted{}, Units: v}).Once(context.Background())
 	if len(u.statuses)+len(v.statuses) != 0 {
 		t.Errorf("nothing to check: %q %q", u.statuses, v.statuses)
@@ -242,7 +242,7 @@ cases:
 
 	// A case without its agent is refused, and says why.
 	bad := map[string]string{"evals.yaml": "cases:\n  - {name: x, say: hi}\n"}
-	u = &units{gitea: gitea{before: bad, after: bad, changed: []string{"evals.yaml"}}, platform: files("p")}
+	u = &units{fakeGit: fakeGit{before: bad, after: bad, changed: []string{"evals.yaml"}}, platform: files("p")}
 	(&Checker{Git: u, Turns: granted{}, Units: u}).Once(context.Background())
 	if len(u.statuses) != 1 || !strings.Contains(u.statuses[0], "agent is required") {
 		t.Errorf("no agent: %q", u.statuses)
@@ -267,7 +267,7 @@ func (a *agentChange) ConfigFilesAt(_ context.Context, org, ref string) (map[str
 	if org == "todo" {
 		return a.unit, nil
 	}
-	return a.gitea.ConfigFilesAt(context.Background(), org, ref)
+	return a.fakeGit.ConfigFilesAt(context.Background(), org, ref)
 }
 func (a *agentChange) Post(_ context.Context, p gateway.Post) (gateway.Posted, error) {
 	a.posts = append(a.posts, p)
@@ -280,7 +280,7 @@ func (a *agentChange) Post(_ context.Context, p gateway.Post) (gateway.Posted, e
 // todo's feed.
 func TestAnAgentsChangeRunsUnitsCases(t *testing.T) {
 	a := &agentChange{
-		units: units{gitea: gitea{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
+		units: units{fakeGit: fakeGit{before: files("Always ask back when unclear."), after: files("Hand work over at once."),
 			changed: []string{"agents/commander/prompt.md"}}},
 		unit: map[string]string{"evals.yaml": `
 cases:

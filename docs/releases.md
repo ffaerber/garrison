@@ -4,7 +4,7 @@ How a new version of Garrison reaches a machine where Garrison is installed, and
 
 ## Two places to change Garrison
 
-- **On an installed machine.** Every system stack is a repo of the organisation `garrison` in that machine's Gitea (`garrison/grafana`, `garrison/control-plane`, ...), and the deployer makes the machine match each repo's `main`. A root admin changes a Grafana dashboard, an alert or the front end there, by pull request like any other change; an agent may propose it. Merged, it is deployed: a stack's manifests at once, the control plane's code after its build in Gitea Actions. Such a change stays on that machine.
+- **On an installed machine.** Every system stack is a repo of the unit `garrison` in that machine's Git server (`garrison/grafana`, `garrison/control-plane`, ...), and the deployer makes the machine match each repo's `main`. A root admin changes a Grafana dashboard, an alert or the front end there, by pull request like any other change; an agent may propose it. Merged, it is deployed: a stack's manifests at once, the control plane's code after its build (`.garrison/build.yaml`). Such a change stays on that machine.
 - **In this repository.** What every installation should get is changed here, tested (`test/vm/steps.sh --full`), merged into `main` and released.
 
 A dashboard edited in Grafana's own editor is not in Git: the deployer puts the dashboard back as Git has it. Export its JSON into `garrison/grafana` to keep it.
@@ -36,8 +36,8 @@ Any web server laid out the same way does: `<from>/latest/download/release.json`
 
 1. **The deployer looks** at start and every 6 hours. A version newer than the newest tag of `garrison/control-plane` is fetched, and `repos.tar.gz` checked against its `sha256`.
 2. **Each `garrison/*` repo has a branch `upstream`** holding Garrison as released, without the machine's own changes: the installer makes it with `main`, which stays the default branch. Units' repos have none. The deployer commits the release's directory of each repo onto `upstream` ("Garrison v0.14.0"), keeping the image tags the repo's build set, and tags `garrison/control-plane` with the version. A repo new in the release is created.
-3. **A pull request from `upstream` into `main`** in each repo that changed, titled "Garrison v0.14.0". Gitea merges the release into the machine's own history, so a dashboard changed there stays; where both changed the same lines, the pull request shows the conflict, to be resolved there. A later release before this one is merged moves the same pull request on.
-4. **A root admin approves and merges**, in the app or in Gitea. The feed tells of the release and of each pull request. Merged, the deployer deploys as for any change, with a ZFS snapshot of the apps' data before; the control plane is built first. Reverting the merge goes back.
+3. **A pull request from `upstream` into `main`** in each repo that changed, titled "Garrison v0.14.0". The Git server merges the release into the machine's own history, so a dashboard changed there stays; where both changed the same lines, the pull request shows the conflict, to be resolved there. A later release before this one is merged moves the same pull request on.
+4. **A root admin approves and merges**, in the app. The feed tells of the release and of each pull request. Merged, the deployer deploys as for any change, with a ZFS snapshot of the apps' data before; the control plane is built first. Reverting the merge goes back.
 
 What only the installer does is not in Git and stays as installed: the host's packages, k3s, ZFS, gVisor, AppArmor (`installer/node.sh`). A release that needs it says so in its notes: run `sudo ./install.sh` again from that version. With the install image (appliance.md) the machine's system becomes a release too.
 

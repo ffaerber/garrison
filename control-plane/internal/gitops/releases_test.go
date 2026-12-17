@@ -74,8 +74,8 @@ func sortedKeysOf(m map[string]string) []string {
 // A release holds files of repos only: nothing outside its directory, no
 // .git, no links.
 func TestUnpackTakesOnlyFilesOfRepos(t *testing.T) {
-	got, err := unpack(tgz(t, map[string]string{"./grafana/kubernetes.yaml": "a", "./gitea/configure.sh*": "b"}))
-	if err != nil || string(got["grafana"]["kubernetes.yaml"].data) != "a" || got["gitea"]["configure.sh"].mode != 0o755 {
+	got, err := unpack(tgz(t, map[string]string{"./grafana/kubernetes.yaml": "a", "./keycloak/realm.sh*": "b"}))
+	if err != nil || string(got["grafana"]["kubernetes.yaml"].data) != "a" || got["keycloak"]["realm.sh"].mode != 0o755 {
 		t.Fatalf("%v %v", got, err)
 	}
 	for _, bad := range []string{"../etc/passwd", "grafana/../../x", "grafana/.git/config", "top.txt", "Bad_Name/x"} {

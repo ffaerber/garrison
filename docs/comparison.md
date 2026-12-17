@@ -10,7 +10,7 @@ The others are tools for one developer at one computer: they run several coding 
 
 | | Kind | Agents | Main idea | People | License |
 | --- | --- | --- | --- | --- | --- |
-| **garrison** | Self-hosted platform (k3s, Gitea, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | — |
+| **garrison** | Self-hosted platform (k3s, its own Git server, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | — |
 | **Claude Code** | CLI agent | Itself, with subagents | One strong agent with tools, worktrees, review and tests | One | Proprietary |
 | **[multi-agents](https://github.com/BichengWang/multi-agents)** | Python CLI | Claude Code, Codex, an SDK agent (any model via litellm) | Teams of agents on one task (solo, reviewer, best-of-N, planner), measured against one agent | One | MIT |
 | **[Herdr](https://github.com/ogulcancelik/herdr)** | Terminal multiplexer (Rust) | Detects Claude Code, Codex, Amp… in your terminals | Agent sessions that survive a dropped SSH connection; agents can drive it through a socket API | One | Apache-2.0 |

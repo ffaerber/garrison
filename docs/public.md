@@ -15,7 +15,7 @@ Without a session, a visitor is sent to the sign-in of the realm `public` in Key
 
 ## Apart from Garrison
 
-The realm `public` is a realm of its own, a hard boundary rather than a setting: its people have no account in Gitea, cannot talk to the agents, are in no unit and never reach the app at `app.<domain>`, which know only the realm `garrison`. Its sign-in proxy, `sso-public` at `signin.<domain>`, keeps its session in a cookie of its own (`_garrison_public`): a session of one realm counts nothing for the other's apps. Garrison's people who want to use such an app sign up there like anyone.
+The realm `public` is a realm of its own, a hard boundary rather than a setting: its people have no account in the Git server, cannot talk to the agents, are in no unit and never reach the app at `app.<domain>`, which know only the realm `garrison`. Its sign-in proxy, `sso-public` at `signin.<domain>`, keeps its session in a cookie of its own (`_garrison_public`): a session of one realm counts nothing for the other's apps. Garrison's people who want to use such an app sign up there like anyone.
 
 ## What it needs
 

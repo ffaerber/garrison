@@ -6,7 +6,7 @@
 # pods pull them with the Secret registry-pull, of the Git server's
 # account that reads every image.
 # ---------- the deployer ----------
-# It applies every repo of the `garrison` organisation that holds a
+# It applies every repo of the unit `garrison` that holds a
 # kubernetes.yaml, this one last, and the apps of every other unit, so it
 # may change anything in the cluster.
 apiVersion: v1

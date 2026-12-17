@@ -10,7 +10,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 
 | # | Story | Tested |
 | --- | --- | --- |
-| S1 | I want an app running | partly (`journey`, `ui`: through the commander, merged by API or in Gitea, not through Approve in the app) |
+| S1 | I want an app running | partly (`journey`, `ui`: through the commander, merged through the API or on the change's page in the app) |
 | S2 | Agents keep my news page current | partly (`stories`: asked in plain words; `research`: by routines) |
 | S3 | I follow a topic, and it grows into a business | partly (`research`, `transfer`, separately) |
 | S4 | Make my blog SEO friendly | partly (`autonomy`: a member's change approved and merged in the dashboard's window; no preview or sentry yet) |
@@ -30,7 +30,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 4. On the dashboard, Waiting for you shows the change, in plain words ("an app todo at todo.<unit>.<domain>, with a database"). She opens it (the window), approves (if someone else wrote it) and merges.
 5. The feed shows the build, then the deploy. The app answers at its address, behind the sign-in; she adds a todo.
 
-Edge cases: a unit of one person (her own change passes without a second person); Gitea's "try again later" right after approving (the merge must still land, and never stay open with its change on main); the first build is slow (the app waits for its image, the feed says so); the name is taken.
+Edge cases: a unit of one person (her own change passes without a second person); checks posted again right after approving (the merge must still land, and never stay open with its change on main); the first build is slow (the app waits for its image, the feed says so); the name is taken.
 
 ### S2. Agents keep my news page current
 
@@ -41,7 +41,7 @@ Edge cases: a unit of one person (her own change passes without a second person)
 3. The operator makes the page (template news or topic), proposes its topics, its stack and its routines (every morning, and when the topics change), and says plainly that updates will merge without a review.
 4. On the dashboard, she merges the routines and the stack, in the window.
 5. Right away, and every morning: *"What's new about freeze dryers?"*, to the commander, starts an update; the page shows new items a few minutes later, each linking to its source.
-6. She edits `topics.md` in Gitea (a topic more); an update starts by itself.
+6. She pushes a change to `topics.md` (a topic more); an update starts by itself.
 
 Edge cases: the request names no agent, chain or repo (it must still find the page); a site blocks the scout (429, a cookie wall: it goes on without it); the agent service restarts during an update (she is told, and asks again); two updates at once (both land, one after the other); a page asking agents to add a link (it is never added).
 
@@ -73,7 +73,7 @@ Edge cases: bob is a member, not an admin (he cannot merge his own, carol must);
 
 1. To the commander: *"Tell the website unit about each new release of our todo app."* The operator proposes `publishes.yaml` (releases of the app, to the website unit).
 2. carol, to the commander: *"In the website unit, when the todo app has a new release, write a news post about it."* The operator proposes a routine `on_release` of that repo.
-3. Both merged on the dashboard, alice makes a release in Gitea. The website unit's routine starts, its agent writes the post as a pull request, and says so in the website unit's feed.
+3. Both merged on the dashboard, alice makes a release (an annotated tag with its notes). The website unit's routine starts, its agent writes the post as a pull request, and says so in the website unit's feed.
 
 Edge cases: the website unit is not allowed to hear of it (no publish: the routine never starts, and the operator says why when asked); a release without notes; two releases in a row.
 

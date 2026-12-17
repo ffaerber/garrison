@@ -157,7 +157,7 @@ func TestARoutineRunsAChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	ns := mapFiles{"routines.yaml": `- {chain: updates, name: weekly, schedule: "0 7 * * 1", owner: alice}
-- {chain: updates, name: told, schedule: "0 8 * * 1", owner: alice, task: Only garrison/gitea.}
+- {chain: updates, name: told, schedule: "0 8 * * 1", owner: alice, task: Only garrison/keycloak.}
 - {chain: updates, agent: coder, name: wrong, every: 1h, owner: alice}
 - {chain: nope, name: missing, every: 1h, owner: alice}
 `}
@@ -166,7 +166,7 @@ func TestARoutineRunsAChain(t *testing.T) {
 		t.Fatal(err)
 	}
 	rs := routines["sentry"]
-	if len(rs) != 2 || rs[0].Task != "Run the chain updates." || rs[1].Task != "Run the chain updates. Only garrison/gitea." || rs[0].Agent != "sentry" {
+	if len(rs) != 2 || rs[0].Task != "Run the chain updates." || rs[1].Task != "Run the chain updates. Only garrison/keycloak." || rs[0].Agent != "sentry" {
 		t.Errorf("routines: %+v", routines)
 	}
 	if len(problems) != 2 || !strings.Contains(problems[0], "is run by its lead, sentry, not coder") || !strings.Contains(problems[1], `there is no chain "nope"`) {

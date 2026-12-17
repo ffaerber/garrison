@@ -4,24 +4,25 @@ A guide for people and coding agents changing this repository: how the system fi
 
 ## The system in one page
 
-Garrison runs on Ubuntu machines with Kubernetes (k3s) and ZFS: the main one holds the platform, others join for apps and sandboxes (docs/nodes.md). **Gitea is the source of truth**: everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
+Garrison runs on Ubuntu machines with Kubernetes (k3s) and ZFS: the main one holds the platform, others join for apps and sandboxes (docs/nodes.md). **Git is the source of truth**, in Garrison's own Git server (docs/git.md): everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
 
 Garrison moved from Docker Swarm to k3s: the platform, the agents' sandboxes (pods under gVisor) and the apps (a namespace per environment) run on it. Apps' data are OpenEBS ZFS LocalPV volumes on the machine that runs them (docs/kubernetes.md, "More machines").
 
-- **Units** are Gitea organisations. `garrison` is the platform's own: one repo per system stack (`garrison/<stack>` in this repo, with a `kubernetes.yaml` each: Kubernetes manifests, applied in the namespace `garrison`), plus `garrison/config`, which holds **the agents** (`agents/<name>/agent.yaml`, `prompt.md`, skills), the chains of command (`chains/`) and the LLM providers and models (`llm/`). Every other unit has a `config` repo (`members.yaml`, `stacks/<name>.yaml`, `grants.yaml`, `routines.yaml`, `secrets/`, `restores/`) and app repos holding only code.
+- **Units** are the Git server's units: groups of repos with their admins and members. `garrison` is the platform's own: one repo per system stack (`garrison/<stack>` in this repo, with a `kubernetes.yaml` each: Kubernetes manifests, applied in the namespace `garrison`), plus `garrison/config`, which holds **the agents** (`agents/<name>/agent.yaml`, `prompt.md`, skills), the chains of command (`chains/`) and the LLM providers and models (`llm/`). Every other unit has a `config` repo (`members.yaml`, `stacks/<name>.yaml`, `grants.yaml`, `routines.yaml`, `secrets/`, `restores/`) and app repos holding only code.
 - **The control plane** (`control-plane/`) is one Go binary, `garrison`, with one role per subcommand (`control-plane/cmd/garrison/main.go`):
-  - `deploy`: the **deployer**, which applies Git to the cluster on each webhook and every 15 s. System stacks come from `garrison/*/kubernetes.yaml` (`internal/system`: `${VAR}`s, the label `garrison.io/stack`, ConfigMaps from files, `kubectl apply --prune`); apps come from `<ns>/config/stacks/*.yaml`, rendered by `internal/render`, with environments per branch, previews, snapshots before deploys, restores and secrets.
-  - `gateway`: MCP tools for the agents (`internal/gateway/tools.go`), acting with each person's own token. It also syncs members to Gitea teams (`members.go`). It runs the approval check `garrison/approval` on config pull requests.
+  - `git`: the Git server at `https://git.<domain>` (`internal/gitserver`): repos over HTTPS, accounts, units, changes with reviews, checks and merges, builds of `.garrison/build.yaml` (run by `runner`, `internal/runner`) and the registry. The other roles use its API through `gitserver.Client`.
+  - `deploy`: the **deployer**, which applies Git to the cluster on each event of the Git server and every 15 s. System stacks come from `garrison/*/kubernetes.yaml` (`internal/system`: `${VAR}`s, the label `garrison.io/stack`, ConfigMaps from files, `kubectl apply --prune`); apps come from `<ns>/config/stacks/*.yaml`, rendered by `internal/render`, with environments per branch, previews, snapshots before deploys, restores and secrets.
+  - `gateway`: MCP tools for the agents (`internal/gateway/tools.go`), acting with each person's own token. It also syncs people, units' admins and members, and agents' accounts to the Git server (`members.go`). It runs the approval check `garrison/approval` on config changes.
   - `agents`: the **agent service**. The API passes it each message of a person's chat in the app (`/app/chats`, `internal/agentapi/appchat.go`), with the person's own token. It runs each chat in a sandbox container (`internal/sandbox`, image `sandbox/`: Pi, under gVisor), holds the LLM key, proxies the internet per agent, and runs routines and `ask_agent` (`internal/agentapi`).
   - `home`: the dashboard at `https://<domain>/` (`internal/home`): the setup, links to join, a person's first visit and `unit.md`; every other page sends people to the front end.
   - `api`: the API at `https://api.<domain>/v1` (`internal/home/api*.go`), with its OpenAPI description and the live feed (`/v1/stream`). The front end at `https://app.<domain>/` is a Svelte app (`ui/`, its own container) with every page: feed, inbox, changes, units, agents, apps, people, secrets, models.
   - `guard`, `gate`: Docker access for pipelines, and the sign-in gate in front of apps.
   - `validate`, `render`, `apply`, `applied`, `claims`: the CLI on the host.
-- **Agents** are defined only in `garrison/config` and work in every unit. A unit gives them rights (`grants.yaml`, which gives an agent account of its own in Gitea) and routines (`routines.yaml`). The defaults come from `templates/garrison-config/agents/`: operator, commander, coder, sentry, scout, designer. Design: [docs/agents.md](docs/agents.md).
-- **People** sign in through Keycloak (realm `garrison`). The group `root-admins` may change the platform. Unit roles come from `members.yaml`, applied to Gitea teams `admins` and `members`; nobody approves their own role change.
+- **Agents** are defined only in `garrison/config` and work in every unit. A unit gives them rights (`grants.yaml`, which gives an agent account of its own in the Git server) and routines (`routines.yaml`). The defaults come from `templates/garrison-config/agents/`: operator, commander, coder, sentry, scout, designer. Design: [docs/agents.md](docs/agents.md).
+- **People** sign in through Keycloak (realm `garrison`). The group `root-admins` may change the platform. Unit roles come from `members.yaml`, applied to the unit's `admins` and `members` in the Git server; nobody approves their own role change.
 - **Data**: Postgres (`garrison` database: events, routine state), ZFS datasets per app environment, Sanoid snapshots, and SOPS-encrypted secrets in Git.
 
-How a change travels: chat → agent (sandbox) → gateway tool, as the person → a pull request in Gitea → a person approves and merges → webhook → deployer → the cluster. The feed records each step.
+How a change travels: chat → agent (sandbox) → gateway tool, as the person → a change in the Git server → a person approves and merges in the app → the Git server's event → deployer → the cluster. The feed records each step.
 
 ## Where to change what
 
@@ -54,8 +55,8 @@ make golden   # regenerate render's golden files
 The end-to-end tests run on throwaway Incus VMs (set up once with `test/vm/setup-incus.sh`); see [test/README.md](test/README.md).
 - `test/vm/steps.sh` runs the quick tier (install to a deployed app, no LLM, about 35 minutes); `--full` runs every scenario. Both are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once, those of `HEAVY` alone.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
-- Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of Gitea's and the app's pages.
-- The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (pull requests, authors, approvals, deploys), not at wording, and retry once with a plainer request.
+- Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of the app's pages; what people do with git goes to the Git server's API as them.
+- The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (changes, authors, approvals, deploys), not at wording, and retry once with a plainer request.
 - Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-k3s-<step>`: `test/vm/vm.sh exec garrison-k3s-<step> -- sudo ...` to look around.
 
 What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.sh` everything from login; anything the installer uses (`control-plane/`, `templates/`, `garrison/`, `sandbox/`, `files/`, `installer/`) everything from install, about 45 minutes in all.
@@ -67,7 +68,7 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 
 ## Conventions
 
-- **Everything through Git.** Platform state lives in a repo and changes by pull request. Code that pushes to `main` directly is the exception (secrets, by the platform's account) and says why.
+- **Everything through Git.** Platform state lives in a repo and changes by a reviewed change (a pull request). Code that pushes to `main` directly is the exception (secrets, by the platform's account) and says why.
 - **Human in the loop, per unit.** A new unit starts with it off (`autonomy.yaml`, `decide: agents`): its agents build, merge and deploy by themselves, to bootstrap quickly. An admin turns it on when the unit's apps have users or matter, at once; then agents propose and people approve, and rights beyond the person's come only from a reviewed grant. Members, the switch itself, restores, moves, transfers and secrets always wait for a person (`agents.PeopleDecide`), and so does what an agent with `public: true` (the herald) writes for the public: its branches `public/...` are never merged by an agent.
 - **Comments and docs** say what and why in plain sentences, present tense. A comment above a function starts with its name and arguments, e.g. `# set_config NS PATH FILE [APPROVER]: ...`. Keep `docs/status.md` and the relevant doc in step with a change.
 - **Tests** go with changes: a Go test for logic, a scenario check for behaviour on a real install.
@@ -75,12 +76,6 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 
 ## Traps already found
 
-- **Gitea:**
-  - A team made to include all repos misses a repo created at the same moment. The members sync now adds missing repos (`teamRepos`).
-  - Gitea drops a team without access from a branch rule. A rule that differs is written again at every sync, and each write makes Gitea re-check pull requests and refuse merges for a while.
-  - Merges right after an approval can get "Please try again later": retry, as `merges` and `to_main` in `test/e2e/lib.sh` do.
-  - Gitea counts an approval only if its author was in an approving team when they gave it (`official`). A new admin's very first visit to Gitea makes their account a moment before the members sync puts it in `admins`, so an approval given then never counts. The `garrison/approval` check skips such approvals and says to approve again.
-  - Right after an approval, a pull request's page can offer only "merge when all checks succeed". That schedule waits for a check to change; if they all passed already, it never merges. `Person.merge` in `test/ui/lib.py` cancels it and merges again.
 - **gVisor:** a sandbox has no Docker DNS. Reach containers by IP, or through the agent service's proxy, which looks names up.
 - **The test VMs (Incus):**
   - A clone keeps its fixture's `/etc/machine-id`, and DHCP's client ID is made of it: two clones got the same address. `test/vm/vm.sh` has each VM ask by its MAC (`dhcp-identifier: mac` in its cloud-init network config), which Incus makes anew for every copy.
@@ -91,7 +86,7 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
   - Its own runc puts containers under a stacked AppArmor label on Ubuntu 26.04 that cannot signal its own processes (Postgres never started). Pods run with crun (`default-runtime: crun`).
   - A pod's API token is mounted below `/var/run/secrets`, which is our read-only `/run/secrets`: pods set `automountServiceAccountToken: false`, or get the token inside their projected secrets volume (docs/kubernetes.md, Secrets).
   - A StatefulSet does not replace a pod that never became ready; one pod on a host directory is a Deployment with `strategy: Recreate`.
-  - Liveness probes kill slow starters after a reboot: Gitea, Keycloak and Postgres have startup probes. Containers that exit while what they need is away fall into a growing crash-loop backoff: they wait for it in an init container.
+  - Liveness probes kill slow starters after a reboot: the Git server, Keycloak and Postgres have startup probes. Containers that exit while what they need is away fall into a growing crash-loop backoff: they wait for it in an init container.
   - Kubernetes's container metrics name only namespace, pod and container: join with `garrison_pod_info` (the deployer's) for stack and service.
   - `garrison system` re-encodes manifests as YAML 1.2, where `yes` and `no` are strings; kubectl reads YAML 1.1, where they are booleans. Such strings stay quoted (`system.plain`); OpenEBS's CRDs need it.
   - A claim can never shrink: app claims request 1Mi, and a volume's size lives on its ZFSVolume and PV (docs/kubernetes.md, "More machines").

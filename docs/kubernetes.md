@@ -9,11 +9,11 @@ The platform, the agents' sandboxes and the apps run on Kubernetes; it used to b
 | Kubernetes object | What it is | In Garrison |
 | --- | --- | --- |
 | **Namespace** | A space for names and rights | `garrison` holds the platform. Units will get one each |
-| **Pod** | One or more containers that run together, with one address | Every service of the platform, e.g. the pod of `gitea` |
-| **Deployment** | Keeps a number of identical pods running, and replaces them on a change | Most of the platform. `strategy: Recreate` where only one may run at a time (Gitea, Postgres, the deployer) |
+| **Pod** | One or more containers that run together, with one address | Every service of the platform, e.g. the pod of `git`, the Git server |
+| **Deployment** | Keeps a number of identical pods running, and replaces them on a change | Most of the platform. `strategy: Recreate` where only one may run at a time (the Git server, Postgres, the deployer) |
 | **DaemonSet** | One pod on every machine | node-exporter (metrics) and Alloy (logs) |
-| **Service** | A fixed name and address in front of pods, chosen by their labels | `postgres`, `gitea`, ...: pods reach each other as `<service>` in their namespace, or `<service>.<namespace>.svc.cluster.local` from anywhere |
-| **Ingress** | A route from a public hostname to a Service | `git.<domain>` → `gitea`. Traefik reads them |
+| **Service** | A fixed name and address in front of pods, chosen by their labels | `postgres`, `git`, ...: pods reach each other as `<service>` in their namespace, or `<service>.<namespace>.svc.cluster.local` from anywhere |
+| **Ingress** | A route from a public hostname to a Service | `git.<domain>` → `git`. Traefik reads them |
 | **ConfigMap** | Files and settings | A stack's config files (`garrison.io/files`, below) |
 | **Secret** | Like a ConfigMap, for secrets | The passwords the installer makes, mounted at `/run/secrets/<name>` |
 | **ServiceAccount**, **Role**, **ClusterRole**, **…Binding** | Who in the cluster may do what with the Kubernetes API | The deployer may do everything; the gateway only reads pods and logs; Traefik reads Ingresses; Prometheus reads node metrics |
@@ -22,11 +22,11 @@ The platform, the agents' sandboxes and the apps run on Kubernetes; it used to b
 | **PersistentVolumeClaim** | A request for storage, which a provisioner fills | Each chat's sandbox workspace, on k3s's local-path |
 | **ValidatingAdmissionPolicy** | Rules (in CEL) the API server checks every object against before accepting it | What a pod in `garrison-sandboxes` must be: a sandbox |
 
-`kubectl` is the command-line client: `kubectl -n garrison get pods`, `kubectl -n garrison logs deploy/gitea`, `kubectl -n garrison describe pod <name>` (why a pod does not start), `kubectl -n garrison exec -it deploy/postgres -- sh`. On the machine, as root, it works as is.
+`kubectl` is the command-line client: `kubectl -n garrison get pods`, `kubectl -n garrison logs deploy/git`, `kubectl -n garrison describe pod <name>` (why a pod does not start), `kubectl -n garrison exec -it deploy/postgres -- sh`. On the machine, as root, it works as is.
 
 ## A system stack is a manifest
 
-Each repo of `garrison` holds a `kubernetes.yaml`: Kubernetes objects, one YAML document each, separated by `---`. Example: `garrison/gitea/kubernetes.yaml`, which has a Service, an Ingress and a Deployment.
+Each repo of `garrison` holds a `kubernetes.yaml`: Kubernetes objects, one YAML document each, separated by `---`. Example: `garrison/postgres/kubernetes.yaml`, which has a ConfigMap, a Service and a Deployment.
 
 The deployer applies it (`control-plane/internal/system`). The installer does the same for the first stacks, with `garrison system DIR`.
 1. `${DOMAIN}` and the other `${VAR}`s are filled in. `${CONFIG_HASH}` is a fingerprint of the stack's files. A pod template carries it as the annotation `garrison.io/config-hash`, so a changed config file means a changed template, and Kubernetes replaces the pods.
@@ -53,7 +53,7 @@ A pod mounts the ones it needs in a single **projected** volume at `/run/secrets
 - A pod that does not use the API sets `automountServiceAccountToken: false`.
 - A pod that does (Traefik, the deployer, the gateway) gets its token inside the same projected volume (`serviceAccountToken`, `kube-root-ca.crt`).
 
-Images of `garrison/*` are in Gitea's registry, which only signed-in accounts read. Pods pull them with the Secret `registry-pull` (`imagePullSecrets`), a token that may only read packages (`garrison/gitea/configure.sh`).
+Images of `garrison/*` are in the registry beside the Git server (`git.<domain>/v2/`), which only signed-in accounts read. Pods pull them with the Secret `registry-pull` (`imagePullSecrets`), the token of an account that may only read images (`installer/git.sh`).
 
 ## Metrics and logs
 
@@ -86,25 +86,25 @@ A unit's stack file (`<unit>/config/stacks/<name>.yaml`) stays as it was. The de
 - **Data:** a volume is a ZFS dataset `garrison/ns/<unit>/stacks/<name>/<name>.<unit>.<dataset>`, through OpenEBS ZFS LocalPV on the machine that holds the environment (see "More machines"); the pod mounts the claim `data-<dataset>`. Before a redeploy, the deployer scales the environment to nothing, snapshots its datasets on their machine, and applies (`apply/snapshots.go`).
 - **Secrets:** a Secret per secret in the namespace, generated once, or the stored value for `main` with its version on the pods, so a new version restarts them. When an app is removed, the deployer deletes what it applied and keeps the namespace with its Secrets: the kept data still needs its password when the app comes back.
 - **Private environments:** the Ingress names the login check and a Middleware of its own, which adds the environment's ingress key (`garrison/platform/contracts/README.md`).
-- **Images** come from Gitea's registry with a copy of `registry-pull` in each namespace.
+- **Images** come from the registry with a copy of `registry-pull` in each namespace.
 - **Names:** an environment is named after its address, `<name>.<unit>` (`todo.todo`, `dev-todo.todo`): its label `garrison.io/stack`, its volumes, its hostname claims. The alerts, the feed and the gateway's tools call an app's service `<stack>_<service>`, as on Swarm: `todo.todo_web` is the Deployment `web` in `app-todo-todo`.
 - **Addresses and certificates:** an app answers at `https://<name>.<unit>.<domain>`. One wildcard covers one level of names only, so the installation has a CA of its own (`/etc/garrison/ca`, made by `install.sh`), which every part of it trusts (`tls.crt` is the domain's certificate followed by the CA's; the machine's trust store holds the CA). The deployer signs a certificate per unit with it, for `<unit>.<domain>` and `*.<unit>.<domain>`, kept in its work directory and made again 30 days before it ends; each environment's namespace gets it as the Secret `unit-tls`, and each Ingress names it for its host, so Traefik serves it there. An installation from before the CA gets one when the installer runs again, with a new certificate for its domain.
 
 ## What still uses Docker
 
 Docker stays on the machine for what has no Kubernetes way yet:
-- **Gitea's Actions runners.** act_runner runs jobs as Docker containers. Those containers look names up in the cluster's DNS (`--dns 10.43.0.10`), where Gitea is `gitea.garrison.svc.cluster.local`.
+- **The runners.** `garrison runner` runs build steps as Docker containers. Those containers look names up in the cluster's DNS (`--dns 10.43.0.10`), where the Git server is `git.garrison.svc.cluster.local`.
 - **BuildKit**, which builds the apps' images.
 
 ## Traps found
 
 - **AppArmor on Ubuntu 26.04.** The runc that k3s ships (1.4.2) puts containers under the AppArmor label `cri-containerd.apparmor.d//&unconfined`, which the profile does not let signal its own processes: Postgres could not start, and `gosu` hung. Ubuntu's runc and crun apply the profile as it is. k3s runs pods with crun (`default-runtime: crun` in `/etc/rancher/k3s/config.yaml`).
-- **Single names went to the machine's DNS server.** A lookup of `gitea` or `db` tries the search domains, and for an address the name lacks (IPv6) goes on to `gitea.` itself, which CoreDNS forwarded to the machine's server; in the test VMs that server never answered, and each such lookup waited five seconds, thousands an hour. CoreDNS now answers single names itself (`template` in `coredns-custom`, `install.sh`), with `fallthrough`: without it, `template` answers every other name SERVFAIL, the cluster's own included, and the sign-in broke at once.
+- **Single names went to the machine's DNS server.** A lookup of `git` or `db` tries the search domains, and for an address the name lacks (IPv6) goes on to `git.` itself, which CoreDNS forwarded to the machine's server; in the test VMs that server never answered, and each such lookup waited five seconds, thousands an hour. CoreDNS now answers single names itself (`template` in `coredns-custom`, `install.sh`), with `fallthrough`: without it, `template` answers every other name SERVFAIL, the cluster's own included, and the sign-in broke at once.
 - **A reboot is no failure.** Every container of a machine that went down ends with the reason `Unknown` (exit code 255); counted as failures, a pod with five containers raised ServiceFailing after every boot. The deployer's health counts only ends in an error of the container's own (`health.failedEnd`).
 - **A StatefulSet does not replace a pod that never became ready** when its template changes: it waits for it. One pod on a host directory needs no StatefulSet. Postgres is a Deployment with `strategy: Recreate`.
 - **A new hostname is a new node.** k3s names its node after the hostname; a clone with a new hostname would register a second node, with every pod stuck on the old one. The installer pins `node-name`.
 - **The service-account token and `/run/secrets`:** see Secrets above.
-- **A pull secret works only in its own namespace.** The sandboxes' namespace needs its own copy of `registry-pull` (`garrison/gitea/configure.sh`).
+- **A pull secret works only in its own namespace.** The sandboxes' namespace needs its own copy of `registry-pull` (`installer/git.sh`).
 - **The registry's `/etc/hosts` entry is lost at boot**: cloud-init writes the file again. `garrison-hosts.service` (`host/hosts.sh`) puts it back before k3s and Docker start; without it no app image could be pulled after a reboot.
 - **On the host's network, every port is on the machine's address.** Traefik's metrics port 8082 was open to the world. Its router `metrics` (`garrison/traefik/dynamic.yaml`) answers only the pod network, 10.42.0.0/16.
 - **Deleting a namespace deletes its Secrets.** See Apps above.

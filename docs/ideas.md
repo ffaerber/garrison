@@ -30,7 +30,7 @@ Things worth building later, written down so they are not lost. Not planned yet;
 
 **Idea:** a second check after the sign-in, which knows the unit. Automatic, no setup per repo:
 
-1. The deployer, which reads each repo from Gitea anyway, adds to every environment of a private repo a second forward-auth middleware after `sso@file`, pointing at the gateway: `http://control-plane_gateway:8080/access/<unit>`. Making a repo private or public changes it at the next sync.
+1. The deployer, which reads each repo from the Git server anyway, adds to every environment of a private repo a second forward-auth middleware after `sso@file`, pointing at the gateway: `http://control-plane_gateway:8080/access/<unit>`. Making a repo private or public changes it at the next sync.
 2. The gateway lets in the people of the unit's `members.yaml` and root admins, as for private agents (`AgentPrivate`), reading `members.yaml` on each check (cached for seconds), so a change to it applies at once. Everyone else gets a 403 page that says whom to ask.
 3. Previews and `dev-` get it too, being environments of the same repo. Agents' `screenshot` and `browse` keep working: the check sees the person behind the agent's token.
 
@@ -42,22 +42,6 @@ Things worth building later, written down so they are not lost. Not planned yet;
 
 Basic auth in front of such apps was considered: SSO covers the same need, without passwords to hand around.
 
-## A front end of our own, with Gitea's web UI only for root admins
-
-**Problem:** people use Gitea's web UI directly, where they can click around in settings and delete things (see [unfixable.md](unfixable.md)). Garrison has no front end of its own that shows it as one thing: units, repos, apps, agents.
-
-**Idea:** the dashboard the spec plans becomes the main front end, and Gitea's web UI is for root admins only.
-
-- **Gitea's UI closed to others:** Gitea cannot switch its UI off, but Traefik can put a check in front of the web pages of `git.<domain>` that lets only root admins in, keeping Git over HTTP (clone, fetch), the registry and the sign-in paths open. The control plane reaches Gitea internally anyway.
-- **Units and repos:** a list of units, their repos, a repo's files and history, its pull requests and its apps and previews, all read and changed as the signed-in person through the gateway, which already has these as tools; it would need a plain API for a web page next to its MCP endpoint.
-- **Agents in the page:** "start agent" on a unit or a repo opens a chat with its agent, or a coding agent with the repo already set, talking to the agent service directly. Sandboxes, workspaces and pull requests stay as they are.
-- **Routines:** per agent a list of its routines (schedule, owner, last run and its answer), with a button to run one now. Editing one opens a pull request on `agent.yaml`, so Git stays the truth and changes stay reviewed.
-- **Inbox:** built (`/inbox`: questions, changes, what is broken); previews to look at are not in it yet.
-
-**Before Gitea's UI can close,** the front end must cover what people do there: pull requests (diff, approve, merge, including the approvals of `members.yaml`), files and history, and pipeline status and logs.
-
-**Order:** a read-only overview with the inbox; pull requests; the agent chat with "start agent"; routines; then close Gitea's UI. The chats with the agents have since moved into the app, and Open WebUI is gone.
-
 ## Metrics and logs by unit and repo
 
 **Problem:** Prometheus (through cAdvisor) and Loki have every container's metrics and logs, but know them only by Swarm stack and service, e.g. `pr-7-todo` and `pr-7-todo_web`. Which unit, repo and branch a stack belongs to only the deployer knows: the services it renders carry Traefik labels and nothing more.
@@ -66,17 +50,17 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 
 1. The deployer labels every container it starts with `garrison.unit`, `garrison.repo`, `garrison.environment` (`main`, `dev`, `pr-7`) and `garrison.commit`; the `garrison` stacks too, with unit `garrison` and the stack as repo.
 2. cAdvisor passes these labels on, so Prometheus has them as they are; one rule in Alloy makes them Loki labels, as `stack` and `service` are today.
-3. Then everything of a unit, of a repo or of its previews is one query. Grafana's Stack dashboard can offer unit, repo and environment instead of the stack's name; the front end (above) shows a unit's apps (CPU, memory, errors, restarts) on its page, and a repo's per environment, with their logs next to its pipeline logs and its agents' activity.
+3. Then everything of a unit, of a repo or of its previews is one query. Grafana's Stack dashboard can offer unit, repo and environment instead of the stack's name; the app shows a unit's apps (CPU, memory, errors, restarts) on its page, and a repo's per environment, with their logs next to its pipeline logs and its agents' activity.
 
 **To watch:** everyone signed in reads everything in Grafana, the logs of private repos' apps too. The front end would read metrics and logs through the gateway as the person, and show a private repo's only to its unit's people; Grafana itself would need the same, e.g. data per unit, together with the idea on private repos' apps above.
 
 ## Repos kept in step with GitHub
 
-**Built, push mirrors:** `mirrors.yaml` (`repo`, `to`, `token`: a secret of the unit, `username`, `every`); the deployer makes each push mirror in Gitea with the token, which Gitea keeps, and removes those taken out; the approval check reads the file; the feed records each mirror and an error Gitea reports (tested in `nodes`, without reaching GitHub). Not yet: the import (`from`), unit.md and the Units page listing them, the alert after a day without a sync.
+**Built, push mirrors:** `mirrors.yaml` (`repo`, `to`, `token`: a secret of the unit, `username`, `every`); the deployer makes each push mirror in the Git server with the token, which it keeps, and removes those taken out; the approval check reads the file; the feed records each mirror and an error it reports (tested in `nodes`, without reaching GitHub). Not yet: the import (`from`), unit.md and the Units page listing them, the alert after a day without a sync.
 
-**Problem:** some of a unit's code lives on GitHub, where it is public, where others know it, or where GitHub Actions build it. Garrison deploys only from its own Gitea, so such a repo has to be copied over by hand, and the two drift apart.
+**Problem:** some of a unit's code lives on GitHub, where it is public, where others know it, or where GitHub Actions build it. Garrison deploys only from its own Git server, so such a repo has to be copied over by hand, and the two drift apart.
 
-**Idea:** Gitea is the master; GitHub gets a copy after every push. Declared in the unit's config, like everything else:
+**Idea:** Garrison's Git server is the master; GitHub gets a copy after every push. Declared in the unit's config, like everything else:
 
 ```yaml
 # todo/config/mirrors.yaml
@@ -87,14 +71,14 @@ mirrors:
     token: github-todo                              # a secret of the unit
 ```
 
-1. **Import, once:** `from` brings the repo in with Gitea's migration (its history, optionally its issues, pull requests and releases), if it does not exist yet in the unit.
-2. **Push mirror:** `to` becomes a push mirror in Gitea (`POST /repos/{owner}/{repo}/push_mirrors`, `sync_on_commit` and an interval), set up by the gateway when an admin merges the file, removed when the entry goes.
+1. **Import, once:** `from` brings the repo in with its history (a fetch of every branch and tag), if it does not exist yet in the unit.
+2. **Push mirror:** `to` becomes a push mirror in the Git server (`PUT /v1/repos/{unit}/{repo}/mirrors`, after every push and at an interval), set up by the deployer when an admin merges the file, removed when the entry goes.
 3. **The token** is a fine-grained GitHub token with write access to that one repo only, set on the dashboard's Secrets page; never in a chat or a prompt.
 4. **Shown:** unit.md and the Units page list each mirror and its last sync; the feed records failures, and an alert fires when a mirror has not synced for a day.
 
 **To watch:**
-- It goes one way. The mirror pushes every branch and tag and removes those Gitea lacks, so a commit made on GitHub is lost at the next sync: the GitHub repo is read-only for people (its README or description says where to contribute).
-- Only Git travels: Gitea's releases, pull requests and issues stay in Gitea, GitHub's on GitHub. A pull request someone opens on GitHub is brought over by hand (fetch its branch, push it to Gitea); an agent could do that on request.
+- It goes one way. The mirror pushes every branch and tag and removes those the Git server lacks, so a commit made on GitHub is lost at the next sync: the GitHub repo is read-only for people (its README or description says where to contribute).
+- Only Git travels: Garrison's changes stay in Garrison, GitHub's pull requests and issues on GitHub. A pull request someone opens on GitHub is brought over by hand (fetch its branch, push it to Garrison); an agent could do that on request.
 - Two-way sync was considered: both sides take commits, so they conflict and one side's work gets overwritten. Not worth it.
 
 **Maybe:** a pull mirror instead, for a repo whose master stays on GitHub (Garrison only follows it and deploys it); then nobody changes it in Garrison, and agents propose their changes as pull requests on GitHub.
@@ -326,7 +310,7 @@ A unit's cases run when its config changes (grants, routines, `evals.yaml`), and
 
 **Where cases come from:** Garrison ships cases for its default agents from `templates/garrison-config/agents/<name>/evals.yaml`, starting with what the scenarios found: asking back when vague (commander, operator, coder), proposing members by the names given, handing over with names and values as written, passing on an agent's links, answering a look at state without asking which unit. Every agent failure found by a scenario or a person adds its case, so a fix stays fixed.
 
-**Not in scope:** whether the tools themselves work (Gitea, deploys, the cluster): the VM scenarios test those. Nor judging style: an expectation is a tool call, an argument, a pattern or a length, never another LLM's opinion, so a rate moves only when behaviour does.
+**Not in scope:** whether the tools themselves work (Git, deploys, the cluster): the VM scenarios test those. Nor judging style: an expectation is a tool call, an argument, a pattern or a length, never another LLM's opinion, so a rate moves only when behaviour does.
 
 **Built:** live evals in this repo: `garrison eval` (`control-plane/internal/evals`), `make evals` and `test/evals.sh`, with the case format above, the fake gateway (it also answers `find_agents`, `ask_agent` and the agent service's other tools from the case; `suggest`, `load_skill` and `read_skill_file` as in production), and the first cases of the commander and the operator, from what the scenarios found. The dev tier (`steps.sh --dev`) runs them with the quick tier, the full tier before every scenario. Measured: with `find_agents`' old wording the commander asked which app in 7 of 10 runs, with the new one in 10 of 10. Cases are recorded from real turns: each scenario's VM leaves its agents' turns in `bin/traces/` (with what each was told of its units, now a step of the trace), and `garrison eval -record FILE -turn N` makes a case of one with the tools' real answers; a run that calls a tool its case has no answer for is noted. The check `garrison/evals` on garrison/config's pull requests is built as described above (`internal/evalcheck`, docs/status.md). Unit cases are built on the unit's own pull requests: `<unit>/config/evals.yaml` holds them under `cases:` with the settings, and a pull request that changes them, the grants, the routines or `autonomy.yaml` has them run before and after, told the unit's live unit.md, with the comment on that pull request; a pull request of garrison/config that changes an agent runs each unit's cases of it too, its comment showing each unit's counts and the details going to the unit's feed. Their tools still answer from the case only. The live expectations are counted on real turns (`agentapi/metrics.go`): `garrison_agent_turns_total` and `garrison_agent_turn_problems_total{agent, model, problem}`, with the problems no answer, announced, stuck, loop, tool_cap, timeout and error; the Agents dashboard shows their rates and the alert `AgentTurnProblems` fires above a quarter of an hour's turns (not yet tied to a merge of `garrison/config`). After each full run, `garrison eval -answers bin/traces` says which of the cases' tool answers the gateway no longer gives: each answer against the real ones of its tool in the run's turns (of calls its `when` matches, else any), as differing where more than a third of its words are in no real answer, with the closest real one to copy (`bin/steps-answers.log`). Replay is built: each turn keeps Pi's events beside its trace (`agent_traces.events`, text deltas run together, tool results clipped at 32 KB), the harness that makes the answer, its steps, the cards and the next steps of them is one type (`agentapi/harness.go`) for live and recorded turns, and `TestReplay` feeds the recorded turns of `control-plane/internal/agentapi/testdata/replay/` through it in `make check`, starting with the answer lost to `suggest`, a question before a tool call, and a change's link the model left out; `garrison eval -replay bin/traces/STEP.jsonl -turn N -save FILE` makes one of a real turn. Not yet: a unit's case's tools answering read-only from the unit itself, refreshing the answers that differ by themselves, running `find_agents` and unit.md from a fake unit instead of their recorded text, and tying the alert to a merge of garrison/config. "Make this an eval" is built, on a turn's page in the app: it proposes the turn to the unit's own `evals.yaml` (garrison's turns: the agent's), as the person.
 

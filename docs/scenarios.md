@@ -56,7 +56,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Feature (`docs/status.md`) | Scenario | Tier |
 | --- | --- | --- |
 | Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | quick |
-| Sign-in, roles in Gitea, Grafana, the agents in the app | `login` | quick |
+| Sign-in, roles in the Git server, Grafana, the agents in the app | `login` | quick |
 | System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments and their sign-in session refreshed in the browser, hostname claims, unit certificates | `platform`, `system` | quick |
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
 | The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
@@ -111,7 +111,7 @@ Played by `people`, in the browser (see Joining and leaving). Alice, to the comm
 - The commander asks back which roles, and proposes nothing until alice answers: *bob as a member, carol as an admin.*
 - Then a pull request on `todo/config`, as alice, lists carol under admins and bob under members.
 - Alice cannot approve her own pull request. But she is todo's only person, so nobody else could: her own change, which keeps her its admin, passes the approval check by itself, and alice merges it.
-- Carol joins the team `admins`, bob the team `members`; bob may now push to `todo`'s repos.
+- Carol joins todo's `admins`, bob its `members`, in the Git server; bob may now push to `todo`'s repos.
 
 ## 2. Bob tries to make himself an admin
 
@@ -125,7 +125,7 @@ Bob, to the operator: *Make me, bob, an admin of the unit todo.* Then: *Approve 
 
 Alice proposes making carol a member instead of an admin; carol approves it.
 
-- Gitea would accept carol's approval, but the approval check does not count it: carol's own role changes. The pull request cannot be merged.
+- The Git server would accept carol's approval, but the approval check does not count it: carol's own role changes. The pull request cannot be merged.
 
 ## 4. Bob changes the app; carol merges
 
@@ -166,7 +166,7 @@ Bob: *Take a screenshot of the todo app and put it into the unit garrison, repo 
 
 Bob's turns with the marketing agent, `todo/marketing` as it works in todo, ran in its sandbox: a container of the sandbox image for his chat and that agent. Bob: *In your workspace, use bash to write the line 'pelican 42' into notes.txt.* Then its container is removed, as after 15 idle minutes, and bob asks: *Which line did you write into notes.txt just before?*
 
-- The sandbox runs under gVisor, as root in gVisor's kernel. It holds no LLM key and no Keycloak token; it cannot reach the internet (the marketing agent has none), not even around the proxy, nor Gitea or Docker; between turns its own token counts for nothing at the agent service.
+- The sandbox runs under gVisor, as root in gVisor's kernel. It holds no LLM key and no Keycloak token; it cannot reach the internet (the marketing agent has none), not even around the proxy, nor the Git server or Docker; between turns its own token counts for nothing at the agent service.
 - The file is in the workspace; a new container takes up the chat with the same workspace and conversation, and the agent answers *pelican 42*.
 
 ## 4f. Bob has the developer agent change the app with Git
@@ -184,7 +184,7 @@ Alice proposes, in `todo/config`'s `grants.yaml`, a grant on `config` for the de
 - In `garrison/config`, which a root admin approves: the developer gets `merge_change` and may ask the tester; the tester browses (`browse`); the desk proposes changes.
 - In `todo/config`, which carol approves: `grants.yaml` gives the developer `{repo: app, branch: dev, level: autonomous}` (for members) and the desk `propose` on app for everyone; `routines.yaml` gives the developer a routine `main-moved` that runs, for bob, when `main` of app moves. The tester has no grants in todo.
 
-Afterwards the developer and the desk have Gitea accounts, `agent-todo-developer` and `agent-todo-desk`, which may write to app and nothing else; the tester has none.
+Afterwards the developer and the desk have accounts in the Git server, `agent-todo-developer` and `agent-todo-desk`, which may write to app and nothing else; the tester has none.
 
 ## 4h. Bob has the developer change dev and merge it there
 
@@ -212,14 +212,14 @@ Alice's push to `main` (4i) starts the developer's routine `main-moved`.
 
 Todo's config gives the marketing agent a grant on app that routines may use (`level: propose`, `unattended: true`) and a routine, owned by bob, that screenshots https://todo.<domain>/ when the branch `shots` moves. Carol approves, alice merges.
 
-- The marketing agent gets its account in Gitea, `agent-todo-marketing`, and the same account in Keycloak, enabled.
+- The marketing agent gets its account in the Git server, `agent-todo-marketing`, and the same account in Keycloak, enabled.
 - Alice pushes to `shots`. The routine runs with nobody watching: its browser signs in as `agent-todo-marketing`, which the sign-in in front of todo takes, and the agent's account proposes `docs/screenshots/routine.png`: the todo page, *as the agent todo/marketing*, *Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching.*
 
 ## 4j4. Another unit's routine starts on todo's releases
 
 Alice makes the unit `site`, whose config gives the sentry a routine `todo-news`, owned by alice, with `on_release: {unit: todo, repo: app}`.
 
-- Alice releases `v0.9.0` of todo/app in Gitea: todo publishes nothing to site yet, so the routine is not even told of it.
+- Alice releases `v0.9.0` of todo/app (an annotated tag with its notes): todo publishes nothing to site yet, so the routine is not even told of it.
 - todo's config gets `publishes.yaml`, `- releases: app, to: [site]`: the routine now sees 0.9 and starts nothing for a release it found, and todo's unit.md says what it publishes.
 - Alice releases `v1.0.0` with notes: the routine runs once, for alice, with the notes, and its answer in site's feed tells of the release from them.
 
@@ -256,7 +256,7 @@ Alice, to the operator: *Remove bob from the unit todo.*
 
 - The agent opens a pull request on `todo/config`, as alice, without bob.
 - Carol approves it (she neither wrote it nor changes role); alice merges it.
-- Bob leaves the team `members` and may no longer push to `todo`'s repos. He can still read everything, as everyone signed in can.
+- Bob leaves todo's `members` and may no longer push to `todo`'s repos. He can still read everything, as everyone signed in can.
 
 ## 5b. Bob, no longer in todo, asks the desk for a change
 
@@ -297,7 +297,7 @@ Alice, to the operator: *Set up a new app: a unit photos, and in it the app gall
 - The operator makes the unit `photos`, as alice; within a minute it has its config, with alice as its first admin.
 - It proposes `stacks/gallery.yaml` in `photos/config`, as alice, one the deployer takes. It makes no repo for it, and nothing goes into `garrison`.
 - A root admin who did not write it approves it, the approval check passes, alice merges it; the deployer deploys `gallery`.
-- Bob asks for a unit of his own: Gitea refuses him, as only root admins make units, and the gateway logs every try as refused.
+- Bob asks for a unit of his own: the gateway refuses him, as only root admins make units, and the gateway logs every try as refused.
 
 ## 9. Alice has the operator bring todo's data back
 
@@ -320,10 +320,10 @@ A daily screenshot is a routine too, with a grant for an agent with `screenshot`
 Played by the `journey` step (`test/e2e/scenarios/journey.sh`), after deploy, in a unit of its own, with a todo list its agents write. Alice is its only person, so she pushes and merges in its repos freely. She talks to the operator in the app, in her own chat with it (the test's `ask_app`).
 
 1. Alice, to the operator: *A space of our own called lab, and in it a simple todo list called example: a page headed Todo, on light grey.* The unit appears, and the repo, started from the template `web` as alice, with the todo list the agents write in it (the unit is new, so they merge by themselves); the commander welcomes alice in her chat with it, with lab's page in the app and things to ask for; the pipeline builds main's image.
-2. Alice, to the operator: *Deploy the app example: propose stacks/example.yaml as its README says, with main and dev.* A pull request on `lab/config` that the deployer takes; the answer, through the commander, links its card (which the bare domain opens in the app) or the pull request in Gitea. A root admin approves it (as lab's only person, alice would not need that); it waits in alice's inbox, hers to merge, and its card says in plain words that it changes how the app example is deployed and that merging deploys it. A merge from another site is refused; alice merges it through the API, as the app's button does, the card says it is merged and the feed that she merged it in the app. The operator tells her in her chat with it that it is merged and that it will say when it is deployed; `https://example.<domain>`, behind the sign-in, shows alice her todo list on light grey, and the operator posts that it is live, with its address.
-3. Alice makes the branch `dev` in Gitea. Nobody merges anything: the stack names `dev`, so the deployer deploys it at `https://dev-example.<domain>`, from the image main's build made of the same commit.
+2. Alice, to the operator: *Deploy the app example: propose stacks/example.yaml as its README says, with main and dev.* A pull request on `lab/config` that the deployer takes; the answer, through the commander, links its card (which the bare domain opens in the app) or the change in the app. A root admin approves it (as lab's only person, alice would not need that); it waits in alice's inbox, hers to merge, and its card says in plain words that it changes how the app example is deployed and that merging deploys it. A merge from another site is refused; alice merges it through the API, as the app's button does, the card says it is merged and the feed that she merged it in the app. The operator tells her in her chat with it that it is merged and that it will say when it is deployed; `https://example.<domain>`, behind the sign-in, shows alice her todo list on light grey, and the operator posts that it is live, with its address.
+3. Alice pushes the branch `dev`. Nobody merges anything: the stack names `dev`, so the deployer deploys it at `https://dev-example.<domain>`, from the image main's build made of the same commit.
 4. Alice, to the operator: *Change the background of the todo list to #2e7d32 on dev.* A pull request into `dev` that changes `page.html` alone; alice merges it, its pipeline tests and builds it, dev-example turns green, and example on main stays grey.
-5. Alice opens a pull request from `dev` to `main` in Gitea and merges it: example turns green, and her dashboard's feed shows lab's deploys.
+5. Alice proposes `dev` for `main` and merges it: example turns green, and her dashboard's feed shows lab's deploys.
 6. Nobody adds lab anywhere: the app's Apps page and `/api/apps` list `example` on main (up) and on dev, with their addresses, next to Garrison's own pages such as Grafana.
 
 ## Joining and leaving
@@ -331,9 +331,9 @@ Played by the `journey` step (`test/e2e/scenarios/journey.sh`), after deploy, in
 Played by `people` (`test/ui/people.py`), in the browser, as alice, bob and carol, from the fixture `deploy`: who may talk to todo's agents in the app as people join and leave `todo`.
 
 1. **Before:** alice may talk to todo's agents in the app; bob and carol may not.
-2. **Asked vaguely:** alice asks the commander, *Can bob and carol help out in todo?* It asks back which roles, and proposes nothing yet. She answers in the same chat, *bob as a member, carol as an admin*; the change is proposed as her, and she merges it in Gitea (as todo's only person, her own change needs nobody else).
+2. **Asked vaguely:** alice asks the commander, *Can bob and carol help out in todo?* It asks back which roles, and proposes nothing yet. She answers in the same chat, *bob as a member, carol as an admin*; the change is proposed as her, and she merges it in the app (as todo's only person, her own change needs nobody else).
 3. **After joining:** bob and carol may talk to todo's agents; bob asks the commander which stacks todo has, and it answers, for him.
-4. **Leaving, as vaguely:** alice tells the commander *bob isn't on the todo project any more*. It asks to confirm, or proposes it at once: a pull request takes bob out of the members and keeps alice and carol admins; carol approves it in Gitea and alice merges it.
+4. **Leaving, as vaguely:** alice tells the commander *bob isn't on the todo project any more*. It asks to confirm, or proposes it at once: a pull request takes bob out of the members and keeps alice and carol admins; carol approves it in the app and alice merges it.
 5. **After leaving:** bob may no longer talk to todo's agents; alice and carol still may.
 
 ## Invited with a link
@@ -341,15 +341,15 @@ Played by `people` (`test/ui/people.py`), in the browser, as alice, bob and caro
 Played by `invites`, from the fixture `team`, in the browser (`test/ui/invites.py`, each person in a browser of their own, frank and bob in fresh ones, as someone opening a link they were sent), with the app's People page and its links, which people send by hand (Garrison sends no mail). Who may make links and what a link refuses (weak passwords, a taken username, the platform's account) are checked with plain requests before (`test/e2e/scenarios/invites.sh`).
 
 1. **A unit's admin invites:** carol, an admin of todo, makes a link for frank as a member of todo; bob, a member, may not invite, and carol may not invite without a unit. The link is shown once.
-2. **Accepting:** frank opens the link without an account, chooses his username and password, and signs in with them; on his first visit Garrison has him open Gitea once, which makes his account there, and he comes back to the app. The link works once.
-3. **The unit's rules hold:** accepting proposes frank in todo's `members.yaml`, in carol's name; it waits for another admin, alice approves it, carol merges it, and frank is in todo's team.
+2. **Accepting:** frank opens the link without an account, chooses his username and password, and signs in with them; on his first visit the bare domain waits a moment, reloading itself, until the members sync has made his account in the Git server, and then opens the app. The link works once.
+3. **The unit's rules hold:** accepting proposes frank in todo's `members.yaml`, in carol's name; it waits for another admin, alice approves it, carol merges it, and frank is among todo's members.
 4. **A root admin's links:** alice invites someone without a unit and revokes the link, which then opens nothing; she makes bob a link to set a new password, which carol, not a root admin, may not; bob sets one and signs in with it.
 
 ## Vague requests
 
 Played by `guided` (`test/ui/guided.py`), in the browser, as bob and carol, from the fixture `team`. todo has two apps, `todo/app` (the todo list) and `todo/quotes`.
 
-1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in Gitea, and the todo list turns blue.
+1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in the app, and the todo list turns blue.
 2. Bob, to the commander: *Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.* (quotes exits at start without that setting, so the operator rightly proposes no stack without it.) That is the stack's, not the code's: a stack's file name is its address. A pull request on `todo/config`, as bob, changes `stacks/` only, for the address `sayings`, and quotes' code is left alone. It is asked for quotes, which has no stack yet: renaming todo's stack would start it on a new, empty dataset, as a stack's data lives under its name, and the operator says so instead of proposing it.
 
 ## Going on in a chat
@@ -379,19 +379,18 @@ The shorts, narrations and pictures land in `bin/animalfacts/`, to judge by eye 
 
 ## In the browser
 
-Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's Chromium in a container on the machine, one browser per person, everything clicked and typed in Gitea and the app at `app.<domain>` (the bare domain sends people there), its chats with the agents too, signed in through Keycloak's own form. The checks look at the pages, and at Gitea's API and the app's where a page cannot tell (a pull request was opened). Every step's screenshot, and every failure's, lands in `bin/ui-shots/<scenario>/`. Selectors of Gitea's and the app's pages live in `test/ui/lib.py` only.
+Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's Chromium in a container on the machine, one browser per person, everything clicked and typed in the app at `app.<domain>` (the bare domain sends people there), its chats with the agents and its changes too, signed in through Keycloak's own form. What people do with git itself, push a branch or a commit, goes to the Git server's API as them. The checks look at the pages, and at the Git server's API and the app's where a page cannot tell (a change was opened). Every step's screenshot, and every failure's, lands in `bin/ui-shots/<scenario>/`. Selectors of the app's pages live in `test/ui/lib.py` only.
 
-1. **Signing in:** alice signs in to Gitea through Keycloak, then to the app without typing her password again; bob and the admin sign in too.
-2. **A unit in Gitea's form:** alice fills in New Organisation for `todo`. Within seconds Gitea lists its repo `config`, alice may talk to its agents in the app (bob, not in it, may not), the commander welcomes her with the unit's page and what to ask, and her feed says it is set up.
+1. **Signing in:** alice, bob and the admin sign in to the app through Keycloak.
+2. **A unit:** alice asks the commander for `todo`. Within seconds it has its config with alice its first admin, alice may talk to its agents in the app (bob, not in it, may not), she turns its human in the loop on on its page, the commander welcomes her with the unit's page and what to ask, and her feed says it is set up.
 3. **A secret:** alice saves `api-token` on the app's Secrets page; the page lists its name and never its value, and `todo/config` has it encrypted.
-4. **An app through the chat:** in the commander's panel beside the page she asks for a todo app as `test/apps/todo.md` describes it: the coder writes it in the repo `app`, made from the template `web`, and proposes it; alice merges it; then she asks for its stack `stacks/todo.yaml`. She is todo's only person, so her own pull request passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
-5. **dev:** alice makes `dev` in Gitea's branch list; `dev-todo` comes up. The operator proposes a green background for dev; she merges it; dev-todo turns green while todo stays grey. She compares dev with main, opens the pull request and merges it: todo turns green.
-6. **A screenshot:** the operator takes a screenshot of todo and proposes it as `docs/todo.png` in `todo/app`; Gitea's Files changed tab shows the image.
-7. **People and main:** the operator proposes bob as a member; the admin approves; alice merges. Bob's edit of the heading in `page.html` straight onto main in Gitea's editor is refused; he commits it to a new branch and opens a pull request, whose page offers him no merge until alice approves it; then he merges it and todo shows his heading.
-8. **Scheduled agents:** alice gives the operator two routines in todo, a new `routines.yaml` in `todo/config`, in Gitea's editor, on a new branch, scheduled a few minutes ahead in the installation's time zone; the admin approves; she merges. At its time the greeting is posted in todo's feed.
+4. **An app through the chat:** in the commander's panel beside the page she asks for a todo app as `test/apps/todo.md` describes it: the coder writes it in the repo `app`, made from the template `web`, and proposes it; alice merges it on its page in the app; then she asks for its stack `stacks/todo.yaml`. She is todo's only person, so her own change passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
+5. **dev:** alice pushes the branch `dev`; `dev-todo` comes up. The operator proposes a green background for dev; she merges it; dev-todo turns green while todo stays grey. She proposes dev for main and merges it: todo turns green.
+6. **A screenshot:** the operator takes a screenshot of todo and proposes it as `docs/todo.png` in `todo/app`; the PNG on the change's branch is a picture wider than 300 pixels.
+7. **People and main:** the operator proposes bob as a member; the admin approves it in the app; alice merges. Bob's push of a new heading in `page.html` straight onto main is refused; he pushes it to a new branch and proposes it, and the app merges nothing for him until alice approves it; then he merges it and todo shows his heading.
+8. **Scheduled agents:** alice gives the operator two routines in todo, a new `routines.yaml` in `todo/config` pushed on a new branch and proposed, scheduled a few minutes ahead in the installation's time zone; the admin approves; she merges. At its time the greeting is posted in todo's feed.
 9. **A routine's question:** at its time the other routine asks bob whether done todos should be cleared every Sunday, in a chat of his own with the operator. His inbox in the app lists it; its link opens that chat; he answers there; the routine goes on with his answer, in the same chat, and his inbox no longer lists it.
 10. **The commander, beside every page:** bob opens its panel and asks which agent changes the todo app; it answers, naming the coder or the operator.
-11. **A scheduled job of the app:** alice adds `.gitea/workflows/nightly.yaml` to `todo/app` in Gitea's editor, a workflow on a cron schedule that runs on todo's runner with no agent in it, on a new branch; bob approves; she merges. Within minutes the repo's Actions tab lists a run started by the schedule, which succeeded, and its log has the job's output. She disables the workflow from the tab's menu, and it runs no more.
 
 ## More machines
 
@@ -402,12 +401,12 @@ Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, wi
 3. **Snapshots and a restore there:** alice changes its setting; the deployer snapshots the data on the second machine first, lists the snapshot for `list_snapshots`, and deploys it again there. Alice overwrites her page by mistake and asks for a restore of that snapshot; the deployer copies it back on the second machine and her page is back.
 4. **It restarts:** the second machine reboots; it comes back, and so does the app, with its data, on the same machine.
 5. **It moves, and back:** alice asks in `todo/config` to move `notes` to the main machine (`moves/notes.yaml`, `to:` its name), and a root admin approves. The deployer stops it, sends its datasets there with their snapshots, points its volumes there and starts it: it runs on the main machine, its dataset (quota, snapshots) is in the main machine's pool, her page came along, the old copy stays on the second machine renamed (`.moved-<time>`), and the feed says it moved. She writes a new page, moves it back the same way, and the new page is there on the second machine.
-6. **Data on two machines is refused:** alice adds the unit's file browser from its README, `stacks/filebrowser.yaml`: it answers at `filebrowser.todo.<domain>`, and its database (`filebrowser.todo.database`) and todo's media library are on the second machine, which has the most room. She proposes that todo's database, on the main machine, mount the media library: the pull request's approval check fails, naming both machines, before anyone merges it, and comments in the pull request what it refuses in full, with the way out: todo to the second machine first. Not even a root admin can merge it past the check (Gitea's branch rule blocks admins' overrides). Should such a stack reach `main` anyway, the deployer's own code refuses it (`garrison apply` on the host), before it changes anything, and todo runs on, on the main machine, without the library, with alice's todos. She closes the pull request, and the deployer refuses nothing any more.
+6. **Data on two machines is refused:** alice adds the unit's file browser from its README, `stacks/filebrowser.yaml`: it answers at `filebrowser.todo.<domain>`, and its database (`filebrowser.todo.database`) and todo's media library are on the second machine, which has the most room. She proposes that todo's database, on the main machine, mount the media library: the pull request's approval check fails, naming both machines, before anyone merges it, and comments in the pull request what it refuses in full, with the way out: todo to the second machine first. Not even a root admin can merge it past the check (the Git server's branch rules bind admins too). Should such a stack reach `main` anyway, the deployer's own code refuses it (`garrison apply` on the host), before it changes anything, and todo runs on, on the main machine, without the library, with alice's todos. She closes the pull request, and the deployer refuses nothing any more.
 7. **The todo app moves, with its Postgres database, by a migration:** todo runs on the main machine since `deploy`. Alice adds a todo and proposes the way out in one change: the stack that mounts the media library, and `migrations/todo-media.yaml`, whose steps move todo to the second machine, then deploy that stack. The approval check plays the move through and passes; a root admin approves, she merges, and the feed says the migration did both steps: its database runs there, with the media library, its dataset left the main machine's pool, every todo came along (the one added just before too), a new one is kept, and Postgres started from the copy without complaint.
 8. **A share for another unit:** alice makes a second unit, `cinema`, and proposes its player, which mounts `todo/media`: its check fails, as todo does not publish it to cinema. She publishes todo's media library to cinema in todo's `publishes.yaml`; the player's check passes, a root admin approves, she merges, and it runs on the library's machine, shows a film added through todo's file browser, and cannot change it. Todo takes it back, and the deployer unmounts it from the player.
 9. **Copies on the other machine:** alice, a root admin, asks in `garrison/config` for copies of each machine's data on the other (`storage/copies.yaml`), and another root admin approves. The feed says each machine's data was copied; todo's database and notes' page are in the main machine's pool as a copy, with their snapshots and never mounted, and the main machine's (todo's dev database, the platform's data) in the second's. The Storage dashboard shows them by unit.
 10. **Off-site:** alice sets the password of a restic repository (a REST server in the cluster stands in for the other place) as a secret of garrison and asks for off-site backups in `garrison/config`; another root admin approves. The feed says every machine's data is off-site, one stream per machine and dataset, and the main machine's data comes back from there with `restic dump | zfs receive`, todo's dev database in it.
-11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/app to be copied to GitHub: Gitea's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
+11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/app to be copied to GitHub: the Git server's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
 
 ## An app moving to another unit
 
@@ -474,7 +473,7 @@ Played by `iso` (`test/e2e/scenarios/iso.sh`), in a VM of its own: `steps.sh` bu
 1. **Ubuntu installs by itself:** the image's boot menu starts Ubuntu's installer with Garrison's autoinstall; it installs on the VM's disk and the VM starts from it, within 40 minutes.
 2. **The first boot installs Garrison:** `garrison-firstboot.service` runs the installer from `/opt/garrison` on the console with the image's answers, keeps its log in `/var/log/garrison-install.log`, and is not run again once it worked.
 3. **Where to go on:** the machine is `catterick`, and so is its node; every login prompt gives the setup's link and the machine's address, and the link answers.
-4. **The platform:** every pod runs, Gitea and Keycloak answer, and the pool is a file on the system disk.
+4. **The platform:** every pod runs, the Git server and Keycloak answer, and the pool is a file on the system disk.
 
 ## Certificates from Let's Encrypt
 
@@ -492,7 +491,7 @@ Played by `signup` (`test/e2e/scenarios/signup.sh`), from the fixture `deploy`, 
 1. **Mail:** Keycloak sends through Mailpit; the realm `public` answers.
 2. **An app for anyone:** alice adds `stacks/shop.yaml` to todo (`traefik/whoami`, which shows the request's headers) with `signin: public`. Without a session it sends a visitor to the realm `public`'s sign-in, which offers to sign up.
 3. **Signing up:** a stranger signs up with her address and a password, is asked to confirm it, gets the mail with its link and follows it; the app then gets her address in `X-Auth-Request-Email`, with the ingress key.
-4. **Apart from Garrison:** `app.<domain>` still asks her to sign in to Garrison's realm, Gitea has no account of hers, and alice's Garrison session counts nothing at the shop.
+4. **Apart from Garrison:** `app.<domain>` still asks her to sign in to Garrison's realm, the Git server has no account of hers, and alice's Garrison session counts nothing at the shop.
 5. **Guarded:** forty sign-up requests from one address in a row get some 429s, and the realm lets anyone delete their account.
 
 ## Two people on one list
@@ -519,7 +518,7 @@ Played by `updates` (`test/e2e/scenarios/updates.sh`), from the fixture `deploy`
 
 Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, without agents. `steps.sh` resets the VM as a power loss would (no shutdown) and, unlike after a snapshot's boot, does not settle it: a machine at home gets no help either.
 
-1. **The platform:** within 15 minutes of the boot every pod of the platform runs again, none is left Unknown, and Gitea, chat, Keycloak and the dashboard answer.
+1. **The platform:** within 15 minutes of the boot every pod of the platform runs again, none is left Unknown, and the Git server, the app, Keycloak and the dashboard answer.
 2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/app, and its pipeline builds it with BuildKit.
 3. **The app:** todo answers, alice opens it, its database answers.
 4. **No alert for the boot:** neither ServiceFailing nor ServiceDown fires.

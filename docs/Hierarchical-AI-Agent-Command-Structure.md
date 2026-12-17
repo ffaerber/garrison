@@ -104,13 +104,13 @@ An oversight agent reviews work it did not write, and may approve or block it, w
 Design:
 
 - **A tool `review_change(unit, repo, number, verdict, body)`**: approve, or ask for changes, as the reviewing agent's own account. It needs a grant on the repo like proposing does.
-- **A chain mode `merge: agent`**: the lead merges a pull request only after an agent other than its author approved it in Gitea. The gateway checks the approval's account, so an agent cannot approve its own work under another name, and a request for changes blocks the merge.
+- **A chain mode `merge: agent`**: the lead merges a pull request only after an agent other than its author approved it in the Git server. The gateway checks the approval's account, so an agent cannot approve its own work under another name, and a request for changes blocks the merge.
 - **Approvals that count:** an agent's approval counts on branches its grant allows to merge; where a unit's rules ask for another person's approval (`main` of a unit with two or more people), it does not replace that person.
 - **Separate eyes:** the reviewer gets the diff and the repo, not the author's conversation, so it judges the change, not the story told about it. It is still a model, often the same one, so it is an extra check on top of tests, path rules and easy reverts, never instead of them.
 
 ## Identity
 
-Each agent with a grant or routine in a unit has an account there, `agent-<unit>-<name>`, in Gitea and Keycloak; the gateway acts as it, and it may write only to its granted repos. Today, in a chat, a change is made as the person whenever they may make it themselves, and as the agent's account only where only a grant allows it. Design: a grant option `as: agent`, so the agent works with its own account in that unit also in chats; the pull request still names the person (*Asked by alice through todo/coder*), so the trail stays whole.
+Each agent with a grant or routine in a unit has an account there, `agent-<unit>-<name>`, in the Git server and Keycloak; the gateway acts as it, and it may write only to its granted repos. Today, in a chat, a change is made as the person whenever they may make it themselves, and as the agent's account only where only a grant allows it. Design: a grant option `as: agent`, so the agent works with its own account in that unit also in chats; the pull request still names the person (*Asked by alice through todo/coder*), so the trail stays whole.
 
 ## What this does not add
 

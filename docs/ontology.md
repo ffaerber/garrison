@@ -308,7 +308,7 @@ People: alice, carol (admins); bob (member).
 - **Agents get it with every turn** in the unit they work in, in their system prompt: they know its apps, versions, health and people without asking.
 - **People see it** on the dashboard, a page per unit (`https://<domain>/u/<unit>`), also as Markdown (`/u/<unit>.md`).
 - **Other units read what is published to them:** the website's agent reads the parts of todo's `unit.md` that todo publishes to it (a tool `read_unit`), nothing else.
-- **What each reader sees** follows the rights there are: a person sees what they may read in Gitea and the feed; an agent what its unit's people may.
+- **What each reader sees** follows the rights there are: a person sees what they may read in the Git server and the feed; an agent what its unit's people may.
 
 ## Links between units
 
@@ -327,7 +327,7 @@ The design is an artifact that every unit's artifacts and web apps follow: Garri
 
 ### Events: todo releases, the website announces it
 
-1. A release: a tag or release of a unit's repo in Gitea, recorded in the feed (a new kind, `release`), with its notes and the pull requests merged since the last one.
+1. A release: a tag of a unit's repo in the Git server (annotated, with its notes), recorded in the feed (a new kind, `release`), with its notes and the pull requests merged since the last one.
 2. `todo/config/publishes.yaml`: `- {what: releases, repo: app, to: website}`. todo's admins decide what leaves their unit.
 3. `website/config/routines.yaml`: `- {agent: coder, name: product-news, on: {release: todo/app}, chain: product-news}`.
 4. The chain `product-news`: the coder reads the release through `read_unit` (only what todo publishes), writes "What's new in Todo 1.4" in the design guide's voice into the website's repo, and proposes it; a website admin reviews it.
@@ -388,7 +388,7 @@ unit.md describes one unit. Agents also need the whole: what the organisation is
 
 Not every interest is a project. Someone follows freeze dryers, exhaust systems or a market long before they build anything; when they do (a freeze-dryer business of their own), what was gathered should go with it. So interests live in one unit, `research`, and a topic that becomes a project **graduates** into a unit of its own, taking its repo, page, data, routines and secrets along.
 
-**Where something new goes** (built): agents put an app where it belongs by its purpose, which the unit's description says (unit.md's title). Asked about a unit for something that does not plainly fit (a news page on freeze dryers in a unit for todos), the commander and the operator ask first: another of the person's units, `research`, a new unit, or this one all the same. `create_unit` asks for the purpose. Tested in `commander`. Until `unit.yaml` (the world view, above), the purpose is the Gitea organisation's description.
+**Where something new goes** (built): agents put an app where it belongs by its purpose, which the unit's description says (unit.md's title). Asked about a unit for something that does not plainly fit (a news page on freeze dryers in a unit for todos), the commander and the operator ask first: another of the person's units, `research`, a new unit, or this one all the same. `create_unit` asks for the purpose. Tested in `commander`. Until `unit.yaml` (the world view, above), the purpose is the unit's description in the Git server.
 
 **The research unit.** Made on first need, by the operator, with the purpose "research: news, notes and plans on topics we follow". One repo per topic, from the template `topic` (the `news` template grown by three files):
 
@@ -415,7 +415,7 @@ secrets: [freezedryer]       # its secrets, encrypted again for the new unit
 - **Two units agree, in one pull request.** The approval check passes only with an approval by an admin of each unit (a root admin counts for both): the source gives it away, the target takes it in. Agents propose it; they never merge it, whatever their grants: it stops an app and changes its address.
 - **The deployer**, once it is merged, with each step in the feed:
   1. checks that the target unit exists and that the names are free there;
-  2. transfers the repo in Gitea (its history, pull requests and webhooks go along; Gitea redirects the old address);
+  2. moves the repo in the Git server (its history and changes go along);
   3. writes the stack, the routines and the secrets (decrypted, then encrypted with the target's key) to the target's config, on `main`, as the platform's account: both units' admins approved exactly these files in the transfer; and takes them out of the source's config in the same way;
   4. copies the images of the commits it runs to the new unit's name in the registry; stops the app, renames its datasets (`<pool>/research/stacks/freezedryer` → `<pool>/freezedryer/stacks/freezedryer`: a `zfs rename` on the same machine, instant, nothing copied), swaps its volumes for the new unit's there, carries its generated passwords over, and the next sync starts it in the new namespace; the old address is to redirect for 30 days (not yet);
   5. marks the request done, so it runs once.
@@ -526,9 +526,9 @@ A name is `<kind>:<path>`, the path as people already know it; it is an RDF IRI 
 
 | Thing | Name | From |
 | --- | --- | --- |
-| Unit | `unit:animalfacts` | a Gitea organisation |
+| Unit | `unit:animalfacts` | a unit of the Git server |
 | Person | `person:alice` | Keycloak, `members.yaml` |
-| Repo | `repo:animalfacts/channel` | Gitea |
+| Repo | `repo:animalfacts/channel` | the Git server |
 | Artifact | `artifact:animalfacts/channel`, typed by its kind (`a page`) | its repo's `artifact.yaml` |
 | Web app | `webapp:animalfacts/filebrowser` | `stacks/filebrowser.yaml`, its repo's `webapp.yaml` |
 | Environment | `env:animalfacts/dev-filebrowser` | the app's environments; its address `dev-filebrowser.animalfacts.<domain>` |
