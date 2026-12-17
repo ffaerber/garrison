@@ -20,7 +20,7 @@ func TestTheStoryOfARun(t *testing.T) {
 			{Kind: events.StepTool, Tool: "read_file"}, {Kind: events.StepTool, Tool: "read_file"},
 			{Kind: events.StepTool, Tool: "ask_agent"},
 			{Kind: events.StepTool, Tool: "propose_patch"},
-			{Kind: events.StepResult, Text: "Opened https://git.example.com/research/news/pulls/12"},
+			{Kind: events.StepResult, Text: "Opened https://git.example.com/research/news/changes/12"},
 			{Kind: events.StepSays, Text: "Added 3 items."},
 		}}
 	scout := events.Trace{ID: 11, At: at.Add(time.Minute), Updated: at.Add(3 * time.Minute), Unit: "research", Agent: "research/scout", Person: "alice",

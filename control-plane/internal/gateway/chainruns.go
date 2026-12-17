@@ -82,8 +82,9 @@ var chainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 // of its answer (agentapi's statusAsk).
 var asked = regexp.MustCompile(`(?im)^[\s*_>-]*status:?[\s*_]*(done|partial|stuck)\b[\s*_:]*(.*)$`)
 
-// prLink finds the pull requests a turn's tools opened or touched.
-var prLink = regexp.MustCompile(`https?://[^\s"'<>)]+/([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9._-]+)/pulls/(\d+)`)
+// prLink finds the changes a turn's tools opened or touched: the Git
+// server's link (<unit>/<repo>/changes/<n>) or the app's (c/<unit>/<repo>/<n>).
+var prLink = regexp.MustCompile(`https?://[^\s"'<>)/]+/(?:c/([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9._-]+)|([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9._-]+)/changes)/(\d+)\b`)
 
 // turnOf is what runsText says of one turn.
 type turnOf struct {
@@ -252,7 +253,7 @@ func runsText(chain, where string, days int, runs []events.Run, changes []events
 					continue
 				}
 				for _, m := range prLink.FindAllStringSubmatch(s.Text, -1) {
-					p := pr{m[1], m[2], m[3]}
+					p := pr{m[1] + m[3], m[2] + m[4], m[5]}
 					if !prs[p] {
 						prs[p] = true
 						prOrder = append(prOrder, p)

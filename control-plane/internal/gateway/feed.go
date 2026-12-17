@@ -27,7 +27,7 @@ var changing = map[string]bool{
 }
 
 var (
-	pullLink = regexp.MustCompile(`https?://[^\s)"']+/pulls/(\d+)`)
+	pullLink = regexp.MustCompile(`https?://[^\s)"'/]+/(?:[^/\s]+/[^/\s]+/changes|c/[^/\s]+/[^/\s]+)/(\d+)\b`)
 	anyLink  = regexp.MustCompile(`https?://[^\s)"']+`)
 )
 

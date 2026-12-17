@@ -116,6 +116,9 @@ ppr=$(newest_pr app bob "$since")
 check "it proposes it"                     test -n "$ppr"
 previewed() { garrison applied | grep -q "^app todo/todo@pr-$ppr pr-$ppr-todo.todo "; }
 check "the pull request gets a preview"    until_true 1200 previewed
+# The build takes seconds: the tester must not open it before it runs.
+preview_ready() { app_up "pr-$ppr-todo.todo" && kubectl --namespace "$(app_ns "pr-$ppr-todo.todo")" wait --for=condition=available deployment --all --timeout=5s >/dev/null 2>&1; }
+check "and runs"                           until_true 300 preview_ready
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Ask todo/tester to open https://pr-$ppr-todo.todo.$DOMAIN/ in the browser and tell you the page's main heading. Tell me what it says." developer)
 check "the tester browses it, for bob, asked by the developer" \
