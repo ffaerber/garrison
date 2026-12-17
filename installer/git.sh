@@ -80,5 +80,5 @@ done
 # The control plane's build sets the images' tag in kubernetes.yaml on
 # main (control-plane/ci/build.yaml): garrison's build account may write
 # to that repo, and to no other.
-[ "$(git_api PUT /repos/garrison/control-plane '{"access":{"garrison-builder":2}}')" = 200 ] ||
+[ "$(git_api PUT /repos/garrison/control-plane '{"access":{"garrison-builder":"write"}}')" = 200 ] ||
   { echo "could not let the build account set the control plane's tag: $(cat "$work/body")" >&2; exit 1; }
