@@ -182,6 +182,22 @@ func people(roots []string, platform string) []string {
 	return slices.DeleteFunc(slices.Clone(roots), func(r string) bool { return r == platform })
 }
 
+// rootsOf are the root admins among the accounts, unlocked, and the
+// platform's own account, a root admin the Git server does not store (it
+// is the platform): its approvals count as a root admin's.
+func rootsOf(users []gitserver.Account, platform string) []string {
+	var roots []string
+	for _, u := range users {
+		if u.Root && !u.Locked {
+			roots = append(roots, u.Name)
+		}
+	}
+	if platform != "" && !slices.ContainsFunc(roots, func(r string) bool { return strings.EqualFold(r, platform) }) {
+		roots = append(roots, platform)
+	}
+	return roots
+}
+
 // Sync sets up and applies every unit's members.
 func (m *Members) Sync(ctx context.Context) error {
 	if m.posted == nil {
@@ -198,12 +214,7 @@ func (m *Members) Sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var roots []string
-	for _, u := range users {
-		if u.Root && !u.Locked {
-			roots = append(roots, u.Name)
-		}
-	}
+	roots := rootsOf(users, m.Git.User)
 	var errs []error
 	present := map[string]bool{}
 	for _, ns := range units {

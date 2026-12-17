@@ -339,3 +339,20 @@ func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
 		t.Error("a change/ branch was made")
 	}
 }
+
+// The platform's account counts as a root admin, though the Git server
+// stores no account of it; a locked root admin does not.
+func TestThePlatformIsARootAdmin(t *testing.T) {
+	users := []gitserver.Account{{Name: "alice", Root: true}, {Name: "bob"}, {Name: "carol", Root: true, Locked: true}}
+	roots := rootsOf(users, "admin")
+	if strings.Join(roots, ",") != "alice,admin" {
+		t.Fatalf("roots: %v", roots)
+	}
+	if got := people(roots, "admin"); strings.Join(got, ",") != "alice" {
+		t.Errorf("the people among them: %v", got)
+	}
+	ok, why := Approval(Roster{Admins: []string{"alice"}}, Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, []string{"alice"}, []string{"admin"}, roots)
+	if !ok {
+		t.Errorf("the platform's approval: %s", why)
+	}
+}
