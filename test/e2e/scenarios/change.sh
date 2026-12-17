@@ -60,7 +60,19 @@ if ! grep -qw CHANGELOG.md <<<"$(pr_files)"; then
   answer=$(ask_agent todo bob "Please call propose_workspace_changes on your checkout of app now, so CHANGELOG.md goes into the same pull request." developer)
 fi
 check "the follow-up goes into the same pull request" grep -qw CHANGELOG.md <<<"$(pr_files)"
-commits=$(git_api "" "$hp/app/changes/$gpr/commits" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')
+# change_commits: the commits on the change's branch since its base.
+change_commits() {
+  local c
+  c=$(git_api "" "$hp/app/changes/$gpr")
+  git_api "" "$hp/app/commits?ref=$(jval 'd["head"]' <<<"$c")&limit=50" | python3 -c '
+import json,sys
+n=0
+for c in json.load(sys.stdin):
+    if c["sha"] == sys.argv[1]: break
+    n+=1
+print(n)' "$(jval 'd["base_sha"]' <<<"$c")"
+}
+commits=$(change_commits)
 check "as another commit, with no new pull request" test "$commits" -ge 2 -a -z "$(newest_pr app bob "$gpr")"
 sb=$(sandbox_of todo/developer "$(talk_chat bob todo developer)")
 check "the sandbox cannot push"            test "$(in_sandbox "$sb" sh -c 'curl -sS -m 5 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $GARRISON_TOKEN" "$GARRISON_API/git/todo/app.git/info/refs?service=git-receive-pack"')" = 403
