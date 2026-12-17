@@ -32,9 +32,6 @@ kind: Service
 metadata:
   name: deployer
 spec:
-  # A fixed address: Gitea sends webhooks to a private address only when
-  # its IP is allowed (garrison/gitea). From k3s's low band for fixed ones.
-  clusterIP: 10.43.0.80
   selector: { app: deployer }
   ports: [{ name: http, port: 8090 }]
 ---
@@ -167,8 +164,6 @@ kind: Service
 metadata:
   name: gateway
 spec:
-  # A fixed address, for Gitea's webhooks, as the deployer's.
-  clusterIP: 10.43.0.81
   selector: { app: gateway }
   ports: [{ name: http, port: 8080 }]
 ---
@@ -804,7 +799,7 @@ spec:
           command: [sh, -c, "until wget -q -O /dev/null http://gitea.garrison.svc.cluster.local:3000/api/healthz; do sleep 2; done"]
       containers:
         - name: runner
-          image: gitea/act_runner:0.6.1
+          image: gitea/act_runner:0.2.13
           env:
             - { name: CONFIG_FILE, value: /etc/act_runner/config.yaml }
             - { name: DOCKER_HOST, value: "tcp://guard:2375" }
