@@ -34,7 +34,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: gitea
-          image: gitea/gitea:28.4
+          image: gitea/gitea:1.25
           env:
             - { name: GITEA__database__DB_TYPE, value: postgres }
             - { name: GITEA__database__HOST, value: "postgres:5432" }
@@ -60,12 +60,9 @@ spec:
             - { name: GITEA__oauth2_client__ENABLE_AUTO_REGISTRATION, value: "true" }
             - { name: GITEA__oauth2_client__USERNAME, value: preferred_username }
             - { name: GITEA__oauth2_client__ACCOUNT_LINKING, value: auto }
-            # Webhooks go to public addresses (Gitea's EGRESS_MODE lax), and
-            # to the deployer and the gateway, which Gitea tells about pushes,
-            # pull requests and pipeline runs. Since Gitea 28 a private address
-            # needs its IP here, not a host name: their Services' fixed
-            # addresses (garrison/control-plane), on their ports only.
-            - { name: GITEA__webhook__ALLOWED_HOST_LIST, value: "10.43.0.80:8090,10.43.0.81:8080" }
+            # Webhooks go to outside addresses, and to the deployer and the
+            # gateway, which Gitea tells about pushes, pull requests and pipeline runs.
+            - { name: GITEA__webhook__ALLOWED_HOST_LIST, value: "external,deployer,gateway" }
             # Trust the installation's certificate when calling Keycloak.
             - { name: SSL_CERT_FILE, value: /run/secrets/tls.crt }
           ports: [{ containerPort: 3000 }]
