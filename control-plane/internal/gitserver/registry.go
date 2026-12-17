@@ -109,14 +109,6 @@ func (s *Server) imageActions(c *Caller, name string, asked []string) []string {
 	switch {
 	case c.Platform:
 		l = Admin
-	case c.Build != nil:
-		s.Store.View(func(tx *Tx) error {
-			r, err := tx.RepoByID(c.Build.Repo)
-			if err == nil && strings.EqualFold(r.Unit, unit) && strings.EqualFold(r.Name, repoName) {
-				l = Write
-			}
-			return nil
-		})
 	default:
 		s.Store.View(func(tx *Tx) error {
 			u, err := tx.Unit(unit)
@@ -132,6 +124,10 @@ func (s *Server) imageActions(c *Caller, name string, asked []string) []string {
 			}
 			if c.Account.Reader && l < Read {
 				l = Read
+			}
+			// A unit's build account pushes the unit's images.
+			if IsBuilder(c.Account, u.Name) {
+				l = Write
 			}
 			return nil
 		})

@@ -1,72 +1,59 @@
-# Installed as .gitea/workflows/build.yaml in the repo garrison/control-plane.
+# Installed as .garrison/build.yaml in the repo garrison/control-plane.
 # On every push to main: build the control plane image, the agents'
-# sandbox image, the front end (garrison/app) and the units' file browser (garrison/files, also
-# tagged current, which stacks name), push them to Gitea's registry, and deploy them by committing
-# their tag to kubernetes.yaml in this repo.
-# The running deployer then applies that commit and replaces itself.
-name: build
+# sandbox image, the front end (garrison/app) and the units' file browser
+# (garrison/files, also tagged current, which stacks name), push them to
+# the registry, and deploy them by committing their tag to kubernetes.yaml
+# in this repo. The running deployer then applies that commit and
+# replaces itself.
+#
+# The platform's runner (garrison runner -units platform) gives these
+# steps the machine's Docker. Its build account, garrison-builder, may
+# push this repo's main (a rule the installer sets), only for the tag.
 on:
   push:
     branches: [main]
     # The tag commit below changes only kubernetes.yaml and must not build again.
     paths-ignore: [kubernetes.yaml]
 
-defaults:
-  run:
-    shell: sh
+steps:
+  - name: Build, push and deploy
+    image: docker:29-cli
+    run: |
+      apk add --no-cache git >/dev/null
+      tag=$(echo "$SHA" | cut -c1-12)
+      image=$REGISTRY/garrison/control-plane:$tag
+      sandbox=$REGISTRY/garrison/sandbox:$tag
+      app=$REGISTRY/garrison/app:$tag
+      files=$REGISTRY/garrison/files
+      auth="Authorization: Bearer $GARRISON_TOKEN"
 
-jobs:
-  image:
-    runs-on: garrison
-    steps:
-      - name: Build, push and deploy
-        env:
-          USER: ${{ secrets.PLATFORM_USER }}
-          TOKEN: ${{ secrets.PLATFORM_TOKEN }}
-          SHA: ${{ gitea.sha }}
-          # The registry's public name, set by the installer. gitea.server_url
-          # is the address the runner uses, which is internal.
-          REGISTRY: ${{ vars.REGISTRY }}
-        run: |
-          set -eu
-          apk add --no-cache git >/dev/null
-          registry=$REGISTRY
-          [ -n "$registry" ] || { echo "the organisation variable REGISTRY is not set" >&2; exit 1; }
-          tag=$(echo "$SHA" | cut -c1-12)
-          image=$registry/garrison/control-plane:$tag
-          sandbox=$registry/garrison/sandbox:$tag
-          app=$registry/garrison/app:$tag
-          files=$registry/garrison/files
-          auth="Authorization: token $TOKEN"
-          internal=http://gitea.garrison.svc.cluster.local:3000
+      git -c http.extraHeader="$auth" clone -q "$GARRISON_GIT/$REPO.git" src
+      git -C src checkout -q "$SHA"
+      docker build -q -f src/control-plane/Dockerfile -t "$image" src
+      docker build -q -t "$sandbox" src/sandbox
+      docker build -q -t "$app" src/ui
+      docker build -q -f src/files/Dockerfile -t "$files:$tag" -t "$files:current" src
+      echo "$REGISTRY_TOKEN" | docker login -u "$REGISTRY_USER" --password-stdin "$REGISTRY" >/dev/null
+      docker push -q "$image"
+      docker push -q "$sandbox"
+      docker push -q "$app"
+      docker push -q "$files:$tag"
+      docker push -q "$files:current"
+      echo "built and pushed $image, $sandbox, $app and $files:$tag"
 
-          git -c http.extraHeader="$auth" clone -q "$internal/garrison/control-plane.git" src
-          git -C src checkout -q "$SHA"
-          docker build -q -f src/control-plane/Dockerfile -t "$image" src
-          docker build -q -t "$sandbox" src/sandbox
-          docker build -q -t "$app" src/ui
-          docker build -q -f src/files/Dockerfile -t "$files:$tag" -t "$files:current" src
-          echo "$TOKEN" | docker login -u "$USER" --password-stdin "$registry" >/dev/null
-          docker push -q "$image"
-          docker push -q "$sandbox"
-          docker push -q "$app"
-          docker push -q "$files:$tag"
-          docker push -q "$files:current"
-          echo "built and pushed $image, $sandbox, $app and $files:$tag"
-
-          git config --global user.name "Control plane build"
-          git config --global user.email "ci@$registry"
-          for attempt in 1 2 3; do
-            rm -rf deploy
-            git -c http.extraHeader="$auth" clone -q "$internal/garrison/control-plane.git" deploy
-            sed -i -E "s#(/garrison/(control-plane|sandbox|app):)[A-Za-z0-9._-]+#\1$tag#g" deploy/kubernetes.yaml
-            git -C deploy add kubernetes.yaml
-            if git -C deploy diff --cached --quiet; then echo "already deploys $tag"; exit 0; fi
-            git -C deploy commit -q -m "Deploy control plane $tag [skip ci]"
-            if git -C deploy -c http.extraHeader="$auth" push -q origin main; then
-              echo "deploying $tag"; exit 0
-            fi
-            sleep 5
-          done
-          echo "could not set the tag in kubernetes.yaml" >&2
-          exit 1
+      git config --global user.name "Control plane build"
+      git config --global user.email "build@$REGISTRY"
+      for attempt in 1 2 3; do
+        rm -rf deploy
+        git -c http.extraHeader="$auth" clone -q "$GARRISON_GIT/$REPO.git" deploy
+        sed -i -E "s#(/garrison/(control-plane|sandbox|app):)[A-Za-z0-9._-]+#\1$tag#g" deploy/kubernetes.yaml
+        git -C deploy add kubernetes.yaml
+        if git -C deploy diff --cached --quiet; then echo "already deploys $tag"; exit 0; fi
+        git -C deploy commit -q -m "Deploy control plane $tag"
+        if git -C deploy -c http.extraHeader="$auth" push -q origin main; then
+          echo "deploying $tag"; exit 0
+        fi
+        sleep 5
+      done
+      echo "could not set the tag in kubernetes.yaml" >&2
+      exit 1

@@ -649,3 +649,5 @@ func (t *Tx) Checks(repo int64, sha string) ([]Check, error) {
 	})
 	return out, err
 }
+
+func jsonUnmarshal(data []byte, v any) error { return json.Unmarshal(data, v) }

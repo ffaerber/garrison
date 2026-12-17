@@ -22,6 +22,6 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # never waited for them, so the deployer gathered zombies until fork failed.
 # restic sends the machines' data off-site, encrypted.
 FROM docker:29-cli
-RUN apk add --no-cache git git-daemon util-linux-misc sops age tini kubectl restic
+RUN apk add --no-cache git git-daemon docker-cli util-linux-misc sops age tini kubectl restic
 COPY --from=build /garrison /usr/local/bin/garrison
 ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/garrison"]

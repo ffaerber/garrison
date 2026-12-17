@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// all: keeps the files whose names start with a dot, as .gitea/.
+// all: keeps the files whose names start with a dot, as .garrison/.
 //
 //go:embed unit-config garrison-config all:app
 var files embed.FS

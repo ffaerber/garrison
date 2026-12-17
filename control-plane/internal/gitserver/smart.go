@@ -142,13 +142,7 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	level := Admin
-	switch {
-	case c.Build != nil:
-		level = None
-		if c.Build.Repo == repo.ID {
-			level = Read
-		}
-	case !c.Platform:
+	if !c.Platform {
 		level = LevelOf(c.Account, unitV, repo)
 	}
 	if level < Read {

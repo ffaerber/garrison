@@ -208,7 +208,7 @@ func TestARepoFromATemplate(t *testing.T) {
 	}
 	if by != "alice" || len(got) != 9 || !strings.Contains(got["page.html create"], "<h1>App</h1>") ||
 		!strings.Contains(got["go.mod create"], "module example") || got["main.go.tmpl create"] != "" ||
-		!strings.Contains(got[".gitea/workflows/pipeline.yaml create"], "buildctl") || !strings.Contains(got["Dockerfile create"], "EXPOSE 8080") ||
+		!strings.Contains(got[".garrison/build.yaml create"], "buildctl") || !strings.Contains(got["Dockerfile create"], "EXPOSE 8080") ||
 		!strings.Contains(got["README.md update"], `image: "{{registry}}/lab/example:{{commit}}"`) {
 		t.Errorf("by %s: %v", by, keys(got))
 	}

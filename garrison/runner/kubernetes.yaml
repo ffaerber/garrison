@@ -1,15 +1,9 @@
-# Gitea Actions runner for the `garrison` organisation: builds the platform's
-# own images, such as the deployer. It is registered for that organisation
-# only, because its jobs reach the Docker daemon, which is root on this
-# machine, and only root admins can write to repos in `garrison`. Its jobs
-# are Docker containers, not pods (act_runner runs jobs with Docker only).
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: runner-files
-  annotations:
-    garrison.io/files: config.yaml
----
+# The runner of the `garrison` unit's builds (.garrison/build.yaml; docs/git.md):
+# builds the platform's own images, such as the deployer. Only it gives
+# its steps the machine's Docker, which is root on this machine, and only
+# for the platform's repos, which only root admins may change. The steps
+# are Docker containers, not pods, on the builds network. The other units'
+# builds have their own runner, through the guard (garrison/control-plane).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -21,35 +15,20 @@ spec:
   template:
     metadata:
       labels: { app: runner }
-      annotations: { garrison.io/config-hash: "${CONFIG_HASH}" }
     spec:
       automountServiceAccountToken: false
-      # It exits when Gitea does not answer, and Kubernetes then waits ever
-      # longer before starting it again (up to 5 minutes): so it starts only
-      # once Gitea answers, e.g. after a reboot.
-      initContainers:
-        - name: wait-for-gitea
-          image: busybox:1.38
-          command: [sh, -c, "until wget -q -O /dev/null http://gitea.garrison.svc.cluster.local:3000/api/healthz; do sleep 2; done"]
+      imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: runner
-          image: gitea/act_runner:0.2.13
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args: [runner, -units=platform, -docker-in-steps, -git=http://git:3000, -password-file=/run/secrets/admin-password]
           env:
-            - { name: CONFIG_FILE, value: /etc/act_runner/config.yaml }
-            # By its full name: the jobs, outside the cluster, get this address.
-            - { name: GITEA_INSTANCE_URL, value: "http://gitea.garrison.svc.cluster.local:3000" }
-            - { name: GITEA_RUNNER_REGISTRATION_TOKEN_FILE, value: /run/secrets/gitea-runner-token }
-            - { name: GITEA_RUNNER_NAME, value: garrison }
-            - { name: GITEA_RUNNER_LABELS, value: "garrison:docker://docker:29-cli" }
+            - { name: DOMAIN, value: "${DOMAIN}" }
           volumeMounts:
-            - { name: config, mountPath: /etc/act_runner, readOnly: true }
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
-            - { name: data, mountPath: /data }
             - { name: docker, mountPath: /var/run/docker.sock }
       volumes:
-        - { name: config, configMap: { name: runner-files } }
         - name: secrets
           projected:
-            sources: [{ secret: { name: gitea-runner-token } }]
-        - { name: data, hostPath: { path: /garrison/system/gitea-runner, type: Directory } }
+            sources: [{ secret: { name: admin-password } }]
         - { name: docker, hostPath: { path: /var/run/docker.sock, type: Socket } }

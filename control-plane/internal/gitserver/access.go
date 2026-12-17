@@ -27,7 +27,7 @@ func LevelOf(a *Account, u *Unit, r *Repo) Level {
 			}
 		}
 	}
-	if (!r.Private || a.Reader) && l < Read {
+	if (!r.Private || a.Reader || IsBuilder(a, u.Name)) && l < Read {
 		l = Read
 	}
 	if r.Archived && l > Read {
@@ -90,4 +90,13 @@ func nameIn(m map[string]Level, name string) (Level, bool) {
 		}
 	}
 	return None, false
+}
+
+// BuilderName is the build account of a unit, whose tokens its builds use.
+func BuilderName(unit string) string { return unit + "-builder" }
+
+// IsBuilder tells whether a is the build account of unit: it reads the
+// unit's repos and pushes its images.
+func IsBuilder(a *Account, unit string) bool {
+	return a != nil && a.Kind == KindBuild && strings.EqualFold(a.Name, BuilderName(unit))
 }

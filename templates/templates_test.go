@@ -7,7 +7,7 @@ import (
 
 func TestAppFilesWeb(t *testing.T) {
 	files := AppFiles("web", "lab", "example")
-	for _, p := range []string{"go.mod", "go.sum", "main.go", "db.go", "main_test.go", "page.html", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
+	for _, p := range []string{"go.mod", "go.sum", "main.go", "db.go", "main_test.go", "page.html", "Dockerfile", ".garrison/build.yaml", "README.md"} {
 		if _, ok := files[p]; !ok {
 			t.Errorf("no %s in %v", p, keys(files))
 		}
@@ -38,7 +38,7 @@ func TestNoTodoApp(t *testing.T) {
 
 func TestAppFilesNews(t *testing.T) {
 	files := AppFiles("news", "me", "headlines")
-	for _, p := range []string{"go.mod", "go.sum", "main.go", "news.go", "main_test.go", "page.html", "news.yaml", "topics.md", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
+	for _, p := range []string{"go.mod", "go.sum", "main.go", "news.go", "main_test.go", "page.html", "news.yaml", "topics.md", "Dockerfile", ".garrison/build.yaml", "README.md"} {
 		if _, ok := files[p]; !ok {
 			t.Errorf("no %s in %v", p, keys(files))
 		}
@@ -47,14 +47,14 @@ func TestAppFilesNews(t *testing.T) {
 		t.Errorf("README.md: %s", files["README.md"])
 	}
 	// The pipeline is web's: one way to build an app.
-	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("web", "me", "headlines")[".gitea/workflows/pipeline.yaml"] {
+	if files[".garrison/build.yaml"] != AppFiles("web", "me", "headlines")[".garrison/build.yaml"] {
 		t.Error("news's pipeline differs from web's")
 	}
 }
 
 func TestAppFilesTopic(t *testing.T) {
 	files := AppFiles("topic", "research", "freezedryers")
-	for _, p := range []string{"go.mod", "go.sum", "main.go", "news.go", "research.go", "main_test.go", "page.html", "news.yaml", "topics.md", "plan.md", "notes/README.md", "Dockerfile", ".gitea/workflows/pipeline.yaml", "README.md"} {
+	for _, p := range []string{"go.mod", "go.sum", "main.go", "news.go", "research.go", "main_test.go", "page.html", "news.yaml", "topics.md", "plan.md", "notes/README.md", "Dockerfile", ".garrison/build.yaml", "README.md"} {
 		if _, ok := files[p]; !ok {
 			t.Errorf("no %s in %v", p, keys(files))
 		}
@@ -62,7 +62,7 @@ func TestAppFilesTopic(t *testing.T) {
 	if !strings.Contains(files["README.md"], "source: freezedryers") || !strings.Contains(files["README.md"], `image: "{{registry}}/research/freezedryers:{{commit}}"`) {
 		t.Errorf("README.md: %s", files["README.md"])
 	}
-	if files[".gitea/workflows/pipeline.yaml"] != AppFiles("web", "me", "x")[".gitea/workflows/pipeline.yaml"] {
+	if files[".garrison/build.yaml"] != AppFiles("web", "me", "x")[".garrison/build.yaml"] {
 		t.Error("topic's pipeline differs from web's")
 	}
 }

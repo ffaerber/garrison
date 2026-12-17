@@ -83,6 +83,8 @@ func (f File) What(repo string) string {
 		}
 	}
 	switch {
+	case p == ".garrison/build.yaml":
+		return "how the repo is built"
 	case strings.HasPrefix(p, ".gitea/workflows/"):
 		return "a pipeline or scheduled job of the repo"
 	case strings.HasSuffix(base, ".png") || strings.HasSuffix(base, ".jpg") || strings.HasSuffix(base, ".jpeg"):

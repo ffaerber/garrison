@@ -50,6 +50,7 @@ import (
 	"garrison/control-plane/internal/kube"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/render"
+	"garrison/control-plane/internal/runner"
 	"garrison/control-plane/internal/sandbox"
 	"garrison/control-plane/internal/secrets"
 	"garrison/control-plane/internal/stack"
@@ -75,6 +76,7 @@ const usage = `usage:
   garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
                   [-image REPOSITORY -label LABEL -max-memory BYTES]
   garrison git [-listen ADDR] [-data DIR] [-url URL] [-password-file FILE]   (the Git server, docs/git.md)
+  garrison runner [-git URL] [-units platform|others] [-docker HOST] ...   (the builds, .garrison/build.yaml)
   garrison registry-keys [-out DIR] [-password-file FILE]   (the registry's view of the Git server's token key)
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
   garrison eval -llm URL -model MODEL [-agent NAME] [-case REGEXP] [-runs N]   (the agents' evals, on this machine's Docker)
@@ -113,6 +115,8 @@ func main() {
 		err = gateCmd(args)
 	case "git":
 		err = gitCmd(args)
+	case "runner":
+		err = runnerCmd(args)
 	case "registry-keys":
 		err = registryKeysCmd(args)
 	case "api":
@@ -703,6 +707,50 @@ func gitCmd(args []string) error {
 		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
 	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
+}
+
+// runnerCmd runs the builds of the platform's repos (-units platform), with
+// the machine's Docker, or of every other unit's (-units others), through
+// the guard (docs/git.md).
+func runnerCmd(args []string) error {
+	fs := flag.NewFlagSet("runner", flag.ExitOnError)
+	gitURL := fs.String("git", "http://git:3000", "the Git server's API")
+	stepsGit := fs.String("steps-git", "http://git.garrison.svc.cluster.local:3000", "the Git server as the steps reach it")
+	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
+	units := fs.String("units", "others", "platform: the garrison unit's repos; others: every other unit's")
+	dockerHost := fs.String("docker", "", "DOCKER_HOST for the steps' containers, e.g. tcp://guard:2375; empty: the machine's socket")
+	network := fs.String("network", "garrison-builds", "the network the steps join")
+	dns := fs.String("dns", "10.43.0.10", "the DNS server the steps use: the cluster's")
+	registry := fs.String("registry", "", "where the steps push images (default: git.$DOMAIN)")
+	caFile := fs.String("registry-ca", "", "the registry's certificate, when it is self-signed, for the steps")
+	dockerInSteps := fs.Bool("docker-in-steps", false, "give the steps the machine's Docker (the platform's builds only)")
+	memory := fs.String("memory", "", "memory limit of each step's container, e.g. 4g")
+	timeout := fs.Duration("timeout", time.Hour, "longest a build may take")
+	fs.Parse(args)
+	password, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	if *registry == "" {
+		*registry = "git." + os.Getenv("DOMAIN")
+	}
+	ca := ""
+	if *caFile != "" {
+		if b, err := os.ReadFile(*caFile); err == nil {
+			ca = string(b)
+		}
+	}
+	platform := *units == "platform"
+	r := &runner.Runner{
+		Git:     &gitserver.Client{URL: *gitURL, ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))},
+		Docker:  runner.CLI{Host: *dockerHost},
+		For:     func(unit string) bool { return (unit == "garrison") == platform },
+		Network: *network, DNS: *dns, GitURL: *stepsGit, Registry: *registry, RegistryCA: ca,
+		DockerInSteps: *dockerInSteps, Memory: *memory, Timeout: *timeout,
+	}
+	log.Printf("runner: the builds of the %s units' repos, steps on %s", *units, *network)
+	r.Run(context.Background())
+	return nil
 }
 
 // registryKeysCmd writes the public key that the registry checks the Git

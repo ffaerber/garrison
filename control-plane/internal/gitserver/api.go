@@ -191,10 +191,6 @@ func (s *Server) api(h handler) http.HandlerFunc {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "sign in"})
 			return
 		}
-		if c.Build != nil {
-			writeErr(w, r, ErrForbidden)
-			return
-		}
 		if err := h(w, r, c); err != nil {
 			writeErr(w, r, err)
 		}
@@ -245,6 +241,13 @@ func (s *Server) routes(mux *http.ServeMux) {
 
 	mux.HandleFunc("GET /v1/repos/{unit}/{repo}/checks/{sha}", s.api(s.getChecks))
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/checks/{sha}", s.api(s.setCheck))
+
+	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/builds", s.api(s.startBuild))
+	mux.HandleFunc("GET /v1/repos/{unit}/{repo}/builds", s.api(s.listBuilds))
+	mux.HandleFunc("GET /v1/builds/{id}", s.api(s.getBuild))
+	mux.HandleFunc("PATCH /v1/builds/{id}", s.api(s.editBuild))
+	mux.HandleFunc("GET /v1/builds/{id}/log", s.api(s.getLog))
+	mux.HandleFunc("POST /v1/builds/{id}/log", s.api(s.appendLog))
 
 	mux.HandleFunc("GET /v1/events", s.api(s.streamEvents))
 	mux.HandleFunc("GET /registry/token", s.registryToken)

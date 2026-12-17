@@ -52,7 +52,7 @@ if ! lab_made || ! example_made; then
 fi
 check "it makes the unit lab, as alice" lab_made
 check "and the todo list lab/example, written by the agents" example_made
-check "with its pipeline"                  test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/.gitea/workflows/pipeline.yaml")" = 200
+check "with its pipeline"                  test "$(gitea_api "" -o /dev/null -w '%{http_code}' "$lab/example/raw/.garrison/build.yaml")" = 200
 started_first() { gitea_api "" "$lab/example/commits?sha=main&limit=50" | python3 -c 'import json,sys; c=json.load(sys.stdin); print((c[-1].get("author") or {}).get("login", ""))'; }
 check "started as alice"                   test "$(started_first)" = alice
 # lab_said TEXT...: an agent told alice every TEXT, in a chat of hers.

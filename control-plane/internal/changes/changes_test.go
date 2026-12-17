@@ -15,6 +15,7 @@ func TestWhatFilesAreFor(t *testing.T) {
 		{"config", "restores/x.yaml", "brings an app's data back"},
 		{"config", "agents/designer/prompt.md", "the agent designer"},
 		{"app", ".gitea/workflows/nightly.yaml", "a pipeline or scheduled job"},
+		{"app", ".garrison/build.yaml", "how the repo is built"},
 		{"app", "docs/shots/home.png", "a picture"},
 		{"app", "stacks/x.yaml", ""}, // only config's stacks deploy
 		{"app", "main.go", ""},

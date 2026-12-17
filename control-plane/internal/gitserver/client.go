@@ -56,13 +56,20 @@ func (e *Error) Is(target error) bool {
 }
 
 func (c *Client) req(ctx context.Context, method, path string, body any) (*http.Response, error) {
+	if body == nil {
+		return c.reqBody(ctx, method, path, "", nil)
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	return c.reqBody(ctx, method, path, "application/json", b)
+}
+
+func (c *Client) reqBody(ctx context.Context, method, path, contentType string, body []byte) (*http.Response, error) {
 	var rd io.Reader
 	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
+		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(c.URL, "/")+path, rd)
 	if err != nil {
@@ -72,8 +79,8 @@ func (c *Client) req(ctx context.Context, method, path string, body any) (*http.
 	if c.as != "" {
 		req.Header.Set("X-Garrison-As", c.as)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	hc := c.HTTP
 	if hc == nil {
@@ -380,6 +387,48 @@ func (c *Client) Checks(ctx context.Context, unit, repo, sha string) ([]Check, e
 
 func (c *Client) SetCheck(ctx context.Context, unit, repo, sha string, in CheckIn) error {
 	return c.do(ctx, "POST", repoPath(unit, repo)+"/checks/"+esc(sha), in, nil)
+}
+
+// ---- builds ----
+
+// StartBuild records a build of sha and gives the token its steps use.
+func (c *Client) StartBuild(ctx context.Context, unit, repo string, in BuildIn) (*BuildOut, error) {
+	var out BuildOut
+	return &out, c.do(ctx, "POST", repoPath(unit, repo)+"/builds", in, &out)
+}
+
+func (c *Client) Builds(ctx context.Context, unit, repo string) ([]Build, error) {
+	var out []Build
+	return out, c.do(ctx, "GET", repoPath(unit, repo)+"/builds", nil, &out)
+}
+
+func (c *Client) Build(ctx context.Context, id int64) (*BuildOut, error) {
+	var out BuildOut
+	return &out, c.do(ctx, "GET", fmt.Sprintf("/v1/builds/%d", id), nil, &out)
+}
+
+func (c *Client) EditBuild(ctx context.Context, id int64, in BuildEdit) error {
+	return c.do(ctx, "PATCH", fmt.Sprintf("/v1/builds/%d", id), in, nil)
+}
+
+// AppendLog adds output to a build's log.
+func (c *Client) AppendLog(ctx context.Context, id int64, data []byte) error {
+	resp, err := c.reqBody(ctx, "POST", fmt.Sprintf("/v1/builds/%d/log", id), "text/plain", data)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	return nil
+}
+
+func (c *Client) Log(ctx context.Context, id int64) (string, error) {
+	resp, err := c.req(ctx, "GET", fmt.Sprintf("/v1/builds/%d/log", id), nil)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return string(b), err
 }
 
 // ---- events ----

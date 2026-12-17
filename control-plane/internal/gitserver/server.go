@@ -43,13 +43,6 @@ type Caller struct {
 	Account *Account
 	// Platform: the platform itself, which may do anything rules allow.
 	Platform bool
-	// Build: a build's token, which reads its own repo.
-	Build *BuildGrant
-}
-
-// BuildGrant is what a build's token allows.
-type BuildGrant struct {
-	Repo int64
 }
 
 // Name is the caller's name for logs and commits.
@@ -133,12 +126,6 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 		if user != "" && !strings.EqualFold(user, tok.Account) && user != "token" && user != "x-access-token" && user != "oauth2" {
 			return ErrForbidden
 		}
-		if b, ok := strings.CutPrefix(tok.Account, buildAccountPrefix); ok {
-			var id int64
-			fmt.Sscan(b, &id)
-			c = &Caller{Build: &BuildGrant{Repo: id}}
-			return nil
-		}
 		a, err := tx.Account(tok.Account)
 		if err != nil {
 			return err
@@ -151,9 +138,6 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 	}
 	return c, nil
 }
-
-// buildAccountPrefix marks the tokens of builds: build:<repo id>.
-const buildAccountPrefix = "build:"
 
 // Handler routes the server's requests.
 func (s *Server) Handler() http.Handler {

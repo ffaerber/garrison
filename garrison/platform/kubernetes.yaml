@@ -43,6 +43,22 @@ spec:
   ingress:
     - from: [{ podSelector: { matchLabels: { app: prometheus } } }]
 ---
+# The Git server for the runners and the builds' steps: Git and the API on
+# its port, and nothing else of the platform.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: git-for-builds
+spec:
+  podSelector: { matchLabels: { app: git } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: runner } }
+        - podSelector: { matchLabels: { app: user-runner } }
+        - ipBlock: { cidr: 10.200.0.0/24 }
+      ports: [{ port: 3000 }]
+---
 # Gitea for the runners and their jobs: Git and the API on its port, and
 # nothing else of the platform.
 apiVersion: networking.k8s.io/v1
