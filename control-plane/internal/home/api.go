@@ -69,6 +69,7 @@ func (s *Server) apiRoutes() []apiRoute {
 	hasPeople := func(s *Server) bool { return s.People != nil && s.Invites != nil }
 	hasSecrets := func(s *Server) bool { return s.Secrets != nil }
 	hasTokens := func(s *Server) bool { return s.Tokens != nil }
+	hasBuilds := func(s *Server) bool { return s.Builds != nil }
 	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
 	hasChats := func(s *Server) bool { return s.Chats != nil && s.ChatAgents != nil }
 	return []apiRoute{
@@ -132,6 +133,10 @@ func (s *Server) apiRoutes() []apiRoute {
 			Params: []apiParam{{"id", "path", "integer", "the link's ID, as /v1/people lists it"}}, handler: s.apiRevoke, on: hasPeople},
 		{Method: "POST", Path: "/v1/people/{username}/reset", Tag: "people", Summary: "Make a link for someone to set a new password, for root admins; answered once", Returns: "Link",
 			Params: []apiParam{{"username", "path", "string", "whose"}}, handler: s.apiReset, on: hasPeople},
+		{Method: "GET", Path: "/v1/changes/{ns}/{repo}/{n}/builds", Tag: "changes", Summary: "The builds of the change's head commit (.garrison/build.yaml), newest first, with their steps", Returns: "",
+			Params: changeParams, handler: s.apiChangeBuilds, on: hasBuilds},
+		{Method: "GET", Path: "/v1/builds/{ns}/{repo}/{id}", Tag: "changes", Summary: "One build of a repo, its steps and its log (the last 256 KiB)", Returns: "",
+			Params: []apiParam{{"ns", "path", "string", "the unit"}, {"repo", "path", "string", "the repo"}, {"id", "path", "integer", "the build's ID"}}, handler: s.apiBuild, on: hasBuilds},
 		{Method: "GET", Path: "/v1/tokens", Tag: "people", Summary: "The person's own tokens for git over HTTPS, without their secrets, and how to clone with one", Returns: "",
 			handler: s.apiTokens, on: hasTokens},
 		{Method: "POST", Path: "/v1/tokens", Tag: "people", Summary: "Make the person a token for git over HTTPS; its secret is in this answer only", Returns: "",

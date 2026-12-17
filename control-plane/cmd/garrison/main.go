@@ -1223,7 +1223,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	}
 	adminPassword := strings.TrimSpace(string(password))
 	g := gitClient(*gitURL, vars["ADMIN_USER"], adminPassword)
-	s := &home.Server{Events: store, Access: g, Changes: g, Tokens: g, Domain: vars["DOMAIN"]}
+	s := &home.Server{Events: store, Access: g, Changes: g, Tokens: g, Builds: g, Domain: vars["DOMAIN"]}
 	if *deployer != "" {
 		s.Secrets = &secrets.Store{Git: g, Recipients: secrets.Remote(*deployer), Run: secrets.Runner(apply.Exec), Domain: vars["DOMAIN"]}
 		s.Providers = homeProviders{g}

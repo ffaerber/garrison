@@ -258,7 +258,8 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 	return why
 }
 
-// pageOf is the app's page for a path of the server a browser opens:
+// pageOf is the app's page for a path of the server a browser opens (a
+// change, a build, a unit):
 // /<unit>/<repo>/changes/<n> the change's, /<unit>[/...] the unit's,
 // anything else the app's start.
 func (s *Server) pageOf(path string) string {
@@ -267,6 +268,11 @@ func (s *Server) pageOf(path string) string {
 	if len(p) >= 4 && p[2] == "changes" && ValidName(p[0]) == nil && ValidName(p[1]) == nil {
 		if n, err := strconv.Atoi(p[3]); err == nil && n > 0 {
 			return fmt.Sprintf("%s/c/%s/%s/%d", app, p[0], p[1], n)
+		}
+	}
+	if len(p) >= 4 && p[2] == "builds" && ValidName(p[0]) == nil && ValidName(p[1]) == nil {
+		if n, err := strconv.Atoi(p[3]); err == nil && n > 0 {
+			return fmt.Sprintf("%s/b/%s/%s/%d", app, p[0], p[1], n)
 		}
 	}
 	if p[0] != "" && ValidName(p[0]) == nil {

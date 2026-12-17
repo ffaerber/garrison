@@ -346,6 +346,7 @@ func TestABrowserIsSentToTheApp(t *testing.T) {
 	for path, want := range map[string]string{
 		"/todo/app/changes/4":      "https://app.example.com/c/todo/app/4",
 		"/todo/app/changes/x":      "https://app.example.com/u/todo",
+		"/todo/app/builds/12":      "https://app.example.com/b/todo/app/12",
 		"/todo/app":                "https://app.example.com/u/todo",
 		"/Todo":                    "https://app.example.com/u/todo",
 		"/":                        "https://app.example.com/",

@@ -89,6 +89,7 @@ export function route(path) {
   if ((m = path.match(/^\/runs\/(\d+)$/))) return { page: 'run', id: +m[1] };
   if ((m = path.match(/^\/e\/(\d+)$/))) return { page: 'event', id: +m[1] };
   if ((m = path.match(/^\/c\/([^/]+)\/([^/]+)\/(\d+)$/))) return { page: 'change', ns: m[1], repo: m[2], n: +m[3] };
+  if ((m = path.match(/^\/b\/([^/]+)\/([^/]+)\/(\d+)$/))) return { page: 'build', ns: m[1], repo: m[2], id: +m[3] };
   return { page: 'feed' };
 }
 
@@ -120,6 +121,14 @@ export function changeActions(c) {
   if (c.merged || c.closed) return [];
   if (c.mine || c.approved || c.no_approval) return [['merge', 'Merge']];
   return [['approve-and-merge', 'Approve and merge'], ['approve', 'Approve only']];
+}
+
+// stateClass is the status class of a check's or build's state: ok,
+// waiting or failed.
+export function stateClass(state) {
+  if (state === 'success') return 'ok';
+  if (state === 'pending' || state === 'running') return 'waiting';
+  return 'failed';
 }
 
 // touches says what a new event from the live feed changes for the person

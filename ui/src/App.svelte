@@ -10,6 +10,7 @@
   import Inbox from './pages/Inbox.svelte';
   import EventPage from './pages/EventPage.svelte';
   import Change from './pages/Change.svelte';
+  import Build from './pages/Build.svelte';
   import Units from './pages/Units.svelte';
   import Apps from './pages/Apps.svelte';
   import Storage from './pages/Storage.svelte';
@@ -101,7 +102,7 @@
   });
 
   $effect(() => {
-    const names = { inbox: 'Inbox', event: 'Event', change: 'Change', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
+    const names = { inbox: 'Inbox', event: 'Event', change: 'Change', build: 'Build', units: 'Units', apps: 'Apps', agents: 'Agents', run: 'Turn',
       people: 'People', secrets: 'Secrets', models: 'Models', talk: 'Chat', screen: 'Screen', console: 'Console' };
     document.title = (names[where.page] ? names[where.page] + ' · ' : '') + 'Garrison';
   });
@@ -163,6 +164,8 @@
     <Secrets />
   {:else if where.page === 'models'}
     <Models {go} />
+  {:else if where.page === 'build'}
+    {#key where.ns + where.repo + where.id}<Build ns={where.ns} repo={where.repo} id={where.id} {touched} />{/key}
   {:else if where.page === 'change'}
     {#key where.ns + where.repo + where.n}<Change ns={where.ns} repo={where.repo} n={where.n} {touched} done={loadInbox} />{/key}
   {:else}

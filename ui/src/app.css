@@ -83,6 +83,7 @@ dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margi
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 14px 0 0; max-height: 420px; overflow: auto; }
+pre.log { max-height: 70vh; }
 code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .detail { margin: 4px 0 0; font-size: 14px; white-space: pre-wrap; }
 .files { margin: 0; padding-left: 18px; font-size: 14px; }

@@ -662,3 +662,42 @@ func (g *Git) DeleteToken(ctx context.Context, person string, id int64) error {
 	}
 	return g.as(person).DeleteToken(ctx, person, id)
 }
+
+// ChangeBuilds are the builds of change n's head commit, as person sees
+// them: newest first.
+func (g *Git) ChangeBuilds(ctx context.Context, person, ns, repo string, n int) ([]gitserver.Build, error) {
+	c := g.as(person)
+	ch, err := c.Change(ctx, ns, repo, int64(n))
+	if err != nil {
+		return nil, err
+	}
+	all, err := c.Builds(ctx, ns, repo)
+	if err != nil {
+		return nil, err
+	}
+	var out []gitserver.Build
+	for _, b := range all {
+		if ch.HeadSHA != "" && b.SHA == ch.HeadSHA {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+// BuildWithLog is build id of ns/repo with its log, as person may read
+// it; a build of another repo is not there.
+func (g *Git) BuildWithLog(ctx context.Context, person, ns, repo string, id int64) (*gitserver.Build, string, error) {
+	c := g.as(person)
+	b, err := c.Build(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	if !strings.EqualFold(b.Unit, ns) || !strings.EqualFold(b.Name, repo) {
+		return nil, "", fmt.Errorf("build %d of %s/%s: %w", id, ns, repo, gitserver.ErrNotFound)
+	}
+	text, err := c.Log(ctx, id)
+	if err != nil {
+		return nil, "", err
+	}
+	return &b.Build, text, nil
+}

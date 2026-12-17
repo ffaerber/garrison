@@ -124,6 +124,7 @@ code_pr = check("the coder writes the app, as a proposal", retry, alice,
                 lambda: newest_change(NS, REPO, "alice", file="page.html"), wait=1800)
 check("its page is the todo list",
       lambda: HEADING in (raw(NS, REPO, "page.html", ref=change(NS, REPO, code_pr or 0).get("head_sha", "main")) or ""))
+check("its page in the app shows its build, with the build's log", until, 600, lambda: alice.build_log(NS, REPO, code_pr or 0), every=15)
 check("alice merges it", alice.merge, NS, REPO, code_pr or 0)
 stack_pr = check("the operator proposes the stack", retry, alice,
                  f"Now propose the stack of {NS}/{REPO}, stacks/{STACK}.yaml in {NS}/config, as its README says, with the "

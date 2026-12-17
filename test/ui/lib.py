@@ -555,6 +555,22 @@ class Person:
         self.snap(f"{action} of {ns}/{repo}#{n}")
         return p.locator("[data-testid=notice], [data-testid=error]").first.inner_text()
 
+    def build_log(self, ns: str, repo: str, n: int) -> str:
+        """Opens the change ns/repo#n in the app, follows its first build to
+        the build's page and returns its log; "" while it has none."""
+        p = self.app(f"/c/{ns}/{repo}/{n}")
+        link = p.locator("[data-testid=builds] a").first
+        try:
+            link.wait_for(timeout=10_000)
+        except Exception:
+            return ""
+        link.click()
+        p.wait_for_selector("[data-testid=build]", timeout=30_000)
+        if not p.locator("[data-testid=log]").count():
+            return ""
+        self.snap(f"build of {ns}/{repo}#{n}")
+        return p.locator("[data-testid=log]").inner_text()
+
     def approve(self, ns: str, repo: str, n: int) -> bool:
         """Approves the change in the app; true once the Git server has it."""
         self.act_on(ns, repo, n, "approve")
