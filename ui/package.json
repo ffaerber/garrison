@@ -14,9 +14,9 @@
     "@fontsource/inter": "5.2.8",
     "@fontsource/jetbrains-mono": "5.2.8",
     "@novnc/novnc": "1.7.0",
-    "@sveltejs/vite-plugin-svelte": "5.0.3",
-    "@xterm/xterm": "5.5.0",
-    "svelte": "5.28.2",
-    "vite": "6.3.5"
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "@xterm/xterm": "6.0.0",
+    "svelte": "5.61.1",
+    "vite": "8.4.4"
   }
 }

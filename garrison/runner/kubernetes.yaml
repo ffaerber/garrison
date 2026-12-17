@@ -29,11 +29,11 @@ spec:
       # once Gitea answers, e.g. after a reboot.
       initContainers:
         - name: wait-for-gitea
-          image: busybox:1.37
+          image: busybox:1.38
           command: [sh, -c, "until wget -q -O /dev/null http://gitea.garrison.svc.cluster.local:3000/api/healthz; do sleep 2; done"]
       containers:
         - name: runner
-          image: gitea/act_runner:0.2.13
+          image: gitea/act_runner:0.6.1
           env:
             - { name: CONFIG_FILE, value: /etc/act_runner/config.yaml }
             # By its full name: the jobs, outside the cluster, get this address.

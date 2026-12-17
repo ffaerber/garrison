@@ -209,7 +209,7 @@ spec:
       tolerations: [{ key: nvidia.com/gpu, operator: Exists, effect: NoSchedule }]
       containers:
         - name: plugin
-          image: nvcr.io/nvidia/k8s-device-plugin:v0.17.0
+          image: nvcr.io/nvidia/k8s-device-plugin:v0.20.2
           env: [{ name: FAIL_ON_INIT_ERROR, value: "false" }]
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           volumeMounts: [{ name: device-plugins, mountPath: /var/lib/kubelet/device-plugins }]

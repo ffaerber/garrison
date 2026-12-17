@@ -13,7 +13,7 @@ runner:
   capacity: 2
   timeout: 1h
   labels:
-    - garrison-user:docker://alpine:3.22
+    - garrison-user:docker://alpine:3.25
 container:
   network: garrison-builds
   options: --dns 10.43.0.10

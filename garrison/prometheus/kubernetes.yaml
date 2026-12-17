@@ -58,7 +58,7 @@ spec:
       securityContext: { runAsUser: 0 }
       containers:
         - name: prometheus
-          image: prom/prometheus:v3.7.3
+          image: prom/prometheus:v3.17.0
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
@@ -98,7 +98,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: alertmanager
-          image: prom/alertmanager:v0.28.1
+          image: prom/alertmanager:v0.35.1
           args:
             - --config.file=/etc/alertmanager/alertmanager.yml
             - --storage.path=/alertmanager
@@ -143,7 +143,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: node-exporter
-          image: prom/node-exporter:v1.10.2
+          image: prom/node-exporter:v1.13.1
           # The textfile collector serves what the zfs DaemonSet writes
           # there: the pools' and datasets' sizes (garrison/openebs).
           args: [--path.rootfs=/host, --collector.textfile.directory=/host/var/lib/garrison/metrics]

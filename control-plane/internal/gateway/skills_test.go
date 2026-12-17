@@ -103,13 +103,13 @@ func TestAgentsProposeSkills(t *testing.T) {
 
 	for why, a := range map[string]args{
 		"you may propose skills only for yourself and the agents you ask": {Agent: "sentry", Skill: "x", Content: "---\nname: x\ndescription: y\n---\n", Description: "d"},
-		"its frontmatter names it":                                        {Agent: "scout", Skill: "other", Content: germanSources, Description: "d"},
-		"must start with frontmatter":                                     {Agent: "scout", Skill: "x", Content: "just text", Description: "d"},
-		"already has the shared skill":                                    {Agent: "scout", Skill: "find", Content: "---\nname: find\ndescription: y\n---\n", Description: "d"},
-		"say in description why":                                          {Agent: "scout", Skill: "german-sources", Content: germanSources},
-		"lowercase letters":                                               {Agent: "scout", Skill: "../coder", Content: germanSources, Description: "d"},
-		"keep it under":                                                   {Agent: "scout", Skill: "big", Content: "---\nname: big\ndescription: y\n---\n" + strings.Repeat("x", MaxSkillSize), Description: "d"},
-		"garrison has no agent":                                           {Agent: "coder2", Skill: "x", Content: "---\nname: x\ndescription: y\n---\n", Description: "d"},
+		"its frontmatter names it":     {Agent: "scout", Skill: "other", Content: germanSources, Description: "d"},
+		"must start with frontmatter":  {Agent: "scout", Skill: "x", Content: "just text", Description: "d"},
+		"already has the shared skill": {Agent: "scout", Skill: "find", Content: "---\nname: find\ndescription: y\n---\n", Description: "d"},
+		"say in description why":       {Agent: "scout", Skill: "german-sources", Content: germanSources},
+		"lowercase letters":            {Agent: "scout", Skill: "../coder", Content: germanSources, Description: "d"},
+		"keep it under":                {Agent: "scout", Skill: "big", Content: "---\nname: big\ndescription: y\n---\n" + strings.Repeat("x", MaxSkillSize), Description: "d"},
+		"garrison has no agent":        {Agent: "coder2", Skill: "x", Content: "---\nname: x\ndescription: y\n---\n", Description: "d"},
 	} {
 		if a.Agent == "coder2" {
 			coder.Asks = append(coder.Asks, "coder2")

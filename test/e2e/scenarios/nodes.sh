@@ -67,7 +67,7 @@ spec:
   restartPolicy: Never
   automountServiceAccountToken: false
   nodeSelector: { node-role.kubernetes.io/control-plane: "true" }
-  containers: [{ name: probe, image: busybox:1.37, command: [sh, -c, "wget -q -T 5 -O - http://$ip/ && echo REACHED || echo BLOCKED"] }]
+  containers: [{ name: probe, image: busybox:1.38, command: [sh, -c, "wget -q -T 5 -O - http://$ip/ && echo REACHED || echo BLOCKED"] }]
 YAML
 kubectl apply -f "$tmp/probe.yaml" >/dev/null
 probe_done() { [ "$(kubectl --namespace app-todo-todo get pod probe -o jsonpath='{.status.phase}')" = Succeeded ]; }

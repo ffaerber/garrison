@@ -52,4 +52,4 @@ exec docker run --rm --network host \
   -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src \
   -v garrison-gocache:/cache -e GOCACHE=/cache/build -e GOMODCACHE=/cache/mod -e CGO_ENABLED=0 \
   -e EVAL_LLM="$llm" -e EVAL_MODEL="$model" -e EVAL_LLM_KEY="$key" \
-  golang:1.26-alpine go run ./control-plane/cmd/garrison eval "$@"
+  golang:1.27-alpine go run ./control-plane/cmd/garrison eval "$@"

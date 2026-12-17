@@ -32,11 +32,11 @@ bash test/setup_test.sh || fail "test/setup_test.sh"
 
 echo "# the front end's tests (ui/)"
 if command -v node >/dev/null; then node --test ui/test/*.test.js >/dev/null 2>&1 || fail "ui: node --test ui/test (npm run check in ui/)"
-else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:22-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi
+else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:26-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi
 
 echo "# Go: gofmt, vet, tests"
 if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane templates schemas); else
-  gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.26-alpine gofmt -l control-plane templates schemas)
+  gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.27-alpine gofmt -l control-plane templates schemas)
 fi
 [ -z "$gofmt_out" ] || fail "gofmt: $gofmt_out"
 make --no-print-directory test >/dev/null 2>"$(mktemp)" || fail "go vet or go test (make test)"

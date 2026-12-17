@@ -31,7 +31,7 @@ metadata: { name: sandbox }
 spec:
   runtimeClassName: gvisor
   restartPolicy: Never
-  containers: [{ name: s, image: busybox:1.37, command: [dmesg] }]
+  containers: [{ name: s, image: busybox:1.38, command: [dmesg] }]
 EOF
 gvisor_ran() { [ "$(k -n exp get pod sandbox -o jsonpath='{.status.phase}')" = Succeeded ] && k -n exp logs sandbox | grep -qi gvisor; }
 check "a pod runs under gVisor" until_true 180 gvisor_ran

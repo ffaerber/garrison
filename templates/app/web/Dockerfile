@@ -2,7 +2,7 @@
 # run here too, in the stage test: if they fail, there is no image. Go's
 # module and build caches are cache mounts, kept by BuildKit between builds,
 # so a small change rebuilds in seconds.
-FROM golang:1.26-alpine AS source
+FROM golang:1.27-alpine AS source
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -18,7 +18,7 @@ COPY --from=test /tested /tmp/tested
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go build -trimpath -o /app .
 
-FROM alpine:3.22
+FROM alpine:3.25
 COPY --from=build /app /usr/local/bin/app
 USER nobody
 EXPOSE 8080

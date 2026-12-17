@@ -1,6 +1,6 @@
 # Built by Gitea Actions from the repo garrison/control-plane (control-plane/ci/build.yaml).
 # Context: the repo root, which holds go.mod, schemas/, templates/ and control-plane/.
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 # Cache mounts: Go's module and build caches stay in the Docker daemon's

@@ -56,7 +56,7 @@ sys.exit(0 if m and (int(m[1]), int(m[2])) > (3, 20) else 1)
 PY
   }
   check "it moves Alpine past 3.20"          newer
-  check "and leaves the golang image"        grep -q '^FROM golang:1.26-alpine AS source' "$tmp/speaker-new.Dockerfile"
+  check "and leaves the golang image"        grep -q '^FROM golang:1.27-alpine AS source' "$tmp/speaker-new.Dockerfile"
   green() { [ "$(gitea_api "" "$hp/speaker/commits/$sha/status" | python3 -c 'import json,sys; print(json.load(sys.stdin)["state"])')" = success ]; }
   check "its pipeline passes"                until_true 900 green
   merged() { upd_prs | grep -q "\"n\": $n, \"state\": \"closed\", \"merged\": true"; }

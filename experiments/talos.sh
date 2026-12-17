@@ -102,7 +102,7 @@ spec:
   restartPolicy: Never
   containers:
     - name: zpool
-      image: alpine:3.22
+      image: alpine:3.25
       securityContext: { privileged: true }
       # Talos has no shell: each command runs in the host on its own.
       command: [sh, -c, "h='nsenter -t 1 -m --'; $h zpool list garrison || $h zpool create -f -m none garrison /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_incus_data; $h zpool list garrison"]
