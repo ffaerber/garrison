@@ -31,6 +31,7 @@ export GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2="agent@sandbox"
 export GIT_CONFIG_KEY_3=advice.detachedHead GIT_CONFIG_VALUE_3=false
 export GARRISON_GIT="$GARRISON_API/git"
 cd /data/work
-exec pi --mode rpc --offline --provider garrison --model "$GARRISON_MODEL" \
+# Through slim.mjs, which leaves out what Pi repeats in each update.
+exec node /opt/garrison/slim.mjs pi --mode rpc --offline --provider garrison --model "$GARRISON_MODEL" \
   --system-prompt "$GARRISON_PROMPT" --session-dir /data/sessions --continue \
   --no-extensions --extension /opt/garrison/garrison.ts --no-skills --no-prompt-templates

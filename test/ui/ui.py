@@ -153,7 +153,8 @@ colour_pr = check("the operator proposes a green background for dev", retry, ali
                   f"Please propose it now: page.html of {NS}/{REPO} on branch dev, with --bg: #2e7d32 instead of --bg: #f6f7f9, "
                   "as a pull request with base dev.",
                   lambda: newest_pr(NS, REPO, "alice", base="dev", file="page.html"))
-check("changing page.html alone", lambda: pr_files(NS, REPO, colour_pr or 0) == ["page.html"])
+# The app's tests are the agents' own and may check the colour: they change with it.
+check("changing page.html alone, and its tests", lambda: "page.html" in (f := pr_files(NS, REPO, colour_pr or 0)) and all(n == "page.html" or n.endswith("_test.go") for n in f))
 check("alice merges it into dev", alice.merge, NS, REPO, colour_pr or 0)
 check(f"dev-{STACK} turns green", until, 900, lambda: alice.background(f"dev-{HOST}") == GREEN, every=10)
 check(f"{STACK}, on main, is still grey", lambda: alice.background(HOST) == GREY)
