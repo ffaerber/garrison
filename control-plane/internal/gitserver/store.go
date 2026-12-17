@@ -56,12 +56,15 @@ func (l *Level) UnmarshalText(b []byte) error {
 
 // Account is a person, an agent, or a unit's build account.
 type Account struct {
-	Name     string    `json:"name"`
-	Kind     string    `json:"kind"` // person, agent, build
-	Email    string    `json:"email,omitempty"`
-	FullName string    `json:"full_name,omitempty"`
-	Root     bool      `json:"root,omitempty"` // a root admin: admin of every unit
-	Created  time.Time `json:"created"`
+	Name     string `json:"name"`
+	Kind     string `json:"kind"` // person, agent, build
+	Email    string `json:"email,omitempty"`
+	FullName string `json:"full_name,omitempty"`
+	Root     bool   `json:"root,omitempty"` // a root admin: admin of every unit
+	// Reader reads every repo and pulls every image: the cluster's
+	// account for pulling apps' images.
+	Reader  bool      `json:"reader,omitempty"`
+	Created time.Time `json:"created"`
 }
 
 // Account kinds.

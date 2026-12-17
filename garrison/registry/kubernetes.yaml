@@ -1,0 +1,88 @@
+# The container registry (distribution), at https://git.<domain>/v2/: the
+# images that the builds push and the cluster pulls. It trusts the tokens
+# of the Git server (docs/git.md), which gives the same rights to a repo's
+# images as to the repo: its init container writes the public key it
+# checks them with, derived from the admin password as the server's.
+apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  selector: { app: registry }
+  ports: [{ name: http, port: 5000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: registry
+spec:
+  rules:
+    - host: git.${DOMAIN}
+      http:
+        paths: [{ path: /v2, pathType: Prefix, backend: { service: { name: registry, port: { name: http } } } }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: registry
+data:
+  config.yml: |
+    version: 0.1
+    log: { level: warn, formatter: text }
+    storage:
+      filesystem: { rootdirectory: /var/lib/registry }
+      delete: { enabled: true }
+    http:
+      addr: ":5000"
+      # Behind Traefik, which ends TLS: the links it gives are https.
+      relativeurls: true
+    auth:
+      token:
+        realm: https://git.${DOMAIN}/registry/token
+        service: garrison registry
+        issuer: garrison git
+        rootcertbundle: /keys/root.crt
+        jwks: /keys/jwks.json
+        signingalgorithms: [EdDSA]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: registry } }
+  template:
+    metadata:
+      labels: { app: registry, garrison.io/net: system }
+    spec:
+      automountServiceAccountToken: false
+      initContainers:
+        # The registry pulls nothing itself: this image comes from the
+        # registry once it runs, and from the installer's import before.
+        - name: keys
+          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          args: [registry-keys, -out=/keys, -password-file=/run/secrets/admin-password]
+          volumeMounts:
+            - { name: keys, mountPath: /keys }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+      containers:
+        - name: registry
+          image: registry:3
+          ports: [{ containerPort: 5000 }]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/registry }
+            - { name: keys, mountPath: /keys, readOnly: true }
+            - { name: config, mountPath: /etc/distribution/config.yml, subPath: config.yml, readOnly: true }
+          readinessProbe:
+            tcpSocket: { port: 5000 }
+            periodSeconds: 5
+      volumes:
+        - { name: data, hostPath: { path: /garrison/system/registry, type: Directory } }
+        - { name: keys, emptyDir: {} }
+        - { name: config, configMap: { name: registry } }
+        - name: secrets
+          projected:
+            sources:
+              - secret: { name: admin-password }

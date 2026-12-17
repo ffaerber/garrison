@@ -20,6 +20,7 @@ type AccountIn struct {
 	Email    string `json:"email,omitempty"`
 	FullName string `json:"full_name,omitempty"`
 	Root     bool   `json:"root,omitempty"`
+	Reader   bool   `json:"reader,omitempty"`
 }
 
 // TokenIn names a new token.
@@ -246,6 +247,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/repos/{unit}/{repo}/checks/{sha}", s.api(s.setCheck))
 
 	mux.HandleFunc("GET /v1/events", s.api(s.streamEvents))
+	mux.HandleFunc("GET /registry/token", s.registryToken)
 	mux.HandleFunc("GET /v1/health", func(w http.ResponseWriter, r *http.Request) { writeJSON(w, 200, map[string]string{"status": "ok"}) })
 	mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) { writeErr(w, r, ErrNotFound) })
 	mux.HandleFunc("/", s.gitHTTP)
@@ -297,7 +299,7 @@ func (s *Server) putAccount(w http.ResponseWriter, r *http.Request, c *Caller) e
 		} else {
 			a = &Account{Name: name}
 		}
-		a.Kind, a.Email, a.FullName, a.Root = in.Kind, in.Email, in.FullName, in.Root
+		a.Kind, a.Email, a.FullName, a.Root, a.Reader = in.Kind, in.Email, in.FullName, in.Root, in.Reader
 		return tx.PutAccount(a)
 	})
 	if err != nil {

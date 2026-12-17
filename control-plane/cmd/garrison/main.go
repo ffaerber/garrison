@@ -75,6 +75,7 @@ const usage = `usage:
   garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
                   [-image REPOSITORY -label LABEL -max-memory BYTES]
   garrison git [-listen ADDR] [-data DIR] [-url URL] [-password-file FILE]   (the Git server, docs/git.md)
+  garrison registry-keys [-out DIR] [-password-file FILE]   (the registry's view of the Git server's token key)
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
   garrison eval -llm URL -model MODEL [-agent NAME] [-case REGEXP] [-runs N]   (the agents' evals, on this machine's Docker)
 `
@@ -112,6 +113,8 @@ func main() {
 		err = gateCmd(args)
 	case "git":
 		err = gitCmd(args)
+	case "registry-keys":
+		err = registryKeysCmd(args)
 	case "api":
 		err = apiCmd(args)
 	case "home":
@@ -700,6 +703,21 @@ func gitCmd(args []string) error {
 		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
 	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
+}
+
+// registryKeysCmd writes the public key that the registry checks the Git
+// server's tokens with (jwks.json, root.crt), derived from the admin
+// password as the server's own: the registry's init container runs it.
+func registryKeysCmd(args []string) error {
+	fs := flag.NewFlagSet("registry-keys", flag.ExitOnError)
+	out := fs.String("out", "/keys", "where to write jwks.json and root.crt")
+	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password")
+	fs.Parse(args)
+	password, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	return gitserver.RegistryKeys(gitserver.KeyFrom(strings.TrimSpace(string(password))), *out)
 }
 
 func guardCmd(args []string) error {

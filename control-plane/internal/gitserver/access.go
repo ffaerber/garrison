@@ -27,7 +27,7 @@ func LevelOf(a *Account, u *Unit, r *Repo) Level {
 			}
 		}
 	}
-	if !r.Private && l < Read {
+	if (!r.Private || a.Reader) && l < Read {
 		l = Read
 	}
 	if r.Archived && l > Read {

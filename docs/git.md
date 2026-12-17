@@ -57,7 +57,7 @@ JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.<doma
 - Builds: `GET /v1/repos/{unit}/{repo}/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/log`.
 - Mirrors: `PUT /v1/repos/{unit}/{repo}/mirrors` (copies pushed elsewhere after every push, e.g. to GitHub).
 - Events: `GET /v1/events` (a stream: pushes, branches, changes, reviews, merges, checks, builds).
-- Registry: `GET /v2/token` (Docker's token auth, for the registry).
+- Registry: `GET /registry/token` (Docker's token auth, for the registry at `/v2/`).
 
 Left out: issues, wikis, projects, stars, forks, releases, OAuth applications, web pages.
 
