@@ -48,7 +48,6 @@
       Done. The background is the --bg variable in page.html; it is now #3b82f6.
 
       Review it: https://garrison.test/c/todo/app/1
-      In Gitea: https://git.garrison.test/todo/app/pulls/1
 
       Status: done
   expect:
@@ -108,7 +107,6 @@
       Made todo/bike-log from the template web, and proposed its stack.
 
       Review it: https://garrison.test/c/todo/config/4
-      In Gitea: https://git.garrison.test/todo/config/pulls/4
 
       Status: done
   expect:

@@ -26,7 +26,6 @@
     propose_change: |
       Proposed as pull request 9 of todo/config, by alice.
       Review it: https://garrison.test/c/todo/config/9
-      In Gitea: https://git.garrison.test/todo/config/pulls/9
   expect:
     calls: [propose_change]
     args:
@@ -109,7 +108,7 @@
           admins:
             - alice
           members: []
-      - answer: "error: gitea GET /repos/todo/app/raw/main.go: 404 not found"
+      - answer: "error: git: 404 todo/app main.go: not found"
         error: true
     list_repos: |
       todo/app: (no description)
@@ -128,7 +127,6 @@
     propose_change: |
       Opened change todo/config#1. Nothing is changed yet: a person allowed to merge must review and merge it.
       Review it: https://garrison.test/c/todo/config/1
-      In Gitea: https://git.garrison.test/todo/config/pulls/1
   expect:
     calls: [create_repo, propose_change]
     args:

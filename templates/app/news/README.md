@@ -11,7 +11,7 @@ Each merge builds the page again and deploys it. The scout reads the web but can
 - `news.yaml`: what the page lists, one item per story with its title, link, source, date, topic and a one-line summary. `keep` is how many days an item stays.
 - `main.go`, `news.go`, `page.html`: the page. It has no JavaScript, escapes everything it shows, and links only to the items' own `https://` addresses.
 - `main_test.go`: its tests. They check `news.yaml`: a file with a mistake (an unknown field, a link that is not `https://`, the same link twice, a missing date, a topic that is not a heading of `topics.md`, a link off its topic's `Only from` sites, more than 100 items in one topic) fails the pipeline, so no image is built and the page keeps its last good version.
-- `Dockerfile`, `.gitea/workflows/pipeline.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
+- `Dockerfile`, `.garrison/build.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
 
 ## Running it
 

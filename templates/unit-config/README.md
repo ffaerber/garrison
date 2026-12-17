@@ -57,7 +57,7 @@ The agents are Garrison's, defined in `garrison/config`; each works in every uni
   task: Look at the apps' logs of the night and tell us what failed.
 ```
 
-A routine with `on_release: {unit: todo, repo: app}` runs on each new release of that repo (one released in Gitea, not a draft or pre-release), with its notes; another unit's releases only while that unit publishes them here.
+A routine with `on_release: {unit: todo, repo: app}` runs on each new release of that repo (a new tag in the Git server), with its notes; another unit's releases only while that unit publishes them here.
 
 A routine with `on_check: {repo: config}` runs when the approval check starts failing on a pull request of this config, with the pull requests it fails on. The check writes in each what it refuses, in full, with the ways out where there are some (data on two machines: move the app first, or leave the share out). The routine gets that, and its answer goes to this unit's channel. For example, the operator explains it and offers the fixes:
 
@@ -83,7 +83,7 @@ A stack of another unit mounts a share published to it as `<unit>/<share>`, read
 
 An agent with grants or routines here acts with an account of its own, `agent-<unit>-<agent>`, which writes only to the repos its grants name.
 
-`mirrors.yaml`: copies of this unit's repos elsewhere, e.g. on GitHub, pushed after every push. Gitea stays the master: a commit made only on the copy is lost at the next push. The token is a secret of this unit, set on the dashboard's Secrets page, with write access to that one repo:
+`mirrors.yaml`: copies of this unit's repos elsewhere, e.g. on GitHub, pushed after every push. Garrison's Git server stays the master: a commit made only on the copy is lost at the next push. The token is a secret of this unit, set on the dashboard's Secrets page, with write access to that one repo:
 
 ```yaml
 mirrors:

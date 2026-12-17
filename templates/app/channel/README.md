@@ -6,7 +6,7 @@ It reads the library read-only and serves only the shorts, the `.mp4` files in e
 
 - `main.go`, `channel.go`, `page.html`: the page. It has no JavaScript and escapes everything it shows.
 - `main_test.go`: its tests. A failing test fails the pipeline, so no image is built and the page keeps its last good version.
-- `Dockerfile`, `.gitea/workflows/pipeline.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
+- `Dockerfile`, `.garrison/build.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
 
 ## Running it
 

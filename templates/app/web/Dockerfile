@@ -1,4 +1,4 @@
-# Built by BuildKit for every push (.gitea/workflows/pipeline.yaml). The tests
+# Built by BuildKit for every push (.garrison/build.yaml). The tests
 # run here too, in the stage test: if they fail, there is no image. Go's
 # module and build caches are cache mounts, kept by BuildKit between builds,
 # so a small change rebuilds in seconds.

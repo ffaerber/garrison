@@ -1,4 +1,4 @@
-# Built by Gitea Actions from the repo garrison/control-plane (control-plane/ci/build.yaml).
+# Built by the platform's runner from the repo garrison/control-plane (control-plane/ci/build.yaml, the repo's .garrison/build.yaml).
 # Context: the repo root, which holds go.mod, schemas/, templates/ and control-plane/.
 FROM golang:1.27-alpine AS build
 WORKDIR /src

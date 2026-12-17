@@ -24,7 +24,7 @@ steps:                    # in order, 2 to 12
 
   | `merge` | Its pull requests |
   | --- | --- |
-  | `review` (the default) | wait for a person, who reviews and merges them in Gitea |
+  | `review` (the default) | wait for a person, who reviews and merges them in the app |
   | `ask` | are merged by the lead after it asks the routine's owner in the chat (`ask_person`) and they agree |
   | `auto` | are merged by the lead as soon as they are proposed; in an app's repo, only once its pipeline passed on them |
 

@@ -12,7 +12,7 @@ Both propose and merge by themselves; each merge builds the page again and deplo
 - `news.yaml`: the news, one item per story with its title, link, source, date, topic and a one-line summary. `keep` is how many days an item stays.
 - `main.go`, `news.go`, `research.go`, `page.html`: the page, with the plan, the news and the notes. It has no JavaScript, escapes everything it shows, and links only to `https://` addresses.
 - `main_test.go`: its tests. They check `news.yaml` (an unknown field, a link that is not `https://`, the same link twice, a topic that is not a heading of `topics.md`, a link off its topic's `Only from` sites), the notes (named by their date, at most 20 kB each) and the plan (at most 30 kB): a mistake fails the pipeline, so no image is built and the page keeps its last good version.
-- `Dockerfile`, `.gitea/workflows/pipeline.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
+- `Dockerfile`, `.garrison/build.yaml`: on every push, one BuildKit build that tests, builds and pushes `{{registry}}/{{unit}}/{{repo}}:<commit>`.
 
 ## Running it
 

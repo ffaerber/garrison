@@ -1,4 +1,4 @@
-# Built by BuildKit for every push (.gitea/workflows/pipeline.yaml). The tests
+# Built by BuildKit for every push (.garrison/build.yaml). The tests
 # run here too, in the stage test, and check news.yaml, the notes and the
 # plan: if one has a mistake,
 # or a test fails, there is no image, and the page keeps its last good
