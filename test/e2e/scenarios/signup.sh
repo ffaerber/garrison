@@ -33,7 +33,8 @@ web -L -c "$jar" -b "$jar" -o "$tmp/form.html" "$signup"
 action=$(grep -o 'action="[^"]*"' "$tmp/form.html" | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
 check "the sign-up form"                   test -n "$action"
 web -L -c "$jar" -b "$jar" -o "$tmp/after.html" --data-urlencode "email=$who" --data-urlencode "firstName=Stranger" \
-  --data-urlencode "lastName=Outside" --data-urlencode "password=$pw" --data-urlencode "password-confirm=$pw" "$action"
+  --data-urlencode "lastName=Outside" "$action"
+check "without a password yet"             bash -c '! grep -q "name=\"password\"" "$0"' "$tmp/form.html"
 check "she is asked to confirm her address" grep -qi 'verify' "$tmp/after.html"
 link() { curl -sf "http://127.0.0.1:8025/api/v1/search?query=to:$who" | python3 -c '
 import json,sys,urllib.request,re
@@ -42,7 +43,13 @@ if not m: sys.exit(1)
 body=json.load(urllib.request.urlopen("http://127.0.0.1:8025/api/v1/message/"+m[0]["ID"]))["Text"]
 print(re.search(r"https://\S+action-token\S+", body).group(0))'; }
 check "the mail comes, with its link"      until_true 120 link
-printf "note  the link led to %s\n" "$(web -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w "%{http_code} %{url_effective}" "$(link)")"
+# Since Keycloak 26.7 she sets her password once her address is confirmed,
+# and is then sent on to the app.
+web -L -c "$jar" -b "$jar" -o "$tmp/set.html" "$(link)"
+check "the link asks her to set a password" grep -q 'name="password-new"' "$tmp/set.html"
+action=$(grep -o 'action="[^"]*"' "$tmp/set.html" | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
+printf "note  setting it led to %s\n" "$(web -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w "%{http_code} %{url_effective}" \
+  --data-urlencode "password-new=$pw" --data-urlencode "password-confirm=$pw" "$action")"
 in_shop() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" && grep -qi "X-Auth-Request-Email: $who" "$tmp/shop.html"; }
 check "the app knows her, by her address"  until_true 60 in_shop
 in_shop || printf 'note  the app led to %s: %s\n' \

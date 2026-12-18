@@ -1,6 +1,6 @@
 # Apps for anyone who signs up
 
-An app of a unit, a shop or a club's page, may be open to people who are not Garrison's: anyone in the world signs up with an email address, confirms it, and is in. They never become Garrison's people.
+An app of a unit, a shop or a club's page, may be open to people who are not Garrison's: anyone in the world signs up with an email address, confirms it, sets a password (Keycloak asks for it only once the address is confirmed), and is in. They never become Garrison's people.
 
 ## For an app
 
