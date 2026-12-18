@@ -6,12 +6,15 @@ section_rename() {
 echo "# a new name for the main machine"
 local old new=tidworth rows
 old=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
+# sql QUERY: QUERY in the todo app's database, as its own user and database
+# (POSTGRES_USER, POSTGRES_DB in the db container: the agents name them).
+sql() { in_app todo.todo db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -tAc "$1"' sh "$1" 2>/dev/null | tr -d '[:space:]'; }
 # todos: how many rows the todo app's table holds. The agents wrote the
-# app, so the table is the one whose name has "todo" in it.
+# app, so the table is the one whose name has "todo" in it, in their database.
 todos() {
   local t
-  t=$(in_app todo.todo db psql -U todo -d todo -tAc "select table_name from information_schema.tables where table_schema = 'public' and table_name like '%todo%' order by length(table_name) limit 1" 2>/dev/null | tr -d '[:space:]')
-  [ -n "$t" ] && in_app todo.todo db psql -U todo -d todo -tAc "select count(*) from \"$t\"" 2>/dev/null | tr -d '[:space:]'
+  t=$(sql "select table_name from information_schema.tables where table_schema = 'public' and table_name like '%todo%' order by length(table_name) limit 1")
+  [ -n "$t" ] && sql "select count(*) from \"$t\""
 }
 # The clone's database may still be starting.
 has_todos() { rows=$(todos); [ "${rows:-0}" -ge 1 ]; }
