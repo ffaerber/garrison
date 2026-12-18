@@ -435,6 +435,22 @@ func (c *Client) EditBuild(ctx context.Context, id int64, in BuildEdit) error {
 	return c.do(ctx, "PATCH", fmt.Sprintf("/v1/builds/%d", id), in, nil)
 }
 
+// BuildStream is GET /v1/builds/{id}/stream from the log's byte from on:
+// the build as it runs, as Server-Sent Events, until it ends or ctx does.
+// The caller closes it.
+func (c *Client) BuildStream(ctx context.Context, id, from int64) (io.ReadCloser, error) {
+	hc := *c
+	hc.HTTP = &http.Client{} // no timeout: the stream stays open
+	if c.HTTP != nil && c.HTTP.Transport != nil {
+		hc.HTTP.Transport = c.HTTP.Transport
+	}
+	resp, err := hc.req(ctx, "GET", fmt.Sprintf("/v1/builds/%d/stream?from=%d", id, from), nil)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
 // AppendLog adds output to a build's log.
 func (c *Client) AppendLog(ctx context.Context, id int64, data []byte) error {
 	resp, err := c.reqBody(ctx, "POST", fmt.Sprintf("/v1/builds/%d/log", id), "text/plain", data)

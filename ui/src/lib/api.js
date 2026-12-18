@@ -73,6 +73,19 @@ export function follow(q, after, { onEvent, onReset, onState }) {
   return () => es.close();
 }
 
+// followBuild follows a build of ns/repo as it runs, from the log's byte
+// from: more of its log to onLog(text), its state and steps to
+// onBuild(build), and onEnd() once it is over, when the stream stops. The
+// browser reconnects by itself, from the last of the log it got. Returns
+// a function that stops it.
+export function followBuild(ns, repo, id, from, { onLog, onBuild, onEnd }) {
+  const es = new EventSource(`${base}/v1/builds/${encodeURIComponent(ns)}/${encodeURIComponent(repo)}/${id}/stream?from=${from || 0}`, { withCredentials: true });
+  es.addEventListener('log', (m) => onLog(JSON.parse(m.data)));
+  es.addEventListener('build', (m) => onBuild(JSON.parse(m.data)));
+  es.addEventListener('end', () => { es.close(); onEnd && onEnd(); });
+  return () => es.close();
+}
+
 // stream sends a request whose answer is a stream of Server-Sent Events
 // (a chat's turn), calling onEvent(kind, data) with each as it comes.
 // Resolves true when the stream ended, false when there was none (204).

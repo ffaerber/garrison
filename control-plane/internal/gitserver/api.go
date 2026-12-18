@@ -257,6 +257,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /v1/builds/{id}", s.api(s.editBuild))
 	mux.HandleFunc("GET /v1/builds/{id}/log", s.api(s.getLog))
 	mux.HandleFunc("POST /v1/builds/{id}/log", s.api(s.appendLog))
+	mux.HandleFunc("GET /v1/builds/{id}/stream", s.api(s.streamBuild))
 
 	mux.HandleFunc("GET /v1/events", s.api(s.streamEvents))
 	mux.HandleFunc("GET /registry/token", s.registryToken)

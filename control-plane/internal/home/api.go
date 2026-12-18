@@ -137,6 +137,8 @@ func (s *Server) apiRoutes() []apiRoute {
 			Params: changeParams, handler: s.apiChangeBuilds, on: hasBuilds},
 		{Method: "GET", Path: "/v1/builds/{ns}/{repo}/{id}", Tag: "changes", Summary: "One build of a repo, its steps and its log (the last 256 KiB)", Returns: "",
 			Params: []apiParam{{"ns", "path", "string", "the unit"}, {"repo", "path", "string", "the repo"}, {"id", "path", "integer", "the build's ID"}}, handler: s.apiBuild, on: hasBuilds},
+		{Method: "GET", Path: "/v1/builds/{ns}/{repo}/{id}/stream", Tag: "changes", Summary: "A build as it runs, as Server-Sent Events: log (more output; data: a JSON string; id: the log's length so far), build (its state and steps changed; data: the build), end (it is over). Starts at the log's byte `from` (the log_size of GET /v1/builds/...) or Last-Event-ID",
+			Returns: "stream", Params: []apiParam{{"ns", "path", "string", "the unit"}, {"repo", "path", "string", "the repo"}, {"id", "path", "integer", "the build's ID"}, {"from", "query", "integer", "the log's byte to start at"}}, handler: s.apiBuildStream, on: hasBuilds},
 		{Method: "GET", Path: "/v1/tokens", Tag: "people", Summary: "The person's own tokens for git over HTTPS, without their secrets, and how to clone with one", Returns: "",
 			handler: s.apiTokens, on: hasTokens},
 		{Method: "POST", Path: "/v1/tokens", Tag: "people", Summary: "Make the person a token for git over HTTPS; its secret is in this answer only", Returns: "",

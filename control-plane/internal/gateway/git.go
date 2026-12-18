@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"regexp"
 	"slices"
@@ -682,6 +683,20 @@ func (g *Git) ChangeBuilds(ctx context.Context, person, ns, repo string, n int) 
 		}
 	}
 	return out, nil
+}
+
+// BuildStream follows build id of ns/repo as it runs, as person may read
+// it, from the log's byte from: the Git server's Server-Sent Events.
+func (g *Git) BuildStream(ctx context.Context, person, ns, repo string, id, from int64) (io.ReadCloser, error) {
+	c := g.as(person)
+	b, err := c.Build(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(b.Unit, ns) || !strings.EqualFold(b.Name, repo) {
+		return nil, fmt.Errorf("build %d of %s/%s: %w", id, ns, repo, gitserver.ErrNotFound)
+	}
+	return c.BuildStream(ctx, id, from)
 }
 
 // BuildWithLog is build id of ns/repo with its log, as person may read

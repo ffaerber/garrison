@@ -40,6 +40,7 @@ type Server struct {
 	Events *Hub
 
 	repoLocks sync.Map // repo id -> *sync.Mutex: one change of a repo's refs at a time
+	builds    buildWake
 }
 
 // Caller is who sends a request.

@@ -40,7 +40,7 @@ steps:
 
 - Steps run one after another, each in a container of its image, as `sh -c` of `run`, in a shared work folder `/work`, on the builds network (where BuildKit and the Git server are, nothing else of the platform). Other units' runner reaches Docker only through the guard.
 - Each step gets `GARRISON_TOKEN` (the build's token: read this repo), `REPO`, `SHA`, `BRANCH`, `REGISTRY`, `REGISTRY_CA`, and the unit's build account as `REGISTRY_USER`, `REGISTRY_TOKEN`.
-- A build is a check `build` of its commit (pending, success, failure), an event in the feed, and a page in the app with its steps and log.
+- A build is a check `build` of its commit (pending, success, failure), an event in the feed, and a page in the app with its steps and log. While it runs, the page follows it as Server-Sent Events (the API's `/v1/builds/{unit}/{repo}/{id}/stream`, from the Git server's): each piece of output as the runner sends it, its state and steps as they change, and its end. Nothing on the page is asked for again and again.
 - Two runners: one for `garrison`'s repos (it may build the platform's images), one for every other unit's.
 - The build file is read strictly: an unknown field, such as Docker options a step might ask for, fails the build.
 
@@ -54,7 +54,7 @@ JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.<doma
 - Files: `GET /v1/repos/{unit}/{repo}/files/{path}?ref=` (a file, or a folder's entries), `GET .../tree?ref=` (every path), `POST .../commits` (several files changed, added or removed in one commit, on a new or existing branch, or a patch applied), `GET .../commits?ref=&path=`, `GET .../branches`, `POST`/`DELETE .../branches/{name}`, `GET .../compare/{base}...{head}`, `POST .../tags` (with a message, an annotated tag: a release's notes), `GET .../tags`.
 - Changes (pull requests): `POST /v1/repos/{unit}/{repo}/changes`, `GET .../changes?state=&head=`, `GET .../changes/{n}` (with its checks, approvals, whether it can merge and why not), `GET .../changes/{n}/diff`, `PATCH .../changes/{n}` (title, text, close), `POST .../changes/{n}/reviews` (approve, ask for changes, comment), `POST .../changes/{n}/comments`, `POST .../changes/{n}/merge`.
 - Checks: `POST /v1/repos/{unit}/{repo}/checks/{sha}` (a commit's status, such as `garrison/approval` or `build`), `GET`.
-- Builds: `GET /v1/repos/{unit}/{repo}/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/log`.
+- Builds: `GET /v1/repos/{unit}/{repo}/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/log`, `GET /v1/builds/{id}/stream` (Server-Sent Events: `log` with the output as a JSON string and the log's length as its `id`, so `?from=` or `Last-Event-ID` resumes; `build` when its state or steps change; `end`).
 - Mirrors: `PUT /v1/repos/{unit}/{repo}/mirrors` (copies pushed elsewhere after every push, e.g. to GitHub).
 - Events: `GET /v1/events`, Server-Sent Events (`id:`, `event:` the kind, `data:` the event as JSON): pushes, branches, changes, reviews, merges, checks, builds. `?since=N` or `Last-Event-ID` resumes after an event the server still keeps (the last 1000); a listener too far behind is cut off and resumes the same way.
 - Registry: `GET /registry/token` (Docker's token auth, for the registry at `/v2/`).

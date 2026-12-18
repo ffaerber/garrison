@@ -3,6 +3,7 @@ package home
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 type Builds interface {
 	ChangeBuilds(ctx context.Context, person, ns, repo string, n int) ([]gitserver.Build, error)
 	BuildWithLog(ctx context.Context, person, ns, repo string, id int64) (*gitserver.Build, string, error)
+	BuildStream(ctx context.Context, person, ns, repo string, id, from int64) (io.ReadCloser, error)
 }
 
 // maxLog is how much of a build's log the page shows: its end, where it
@@ -28,6 +30,9 @@ type buildJSON struct {
 	Log string `json:"log,omitempty"`
 	// Cut: the log is longer; Log is its end.
 	Cut bool `json:"cut,omitempty"`
+	// Size is the whole log's length in bytes: its stream goes on from
+	// there.
+	Size int `json:"log_size"`
 }
 
 func buildRefused(w http.ResponseWriter, what string, err error) {
@@ -70,9 +75,51 @@ func (s *Server) apiBuild(w http.ResponseWriter, r *http.Request, v events.Visib
 		buildRefused(w, "build "+r.PathValue("id"), err)
 		return
 	}
-	out := buildJSON{Build: *b, Log: text}
+	out := buildJSON{Build: *b, Log: text, Size: len(text)}
 	if len(text) > maxLog {
 		out.Log, out.Cut = text[len(text)-maxLog:], true
 	}
 	writeJSON(w, out)
+}
+
+// apiBuildStream is a build as it runs, as the Git server streams it to
+// the person: Server-Sent Events of its log from ?from= (or Last-Event-ID),
+// its state, and its end.
+func (s *Server) apiBuildStream(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "There is no such build.")
+		return
+	}
+	from, _ := strconv.ParseInt(r.URL.Query().Get("from"), 10, 64)
+	if n, err := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64); err == nil && n > 0 {
+		from = n
+	}
+	body, err := s.Builds.BuildStream(r.Context(), v.Person, r.PathValue("ns"), r.PathValue("repo"), id, from)
+	if err != nil {
+		buildRefused(w, "build "+r.PathValue("id"), err)
+		return
+	}
+	defer body.Close()
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	fl, _ := w.(http.Flusher)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := body.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if fl != nil {
+				fl.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
 }
