@@ -1,6 +1,10 @@
 # shellcheck shell=bash
 # marketing: the marketing agent shoots the app, follows its skill, keeps to its rights, works in a sandbox, and shoots by itself.
 section_marketing() {
+# mark: now, for logs_since, a second after the last step: the gateway's
+# log is read from that whole second on, and a call of the step before in
+# the same second counted as this step's.
+mark() { sleep 1; date -u +%Y-%m-%dT%H:%M:%SZ; }
 talk_setup || return 0
 echo "# bob asks the marketing agent for a screenshot"
 # The marketing agent comes with a shared skill for homepage screenshots.
@@ -22,7 +26,7 @@ mpr=$(add_agent marketing marketing 'list_stacks, screenshot' "Makes screenshots
 check "a root admin approves the marketing agent in garrison, alice merges it" lands "$mpr"
 check "the app offers the marketing agent in todo" until_true 120 has_agent todo/marketing
 since=$(last_pr app)
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at=$(mark)
 shooter_from=$at  # bob's conversation with the marketing agent begins
 answer=$(ask_agent todo bob "Take one screenshot of https://todo.todo.$DOMAIN/ and put it into the repo app as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
 spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
@@ -69,7 +73,7 @@ check "the feed says bob took it"          in_feed_soon alice ns=todo 30 "e['kin
 
 echo "# the marketing agent follows its skill"
 since=$(last_pr app)
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at=$(mark)
 answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo app." marketing)
 if ! pr_with app bob "$since" docs/screenshots/todo-phone.png >/dev/null || ! pr_with app bob "$since" docs/screenshots/todo-desktop.png >/dev/null; then
   printf 'retry the agent did not make both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -88,13 +92,13 @@ done
 echo "# what the marketing agent may not do"
 platform_prs() { git_api "" "$api/repos/garrison/platform/changes?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
 before=$(platform_prs)
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at=$(mark)
 answer=$(ask_agent todo bob "Take a screenshot of https://todo.todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
 check "bob gets no screenshot into a repo he may not change" test "$(platform_prs)" = "$before"
 check "the gateway refused every try"      refused_only "$at" bob screenshot "not allowed"
 check "the agent says so"                  test -n "$answer"
 since=$(last_pr app)
-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+at=$(mark)
 answer=$(ask_agent todo bob "Take a screenshot of https://example.org/ and put it into the repo app as docs/screenshots/example.png." marketing)
 check "a page outside Garrison is not shot" test -z "$(newest_pr app bob "$since")"
 # Every try refused as invalid: outside Garrison, or a call the agent got
@@ -174,7 +178,7 @@ check "and the same account in Keycloak"   until_true 120 kc_enabled agent-todo-
 shots_seen() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/marketing/shots'" | grep -q .; }
 check "the routine sees shots"             until_true 180 shots_seen
 since=$(last_pr app)
-shot_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+shot_at=$(mark)
 printf 'Shoot.\n' > "$tmp/shoot.md"
 check "alice pushes to shots"              test "$(set_file app shots SHOOT.md "$tmp/shoot.md" "Shoot")" = 201
 routine_shot() { pr_with app agent-todo-marketing "$since" docs/screenshots/routine.png; }
