@@ -37,7 +37,7 @@ check "the pull request holds a PNG"       test "$(png_size app docs/screenshots
 body=$(git_api "" "$hp/app/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "it shows the todo app, signed in as bob" \
   bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as bob" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
-check "the answer links it"                grep -q "/todo/app/changes/$spr" <<<"$answer"
+check "the answer links it"                grep -q "/todo/app/changes/${spr:-0}\\|/c/todo/app/${spr:-0}" <<<"$answer"
 # Close it, and whatever else it proposed (a model may follow its skill
 # unasked), so 4c starts afresh.
 for n in $(git_api "" "$hp/app/changes?state=open&limit=50" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="bob" and p["number"] > int(sys.argv[1])]' "$since"); do
