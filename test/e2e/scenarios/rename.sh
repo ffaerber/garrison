@@ -6,9 +6,17 @@ section_rename() {
 echo "# a new name for the main machine"
 local old new=tidworth rows
 old=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
-todos() { in_app todo.todo db psql -U todo -d todo -tAc 'select count(*) from todos' 2>/dev/null | tr -d '[:space:]'; }
+# todos: how many rows the todo app's table holds. The agents wrote the
+# app, so the table is the one whose name has "todo" in it.
+todos() {
+  local t
+  t=$(in_app todo.todo db psql -U todo -d todo -tAc "select table_name from information_schema.tables where table_schema = 'public' and table_name like '%todo%' order by length(table_name) limit 1" 2>/dev/null | tr -d '[:space:]')
+  [ -n "$t" ] && in_app todo.todo db psql -U todo -d todo -tAc "select count(*) from \"$t\"" 2>/dev/null | tr -d '[:space:]'
+}
+# The clone's database may still be starting.
+has_todos() { rows=$(todos); [ "${rows:-0}" -ge 1 ]; }
+check "todo has its todos before"          until_true 180 has_todos
 rows=$(todos)
-check "todo has its todos before"          test "${rows:-0}" -ge 1
 
 printf 'from: %s\nto: Tidworth\n' "$old" > "$tmp/bad.yaml"
 refused() { ! set_config garrison machines/renames/bad.yaml "$tmp/bad.yaml" >/dev/null 2>&1; }
