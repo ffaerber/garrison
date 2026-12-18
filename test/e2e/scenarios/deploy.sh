@@ -305,5 +305,24 @@ check "not for bob, who is not in todo"    not_in_feed bob ns=todo "e['kind'] ==
 check "nor was he told"                    not_heard bob "e['kind'] == 'alert' and 'crash.todo_db' in e['title']" "$(in_feed alice ns=todo "$alerted")"
 check "alice removes it"                   set_stack todo crash -
 check "the alert resolves"                 in_feed_soon alice ns=todo 300 "e['kind'] == 'alert' and e['status'] == 'ok' and 'crash.todo_db' in e['title']"
+echo "# a running build, followed live"
+# As the build page does: the API's stream of a build, as alice. The
+# platform plays the runner, so that each step comes when the check says.
+local bsha bid bpid bstream=$tmp/build-stream.txt
+bsha=$(git_api "" "$api/repos/todo/app/commits?ref=main&limit=1" | jval 'd[0]["sha"]')
+[ "$(git_post "" "$api/repos/todo/app/builds" "{\"sha\":\"$bsha\",\"branch\":\"main\"}")" = 201 ] && bid=$(jval 'd["id"]' < "$tmp/git-post.json")
+check "a build of todo/app starts"         test -n "$bid"
+blog() { git_api "" -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: text/plain' --data-binary "$1" "$api/builds/${bid:-0}/log"; }
+bstate() { git_api "" -o /dev/null -w '%{http_code}' -X PATCH -H 'Content-Type: application/json' -d "{\"state\":\"$1\"}" "$api/builds/${bid:-0}"; }
+blog $'step one\n' >/dev/null; bstate running >/dev/null
+api_as alice "/v1/builds/todo/app/${bid:-0}/stream?from=0" -N --max-time 60 > "$bstream" 2>/dev/null & bpid=$!
+in_stream() { grep -qF -- "$1" "$bstream"; }
+check "alice follows it: what it wrote so far" until_true 15 in_stream '"step one\n"'
+check "that it runs"                       grep -q '"state":"running"' "$bstream"
+blog $'step two\n' >/dev/null
+check "more output comes at once"          until_true 5 in_stream '"step two\n"'
+bstate success >/dev/null
+check "and its end, with its state"        bash -c 'for i in $(seq 10); do grep -q "event: end" "$0" && grep -q "\"state\":\"success\"" "$0" && exit 0; sleep 0.5; done; exit 1' "$bstream"
+kill "$bpid" 2>/dev/null; wait "$bpid" 2>/dev/null
 check "everything alice was told of is well-formed" heard_valid alice
 }
