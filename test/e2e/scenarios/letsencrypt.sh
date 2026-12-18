@@ -59,7 +59,7 @@ has_name() { openssl s_client -connect 127.0.0.1:443 -servername "$1" </dev/null
 from_pebble() { issuer "$1" | grep -q Pebble; }
 check "Traefik serves the platform's names with Pebble's certificate" until_true 300 from_pebble "git.$DOMAIN"
 check "one for the domain and *.domain"    has_name "git.$DOMAIN" "*.$DOMAIN"
-check "which is verified with what the installation trusts" test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$TRUST" --resolve "git.$DOMAIN:443:127.0.0.1" "https://git.$DOMAIN/api/healthz")" = 200
+check "which is verified with what the installation trusts" test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$TRUST" --resolve "git.$DOMAIN:443:127.0.0.1" "https://git.$DOMAIN/v1/health")" = 200
 check "todo's apps get the unit's, from Pebble too" until_true 300 from_pebble "todo.todo.$DOMAIN"
 check "for todo.domain and *.todo.domain"  has_name "todo.todo.$DOMAIN" "*.todo.$DOMAIN"
 check "Traefik keeps them"                 test -s "$data/acme.json"
