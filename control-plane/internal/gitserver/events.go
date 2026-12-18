@@ -2,7 +2,10 @@ package gitserver
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -88,7 +91,12 @@ func (h *Hub) Publish(e Event) {
 	for c := range h.subs {
 		select {
 		case c <- e:
-		default: // a listener this slow reconnects and catches up
+		default:
+			// A listener this far behind is cut off: its stream ends, and
+			// it connects again from the last event it got, which the hub
+			// still keeps.
+			delete(h.subs, c)
+			close(c)
 		}
 	}
 }
@@ -110,7 +118,10 @@ func (h *Hub) Subscribe(since int64) (<-chan Event, []Event, func()) {
 	}
 	return c, missed, func() {
 		h.mu.Lock()
-		delete(h.subs, c)
+		if _, ok := h.subs[c]; ok {
+			delete(h.subs, c)
+			close(c)
+		}
 		h.mu.Unlock()
 	}
 }
@@ -128,47 +139,75 @@ func (h *Hub) Recent(since int64) []Event {
 	return out
 }
 
-// streamEvents is GET /v1/events?since=N: every event as a line of JSON,
-// for as long as the caller listens; a blank line every 15 seconds keeps
-// the connection open. For the platform only.
+// streamEvents is GET /v1/events: every event as a Server-Sent Event,
+// for as long as the caller listens: "id:" its ID, "event:" its kind,
+// "data:" the Event as JSON. It starts after ?since=N (below 0: every event
+// still kept), or after the Last-Event-ID a client that connects again
+// sends; else with the next event. A comment every 15 seconds keeps the
+// connection open. For the platform only.
 func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request, c *Caller) error {
 	if !c.Platform {
 		return ErrForbidden
 	}
 	var since int64
 	if v := r.URL.Query().Get("since"); v != "" {
-		json.Unmarshal([]byte(v), &since)
+		since, _ = strconv.ParseInt(v, 10, 64)
+	}
+	if v := r.Header.Get("Last-Event-ID"); v != "" {
+		if id, err := strconv.ParseInt(v, 10, 64); err == nil && id > 0 {
+			since = id
+		}
 	}
 	ch, missed, stop := s.Events.Subscribe(since)
 	defer stop()
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	w.Header().Set("Cache-Control", "no-cache")
+	h := w.Header()
+	h.Set("Content-Type", "text/event-stream")
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	fl, _ := w.(http.Flusher)
-	enc := json.NewEncoder(w)
+	flush := func() {
+		if fl != nil {
+			fl.Flush()
+		}
+	}
+	if _, err := io.WriteString(w, "retry: 2000\n\n"); err != nil {
+		return nil
+	}
 	for _, e := range missed {
-		enc.Encode(e)
+		if writeEvent(w, e) != nil {
+			return nil
+		}
 	}
-	if fl != nil {
-		fl.Flush()
-	}
+	flush()
 	tick := time.NewTicker(15 * time.Second)
 	defer tick.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return nil
-		case e := <-ch:
-			if err := enc.Encode(e); err != nil {
+		case e, ok := <-ch:
+			if !ok {
+				return nil // too far behind: the client connects again
+			}
+			if writeEvent(w, e) != nil {
 				return nil
 			}
 		case <-tick.C:
-			if _, err := w.Write([]byte("\n")); err != nil {
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return nil
 			}
 		}
-		if fl != nil {
-			fl.Flush()
-		}
+		flush()
 	}
+}
+
+// writeEvent writes e as one Server-Sent Event.
+func writeEvent(w io.Writer, e Event) error {
+	b, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", e.ID, e.Kind, b)
+	return err
 }

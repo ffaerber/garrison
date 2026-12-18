@@ -457,8 +457,10 @@ func (c *Client) Log(ctx context.Context, id int64) (string, error) {
 
 // ---- events ----
 
-// Events calls on with every event from after since, until ctx ends or
-// the connection breaks; it returns the last event's ID, to go on from.
+// Events calls on with every event from after since (below 0: every
+// event the server still keeps), as the server's Server-Sent Events, until
+// ctx ends or the stream ends; it returns the last event's ID, to go on
+// from.
 func (c *Client) Events(ctx context.Context, since int64, on func(Event)) (int64, error) {
 	hc := *c
 	hc.HTTP = &http.Client{} // no timeout: the stream stays open
@@ -470,22 +472,51 @@ func (c *Client) Events(ctx context.Context, since int64, on func(Event)) (int64
 		return since, err
 	}
 	defer resp.Body.Close()
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 1<<16), 8<<20)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
+	err = readSSE(resp.Body, func(id, data string) {
 		var e Event
-		if err := json.Unmarshal(line, &e); err != nil {
-			continue
+		if json.Unmarshal([]byte(data), &e) != nil {
+			return
 		}
 		since = e.ID
 		on(e)
-	}
-	if err := sc.Err(); err != nil && !errors.Is(err, context.Canceled) {
+	})
+	if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 		return since, err
 	}
-	return since, ctx.Err()
+	if ctx.Err() != nil {
+		return since, ctx.Err()
+	}
+	return since, io.ErrUnexpectedEOF // the server ended it: go on from since
+}
+
+// readSSE reads a stream of Server-Sent Events from r and calls on with
+// each event's id and data (its data lines joined by newlines); comments
+// and retry are skipped.
+func readSSE(r io.Reader, on func(id, data string)) error {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 1<<16), 8<<20)
+	var id string
+	var data []string
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" {
+			if len(data) > 0 {
+				on(id, strings.Join(data, "\n"))
+			}
+			data = data[:0]
+			continue
+		}
+		if strings.HasPrefix(line, ":") {
+			continue
+		}
+		field, value, _ := strings.Cut(line, ":")
+		value = strings.TrimPrefix(value, " ")
+		switch field {
+		case "id":
+			id = value
+		case "data":
+			data = append(data, value)
+		}
+	}
+	return sc.Err()
 }

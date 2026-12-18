@@ -15,7 +15,7 @@ One more role of the control plane's binary, `garrison git`, at `https://git.<do
 | Branch rules | Checked by the server itself, in Go, before it accepts a push (a pre-receive step): who may push to a protected branch, and that `main` of a protected repo changes only by a merge |
 | Metadata | An embedded database (bbolt), `/data/git/garrison.db`, on the same dataset as the repos, so one snapshot holds both as they were together, and the server needs no Postgres to start: people and agents' accounts, units and their teams, tokens, repos, branch rules, pull requests, reviews, comments, commit statuses, builds |
 | API | Its own, made for Garrison (below), with a typed Go client (`gitserver.Client`) that every part of the control plane uses. It is not Gitea's API, nor GitHub's |
-| Events | After every push, pull request, review, status and build the server records the event in the feed itself and wakes the deployer and the gateway through a stream they hold open (`GET /v1/events`): no webhooks to register, sign or allow |
+| Events | After every push, pull request, review, status and build the server records the event in the feed itself and wakes the deployer and the gateway through a stream of Server-Sent Events they hold open (`GET /v1/events`, resumed from `Last-Event-ID`): no webhooks to register, sign or allow |
 | Merges | `git merge-tree --write-tree` makes the merge commit without a work tree; a pull request is mergeable when it has no conflict, its approvals are enough and its required checks passed. The merge happens at once, or is refused with why: there is no "please try again later" and no scheduled merge |
 | Builds | `.garrison/build.yaml` in a repo (below), run by `garrison runner` |
 | Images | A registry of its own (`distribution`, `registry:3`), at `git.<domain>/v2/`, so image names are `git.<domain>/<unit>/<repo>:<tag>`. It trusts tokens that the Git server issues (Docker's token auth), with the same rights: a unit's build account pushes that unit's images |
@@ -56,7 +56,7 @@ JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.<doma
 - Checks: `POST /v1/repos/{unit}/{repo}/checks/{sha}` (a commit's status, such as `garrison/approval` or `build`), `GET`.
 - Builds: `GET /v1/repos/{unit}/{repo}/builds`, `GET /v1/builds/{id}`, `GET /v1/builds/{id}/log`.
 - Mirrors: `PUT /v1/repos/{unit}/{repo}/mirrors` (copies pushed elsewhere after every push, e.g. to GitHub).
-- Events: `GET /v1/events` (a stream: pushes, branches, changes, reviews, merges, checks, builds).
+- Events: `GET /v1/events`, Server-Sent Events (`id:`, `event:` the kind, `data:` the event as JSON): pushes, branches, changes, reviews, merges, checks, builds. `?since=N` or `Last-Event-ID` resumes after an event the server still keeps (the last 1000); a listener too far behind is cut off and resumes the same way.
 - Registry: `GET /registry/token` (Docker's token auth, for the registry at `/v2/`).
 
 Left out: issues, wikis, projects, stars, forks, releases as objects of their own (a release is an annotated tag), OAuth applications, web pages.
