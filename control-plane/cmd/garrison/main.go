@@ -648,7 +648,7 @@ func gitClient(url, account, adminPassword string) *gateway.Git {
 // letting through only what running jobs needs; with -image and -label, to
 // the agent service, letting through only sandboxes.
 // gateCmd stands in front of an app that believes a header naming the
-// person, e.g. Filebrowser: it takes only what came through the sign-in
+// person, e.g. the units' file browser (files/): it takes only what came through the sign-in
 // (GARRISON_INGRESS_KEY), and lets only GARRISON_WRITERS, the unit's
 // people ({{members}}), change anything.
 func gateCmd(args []string) error {
@@ -656,8 +656,8 @@ func gateCmd(args []string) error {
 	listen := fs.String("listen", ":8080", "address to serve on")
 	upstream := fs.String("upstream", "http://127.0.0.1:8081", "the app, which only the gate reaches")
 	userHeader := fs.String("user-header", "X-Garrison-User", "the header the app reads the person from")
-	readPosts := fs.String("read-posts", "/api/login,/api/renew", "paths everyone signed in may POST to, comma-separated")
-	closed := fs.String("closed", "/api/share,/api/public", "path prefixes nobody reaches, comma-separated: public links would open files past the sign-in")
+	readPosts := fs.String("read-posts", "", "paths everyone signed in may POST to, comma-separated, e.g. a sign-in that makes a session")
+	closed := fs.String("closed", "/api/shares,/api/public,/api/users", "path prefixes nobody reaches, comma-separated: public links would open files past the sign-in, and the people are Garrison's")
 	fs.Parse(args)
 	up, err := url.Parse(*upstream)
 	if err != nil {

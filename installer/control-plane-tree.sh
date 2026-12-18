@@ -24,7 +24,7 @@ Deploys every repo of the `garrison` organisation that holds a `kubernetes.yaml`
 - `control-plane/Dockerfile`: the image.
 - `sandbox/`: the agents' sandbox image: Pi, the agent harness, and what agents work with.
 - `ui/`: the front end at app.<domain>, `garrison/app`: the Svelte app, served by nginx.
-- `files/`: the units' file browser image, `garrison/files`: Filebrowser behind Garrison's gate.
+- `files/`: the units' file browser image, `garrison/files`: ffaerber/filebrowser behind Garrison's gate.
 - `.garrison/build.yaml`: on every push to `main`, builds the images, pushes them to the registry and sets their tag in `kubernetes.yaml`; the running deployer then deploys them.
 - `kubernetes.yaml`: the stack.
 MD

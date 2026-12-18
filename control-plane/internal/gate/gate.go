@@ -1,6 +1,6 @@
 // Package gate stands in front of an app that believes a header naming the
-// person signed in, such as Filebrowser's proxy sign-in, which cannot check
-// Garrison's ingress key itself. The gate takes only requests that came
+// person signed in, such as the units' file browser (files/), which cannot
+// check Garrison's ingress key itself. The gate takes only requests that came
 // through Traefik's sign-in (they carry the environment's ingress key),
 // names the person to the app in a header of its own, which nobody can send
 // past it, and lets only the unit's people change anything.
@@ -31,7 +31,7 @@ type Gate struct {
 	// Writers may change things; everyone else signed in only reads.
 	Writers []string
 	// ReadPosts are paths everyone may POST to, as reading needs them, e.g.
-	// a sign-in that makes a session (/api/login).
+	// a sign-in that makes a session.
 	ReadPosts []string
 	// Closed are path prefixes nobody reaches, e.g. public share links,
 	// which would open files to people not signed in.
