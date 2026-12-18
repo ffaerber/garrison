@@ -42,9 +42,12 @@ if not m: sys.exit(1)
 body=json.load(urllib.request.urlopen("http://127.0.0.1:8025/api/v1/message/"+m[0]["ID"]))["Text"]
 print(re.search(r"https://\S+action-token\S+", body).group(0))'; }
 check "the mail comes, with its link"      until_true 120 link
-web -L -c "$jar" -b "$jar" -o "$tmp/shop.html" "$(link)"
+printf "note  the link led to %s\n" "$(web -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w "%{http_code} %{url_effective}" "$(link)")"
 in_shop() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" && grep -qi "X-Auth-Request-Email: $who" "$tmp/shop.html"; }
 check "the app knows her, by her address"  until_true 60 in_shop
+in_shop || printf 'note  the app led to %s: %s\n' \
+  "$(web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{http_code} %{url_effective}')" \
+  "$(sed 's/<[^>]*>/ /g' "$tmp/shop.html" | tr -s ' \n' ' ' | head -c 400)"
 check "with the ingress key, so it may believe it" grep -qi '^X-Garrison-Ingress: [0-9a-f]' "$tmp/shop.html"
 
 echo "# she is not one of Garrison's people, nor they hers"
