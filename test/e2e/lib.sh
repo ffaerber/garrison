@@ -42,8 +42,17 @@ web() {
 # sso_login JAR URL PASSWORD OUT [USER]: open URL, fill in the Keycloak login form
 # it leads to, follow the redirects back. Prints the final status; body goes to OUT.
 sso_login() {
-  local jar=$1 url=$2 password=$3 out=$4 user=${5:-$ADMIN_USER} form action
-  form=$(web -L -c "$jar" -b "$jar" "$url") || return 1
+  local jar=$1 url=$2 password=$3 out=$4 user=${5:-$ADMIN_USER} form action landed origin
+  form=$(web -L -c "$jar" -b "$jar" -w '\n%{http_code} %{url_effective}' "$url") || return 1
+  landed=${form##*$'\n'} form=${form%$'\n'*}
+  # Signed in already, by this jar's sessions: the request ends at the app,
+  # not at Keycloak's form. A check retried after its sign-in lands here.
+  origin=$(sed -E 's|^(https?://[^/]+).*|\1|' <<<"$url")
+  if [[ ${landed#* } == "$origin"/* || ${landed#* } == "$origin" ]]; then
+    printf '%s' "$form" > "$out"
+    echo "${landed%% *}"
+    return 0
+  fi
   action=$(grep -o 'action="[^"]*"' <<<"$form" | head -n1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
   [ -n "$action" ] || { echo "no login form behind $url"; return 1; }
   web -L -c "$jar" -b "$jar" -o "$out" -w '%{http_code}' \
