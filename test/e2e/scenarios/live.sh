@@ -30,8 +30,10 @@ shared_ready() {
   garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo"; return 1; }
   live_login alice || { echo "GET /api/lists does not answer 200"; return 1; }
   web -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/" | grep -q 'action="/lists"' || { echo "the page has no form posting to /lists in <nav>"; miss=1; }
-  web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null | grep -q '^event: hello' ||
-    { echo "GET /events sends no event: hello"; miss=1; }
+  # The stream stays open: curl ends at its --max-time, failing, and under
+  # pipefail a pipe into grep would fail with it. What it read is kept.
+  local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null)
+  grep -q '^event: hello' <<<"$stream" || { echo "GET /events sends no event: hello"; miss=1; }
   return $miss
 }
 
