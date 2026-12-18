@@ -151,8 +151,16 @@ check("on light grey", lambda: alice.background(HOST) == GREY)
 alice.snap("todo on main")
 
 section("dev: a branch, a colour by the operator, a merge into main")
-check("alice pushes the branch dev, made from main",
-      lambda: git(f"/repos/{NS}/{REPO}/branches", "POST", {"name": "dev", "from": "main"}, as_="alice")["name"] == "dev")
+def make_dev():
+    """make_dev(): alice makes the branch dev from main. The agents may have
+    made one already, as the stack names the environment dev, from another
+    commit: she makes it again, so dev goes into main without conflicts."""
+    if any(b["name"] == "dev" for b in git(f"/repos/{NS}/{REPO}/branches")):
+        git(f"/repos/{NS}/{REPO}/branches/dev", "DELETE", as_="alice")
+    return git(f"/repos/{NS}/{REPO}/branches", "POST", {"name": "dev", "from": "main"}, as_="alice")["name"] == "dev"
+
+
+check("alice pushes the branch dev, made from main", make_dev)
 check(f"https://dev-{HOST}.{DOMAIN} comes up", until, 600, alice.page_shows, f"dev-{HOST}", HEADING, every=10)
 colour_pr = check("the operator proposes a green background for dev", retry, alice,
                   f"Change the background colour of the todo list of {NS}/{REPO} to #2e7d32, on its branch dev: read page.html there and "
@@ -196,7 +204,17 @@ member_pr = check("the operator proposes bob as a member", retry, alice,
                   f"Add bob as a member of the unit {NS}; alice stays its admin. Do not ask back.",
                   f"Please propose members.yaml in {NS}/config now: admins [alice], members [bob].",
                   lambda: newest_change(NS, "config", "alice", file="members.yaml"))
-check("the admin approves it in the app", admin.approve, NS, "config", member_pr or 0)
+def admin_approves():
+    """admin_approves(): the admin approves it in the app; while alice is
+    todo's only person, her own change needs no other approval, and the app
+    offers only to merge it."""
+    if admin.approve(NS, "config", member_pr or 0):
+        return True
+    st = change(NS, "config", member_pr or 0).get("status") or {}
+    return st.get("needed", 1) == 0 or st.get("approvals", 0) >= st.get("needed", 1)
+
+
+check("the admin approves it in the app, if it needs that", admin_approves)
 check("the approval check passes", until, 60, lambda: approval(NS, member_pr or 0) == "success")
 check("alice merges it", alice.merge, NS, "config", member_pr or 0)
 check(f"bob may talk to {NS}'s agents now", until, 60, bob.may_talk_in, NS, every=5)
