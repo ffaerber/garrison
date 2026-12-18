@@ -110,8 +110,19 @@ vm_stop() {
   [ "$(vm_state "$1")" != stopped ] || return 0
   if [ "${2:-}" = --force ]; then ic stop "$1" --force; else ic stop "$1" --timeout 300; fi
 }
-# vm_delete NAME: the VM and its snapshots are gone.
-vm_delete() { ic delete "$1" --force; }
+# vm_delete NAME: the VM and its snapshots are gone. A VM busy with an
+# operation (a start, as the scenario reboot leaves one) refuses to be
+# deleted: tried again for up to five minutes, as a VM left running holds
+# up every scenario after it.
+vm_delete() {
+  local i
+  for i in $(seq 60); do
+    ic delete "$1" --force 2>/dev/null && return 0
+    ic info "$1" >/dev/null 2>&1 || return 0
+    sleep 5
+  done
+  ic delete "$1" --force
+}
 # vm_memory NAME SIZE: its memory, e.g. 3G, from its next boot.
 vm_memory() { ic config set "$1" limits.memory="${2%G}GiB"; }
 # vm_memory_left NAME: how many GB more of this computer's memory the
