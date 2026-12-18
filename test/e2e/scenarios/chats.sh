@@ -78,7 +78,7 @@ code=$(api_send bob POST "/v1/runs/${run:-0}/eval")
 made=$(api_answer bob number)
 check "bob makes it an eval"               test "$code" = 200 -a -n "$made"
 made_file() { git_api "" "$api/repos/todo/config/changes/${made:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))'; }
-check "a change of todo's evals.yaml, by bob" bash -c 'test "$0" = evals.yaml && grep -q "\"login\":\"bob\"" <<<"$1"' "$(made_file)" "$(git_api "" "$api/repos/todo/config/changes/${made:-0}")"
+check "a change of todo's evals.yaml, by bob" bash -c 'test "$0" = evals.yaml && python3 -c "import json,sys; sys.exit(json.loads(sys.argv[1])[\"author\"] != \"bob\")" "$1"' "$(made_file)" "$(git_api "" "$api/repos/todo/config/changes/${made:-0}")"
 [ -n "$made" ] && git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/todo/config/changes/$made"
 
 echo "# todo's own evals (garrison/evals on todo/config)"
