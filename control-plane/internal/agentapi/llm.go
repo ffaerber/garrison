@@ -168,7 +168,14 @@ func (l *LLM) Proxy(ctx context.Context, w http.ResponseWriter, body map[string]
 			return nil
 		}
 		if err != nil {
-			return err
+			return &streamBroken{err}
 		}
 	}
 }
+
+// streamBroken is an error after Proxy answered 200 and began the stream:
+// too late for an error answer of its own.
+type streamBroken struct{ err error }
+
+func (e *streamBroken) Error() string { return "the stream broke off: " + e.err.Error() }
+func (e *streamBroken) Unwrap() error { return e.err }

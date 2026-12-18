@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"regexp"
 	"slices"
@@ -321,6 +323,15 @@ func (s *Server) sandboxLLM(w http.ResponseWriter, r *http.Request) {
 		body[k] = v
 	}
 	if err := llm.Proxy(r.Context(), w, body); err != nil {
+		// Once the stream began, the sandbox sees it end short; a sandbox
+		// that hung up (its turn stopped) is no news.
+		var broken *streamBroken
+		if errors.As(err, &broken) {
+			if r.Context().Err() == nil {
+				log.Printf("agents: %s: the model's answer %v", c.Agent, err)
+			}
+			return
+		}
 		apiError(w, http.StatusBadGateway, err.Error())
 	}
 }
