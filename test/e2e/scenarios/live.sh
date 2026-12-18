@@ -40,7 +40,20 @@ section_live() {
   echo "# alice has the agents add shared lists, live"
   check "alice signs in to the app"         until_true 120 home_login alice
   # Its agents merge and deploy it by themselves meanwhile, as in a new unit.
-  agents_decide() { [ "$(api_send alice POST /v1/units/todo/decide '{"decide":"agents"}')" = 200 ]; }
+  # agents_decide: alice switches the human in the loop off. That is a
+  # change of todo/config another person approves (here a root admin);
+  # alice merges it, and autonomy.yaml then says the agents decide.
+  agents_decide() {
+    local n i
+    [ "$(api_send alice POST /v1/units/todo/decide '{"decide":"agents"}')" = 200 ] || return 1
+    n=$(api_answer alice change)
+    if [ "$(api_answer alice done)" != True ]; then
+      [ -n "$n" ] && [ "$(approve "" "$api/repos/todo/config" "$n")" = 201 ] || { echo "cannot approve config#$n"; return 1; }
+      for i in $(seq 30); do [ "$(merge_at alice "$api/repos/todo/config" "$n")" = 200 ] && break; sleep 2; done
+    fi
+    decided() { git_api "" -f "$api/repos/todo/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
+    until_true 60 decided || { echo "autonomy.yaml does not say agents (config#$n)"; return 1; }
+  }
   check "alice turns the human in the loop off in todo" agents_decide
   check "she asks for it; the agents add it" app_by_agents todo alice test/apps/todo-shared.md shared_ready
   for who in alice bob carol; do check "$who signs in to todo's app" until_true 120 live_login "$who"; done
