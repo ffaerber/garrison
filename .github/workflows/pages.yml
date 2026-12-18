@@ -1,0 +1,29 @@
+# The project's website on GitHub Pages: site/, with the walkthrough's
+# pictures it shows (docs/walkthrough/img), published from main.
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: [site/**, docs/walkthrough/img/**, .github/workflows/pages.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble
+        run: |
+          mkdir -p _site/img
+          cp site/index.html _site/
+          for f in $(grep -o 'img/[a-z0-9-]*\.png' site/index.html | sort -u); do cp "docs/walkthrough/$f" "_site/$f"; done
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: deploy
+        uses: actions/deploy-pages@v4
