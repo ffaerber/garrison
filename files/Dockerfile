@@ -17,6 +17,9 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 FROM filebrowser/filebrowser:v2.63.23
 COPY --from=build /garrison /usr/local/bin/garrison
 COPY files/start.sh /start.sh
+# The base image runs as uid 1000 since 2.33; the library and Filebrowser's
+# data are written as root, by the agents and before by this image.
+USER root
 EXPOSE 8080
 # The base image's check asks the port of its config file, which is not
 # where Filebrowser listens here. start.sh stops the container when the
