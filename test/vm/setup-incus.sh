@@ -5,10 +5,9 @@
 #   - the storage pool `default`: ZFS in a file of POOL_SIZE (300GiB), with
 #     no repartitioning on a computer whose disk is ext4. A VM copied from
 #     another is based on the image they both came from (zfs.clone_copy
-#     rebase), not a clone of the other: as a clone, it kept the VM it was
-#     copied from, deleted, below Incus's `deleted`; vm_restore copies the
-#     trunk's VM from its snapshot at every run, and the deleted VMs piled
-#     up, a generation each, until the pool was full;
+#     rebase) where it has one. A copy that is a clone keeps the VM it came
+#     from, once deleted, below Incus's `deleted` for as long as it lives:
+#     vm_restore therefore goes back in place rather than by a copy;
 #   - the bridge `incusbr0`, 10.98.0.1/24, with NAT;
 #   - the profile `default`, a VM's disk on that pool and a NIC on it;
 #   - ZFS's cache (ARC) at most 4 GiB: by default it may take most of the

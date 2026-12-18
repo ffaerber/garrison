@@ -146,21 +146,39 @@ vm_snapshot() { ic config set "$1" user.stamp="$3" && ic snapshot create "$1" "$
 vm_stamp() { ic config get "$1/$2" user.stamp 2>/dev/null || true; }
 # vm_unsnapshot NAME SNAP: that snapshot is gone.
 vm_unsnapshot() { ic snapshot delete "$1" "$2"; }
-# vm_restore NAME SNAP: the stopped VM as it was at the snapshot. ZFS rolls
-# a VM back only to its newest snapshot, and only while no VM was copied
-# from a later one: the trunk's VM has base, install and login, and the
-# fixtures below are copies of login. Then the VM is made again as a copy of
-# SNAP, which is taken again, with its stamp; its other snapshots are gone
-# (those after it are stale when it is restored; base, before install, is
-# made again when it is needed, in a minute).
+# vm_restore NAME SNAP: the stopped VM as it was at the snapshot, in place:
+# its later snapshots are dropped (zfs.remove_snapshots), and so are NAME's
+# own copies made from them (NAME-*: the fixtures below the trunk, stale
+# once it goes back), first: ZFS cannot drop a snapshot a copy came from,
+# and Incus forgets the snapshots even when the restore fails. Making
+# the VM again as a copy of SNAP instead kept the VM it replaced, deleted,
+# below Incus's `deleted`, for as long as the copy lived: a generation at
+# every run, until the pool was full. That is the last resort here, for a
+# copy that is not NAME's.
 vm_restore() {
-  ic snapshot restore "$1" "$2" 2>/dev/null && return 0
+  ic storage volume set default "virtual-machine/$1" zfs.remove_snapshots true </dev/null 2>/dev/null || true
+  local v from kept
+  kept=" $(ic snapshot list "$1" -f csv -c n </dev/null | sed "/^$2\$/q" | tr '\n' ' ') "
+  for v in $(ic list -f csv -c n </dev/null | grep "^$1-"); do
+    from=$(vm_copied_from "$v" "$1") || continue
+    [[ $kept == *" $from "* ]] || vm_delete "$v" >&2
+  done
+  ic snapshot restore "$1" "$2" </dev/null 2>/dev/null && return 0
   local stamp; stamp=$(vm_stamp "$1" "$2")
   ic delete "$1-restoring" --force >/dev/null 2>&1 || true
   ic copy "$1/$2" "$1-restoring" &&
     ic delete "$1" --force &&
     ic move "$1-restoring" "$1" &&
     vm_snapshot "$1" "$2" "$stamp"
+}
+# vm_copied_from VM NAME: the snapshot of NAME that VM was copied from, as
+# ZFS knows it (its disk's origin); fails if it is no copy of NAME's.
+vm_copied_from() {
+  local origin
+  origin=$(sudo -n zfs get -H -o value origin "default/virtual-machines/$1.block" 2>/dev/null) || return 1
+  case $origin in "default/virtual-machines/$2.block@"*) ;; *) return 1 ;; esac
+  origin=${origin##*@}
+  echo "${origin#snapshot-}"
 }
 # vm_clone NAME SNAP DEST: DEST, stopped, a new VM as NAME was at its
 # snapshot SNAP; NAME stays as it is.
