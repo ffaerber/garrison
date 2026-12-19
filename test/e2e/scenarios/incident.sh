@@ -25,10 +25,15 @@ check "alice merges it"                    merges config alice "$opr" carol
 echo "# a change that stops the app at its start lands on main"
 main_go=$(git_api "" "$hp/app/raw/main.go?ref=main")
 check "the app has its main.go"            grep -q '^func main() {' <<<"$main_go"
-sed '0,/^func main() {/s//func main() {\n\tpanic("todo: QUOTA_LIMIT is not set")/' <<<"$main_go" > "$tmp/main.go"
+# Behind an if, as a person would write it: a bare panic at the start is
+# code after it that never runs, which go vet, and so the build, refuses.
+sed '0,/^func main() {/s//func main() {\n\tif limit := 0; limit == 0 {\n\t\tpanic("todo: QUOTA_LIMIT is not set")\n\t}/' <<<"$main_go" > "$tmp/main.go"
 check "it panics at its start now"         grep -q 'panic("todo: QUOTA_LIMIT is not set")' "$tmp/main.go"
 before=$(last_pr app)
 check "alice's change lands, carol approved it" to_main app main.go "$tmp/main.go" "Check the quota limit at the start"
+# head_built: main's head of todo/app is what the deployer applied.
+head_built() { local sha; sha=$(branch_sha "$hp/app" main) && [ -n "$sha" ] && garrison applied | grep -q "^app todo/todo@main todo.todo ${sha:0:12}"; }
+check "it is built and deployed"           until_true 1200 head_built
 broken() { app_crashes todo.todo web; }
 check "the app fails"                      until_true 900 broken
 am_alerts() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts; }
