@@ -1,36 +1,31 @@
 # 7. A second person
 
-Who belongs to a unit is in `members.yaml` of its config: its admins
-and its members. A change to it is a pull request like any other. alice asks
-the commander, which hands it to the operator.
-
-## Adding bob
+Who belongs to a unit is in `members.yaml` of its config: its admins and
+its members. A change to it is a change like any other. alice asks the
+commander:
 
 > Add bob as a member of the unit todo; alice stays its admin.
 
-![alice asks the operator to add bob](img/members-ask.png)
+It hands the work to the operator, which proposes it. alice is still todo's
+only person, so her own change needs nobody else's approval. She merges it,
+and within a minute bob may talk to todo's agents on its page.
 
-alice is still todo's only person, so her own change needs nobody else's
-approval; here a root admin approves it too. Then alice merges it, and
-within a minute bob may talk to todo's agents on its page.
-
-![The admin approves](img/members-approved.png)
+![bob, added](img/members-merged-config.png)
 
 ## Now main takes only approved changes
 
 While alice was todo's only person, she could change main freely. With two
-people, main of todo's repos takes only pull requests that someone other
-than their author approved.
+people, main of todo's repos takes only changes that someone other than
+their author approved.
 
-bob changes the heading in `page.html` straight on main in Gitea's editor, and Gitea refuses
-it:
+bob pushes a new heading for `page.html` straight onto main, and the Git
+server refuses it. He pushes it to a branch of its own instead and
+proposes it, "Bob's heading". Its page tells him it needs an approval
+first, from someone allowed to approve here who did not propose it:
 
-![bob's edit onto main is refused](img/members-refused.png)
+![bob's change waits for an approval](img/members-refused.png)
 
-He commits it to a new branch instead and opens a pull request. Its page
-offers him no merge until alice approves it:
-
-![bob's pull request](img/members-proposed.png)
+alice approves it on its page:
 
 ![alice approves it](img/members-approve.png)
 
