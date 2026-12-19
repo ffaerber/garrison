@@ -49,9 +49,10 @@ done
 
 echo "# a second message while the coder still answers"
 id=$(cat "$tmp/crowd-4.chat")
-ask_bg 6 bob "$id" "Which files are in the repo todo/app? Only list them; change nothing."
+# A turn that takes a while: the second message comes while it runs.
+ask_bg 6 bob "$id" "In your workspace, run the command sleep 40 with bash, then list the files of the repo todo/app. Change nothing."
 working() { api_send bob GET "/v1/chats/$id" >/dev/null && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["chat"]["working"] else 1)' "$tmp/api-bob.json"; }
-check "it works on the first"              until_true 60 working
+check "it works on the first"              until_true 30 working
 code=$(api_as bob "/v1/chats/$id/messages" --max-time 60 -o "$tmp/crowd-second.json" -w '%{http_code}' -X POST \
   -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="And which branches?")")
 check "the second is refused (409)"        test "$code" = 409
