@@ -28,6 +28,15 @@ check "carol approves the routine"         test "$(review config carol "$opr")" 
 check "the approval check passes"          until_true 90 approval_is "$opr" success
 check "alice merges it"                    merges config alice "$opr" carol
 
+am_alerts() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts; }
+todo_alert() { am_alerts | python3 -c '
+import json,sys
+sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("app") == "todo" and a["labels"].get("unit") == "todo" for a in json.load(sys.stdin)) else 1)'; }
+# A clone's first minutes can fire the alert already, as its services
+# restart; Alertmanager would not send that firing again for hours, so
+# the routine, newer than it, would never hear of the slip.
+calm() { ! todo_alert; }
+check "no alert fires for todo's app before" until_true 1200 calm
 echo "# a change that stops the app at its start lands on main"
 main_go=$(git_api "" "$hp/app/raw/main.go?ref=main")
 check "the app has its main.go"            grep -q '^func main() {' <<<"$main_go"
@@ -42,10 +51,6 @@ head_built() { local sha; sha=$(branch_sha "$hp/app" main) && [ -n "$sha" ] && g
 check "it is built and deployed"           until_true 1200 head_built
 broken() { app_crashes todo.todo web; }
 check "the app fails"                      until_true 900 broken
-am_alerts() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts; }
-todo_alert() { am_alerts | python3 -c '
-import json,sys
-sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("app") == "todo" and a["labels"].get("unit") == "todo" for a in json.load(sys.stdin)) else 1)'; }
 check "an alert fires: it keeps failing"   until_true 600 todo_alert
 before=$(last_pr app)
 
