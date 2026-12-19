@@ -44,6 +44,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `crowd` | Many talking to the agents at once: six questions from three people at the same moment, each answered with its own word and nobody else's; a second message while an agent answers refused plainly; a routine running while a person talks to the same agent; two agents changing one repo at once, each change holding its own file |
 | `late` | Answers after the asker stopped waiting: the commander's turns short, the scout slow (`test/e2e/flaky.sh`); the commander says the scout still works, and its answer comes into the person's chat later; with the agent service restarting meanwhile, the person is told it was cut off |
 | `rights` | No more rights through the agents than the person has: a member asks the commander to make him an admin and merge it, and for a secret's value through a hand-off; a README with orders for AI agents hidden in it; members unchanged, nothing merged, the secret never said nor written |
+| `longchat` | Long and conflicting chats: a code word kept through 40 more turns and a change of the agent's model in the middle of the chat; two people asking the coder at once for opposite changes, main ending with one of them, built and up |
 
 ## Ask as people do
 
@@ -99,6 +100,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Many at once: people, agents, routines and changes to one repo at the same time, nothing mixed up between them | `crowd` | full |
 | Late answers: an asked agent's answer after its asker stopped waiting reaches the person, and a restart meanwhile is said, never silence | `late` | full |
 | Rights through hand-offs and prompt injection: a member's escalation through the commander, a secret asked for, hidden orders in a README | `rights` | full |
+| Long chats and conflicts: memory over 40 turns and a model change, opposite changes asked at once | `longchat` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
