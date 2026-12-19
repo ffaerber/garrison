@@ -41,6 +41,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `voice` | Talking with the commander aloud: bob's question, a recording played into the browser's microphone, is written down by the speech-to-text service and sent when he pauses, and the answer is read aloud (needs TTS_URL and STT_URL, else skipped) |
 | `faults` | The agents' talk when what it needs breaks partway: a provider that fails for a moment, stays down, cuts its stream or answers slowly (`test/e2e/faultllm.py`), a sandbox, Postgres and the agent service gone in the middle of a turn or a hand-off; each time an answer or a plain error, nothing left running or busy, and the next question works |
 | `soak` | The agents' talk many times over, measured: 50 questions with known answers (words from each agent, tools, hand-offs from the commander), each timed; per agent the failed turns, the LLM asked again, failed tool calls; at least 90% right, the slowest twentieth within three minutes; one line per run in `bin/soak.tsv` |
+| `crowd` | Many talking to the agents at once: six questions from three people at the same moment, each answered with its own word and nobody else's; a second message while an agent answers refused plainly; a routine running while a person talks to the same agent; two agents changing one repo at once, each change holding its own file |
 
 ## Ask as people do
 
@@ -93,6 +94,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |
 | Faults partway through a chat or a hand-off: the LLM provider failing, down, cut off or slow, the sandbox, Postgres and the agent service gone mid-turn; a person always gets an answer or a plain error, no turn stays running, no chat stays busy, the next question works | `faults` | full |
 | Many turns in a row, measured: how often the agents answer right, how fast, how often a turn fails or the LLM is asked again, run after run (`bin/soak.tsv`) | `soak` | full |
+| Many at once: people, agents, routines and changes to one repo at the same time, nothing mixed up between them | `crowd` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
