@@ -87,7 +87,15 @@ if [ "$(git_api "" "$hp/app/changes/${fix:-0}" | jval 'd["state"]')" = open ]; t
 fi
 
 echo "# the app runs again"
-running_again() { kubectl --namespace app-todo-todo rollout status deployment/web --timeout 10s >/dev/null 2>&1 && ! app_crashes todo.todo web; }
+# running_again: web is rolled out, and its pods ready and not restarting
+# now (one that stopped once while its database restarted still counts).
+web_restarts() { kubectl --namespace app-todo-todo get pods --selector garrison.io/service=web --output jsonpath='{range .items[*]}{.status.containerStatuses[0].ready}{" "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
+running_again() {
+  local a b
+  kubectl --namespace app-todo-todo rollout status deployment/web --timeout 10s >/dev/null 2>&1 || return 1
+  a=$(web_restarts); sleep 30; b=$(web_restarts)
+  [ -n "$a" ] && [ "$a" = "$b" ] && ! grep -qv '^true ' <<<"$b"
+}
 check "the app runs again"                 until_true 1200 running_again
 check "and the alert resolves"             in_feed_soon carol ns=todo 600 "e['kind'] == 'alert' and e['status'] == 'ok' and 'todo.todo_web' in e['title']"
 }
