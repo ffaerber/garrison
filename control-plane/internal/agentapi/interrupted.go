@@ -61,10 +61,20 @@ func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+	// The chats whose own turn (a person's, a routine's) was cut off too.
+	asking := map[string]bool{}
+	for _, t := range list {
+		if !strings.HasPrefix(t.StartedBy, "agent ") {
+			asking[t.Chat] = true
+		}
+	}
 	for _, t := range list {
 		// A turn another agent asked for is part of the one that asked:
-		// that one is told, once.
-		if strings.HasPrefix(t.StartedBy, "agent ") {
+		// that one is told, once. Unless the asker's turn had ended before,
+		// having stopped waiting (answerLater): then nobody else tells the
+		// person, who was promised the answer.
+		asked := strings.HasPrefix(t.StartedBy, "agent ")
+		if asked && (asking[t.Chat] || t.Chat == "") {
 			continue
 		}
 		task := taskLine(t.Task, 160)
@@ -91,8 +101,12 @@ func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
 		if !isApp || s.Poster == nil || t.Person == "" {
 			continue
 		}
-		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: t.Chat, Mention: t.Person,
-			Text: fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. Nothing was changed by it. Please ask me again.", task)}); err != nil {
+		text := fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. Nothing was changed by it. Please ask me again.", task)
+		if asked {
+			text = fmt.Sprintf("%s was cut off before it could finish what %s asked of it for you (%q): Garrison restarted. Its answer will not come; please ask again.",
+				t.Agent, strings.TrimPrefix(t.StartedBy, "agent "), task)
+		}
+		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: t.Chat, Mention: t.Person, Text: text}); err != nil {
 			log.Printf("interrupted: %s: post: %v", t.Agent, err)
 		}
 	}

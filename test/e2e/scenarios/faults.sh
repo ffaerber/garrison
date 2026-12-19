@@ -7,38 +7,13 @@
 # time bob gets an answer or a plain error, within minutes, no turn is
 # left running, his chat is not left busy, and the next question works.
 # From the fixture team.
+# shellcheck source=test/e2e/flaky.sh
+. test/e2e/flaky.sh
 section_faults() {
 talk_setup || return 0
-local gc_api=$api/repos/garrison/config ip prov upstream model keyfile modefile=/tmp/faultllm.mode
-echo "# a provider that breaks on command"
-llm() { git_api "" "$gc_api/raw/llm/$1?ref=main"; }
-model=$(llm providers.yaml | python3 -c 'import sys,yaml; print(yaml.safe_load(sys.stdin)["default"])')
-prov=${model%%/*} model=${model#*/}
-upstream=$(llm providers.yaml | python3 -c 'import sys,yaml; print(yaml.safe_load(sys.stdin)["providers"][sys.argv[1]]["url"])' "$prov")
-keyfile=$ETC/llm-keys/$prov
-[ -s "$keyfile" ] || keyfile=$ETC/llm-api-key
-ip=$(hostname -I | awk '{print $1}')
-echo pass > $modefile
-python3 test/e2e/faultllm.py "$upstream" "$keyfile" 11500 $modefile > "$tmp/faultllm.log" 2>&1 &
-local fault_pid=$!
+flaky_setup scout
 # mode WORDS: what the provider does from the next request on.
-mode() { echo "$*" > $modefile; }
-models_listed() { web --max-time 30 "http://$ip:11500/v1/models" | grep -qF "\"$model\""; }
-check "it passes the real provider's models on" until_true 30 models_listed
-code=$(api_send alice POST /v1/models/providers "$(python3 -c 'import json,sys; print(json.dumps({"name": "flaky", "url": sys.argv[1], "key": "fault-test", "include": [sys.argv[2]]}))' "http://$ip:11500/v1" "$model")")
-pr=$(api_answer alice change)
-check "alice adds it as the provider flaky" test -n "$pr"
-[ -n "$pr" ] || printf 'note  status %s: %s\n' "$code" "$(head -c 300 "$tmp/api-alice.json")"
-check "it lands" lands "${pr:-0}"
-synced() { llm models.yaml | grep -qF "\"flaky/$model\": {"; }
-check "the model sync lists flaky/$model" until_true 600 synced
-api_send alice POST /v1/models/choice "$(python3 -c 'import json,sys; print(json.dumps({"default": sys.argv[1], "agents": {"scout": sys.argv[2]}}))' "$prov/$model" "flaky/$model")" >/dev/null
-pr=$(api_answer alice change)
-check "alice gives it to the scout" test -n "$pr"
-check "that lands too" lands "${pr:-0}"
-check "the scout uses it" grep -qF "model: \"flaky/$model\"" <<<"$(git_api "" "$gc_api/raw/agents/scout/agent.yaml?ref=main")"
-# The agent service reads the model files again after a minute.
-sleep 70
+mode() { flaky "$@"; }
 
 # psql SQL: one value from the events database.
 psql() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "$1" 2>/dev/null; }
@@ -173,7 +148,5 @@ check "no turn is left running"            until_true 300 nothing_running
 check "his chat is not left busy"          until_true 120 idle "$cid"
 check "asked again, it works"              grep -qi pelican <<<"$(ASK_WAIT=900 chat_say bob "$cid" "$handoff")"
 
-kill "$fault_pid" 2>/dev/null
-echo "# what the provider saw"
-cut -c1-120 "$tmp/faultllm.log" | tail -n 40 | sed 's/^/      /'
+flaky_stop
 }
