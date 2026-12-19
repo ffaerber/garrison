@@ -16,10 +16,9 @@ A release is a version tag on `main` (`v0.14.0`) after the full tier passed, wit
 - `repos.tar.gz`: the contents of every `garrison/*` repo, one directory each, assembled as the installer assembles them (`installer/release.sh`; the control plane's by `installer/control-plane-tree.sh`).
 - `release.json`: `{"version": "v0.14.0", "sha256": "<of repos.tar.gz>"}`.
 
-Before tagging, the walkthrough's pictures are made again from that full tier's browser test, so the pages on GitHub show the version released (docs/walkthrough/README.md):
+The green full tier of main that comes before tagging has made the walkthrough's pictures again and published the website by itself (`test/vm/publish.sh`), so the pages on GitHub show the version released (docs/walkthrough/README.md). Then:
 
 ```
-python3 docs/walkthrough/make.py # bin/ui-shots/ui -> docs/walkthrough/img/, committed with the release
 make release VERSION=v0.14.0     # bin/release/v0.14.0/: repos.tar.gz, release.json
 gh release create v0.14.0 bin/release/v0.14.0/* --notes-file NOTES.md
 ```

@@ -159,6 +159,8 @@ test/vm/steps.sh --play off      # done: runs may use it again
 
 It builds the fixture if it is stale, resets its VM (`garrison-k3s-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
 
+A green full run (`--full`) of main's own commit publishes what it showed (`test/vm/publish.sh`; `PUBLISH=0` skips it): `docs/walkthrough/make.py` makes the walkthrough's pictures from the browser test's screenshots and puts the installer's output into its first page, the website's footer says when it was tested and how many steps were green, and the commit goes onto main, from where `.github/workflows/pages.yml` publishes the website. A run of anything but main's current commit publishes nothing.
+
 Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (`OPEN=0` skips that). By hand:
 
 ```

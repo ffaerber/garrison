@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Makes the walkthrough's pictures from the browser test's screenshots.
+"""Makes the walkthrough's pictures from the browser test's screenshots,
+and its installation page's output from the installer's log.
 
-The UI step of the VM test (test/vm/steps.sh ui, test/ui/ui.py)
-clicks through Gitea and the app as alice and bob, and
-saves a screenshot of each step in bin/ui-shots/ui/, named NNN-<person>-<what>.png.
-This picks the ones the walkthrough shows and makes them smaller, into
-docs/walkthrough/img/:
+The UI step of the VM test (test/vm/steps.sh ui, test/ui/ui.py) clicks
+through the app as alice, bob and the admin, and saves a screenshot of each
+step in bin/ui-shots/ui/, named NNN-<person>-<what>.png. This picks the ones
+the walkthrough shows and makes them smaller, into docs/walkthrough/img/.
+The install step's log (bin/steps-install.log), when there is one, becomes
+the output shown in 01-installation.md, between its markers, without the
+setup link's token and the recovery key.
 
-    python3 docs/walkthrough/make.py [SHOTS]     # SHOTS: bin/ui-shots/ui
+    python3 docs/walkthrough/make.py [SHOTS [INSTALL_LOG]]
 
-Needs Pillow. A screenshot it cannot find is named, and nothing is written.
+SHOTS is bin/ui-shots/ui, INSTALL_LOG bin/steps-install.log. A full run on
+main (test/vm/steps.sh --full) runs it, and commits what changed
+(test/vm/publish.sh). Needs Pillow. A screenshot it cannot find is named,
+and nothing is written.
 """
 
+import fnmatch
 import os
 import re
 import sys
@@ -22,63 +29,76 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "img")
 WIDTH = 1000  # of every picture; the screenshots are 1400 wide
 
-# A shot: its name without number and .png, and which of the shots of that
-# name (0: the first, -1: the last), as the same step can repeat.
+# A picture: the shots it may be, by name (without number and .png; * for a
+# change's number, which differs from run to run), and which of them:
+# "first" or "last", of those after the shot "after" and before the shot
+# "before", if given. An agent asked again takes more shots ("asked",
+# "answered"): picked by their place next to a step's own shot, they stay
+# the right ones.
 STILLS = {
     # 02 signing in
-    "sign-in-keycloak": ("alice-keycloak", 0),
-    "sign-in-app": ("alice-the-app", 0),
+    "sign-in-keycloak": ("alice-keycloak", "first"),
+    "sign-in-app": ("alice-the-app", "first"),
     # 03 a unit
-    "unit-form": ("alice-new-organisation", 0),
-    "unit-created": ("alice-created-todo", 0),
-    "unit-welcome": ("alice-welcome-from-the-commander", 0),
-    "unit-feed": ("alice-feed-todo-is-set-up", 0),
-    "secrets": ("alice-secrets", 0),
+    "unit-answer": ("alice-answered", "last", {"before": "alice-the-human-in-the-loop-on"}),
+    "unit-loop": ("alice-the-human-in-the-loop-on", "first"),
+    "unit-welcome": ("alice-welcome-from-the-commander", "first"),
+    "unit-feed": ("alice-feed-todo-is-set-up", "first"),
+    "token": ("alice-token-laptop", "first"),
+    "secrets": ("alice-secrets", "first"),
     # 04 an app and its stack
-    "app-ask": ("alice-asked", 1),
-    "app-answer": ("alice-answered", 1),
-    "app-card": ("alice-card-of-the-stack", 0),
-    "app-merged": ("alice-merged-todo-config-1", 0),
-    "app-live": ("alice-todo-on-main", 0),
+    "app-ask": ("alice-asked", "last", {"after": "alice-secrets", "before": "alice-build-of-todo-app-*"}),
+    "app-build": ("alice-build-of-todo-app-*", "first"),
+    "app-merged": ("alice-merge-of-todo-app-*", "first"),
+    "app-answer": ("alice-card-of-the-stack", "first"),
+    "app-live": ("alice-todo-on-main", "first"),
     # 05 dev
-    "dev-branch": ("alice-branch-dev", 0),
-    "dev-ask": ("alice-asked", 2),
-    "dev-merged": ("alice-merged-todo-app-1", 0),
-    "dev-to-main": ("alice-opened-green-background", 0),
-    "dev-main-merged": ("alice-merged-todo-app-2", 0),
-    "dev-green": ("alice-todo-is-green", 0),
+    "dev-answer": ("alice-answered", "last", {"after": "alice-todo-on-main", "before": "alice-todo-is-green"}),
+    "dev-merged": ("alice-merge-of-todo-app-*", "first", {"after": "alice-todo-on-main"}),
+    "dev-main-merged": ("alice-merge-of-todo-app-*", "last", {"before": "alice-todo-is-green"}),
+    "dev-green": ("alice-todo-is-green", "first"),
     # 06 the agents at work
-    "agents-ask-screenshot": ("alice-asked", 3),
-    "agents-screenshot": ("alice-screenshot-in-gitea", 0),
-    "agents-commander": ("bob-asked-the-commander", 0),
+    "agents-screenshot": ("alice-screenshot-proposed", "first"),
+    "agents-commander": ("bob-asked-the-commander", "first"),
     # 07 a second person
-    "members-ask": ("alice-asked", 4),
-    "members-approved": ("admin-approved-todo-config-2", 0),
-    "members-refused": ("bob-edited-page-html", 0),
-    "members-proposed": ("bob-opened-bob-s-heading", 0),
-    "members-approve": ("alice-approved-todo-app-4", 0),
-    "members-merged": ("bob-merged-todo-app-4", 0),
+    "members-merged-config": ("alice-merge-of-todo-config-*", "first", {"after": "alice-screenshot-proposed"}),
+    "members-refused": ("bob-merge-of-todo-app-*", "first"),
+    "members-approve": ("alice-approve-of-todo-app-*", "first"),
+    "members-merged": ("bob-merge-of-todo-app-*", "last"),
     # 08 routines
-    "routines-edit": ("alice-edited-routines-yaml", 0),
-    "routines-proposed": ("alice-opened-two-routines", 0),
-    "routines-greeting": ("alice-greeting-in-the-feed", 0),
-    "routines-waiting": ("bob-waiting-for-you", 0),
-    "routines-went-on": ("bob-the-routine-went-on", 0),
-    # 09 scheduled jobs
-    "jobs-edit": ("alice-edited-gitea-workflows-nightly-yaml", 0),
-    "jobs-proposed": ("alice-opened-a-nightly-report", 0),
-    "jobs-run": ("alice-scheduled-run", 0),
-    "jobs-disabled": ("alice-disabled-nightly-yaml", 0),
+    "routines-approve": ("admin-approve-of-todo-config-*", "last"),
+    "routines-greeting": ("alice-greeting-in-the-feed", "first"),
+    "routines-waiting": ("bob-waiting-for-you", "first"),
+    "routines-went-on": ("bob-the-routine-went-on", "first"),
 }
 
-def shots(folder: str) -> dict:
-    """{name: [paths, in order]} of NNN-<name>.png."""
-    out = {}
+INSTALL_PAGE = os.path.join(HERE, "01-installation.md")
+BEGIN, END = "<!-- install output: made by make.py -->", "<!-- end of install output -->"
+
+
+def shots(folder: str) -> list:
+    """[(number, name, path)] of NNN-<name>.png, in order."""
+    out = []
     for f in sorted(os.listdir(folder)):
-        m = re.fullmatch(r"\d{3}-(.+)\.png", f)
+        m = re.fullmatch(r"(\d{3})-(.+)\.png", f)
         if m:
-            out.setdefault(m.group(1), []).append(os.path.join(folder, f))
+            out.append((int(m.group(1)), m.group(2), os.path.join(folder, f)))
     return out
+
+
+def number(have: list, pattern: str):
+    """The number of the first shot named like pattern, or None."""
+    return next((n for n, name, _ in have if fnmatch.fnmatchcase(name, pattern)), None)
+
+
+def pick(have: list, pattern: str, which: str, around: dict):
+    """The path of the shot STILLS describes, or None."""
+    after = number(have, around["after"]) if "after" in around else -1
+    before = number(have, around["before"]) if "before" in around else 10**6
+    if after is None or before is None:
+        return None
+    found = [p for n, name, p in have if after < n < before and fnmatch.fnmatchcase(name, pattern)]
+    return (found[0] if which == "first" else found[-1]) if found else None
 
 
 def smaller(path: str) -> Image.Image:
@@ -86,15 +106,57 @@ def smaller(path: str) -> Image.Image:
     return img.resize((WIDTH, round(img.height * WIDTH / img.width)), Image.LANCZOS)
 
 
+def install_output(log: str) -> str:
+    """What the installer printed, from the install step's log: its own
+    lines (==> [time] ...) to its summary, without the deployer's log
+    times, the setup link's token and the recovery key."""
+    lines = open(log, errors="replace").read().splitlines()
+    start = next((i for i, l in enumerate(lines) if re.match(r"==> \[\d+m\d\ds\]", l)), None)
+    if start is None:
+        return ""
+    out, key = [], False
+    for l in lines[start:]:
+        # The recovery key: its sentence, up to the blank line before the key.
+        key = key or l.startswith("  Recovery key")
+        if key and not l.strip():
+            out += ["", "  …"]
+            break
+        if re.match(r"==> \[\d\d:\d\d:\d\d\]", l):  # steps.sh's own lines: the installer is done
+            break
+        l = re.sub(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d ", "", l)
+        l = re.sub(r"token=[0-9A-Za-z_-]+", "token=…", l)
+        out.append(l)
+    # The deployer's lines are many: the first three, then the last.
+    deployed = [i for i, l in enumerate(out) if l.startswith("deployed ")]
+    if len(deployed) > 4:
+        out = out[:deployed[3]] + ["…"] + out[deployed[-1]:]
+    return "\n".join(l.rstrip() for l in out).strip("\n")
+
+
+def write_install(log: str) -> bool:
+    text = install_output(log)
+    if not text:
+        return False
+    page = open(INSTALL_PAGE).read()
+    if BEGIN not in page or END not in page:
+        sys.exit(f"{INSTALL_PAGE} has no {BEGIN} ... {END}")
+    head, rest = page.split(BEGIN, 1)
+    _, tail = rest.split(END, 1)
+    open(INSTALL_PAGE, "w").write(f"{head}{BEGIN}\n```text\n{text}\n```\n{END}{tail}")
+    return True
+
+
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else "bin/ui-shots/ui"
+    log = sys.argv[2] if len(sys.argv) > 2 else "bin/steps-install.log"
     have = shots(folder)
     found, missing = {}, []
-    for still, (name, which) in STILLS.items():
-        try:
-            found[still] = have[name][which]
-        except (KeyError, IndexError):
-            missing.append(f"{still}: no {name} #{which} in {folder}")
+    for still, (pattern, which, *around) in STILLS.items():
+        path = pick(have, pattern, which, around[0] if around else {})
+        if path:
+            found[still] = path
+        else:
+            missing.append(f"{still}: no {pattern} ({which}{', ' + str(around[0]) if around else ''}) in {folder}")
     if missing:
         sys.exit("missing screenshots:\n  " + "\n  ".join(missing))
     os.makedirs(OUT, exist_ok=True)
@@ -106,6 +168,8 @@ def main():
         smaller(path).quantize(256, method=Image.Quantize.MEDIANCUT).save(os.path.join(OUT, still + ".png"), optimize=True)
     total = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
     print(f"{len(found)} pictures in {OUT}, {total // 1024} KiB")
+    if os.path.isfile(log):
+        print("the installer's output in 01-installation.md" if write_install(log) else f"no installer output in {log}")
 
 
 if __name__ == "__main__":

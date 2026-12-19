@@ -1258,6 +1258,11 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 say "Green: ${targets[*]}"
+# A green full run of main publishes what it showed: the walkthrough's
+# pictures and the installer's output, and the website (test/vm/publish.sh).
+if [ "$full" = 1 ] && [ "${PUBLISH:-1}" != 0 ]; then
+  "$ROOT/test/vm/publish.sh" || say "Publish: failed (test/vm/publish.sh)"
+fi
 [ -z "$play_on" ] || { play "$play_on"; exit $?; }
 # The browser goes to the fixture with the apps, todo's, unless someone
 # plays on another one.
