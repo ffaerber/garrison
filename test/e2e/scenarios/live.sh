@@ -42,8 +42,9 @@ PY
   local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null)
   grep -q '^event: hello' <<<"$stream" || { echo "GET /events sends no event: hello"; miss=1; }
   [ $miss = 0 ] || return 1
-  # What the scenario then checks first: bob, on his stream, hears at once
-  # that alice shared a list with him, and a todo she adds to it. Once per
+  # What the scenario then checks: bob, on his stream, hears at once that
+  # alice shared a list with him, a todo she adds to it, and that she
+  # removed him. Once per
   # deployed commit, as each try makes a list: its answer is kept for the
   # next calls until the agents deploy again.
   local deployed; deployed=$(garrison applied | grep "^app todo/todo@main ")
@@ -59,6 +60,8 @@ PY
   as alice -o /dev/null -X POST -d '{"name":"bob"}' "https://todo.todo.$DOMAIN/api/lists/$list/members"
   sleep 2
   as alice -o /dev/null -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
+  sleep 1
+  as alice -o /dev/null -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
   wait "$listener"
   {
     echo "$deployed"
@@ -66,6 +69,8 @@ PY
       echo "POST /api/lists/ID/members {\"name\":\"bob\"}: bob's open GET /events gets no event: change with {\"lists\": true}"
     grep -qF "\"id\":\"$change\"" "$tmp/ready-bob" ||
       echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\":\"$change\""
+    [ "$(grep -cF '"lists":true' "$tmp/ready-bob")" -ge 2 ] ||
+      echo "DELETE /api/lists/ID/members/bob: bob's open GET /events gets no event: change with {\"lists\": true}, so his page still shows the list"
   } > "$tmp/ready-probe"
   tail -n +2 "$tmp/ready-probe"
   [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]
