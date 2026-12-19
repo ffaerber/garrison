@@ -3,12 +3,13 @@
 # operator has a routine for when an app keeps failing. A change that
 # makes todo's app stop at its start lands on main (as a slip a person
 # makes): the app keeps failing, the alert fires, the operator looks and
-# has the coder propose the fix (ask_agent), as alice; carol approves and
+# has the coder propose the fix (ask_agent, with a grant that routines may
+# use), as alice; carol approves and
 # merges it, and the app runs again and the alert resolves. From the
 # fixture team.
 section_incident() {
 talk_setup || return 0
-echo "# the operator looks when an app keeps failing, and has the coder fix it"
+echo "# the operator looks when an app keeps failing, and has the coder fix it (a grant routines may use)"
 cat >> "$tmp/routines.yaml" <<'YAML'
 - agent: operator
   name: on-failure
@@ -16,8 +17,13 @@ cat >> "$tmp/routines.yaml" <<'YAML'
   owner: alice
   task: An app of todo keeps failing since a recent change. Find out why from its stack's tasks and logs, and from the last changes merged into its repo. Then ask the coder (ask_agent) to propose the fix to that repo, a change that undoes what broke it, and say which change it proposed.
 YAML
+# A routine runs with nobody watching: the coder proposes there only with
+# a grant that says routines may use it (unattended).
+cat >> "$tmp/grants.yaml" <<'YAML'
+- {agent: coder, repo: app, level: propose, unattended: true}
+YAML
 local opr before main_go
-opr=$(propose_config incident "The operator looks when an app keeps failing" "routines.yaml=$tmp/routines.yaml")
+opr=$(propose_config incident "The operator looks when an app keeps failing" "routines.yaml=$tmp/routines.yaml" "grants.yaml=$tmp/grants.yaml")
 check "carol approves the routine"         test "$(review config carol "$opr")" = 201
 check "the approval check passes"          until_true 90 approval_is "$opr" success
 check "alice merges it"                    merges config alice "$opr" carol
