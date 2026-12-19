@@ -148,7 +148,8 @@ func (p *Pi) read() {
 		}
 	}
 	if err == io.EOF {
-		err = errors.New("pi stopped")
+		// Its sandbox went away: removed, restarted, or out of memory.
+		err = errors.New("its sandbox stopped before it finished (it was removed, restarted or ran out of memory); nothing more was done, ask again")
 	}
 	p.mu.Lock()
 	p.err = err

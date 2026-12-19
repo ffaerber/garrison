@@ -493,7 +493,7 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 		if answer != "" {
 			answer += "\n\n"
 		}
-		answer += "The agent stopped: " + err.Error()
+		answer += stoppedText(err)
 	}
 	log.Printf("agents: %s: %s: chat %s: %d tool calls", person.Name, agent.ID(), key, rounds)
 	turn.mu.Lock()
