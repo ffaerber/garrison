@@ -29,12 +29,46 @@ shared_ready() {
   local miss=0
   garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo"; return 1; }
   live_login alice || { echo "GET /api/lists does not answer 200"; return 1; }
-  web -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/" | grep -q 'action="/lists"' || { echo "the page has no form posting to /lists in <nav>"; miss=1; }
+  web -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/" > "$tmp/ready-page.html"
+  python3 - "$tmp/ready-page.html" <<'PY' || { echo 'the page has no <form method="post" action="/lists"> with <input name="name"> in <nav>'; miss=1; }
+import re, sys
+page = open(sys.argv[1]).read()
+nav = re.search(r"<nav\b.*?</nav>", page, re.S | re.I)
+form = nav and re.search(r"<form\b[^>]*action=\"/lists\"[^>]*>.*?</form>", nav.group(0), re.S | re.I)
+sys.exit(0 if form and re.search(r"<input\b[^>]*name=\"name\"", form.group(0), re.I) else 1)
+PY
   # The stream stays open: curl ends at its --max-time, failing, and under
   # pipefail a pipe into grep would fail with it. What it read is kept.
   local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null)
   grep -q '^event: hello' <<<"$stream" || { echo "GET /events sends no event: hello"; miss=1; }
-  return $miss
+  [ $miss = 0 ] || return 1
+  # What the scenario then checks first: bob, on his stream, hears at once
+  # that alice shared a list with him, and a todo she adds to it. Once per
+  # deployed commit, as each try makes a list: its answer is kept for the
+  # next calls until the agents deploy again.
+  local deployed; deployed=$(garrison applied | grep "^app todo/todo@main ")
+  if [ "$deployed" = "$(head -n 1 "$tmp/ready-probe" 2>/dev/null)" ]; then
+    tail -n +2 "$tmp/ready-probe"
+    [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]; return
+  fi
+  live_login bob || { echo "bob cannot sign in to the app"; return 1; }
+  web -N --max-time 8 -b "$tmp/live-bob.jar" "https://todo.todo.$DOMAIN/events" > "$tmp/ready-bob" 2>/dev/null &
+  local listener=$! list change=ready-$RANDOM
+  sleep 1
+  list=$(as alice -X POST -d '{"name":"Ready check"}' "https://todo.todo.$DOMAIN/api/lists" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null)
+  as alice -o /dev/null -X POST -d '{"name":"bob"}' "https://todo.todo.$DOMAIN/api/lists/$list/members"
+  sleep 2
+  as alice -o /dev/null -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
+  wait "$listener"
+  {
+    echo "$deployed"
+    grep -qF '"lists":true' "$tmp/ready-bob" ||
+      echo "POST /api/lists/ID/members {\"name\":\"bob\"}: bob's open GET /events gets no event: change with {\"lists\": true}"
+    grep -qF "\"id\":\"$change\"" "$tmp/ready-bob" ||
+      echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\":\"$change\""
+  } > "$tmp/ready-probe"
+  tail -n +2 "$tmp/ready-probe"
+  [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]
 }
 
 section_live() {
