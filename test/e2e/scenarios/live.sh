@@ -40,7 +40,9 @@ PY
   # The stream stays open: curl ends at its --max-time, failing, and under
   # pipefail a pipe into grep would fail with it. What it read is kept.
   local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null)
-  grep -q '^event: hello' <<<"$stream" || { echo "GET /events sends no event: hello"; miss=1; }
+  # A browser's EventSource drops an event with empty data: hello needs some.
+  grep -A1 '^event: hello' <<<"$stream" | grep -q '^data: *[^ ]' ||
+    { echo "GET /events sends no event: hello with data (data: {}); one with empty data never reaches the page"; miss=1; }
   [ $miss = 0 ] || return 1
   # What the scenario then checks: bob, on his stream, hears at once that
   # alice shared a list with him, a todo she adds to it, and that she
