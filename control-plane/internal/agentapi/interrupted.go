@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,8 +79,16 @@ func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
 			}
 			s.Events.Record(ctx, ev)
 		}
-		// In the app's chat it was asked in, the person reads why it stopped.
-		if !strings.HasPrefix(t.Chat, AppChatPrefix) || s.Poster == nil || t.Person == "" {
+		// In the app's chat it was asked in, the person reads why it stopped,
+		// and the chat is no longer busy: its turn ran in the service that
+		// stopped, which never said it ended.
+		id, isApp := strings.CutPrefix(t.Chat, AppChatPrefix)
+		if n, err := strconv.ParseInt(id, 10, 64); isApp && err == nil && s.Chats != nil {
+			if err := s.Chats.SetChatWorking(ctx, n, false); err != nil {
+				log.Printf("interrupted: chat %d: %v", n, err)
+			}
+		}
+		if !isApp || s.Poster == nil || t.Person == "" {
 			continue
 		}
 		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: t.Chat, Mention: t.Person,
