@@ -669,7 +669,8 @@ Please finish it as I asked, then tell me." >/dev/null
   return 1
 }
 # render_app TEMPLATE UNIT REPO DIR: the app template as create_repo writes it
-# for UNIT/REPO, into DIR, and the stack its README shows into DIR.stack.yaml.
+# for UNIT/REPO, into DIR, and the stack its README shows into DIR.stack.yaml
+# (empty if it shows none, as svelte-web's: its stack is the API's).
 render_app() {
   local template=$1; shift
   rm -rf "$3" && cp -r "templates/app/$template" "$3" || return 1
@@ -677,7 +678,8 @@ render_app() {
   find "$3" -type f -exec sed -i "s/{{unit}}/$1/g; s/{{repo}}/$2/g" {} +
   python3 -c '
 import re,sys
-print(re.search(r"```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S).group(1), end="")' "$3/README.md" > "$3.stack.yaml"
+m = re.search(r"```yaml\n(.*?)```", open(sys.argv[1]).read(), re.S)
+print(m.group(1) if m else "", end="")' "$3/README.md" > "$3.stack.yaml"
 }
 
 
