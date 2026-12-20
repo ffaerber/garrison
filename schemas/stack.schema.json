@@ -65,6 +65,32 @@
           "type": "string",
           "minLength": 1
         },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "What the container runs, in place of its image's CMD (its ENTRYPOINT stays), e.g. [\"bun\", \"run\", \"src/worker.ts\"]: one image, several roles."
+        },
+        "init": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "A command run in the same image, in place of its ENTRYPOINT and CMD, with the same env, secrets and volumes, before the service starts, at each start; the service starts only once it succeeded, e.g. [\"bunx\", \"prisma\", \"migrate\", \"deploy\"]."
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "How many copies run (1 unless set); requests are spread over the ready ones. Not with volumes of the stack's own, which one copy holds at a time."
+        },
+        "health": {
+          "$ref": "#/$defs/path",
+          "description": "A path on the service's port that answers 2xx while it can take requests, e.g. /healthz. Requests and rollouts wait for it; a copy that stops answering gets none until it answers again."
+        },
         "vm": {
           "$ref": "#/$defs/vm"
         },
@@ -76,6 +102,10 @@
         "public": {
           "$ref": "#/$defs/label",
           "description": "Expose this service at <hostname>-<public>."
+        },
+        "path": {
+          "$ref": "#/$defs/path",
+          "description": "Route requests below this path of the environment's hostname to this service, e.g. /api, instead of to the entrypoint. The longest matching path wins; the entrypoint takes the rest. Not with public."
         },
         "devices": {
           "type": "array",
@@ -248,7 +278,9 @@
           "description": "Put the environment behind the Keycloak login, for Garrison's people."
         },
         "signin": {
-          "enum": ["public"],
+          "enum": [
+            "public"
+          ],
           "description": "public: put the environment behind the sign-in of the realm public, where anyone may sign up with a confirmed email address. Not with private."
         }
       }

@@ -91,6 +91,42 @@ func TestParseRejects(t *testing.T) {
 			strings.Replace(minimal, "environments:", "  admin: { image: a:1, public: admin }\nenvironments:", 1),
 			"is public and needs a port",
 		},
+		"a path on the entrypoint": {
+			strings.Replace(minimal, ", port: 80", ", port: 80, path: /web", 1),
+			"cannot set path",
+		},
+		"public and path": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, public: api, path: /api }\nenvironments:", 1),
+			"routed one way or the other",
+		},
+		"a path without a port": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, path: /api }\nenvironments:", 1),
+			"needs a port",
+		},
+		"a path with a trailing slash": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, path: /api/ }\nenvironments:", 1),
+			"without a trailing slash",
+		},
+		"two services on one path": {
+			strings.Replace(minimal, "environments:", "  a: { image: a:1, port: 1, path: /api }\n  b: { image: b:1, port: 2, path: /api }\nenvironments:", 1),
+			"both use path /api",
+		},
+		"health without a port": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, health: /healthz }\nenvironments:", 1),
+			"needs a port to ask it on",
+		},
+		"copies of a service with data": {
+			strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    replicas: 2\n    volumes:\n      a: { dataset: a, size: 1Gi }\nenvironments:", 1),
+			"held by one copy at a time",
+		},
+		"no replicas": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, replicas: 0 }\nenvironments:", 1),
+			"schema",
+		},
+		"an empty command": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, command: [] }\nenvironments:", 1),
+			"schema",
+		},
 		"duplicate public name": {
 			strings.Replace(minimal, "environments:",
 				"  a: { image: a:1, port: 1, public: x }\n  b: { image: b:1, port: 2, public: x }\nenvironments:", 1),

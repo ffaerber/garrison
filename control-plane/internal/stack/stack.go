@@ -79,10 +79,23 @@ type Stack struct {
 }
 
 type Service struct {
-	Image     string            `yaml:"image"`
-	VM        *VM               `yaml:"vm"`
-	Port      int               `yaml:"port"`
-	Public    string            `yaml:"public"`
+	Image string `yaml:"image"`
+	// Command replaces the image's CMD: one image, several roles (api,
+	// worker). Init runs in the same image before each start, e.g.
+	// migrations.
+	Command []string `yaml:"command"`
+	Init    []string `yaml:"init"`
+	// Replicas is how many copies run; 0 means 1.
+	Replicas int `yaml:"replicas"`
+	// Health is a path on Port that answers 2xx while the service can take
+	// requests.
+	Health string `yaml:"health"`
+	VM     *VM    `yaml:"vm"`
+	Port   int    `yaml:"port"`
+	Public string `yaml:"public"`
+	// Path routes requests below it on the environment's hostname to this
+	// service, e.g. /api, in place of the entrypoint.
+	Path      string            `yaml:"path"`
 	Devices   []string          `yaml:"devices"`
 	Resources Resources         `yaml:"resources"`
 	Volumes   map[string]Volume `yaml:"volumes"`
@@ -306,7 +319,7 @@ func (s *Stack) check() error {
 		}
 	}
 
-	publics := map[string]string{}
+	publics, routes := map[string]string{}, map[string]string{}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
 		if svc.Public != "" {
@@ -317,6 +330,28 @@ func (s *Stack) check() error {
 				fail("services %q and %q both use public name %q", other, name, svc.Public)
 			}
 			publics[svc.Public] = name
+		}
+		if svc.Path != "" {
+			switch {
+			case name == s.Entrypoint:
+				fail("service %q is the entrypoint, which takes every path the others do not; it cannot set path", name)
+			case svc.Public != "":
+				fail("service %q sets public and path: it is routed one way or the other", name)
+			case svc.Port == 0:
+				fail("service %q is routed at %s and needs a port", name, svc.Path)
+			case svc.Path == "/" || strings.HasSuffix(svc.Path, "/"):
+				fail("service %q: path %s must name a part below /, without a trailing slash, e.g. /api", name, svc.Path)
+			}
+			if other, dup := routes[svc.Path]; dup {
+				fail("services %q and %q both use path %s", other, name, svc.Path)
+			}
+			routes[svc.Path] = name
+		}
+		if svc.Health != "" && svc.Port == 0 {
+			fail("service %q has a health path and needs a port to ask it on", name)
+		}
+		if svc.Replicas > 1 && svc.ownVolumes() {
+			fail("service %q runs %d copies, but a volume of the stack's own is held by one copy at a time", name, svc.Replicas)
 		}
 		if svc.VM != nil {
 			s.checkVM(name, svc, fail)
@@ -363,6 +398,9 @@ func (s *Stack) checkVM(name string, svc Service, fail func(string, ...any)) {
 	if len(svc.Env) > 0 || len(svc.Secrets) > 0 || len(svc.Devices) > 0 {
 		fail("service %q is a VM: it takes no env, secrets or devices (its settings go in vm.userData)", name)
 	}
+	if svc.Command != nil || svc.Init != nil || svc.Replicas > 1 || svc.Health != "" {
+		fail("service %q is a VM: it takes no command, init, replicas or health", name)
+	}
 	if _, ok := svc.Volumes[svc.VM.Disk]; !ok {
 		fail("service %q boots from volume %q, which it does not have", name, svc.VM.Disk)
 	}
@@ -380,6 +418,17 @@ func (s *Stack) checkVM(name string, svc Service, fail func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// ownVolumes says whether the service mounts a dataset of the stack's own,
+// as opposed to only shares.
+func (svc Service) ownVolumes() bool {
+	for _, v := range svc.Volumes {
+		if v.Share == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // Label is an environment's own part of its address: the stack name on

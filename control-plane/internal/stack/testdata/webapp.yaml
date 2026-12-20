@@ -1,0 +1,37 @@
+# A front end and a back end on one hostname: the API below /api, its
+# worker from the same image, migrations before each start, two copies
+# of each that takes requests, ready while /healthz answers.
+stack: shop
+unit: bakery
+source: shop
+entrypoint: web
+services:
+  web:
+    image: "{{registry}}/bakery/shop:{{commit}}"
+    port: 8080
+    replicas: 2
+    health: /healthz
+  api:
+    image: "{{registry}}/bakery/shop-api:{{commit}}"
+    command: [shop, api]
+    init: [shop, migrate]
+    port: 8081
+    path: /api
+    replicas: 2
+    health: /api/healthz
+    secrets: [db-password]
+    env:
+      DATABASE_HOST: db
+  worker:
+    image: "{{registry}}/bakery/shop-api:{{commit}}"
+    command: [shop, worker]
+    secrets: [db-password]
+  db:
+    image: postgres:17
+    port: 5432
+    secrets: [db-password]
+    volumes:
+      data: { dataset: db, size: 5Gi, path: /var/lib/postgresql/data }
+environments:
+  main: { private: true }
+  dev: {}

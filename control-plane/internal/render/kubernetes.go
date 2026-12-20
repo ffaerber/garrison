@@ -276,7 +276,12 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
-		routed := s.ServiceHostname(o.Environment, name)
+		routed, prefix := s.ServiceHostname(o.Environment, name), "/"
+		if svc.Path != "" {
+			// Below a path of the environment's own hostname: Traefik
+			// prefers the longer rule, so the entrypoint keeps the rest.
+			routed, prefix = s.Hostname(o.Environment), svc.Path
+		}
 		key := ""
 		if routed != "" && env.SignedIn() {
 			key = o.IngressKey
@@ -304,6 +309,10 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			}
 
 			container := object{"name": name, "image": Image(svc.Image, o.Domain, o.Commit)}
+			if len(svc.Command) > 0 {
+				// The image's CMD; its ENTRYPOINT, if any, stays.
+				container["args"] = svc.Command
+			}
 			if len(envVars) > 0 {
 				container["env"] = envVars
 			}
@@ -352,6 +361,13 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			if svc.Port > 0 {
 				container["ports"] = []object{{"containerPort": svc.Port}}
 			}
+			if svc.Health != "" {
+				// Ready while it answers: the Service, so Traefik, and a
+				// rollout wait for it. No liveness probe: one killed slow
+				// starters after a reboot.
+				container["readinessProbe"] = object{"httpGet": object{"path": svc.Health, "port": svc.Port},
+					"periodSeconds": 5, "failureThreshold": 3}
+			}
 			pod := object{
 				"containers":                   []object{container},
 				"imagePullSecrets":             []object{{"name": PullSecret}},
@@ -361,6 +377,21 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			}
 			if len(volumes) > 0 {
 				pod["volumes"] = volumes
+			}
+			if len(svc.Init) > 0 {
+				// Before each start, in the same image with the same env,
+				// secrets and volumes, without the GPU; the service starts
+				// once it succeeded.
+				init := object{"name": "init", "image": container["image"], "command": svc.Init}
+				for _, k := range []string{"env", "volumeMounts"} {
+					if v, ok := container[k]; ok {
+						init[k] = v
+					}
+				}
+				if svc.Resources.Memory != "" {
+					init["resources"] = object{"limits": object{"memory": svc.Resources.Memory}}
+				}
+				pod["initContainers"] = []object{init}
 			}
 			if gpu {
 				// NVIDIA's runtime gives the container the GPU the device
@@ -372,7 +403,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 				podMeta["annotations"] = annotations
 			}
 			spec := object{
-				"replicas": 1,
+				"replicas": max(svc.Replicas, 1),
 				"selector": object{"matchLabels": map[string]string{LabelService: name}},
 				"template": object{"metadata": podMeta, "spec": pod},
 			}
@@ -409,7 +440,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = mw
 		}
 		ingSpec := object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
-			"path": "/", "pathType": "Prefix",
+			"path": prefix, "pathType": "Prefix",
 			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}
 		switch {
 		case o.CertResolver != "":

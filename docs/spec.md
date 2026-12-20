@@ -162,6 +162,22 @@ environments:
 ```
 
 - The entry point gets the environment's hostname, `<name>.<unit>`; `public: admin` gives `<name>-admin.<unit>`, so jellyfin-admin.media.domain.com on main and dev-jellyfin-admin.media.domain.com on dev; other services stay internal.
+- A front end and a back end share one hostname: `path: /api` on a service routes the requests below that path to it, and the entry point takes the rest (Traefik prefers the longer rule), so the browser talks to one origin, without CORS, and the sign-in covers both:
+
+  ```yaml
+  entrypoint: web
+  services:
+    web: { image: "{{registry}}/shop/web:{{commit}}", port: 8080, replicas: 2, health: /healthz }
+    api:
+      image: "{{registry}}/shop/api:{{commit}}"
+      command: [shop, api]         # in place of the image's CMD: one image, several roles
+      init: [shop, migrate]        # before each start, in the same image; it starts once this succeeded
+      port: 8081
+      path: /api
+      replicas: 2                  # copies; not with a volume of the stack's own
+      health: /api/healthz         # ready while it answers 2xx: requests and rollouts wait for it
+    worker: { image: "{{registry}}/shop/api:{{commit}}", command: [shop, worker] }
+  ```
 - The unit is in every app's address, so each unit's apps are its own (two units may both have a `filebrowser`), a name of the platform's (`git`, `grafana`) is free for apps (`grafana.todo.<domain>`), and a domain of the unit's own can later take the place of `<unit>.<domain>`. A wildcard certificate covers one level of names, so the installation's own CA signs one per unit, `*.<unit>.<domain>` (Addresses and certificates in [kubernetes.md](kubernetes.md)).
 - A stack claims exactly the hostnames it declares: one per environment, plus `<hostname>-<public>` for each public service. The main environment's hostname is `<stack>.<unit>`; every other environment's is `<environment>-<stack>.<unit>`. The hostname follows from the rule, so `hostname` is optional and must match the rule when given. Nothing is claimed by prefix.
 - The deployer rejects a deploy whose claimed hostnames are already held by another stack of the unit (a stack named like another's public service, or like its environment). Claims are first come, first served.

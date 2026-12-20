@@ -49,6 +49,37 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// TestAWebAppGolden renders a front end and a back end on one hostname:
+// the API's Ingress below /api, its migrations as an init container, a
+// worker from the same image with its own command, replicas and readiness.
+func TestAWebAppGolden(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Kubernetes(s, Options{Environment: "main", Domain: "example.com", Commit: "0123456789abcdef", IngressKey: "abc123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := "testdata/webapp.main.kubernetes.yaml"
+	if *update {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("rendered differs from %s:\n%s", golden, got)
+	}
+}
+
 // TestAVMGolden renders a stack with a VM: a VirtualMachine in place of a
 // Deployment, its disks' claims asking for their size, the boot disk's
 // naming the image CDI copies in.
