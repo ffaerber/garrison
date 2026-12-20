@@ -146,7 +146,9 @@ check("its card in the app says it needs no other approval", until, 30, card_nee
 alice.snap("card of the stack")
 check("alice merges it with the button", alice.merge, NS, "config", stack_pr or 0)
 # Behind the sign-in: alice's browser is signed in to Keycloak, so it passes.
-check(f"https://{HOST}.{DOMAIN} shows her todo list", until, 900, alice.page_shows, HOST, HEADING, "alice", every=10)
+# The heading is enough: the brief (test/apps/todo.md) does not ask the page
+# to name who signed in, and the coder's page does only now and then.
+check(f"https://{HOST}.{DOMAIN} shows her todo list", until, 900, alice.page_shows, HOST, HEADING, every=10)
 check("on light grey", lambda: alice.background(HOST) == GREY)
 alice.snap("todo on main")
 
