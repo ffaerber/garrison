@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mapFiles is a config repo in memory: path -> content.
@@ -106,7 +107,7 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 			t.Errorf("%s reaches %s", a.Name, a.Internet)
 		}
 		// It searches the web too, through the installation's SearXNG.
-		if a.Name == "designer" && (a.Turn != MaxTurn || a.Memory != 4<<30) {
+		if a.Name == "designer" && (a.Turn != 45*time.Minute || a.Memory != 4<<30) {
 			t.Errorf("designer's turn is %s and memory %d: its videos take long, and ffmpeg more than 1 GiB", a.Turn, a.Memory)
 		}
 		if a.Name != "designer" && (a.Turn != 0 || a.Memory != 0) {

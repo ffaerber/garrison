@@ -344,11 +344,9 @@ func (c *ComfyUI) Run(ctx context.Context, wf map[string]map[string]any) ([]made
 				Completed bool   `json:"completed"`
 				Messages  []any  `json:"messages"`
 			} `json:"status"`
-			Outputs map[string]map[string][]struct {
-				Filename  string `json:"filename"`
-				Subfolder string `json:"subfolder"`
-				Type      string `json:"type"`
-			} `json:"outputs"`
+			// Each node's outputs by kind, read below only for the kinds
+			// that are files: others are no files ("animated": [false]).
+			Outputs map[string]map[string]json.RawMessage `json:"outputs"`
 		}
 		if _, err := c.do(ctx, http.MethodGet, "/history/"+url.PathEscape(queued.PromptID), nil, &hist); err != nil && ctx.Err() == nil {
 			log.Printf("comfyui: history of %s: %v", queued.PromptID, err)
@@ -362,7 +360,15 @@ func (c *ComfyUI) Run(ctx context.Context, wf map[string]map[string]any) ([]made
 				var out []madeFile
 				for _, id := range sortedOutputKeys(h.Outputs) {
 					for _, kind := range []string{"images", "gifs", "videos"} {
-						for _, f := range h.Outputs[id][kind] {
+						var files []struct {
+							Filename  string `json:"filename"`
+							Subfolder string `json:"subfolder"`
+							Type      string `json:"type"`
+						}
+						if raw, ok := h.Outputs[id][kind]; !ok || json.Unmarshal(raw, &files) != nil {
+							continue
+						}
+						for _, f := range files {
 							if f.Type != "output" {
 								continue // previews and temporary files
 							}

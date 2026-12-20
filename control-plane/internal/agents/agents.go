@@ -170,7 +170,7 @@ func (s Sampling) Fields() map[string]any {
 const MaxMemory = 4 << 30
 
 // MaxTurn is the longest turn an agent.yaml may give its agent.
-const MaxTurn = 30 * time.Minute
+const MaxTurn = 60 * time.Minute
 
 // ID is the instance: <unit>/<agent>. Garrison's, garrison/<agent>, is
 // the model id in the chat.
