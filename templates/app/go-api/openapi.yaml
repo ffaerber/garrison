@@ -1,0 +1,46 @@
+# The API's contract: what the front end calls and the end-to-end tests
+# (e2e/) check. Every route of Routes in main.go is here, and every route
+# here has a test in e2e/. Errors are always {"error": "..."}.
+openapi: 3.1.0
+info:
+  title: "{{repo}}"
+  version: "1"
+servers:
+  - url: /api
+paths:
+  /health:
+    get:
+      summary: Whether the API can serve (its database answers)
+      security: []
+      responses:
+        "200": { description: It can, content: { application/json: { schema: { type: object, properties: { status: { const: ok } } } } } }
+        "503": { $ref: "#/components/responses/Error" }
+  /me:
+    get:
+      summary: Who signed in
+      responses:
+        "200": { description: The person, content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+  /events:
+    get:
+      summary: What changes, live, as server-sent events
+      description: >-
+        First `hello`, then one event per change: its name says what changed
+        and its data which (ids), and the front end fetches it again. A
+        comment every 25 s keeps the stream open.
+      responses:
+        "200": { description: The stream, content: { text/event-stream: { schema: { type: string } } } }
+        "401": { $ref: "#/components/responses/Error" }
+components:
+  responses:
+    Error:
+      description: What went wrong
+      content: { application/json: { schema: { type: object, required: [error], properties: { error: { type: string } } } } }
+  securitySchemes:
+    signIn:
+      type: apiKey
+      in: header
+      name: X-Auth-Request-Preferred-Username
+      description: Set by the installation's sign-in, in front of the app
+security:
+  - signIn: []

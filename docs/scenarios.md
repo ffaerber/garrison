@@ -33,6 +33,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
+| `webapp` | The pattern web-app: a unit's API and front end from the templates `go-api` and `svelte-web`, built, deployed as one stack (the API at `/api` in two copies), its migrations before and end-to-end tests after the deploy, the sign-in in front of both, live events through either copy, and a push to the front end alone deploying it again (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.<domain>` (stories S9, S4), in the browser |
@@ -108,6 +109,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Long chats and conflicts: memory over 40 turns and a model change, opposite changes asked at once | `longchat` | full |
 | Use cases: an incident from the alert to the merged fix (`incident`), a leaked token taken out and replaced (`rotation`), a small business's prices (`smallbiz`), a club's members and calendar (`club`) | `incident`, `rotation`, `smallbiz`, `club` | full |
 | Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | full |
+| The pattern web-app: an API and a front end of their own repos as one stack, their tests as its jobs | `webapp` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 

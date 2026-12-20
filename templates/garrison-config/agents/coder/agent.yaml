@@ -4,4 +4,6 @@ description: Changes the code of the apps (features, fixes, dependencies) as pul
 model: ""
 tools: [suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, propose_patch, merge_change, create_branch, propose_skill]
 agents: [sentry]
+# How web apps are built (skills/web-app): loaded when one is made or changed.
+skills: [web-app]
 internet: [packages]

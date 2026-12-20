@@ -1,0 +1,100 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+// call asks the app for path as who ("" for nobody), with the ingress key
+// key ("" for none).
+func call(t *testing.T, a *App, method, path, who, key string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(method, path, nil)
+	if who != "" {
+		r.Header.Set(userHeader, who)
+	}
+	if key != "" {
+		r.Header.Set(ingressHeader, key)
+	}
+	w := httptest.NewRecorder()
+	a.Routes().ServeHTTP(w, r)
+	return w
+}
+
+func TestMeSaysWhoSignedIn(t *testing.T) {
+	w := call(t, &App{}, "GET", "/api/me", "alice", "")
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"alice"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestOnlySignedInPeople(t *testing.T) {
+	if w := call(t, &App{}, "GET", "/api/me", "", ""); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
+	a := &App{IngressKey: "k"}
+	if w := call(t, a, "GET", "/api/me", "alice", ""); w.Code != http.StatusForbidden {
+		t.Errorf("without the key: %d", w.Code)
+	}
+	if w := call(t, a, "GET", "/api/me", "alice", "wrong"); w.Code != http.StatusForbidden {
+		t.Errorf("with a wrong key: %d", w.Code)
+	}
+	if w := call(t, a, "GET", "/api/me", "alice", "k"); w.Code != 200 {
+		t.Errorf("with the key: %d", w.Code)
+	}
+}
+
+func TestOtherSitesCannotChangeAnything(t *testing.T) {
+	r := httptest.NewRequest("POST", "/api/me", nil)
+	r.Header.Set(userHeader, "alice")
+	r.Header.Set("Origin", "https://elsewhere.example")
+	w := httptest.NewRecorder()
+	(&App{}).Routes().ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	if w := call(t, &App{}, "GET", "/api/health", "", ""); w.Code != 200 {
+		t.Fatalf("%d", w.Code)
+	}
+}
+
+// TestEventsSaysHelloThenWhatHappens: a browser's EventSource delivers only
+// events with a data line, the hello too.
+func TestEventsSaysHelloThenWhatHappens(t *testing.T) {
+	a := &App{Events: NewHub(nil)}
+	srv := httptest.NewServer(a.Routes())
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+	req.Header.Set(userHeader, "alice")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if ct := res.Header.Get("Content-Type"); ct != "text/event-stream" {
+		t.Fatalf("content type %q", ct)
+	}
+	lines := bufio.NewScanner(res.Body)
+	next := func() string { lines.Scan(); return lines.Text() }
+	if got := next() + "|" + next(); got != "event: hello|data: {}" {
+		t.Fatalf("first %q", got)
+	}
+	next() // the blank line
+	a.Events.Publish(ctx, "changed", map[string]int{"id": 7})
+	if got := next() + "|" + next(); got != `event: changed|data: {"id":7}` {
+		t.Fatalf("then %q", got)
+	}
+}

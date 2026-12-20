@@ -1,0 +1,17 @@
+{
+  "name": "{{repo}}",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "The front end of a web app of the unit {{unit}}: Svelte, on its API below /api.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.3",
+    "svelte": "5.61.1",
+    "vite": "8.4.4"
+  }
+}
