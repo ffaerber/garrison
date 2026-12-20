@@ -224,7 +224,10 @@ func (c *Config) copyImages(ctx context.Context, from, to *stack.Stack, commit s
 	for _, name := range from.ServiceNames() {
 		was, ok1 := strings.CutPrefix(render.Image(from.Services[name].Image, c.Domain, commit), prefix)
 		is, ok2 := strings.CutPrefix(render.Image(to.Services[name].Image, c.Domain, commit), prefix)
-		if !ok1 || !ok2 || was == is {
+		if !ok1 || !ok2 || was == is || strings.Contains(was, "{{") {
+			// The same name, or another repo's image ({{commit:<repo>}}):
+			// not copied, so the environment waits for that repo's next
+			// build in the new unit.
 			continue
 		}
 		oldPath, tag, _ := strings.Cut(was, ":")

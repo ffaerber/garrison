@@ -188,7 +188,7 @@ func (c *Config) restores(ctx context.Context, ns, cfgDir string, stacks map[str
 			restore.Status, restore.Title = events.StatusOK, fmt.Sprintf("restored %s to the snapshot %s", app.Stack, r.Snapshot)
 		}
 		c.record(ctx, restore)
-		o, err := c.options(ctx, s, r.Environment, app.Commit, cfgDir)
+		o, err := c.options(ctx, s, r.Environment, app.Commit, app.Commits, cfgDir)
 		if err == nil {
 			err = apply.Stack(ctx, c.Run, s, o)
 		}

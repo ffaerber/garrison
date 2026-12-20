@@ -106,7 +106,7 @@ func (c *Config) migrate(ctx context.Context, ns, cfgDir string, pending []migra
 				ok = false
 				break
 			}
-			o, err := c.options(ctx, s, st.Apply.Environment, app.Commit, cfgDir)
+			o, err := c.options(ctx, s, st.Apply.Environment, app.Commit, app.Commits, cfgDir)
 			if err == nil {
 				err = apply.Stack(ctx, c.Run, s, o)
 			}
@@ -160,7 +160,7 @@ func (c *Config) migrationMove(ctx context.Context, ns, cfgDir string, m *stack.
 	c.snapsChanged = true
 	if err != nil {
 		if !moved {
-			if o, oerr := c.options(ctx, alone, m.Environment, app.Commit, cfgDir); oerr == nil {
+			if o, oerr := c.options(ctx, alone, m.Environment, app.Commit, app.Commits, cfgDir); oerr == nil {
 				apply.Stack(ctx, c.Run, alone, o)
 			}
 		}

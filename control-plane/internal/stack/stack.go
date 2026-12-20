@@ -61,7 +61,27 @@ func (s *Stack) WithPreviews(names []string) {
 var (
 	RegistryPlaceholder = regexp.MustCompile(`\{\{\s*registry\s*\}\}`)
 	CommitPlaceholder   = regexp.MustCompile(`\{\{\s*commit\s*\}\}`)
+	// RepoCommitPlaceholder is {{commit:<repo>}}: the commit of another
+	// repo of the unit, on the environment's branch where it has one, else
+	// on main; a front end and a back end in repos of their own deploy
+	// together.
+	RepoCommitPlaceholder = regexp.MustCompile(`\{\{\s*commit:([a-z0-9][a-z0-9._-]*)\s*\}\}`)
 )
+
+// CommitRepos are the repos whose commits the stack's images name with
+// {{commit:<repo>}}, sorted, each once.
+func (s *Stack) CommitRepos() []string {
+	var out []string
+	for _, svc := range s.Services {
+		for _, m := range RepoCommitPlaceholder.FindAllStringSubmatch(svc.Image, -1) {
+			if !slices.Contains(out, m[1]) {
+				out = append(out, m[1])
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // schemaURL only names the embedded schema in error messages.
 const schemaURL = "garrison:///schemas/stack.schema.json"

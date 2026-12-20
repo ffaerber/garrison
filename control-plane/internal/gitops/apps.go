@@ -41,7 +41,10 @@ type App struct {
 	Stack       string `json:"stack"`  // Swarm stack name: the environment's hostname
 	Commit      string `json:"commit"` // of the source repo's branch; of config without a source
 	Source      string `json:"source,omitempty"`
-	Spec        string `json:"spec,omitempty"` // a hash of the stack file, which redeploys when it changes
+	// Commits are the other repos' commits its images name
+	// ({{commit:<repo>}}), by repo.
+	Commits map[string]string `json:"commits,omitempty"`
+	Spec    string            `json:"spec,omitempty"` // a hash of the stack file, which redeploys when it changes
 	// Private: the environment is behind the sign-in, at Hosts, its
 	// hostnames: the entry point's and those of its public services.
 	Private bool     `json:"private,omitempty"`
@@ -67,8 +70,8 @@ func (c *Config) ingressKey(stack string) string {
 // environment gets the unit's stored secrets that s names, decrypted
 // from config's checkout in cfgDir; other environments, which run code not
 // yet merged, get generated values.
-func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit, cfgDir string) (render.Options, error) {
-	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, IngressKey: c.ingressKey(render.StackName(s, env)),
+func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit string, commits map[string]string, cfgDir string) (render.Options, error) {
+	o := render.Options{Environment: env, Domain: c.Domain, Commit: commit, Commits: commits, IngressKey: c.ingressKey(render.StackName(s, env)),
 		Members: unitPeople(cfgDir), CertResolver: c.CertResolver}
 	if c.CertResolver == "" {
 		o.TLS = c.unitCert(s.Unit)
@@ -432,6 +435,21 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					}
 				}
 			}
+			// Other repos its images name: each at the environment's branch
+			// there, else at main.
+			others := map[string]map[string]string{}
+			for _, repo := range s.CommitRepos() {
+				heads, err := c.heads(ctx, ns, repo)
+				if err != nil {
+					break
+				}
+				others[repo] = heads
+			}
+			if len(others) < len(s.CommitRepos()) {
+				fail(ns, "", cfgCommit, "%s/%s: the repos its images name (%s): not all readable", ns, name, strings.Join(s.CommitRepos(), ", "))
+				keepApp(ns, name)
+				continue
+			}
 			s.WithPreviews(previews)
 			if err := reg.Claim(s); err != nil {
 				fail(ns, "", cfgCommit, "%s/%s: not deployed: %v", ns, name, err)
@@ -448,7 +466,12 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				if env == stack.MainEnvironment {
 					spec = withSecrets
 				}
-				app := App{Unit: ns, Repo: name, Environment: env, Stack: render.StackName(s, env), Commit: commit, Source: s.Source, Spec: spec,
+				commits := otherCommits(others, env)
+				if len(commits) > 0 {
+					// Another repo's new commit redeploys, as a new stack file does.
+					spec = commitsSpec(spec, commits)
+				}
+				app := App{Unit: ns, Repo: name, Environment: env, Stack: render.StackName(s, env), Commit: commit, Commits: commits, Source: s.Source, Spec: spec,
 					Private: s.Environments[env].Private}
 				for _, svc := range s.ServiceNames() {
 					if h := s.ServiceHostname(env, svc); h != "" {
@@ -469,7 +492,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				}
 				// An image the pipeline builds for this commit must exist
 				// first; a failed pipeline leaves the app where it was.
-				if missing := c.missingImages(ctx, s, commit); len(missing) > 0 {
+				if missing := c.missingImages(ctx, s, commit, commits); len(missing) > 0 {
 					if c.waiting[key] != commit {
 						log.Printf("apps: %s at %.12s waits for %s", key, commit, strings.Join(missing, ", "))
 						c.waiting[key] = commit
@@ -482,7 +505,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				}
 				// What it deploys with, first: an environment that is not
 				// deployed needs no snapshot.
-				o, err := c.options(ctx, s, env, commit, cfgDir)
+				o, err := c.options(ctx, s, env, commit, commits, cfgDir)
 				if errors.Is(err, errNoKeys) {
 					log.Printf("apps: %s left to the deployer in Swarm: %v", key, err)
 					delete(c.redo, key) // trying again changes nothing
@@ -591,12 +614,16 @@ func (s State) AppsOf(unit string) []App {
 
 // missingImages lists the images of a stack, from the installation's
 // registry, that do not exist there yet.
-func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit string) []string {
+func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit string, commits map[string]string) []string {
 	prefix := render.Registry(c.Domain) + "/"
 	r := &registry{c: c}
 	var missing []string
 	for _, name := range s.ServiceNames() {
-		image := render.Image(s.Services[name].Image, c.Domain, commit)
+		image := render.ImageWith(s.Services[name].Image, c.Domain, commit, commits)
+		if strings.Contains(image, "{{") {
+			missing = append(missing, image+" (the repo it names has no main)")
+			continue
+		}
 		ref, ok := strings.CutPrefix(image, prefix)
 		if !ok {
 			continue
@@ -612,6 +639,35 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 		}
 	}
 	return missing
+}
+
+// otherCommits are the commits of other repos for the environment env, by
+// repo, from their branches' heads: the branch env where the repo has it,
+// else main; a preview takes main. A repo with neither is left out, and its
+// image waits (missingImages).
+func otherCommits(heads map[string]map[string]string, env string) map[string]string {
+	if len(heads) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for repo, h := range heads {
+		if sha, ok := h[env]; ok {
+			out[repo] = sha
+		} else if sha, ok := h[stack.MainEnvironment]; ok {
+			out[repo] = sha
+		}
+	}
+	return out
+}
+
+// commitsSpec is spec with the other repos' commits in it.
+func commitsSpec(spec string, commits map[string]string) string {
+	h := sha256.New()
+	h.Write([]byte(spec))
+	for _, repo := range slices.Sorted(maps.Keys(commits)) {
+		fmt.Fprintf(h, "\x00%s=%s", repo, commits[repo])
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
 }
 
 // poolKinds is the kind of disk of each pool, "<machine>/<pool>": nvme,

@@ -215,6 +215,65 @@ func setupApps(t *testing.T) (*Config, *fakeApps) {
 	return c, f
 }
 
+// TestAFrontEndOfItsOwnRepoDeploysWithItsBackEnd: a stack whose front end
+// is built in a repo of its own ({{commit:<repo>}}) runs that repo's
+// commit on the same branch, else on main's, waits for its image, and
+// redeploys when it moves.
+func TestAFrontEndOfItsOwnRepoDeploysWithItsBackEnd(t *testing.T) {
+	c, f := setupApps(t)
+	ctx := context.Background()
+	f.repos["homepage"] = append(f.repos["homepage"], "todo-web")
+	f.files["homepage/config@main"]["stacks/todo.yaml"] = `source: todo
+entrypoint: web
+services:
+  web: { image: "{{registry}}/homepage/todo-web:{{commit:todo-web}}", port: 8080 }
+  api: { image: "{{registry}}/homepage/todo:{{commit}}", port: 8081, path: /api }
+environments:
+  main: { private: true }
+  dev: { private: true }
+`
+	f.commits["homepage/todo-web@main"] = "eeeeeeeeeeee1111"
+	f.packages["homepage/todo/bbbbbbbbbbbb"] = true
+
+	// The front end's image is not built yet: nothing is deployed.
+	apps, _ := c.syncApps(ctx, false, map[string]App{})
+	if len(f.deployed()) != 0 {
+		t.Fatalf("deployed %v without the front end's image", f.deployed())
+	}
+	// Built: main and dev run it at main's commit, dev having no branch there.
+	f.packages["homepage/todo-web/eeeeeeeeeeee"] = true
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage dev-todo.homepage" && got != "dev-todo.homepage todo.homepage" {
+		t.Fatalf("deployed %q, want main and dev", got)
+	}
+	for _, st := range []string{"todo.homepage", "dev-todo.homepage"} {
+		if !strings.Contains(f.composes[st], "git.example.com/homepage/todo-web:eeeeeeeeeeee") {
+			t.Errorf("%s runs another front end:\n%s", st, f.composes[st])
+		}
+	}
+	if a := apps["homepage/todo@dev"]; a.Commits["todo-web"] != "eeeeeeeeeeee1111" || a.Commit != "bbbbbbbbbbbb2222" {
+		t.Errorf("dev = %+v", a)
+	}
+	// The front end gets a branch dev: dev moves to it, main stays.
+	f.commits["homepage/todo-web@dev"] = "ffffffffffff2222"
+	f.packages["homepage/todo-web/ffffffffffff"] = true
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := strings.Join(f.deployed(), " "); got != "dev-todo.homepage" {
+		t.Errorf("deployed %q, want only dev-todo", got)
+	}
+	if !strings.Contains(f.composes["dev-todo.homepage"], "todo-web:ffffffffffff") {
+		t.Errorf("dev runs another front end:\n%s", f.composes["dev-todo.homepage"])
+	}
+	// Nothing moved: nothing is redeployed.
+	f.calls = nil
+	c.syncApps(ctx, false, apps)
+	if len(f.deployed()) != 0 {
+		t.Errorf("redeployed %v with nothing changed", f.deployed())
+	}
+}
+
 func TestAppsDeployOnceTheirImageExists(t *testing.T) {
 	c, f := setupApps(t)
 	ctx := context.Background()
@@ -654,11 +713,11 @@ func TestOnlyMainGetsStoredSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := c.options(ctx, s, "main", "c1", cfg)
+	o, err := c.options(ctx, s, "main", "c1", nil, cfg)
 	if err != nil || o.Secrets["api-key"].Value != "the key" || len(o.Secrets) != 1 || o.Secrets["api-key"].Version == "" {
 		t.Fatalf("main: %+v %v", o.Secrets, err)
 	}
-	if o, err := c.options(ctx, s, "dev", "c1", cfg); err != nil || o.Secrets != nil || len(decrypted) != 1 {
+	if o, err := c.options(ctx, s, "dev", "c1", nil, cfg); err != nil || o.Secrets != nil || len(decrypted) != 1 {
 		t.Errorf("dev got stored secrets: %+v %v", o.Secrets, err)
 	}
 
@@ -670,7 +729,7 @@ func TestOnlyMainGetsStoredSecrets(t *testing.T) {
 
 	// The deployer on the host has no keys: it leaves such apps alone.
 	c.Keys = nil
-	if _, err := c.options(ctx, s, "main", "c1", cfg); !errors.Is(err, errNoKeys) {
+	if _, err := c.options(ctx, s, "main", "c1", nil, cfg); !errors.Is(err, errNoKeys) {
 		t.Errorf("without keys: %v", err)
 	}
 }
@@ -691,7 +750,7 @@ func TestTheUnitsPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := c.options(context.Background(), s, "main", "c1", cfg)
+	o, err := c.options(context.Background(), s, "main", "c1", nil, cfg)
 	if err != nil || strings.Join(o.Members, ",") != "alice,bob" {
 		t.Fatalf("options: %v %v", o.Members, err)
 	}

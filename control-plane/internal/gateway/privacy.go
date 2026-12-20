@@ -179,6 +179,14 @@ func (g *Git) stackProblems(ctx context.Context, ns, ref string) ([]string, erro
 				return nil, err
 			}
 		}
+		for _, repo := range s.CommitRepos() {
+			_, err := g.Git.Repo(ctx, ns, repo)
+			if notFound(err) {
+				out = append(out, fmt.Sprintf("%s: an image names the commit of %s/%s ({{commit:%s}}), which is no repo", path, ns, repo, repo))
+			} else if err != nil {
+				return nil, err
+			}
+		}
 	}
 	own, more, err := migrationProblems(ctx, f, ns, parsed)
 	if err != nil {

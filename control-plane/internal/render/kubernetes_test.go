@@ -144,6 +144,19 @@ func TestImagePlaceholders(t *testing.T) {
 			t.Errorf("Image(%q) = %q, want %q", image, got, want)
 		}
 	}
+	// Another repo's commit, a front end's beside its back end's: known, it
+	// is filled in; not known, it stays, and the deployer waits.
+	commits := map[string]string{"shop-web": "bbbbbbbbbbbb2222"}
+	for image, want := range map[string]string{
+		"{{registry}}/bakery/shop-web:{{commit:shop-web}}":   "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-web:{{ commit:shop-web }}": "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-api:{{commit}}":            "git.example.com/bakery/shop-api:aaaaaaaaaaaa",
+		"{{registry}}/bakery/other:{{commit:other}}":         "git.example.com/bakery/other:{{commit:other}}",
+	} {
+		if got := ImageWith(image, "example.com", "aaaaaaaaaaaa1111", commits); got != want {
+			t.Errorf("ImageWith(%q) = %q, want %q", image, got, want)
+		}
+	}
 }
 
 // A private environment's routed services get the ingress key, and Traefik

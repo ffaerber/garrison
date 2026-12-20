@@ -60,6 +60,9 @@ type Options struct {
 	Domain      string // installation domain, e.g. example.com
 	DataRoot    string // where the ZFS pool is mounted; defaults to DefaultDataRoot
 	Commit      string // the environment's commit, for {{commit}} in images
+	// Commits are other repos' commits, by repo, for {{commit:<repo>}} in
+	// images (stack.RepoCommitPlaceholder).
+	Commits map[string]string
 	// IngressKey, if set, is the ingress key of a private environment (see
 	// IngressHeader): letters and digits only. Empty: none.
 	IngressKey string
@@ -129,13 +132,22 @@ func Registry(domain string) string { return "git." + domain }
 // Image fills in an image's placeholders: {{registry}} is the installation's
 // registry, {{commit}} the first 12 characters of the environment's commit,
 // so a pipeline's image for each commit is deployed with that commit.
-func Image(image, domain, commit string) string {
-	if len(commit) > 12 {
-		commit = commit[:12]
-	}
+func Image(image, domain, commit string) string { return ImageWith(image, domain, commit, nil) }
+
+// ImageWith is Image, with {{commit:<repo>}} the first 12 characters of
+// commits[repo]; one not in commits stays as it is.
+func ImageWith(image, domain, commit string, commits map[string]string) string {
 	image = stack.RegistryPlaceholder.ReplaceAllLiteralString(image, Registry(domain))
-	return stack.CommitPlaceholder.ReplaceAllLiteralString(image, commit)
+	image = stack.RepoCommitPlaceholder.ReplaceAllStringFunc(image, func(m string) string {
+		if c, ok := commits[stack.RepoCommitPlaceholder.FindStringSubmatch(m)[1]]; ok {
+			return short(c)
+		}
+		return m
+	})
+	return stack.CommitPlaceholder.ReplaceAllLiteralString(image, short(commit))
 }
+
+func short(commit string) string { return commit[:min(12, len(commit))] }
 
 // DefaultDataRoot is where the installer mounts the dataset that holds all
 // units. The ZFS dataset name is this path without the leading slash.
@@ -308,7 +320,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 				envVars = append(envVars, object{"name": k, "value": vars[k]})
 			}
 
-			container := object{"name": name, "image": Image(svc.Image, o.Domain, o.Commit)}
+			container := object{"name": name, "image": ImageWith(svc.Image, o.Domain, o.Commit, o.Commits)}
 			if len(svc.Command) > 0 {
 				// The image's CMD; its ENTRYPOINT, if any, stays.
 				container["args"] = svc.Command
