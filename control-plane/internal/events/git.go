@@ -30,6 +30,7 @@ const (
 	KindMove          = "move"        // an environment moved to another machine
 	KindRename        = "rename"      // a machine renamed
 	KindMigration     = "migration"   // a migration's steps, in order
+	KindJob           = "job"         // a stack's job at a deploy, or a migration's run step
 	KindCopy          = "copy"        // a machine's data copied to another
 	KindPool          = "pool"        // a pool made on a machine's disks, or refused
 	KindMirror        = "mirror"      // a repo's copy elsewhere, e.g. on GitHub

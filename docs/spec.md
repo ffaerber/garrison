@@ -171,13 +171,16 @@ environments:
     api:
       image: "{{registry}}/shop/api:{{commit}}"
       command: [shop, api]         # in place of the image's CMD: one image, several roles
-      init: [shop, migrate]        # before each start, in the same image; it starts once this succeeded
       port: 8081
       path: /api
       replicas: 2                  # copies; not with a volume of the stack's own
       health: /api/healthz         # ready while it answers 2xx: requests and rollouts wait for it
     worker: { image: "{{registry}}/shop/api:{{commit}}", command: [shop, worker] }
+  jobs:
+    schema: { service: api, command: [shop, migrate] }                        # before each rollout
+    reindex: { service: api, command: [shop, reindex], when: after, timeout: 30m }
   ```
+- **Jobs** are scripts the deployer runs at every deploy of an environment, each a Kubernetes Job in a service's container (its image at the new commit, env, secrets, volumes; or an `image` of its own), running `command` in place of the image's ENTRYPOINT and CMD. `when: before` (the default) runs after the deploy's snapshot and before the new version is applied: one that fails stops the deploy, the old version keeps running, the feed shows its log, and it is tried again at the next commit or change of the stack. On an environment's first deploy the stack starts first, so its database is there, and the job tries again while it starts. `when: after` runs once every service rolled out; one that fails leaves the new version running and says so in the feed. Old copies serve until the new are ready, so a migration before must suit both versions (add first, remove later). A job runs at every deploy and must be safe to run again; a change of data made once is a migration's `run` step ([storage.md](storage.md), Migrations). Restores, moves and migrations' `apply` deploy without jobs.
 - A front end and a back end in repos of their own deploy as one stack: the stack's `source` (here the back end) gives its environments, and `{{commit:<repo>}}` in an image is another repo's commit, on the environment's branch where that repo has one, else on main (a preview's too). Its new commit redeploys the environment, which waits for that image like for its own:
 
   ```yaml

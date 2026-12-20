@@ -80,6 +80,41 @@ func TestAWebAppGolden(t *testing.T) {
 	}
 }
 
+// TestAJobRunsInItsServicesContainer: a job runs its service's image at
+// the environment's commit, with its env and secrets and the job's own,
+// without its port, readiness or GPU, its command as written.
+func TestAJobRunsInItsServicesContainer(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := s.Jobs["reindex"]
+	j.Command = []string{"sh", "-c", `PGPASSWORD="$(cat /run/secrets/db-password)" shop reindex`}
+	j.Env, j.Secrets = map[string]string{"FULL": "1"}, []string{"search-key"}
+	out, err := Job(s, Options{Environment: "dev", Domain: "example.com", Commit: "0123456789abcdef"}, "reindex", j, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-shop", "garrison.io/job: reindex",
+		"image: git.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
+		"name: DATABASE_HOST", "name: FULL", "name: db-password", "name: search-key", "restartPolicy: Never",
+		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the Job lacks %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"readinessProbe", "containerPort", "args:", "garrison.io/stack"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("the Job has %q:\n%s", unwanted, got)
+		}
+	}
+}
+
 // TestAVMGolden renders a stack with a VM: a VirtualMachine in place of a
 // Deployment, its disks' claims asking for their size, the boot disk's
 // naming the image CDI copies in.

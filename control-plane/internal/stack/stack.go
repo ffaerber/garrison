@@ -6,10 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"gopkg.in/yaml.v3"
@@ -95,16 +97,15 @@ type Stack struct {
 	Source       string                 `yaml:"source,omitempty"` // the repo whose branches are its environments
 	Entrypoint   string                 `yaml:"entrypoint"`
 	Services     map[string]Service     `yaml:"services"`
+	Jobs         map[string]Job         `yaml:"jobs"`
 	Environments map[string]Environment `yaml:"environments"`
 }
 
 type Service struct {
 	Image string `yaml:"image"`
 	// Command replaces the image's CMD: one image, several roles (api,
-	// worker). Init runs in the same image before each start, e.g.
-	// migrations.
+	// worker).
 	Command []string `yaml:"command"`
-	Init    []string `yaml:"init"`
 	// Replicas is how many copies run; 0 means 1.
 	Replicas int `yaml:"replicas"`
 	// Health is a path on Port that answers 2xx while the service can take
@@ -386,6 +387,12 @@ func (s *Stack) check() error {
 		}
 	}
 
+	for _, name := range slices.Sorted(maps.Keys(s.Jobs)) {
+		if err := s.CheckJob(s.Jobs[name]); err != nil {
+			fail("job %q: %v", name, err)
+		}
+	}
+
 	seen := map[string]string{}
 	for _, env := range s.EnvironmentNames() {
 		if previewName.MatchString(env) {
@@ -418,8 +425,8 @@ func (s *Stack) checkVM(name string, svc Service, fail func(string, ...any)) {
 	if len(svc.Env) > 0 || len(svc.Secrets) > 0 || len(svc.Devices) > 0 {
 		fail("service %q is a VM: it takes no env, secrets or devices (its settings go in vm.userData)", name)
 	}
-	if svc.Command != nil || svc.Init != nil || svc.Replicas > 1 || svc.Health != "" {
-		fail("service %q is a VM: it takes no command, init, replicas or health", name)
+	if svc.Command != nil || svc.Replicas > 1 || svc.Health != "" {
+		fail("service %q is a VM: it takes no command, replicas or health", name)
 	}
 	if _, ok := svc.Volumes[svc.VM.Disk]; !ok {
 		fail("service %q boots from volume %q, which it does not have", name, svc.VM.Disk)
@@ -438,6 +445,87 @@ func (s *Stack) checkVM(name string, svc Service, fail func(string, ...any)) {
 			}
 		}
 	}
+}
+
+// Job is a script the deployer runs in a container of an environment, as
+// a Kubernetes Job: a stack's at every deploy (When), or once, as a step of
+// a migration (Run).
+type Job struct {
+	// Service lends it its image, env, secrets and volumes; or Image alone.
+	Service string            `yaml:"service"`
+	Image   string            `yaml:"image"`
+	Command []string          `yaml:"command"` // in place of ENTRYPOINT and CMD
+	Env     map[string]string `yaml:"env"`
+	Secrets []string          `yaml:"secrets"`
+	Timeout string            `yaml:"timeout"` // e.g. 10m; DefaultJobTimeout if empty
+	// When is a stack's job's moment: JobBefore (also if empty) or
+	// JobAfter.
+	When string `yaml:"when"`
+}
+
+// When a stack's job runs at a deploy: before the new version rolls out,
+// or once it is ready.
+const (
+	JobBefore = "before"
+	JobAfter  = "after"
+)
+
+// DefaultJobTimeout and MaxJobTimeout bound how long a job may take.
+const (
+	DefaultJobTimeout = 10 * time.Minute
+	MaxJobTimeout     = 6 * time.Hour
+)
+
+// After says whether the job runs once the new version is ready.
+func (j Job) After() bool { return j.When == JobAfter }
+
+// Deadline is how long the job may take.
+func (j Job) Deadline() time.Duration {
+	d, err := time.ParseDuration(j.Timeout)
+	if err != nil || d <= 0 {
+		return DefaultJobTimeout
+	}
+	return d
+}
+
+// CheckJob checks a job against the stack: the service it names is one of
+// its containers, it has a command, its timeout is within bounds.
+func (s *Stack) CheckJob(j Job) error {
+	var errs []error
+	switch {
+	case (j.Service == "") == (j.Image == ""):
+		errs = append(errs, errors.New("names one of service and image"))
+	case j.Service != "":
+		if svc, ok := s.Services[j.Service]; !ok {
+			errs = append(errs, fmt.Errorf("there is no service %q", j.Service))
+		} else if svc.VM != nil {
+			errs = append(errs, fmt.Errorf("service %q is a VM, which runs no jobs", j.Service))
+		}
+	}
+	if len(j.Command) == 0 {
+		errs = append(errs, errors.New("needs a command"))
+	}
+	if j.When != "" && j.When != JobBefore && j.When != JobAfter {
+		errs = append(errs, fmt.Errorf("when is before or after, not %q", j.When))
+	}
+	if j.Timeout != "" {
+		if d, err := time.ParseDuration(j.Timeout); err != nil || d <= 0 || d > MaxJobTimeout {
+			errs = append(errs, fmt.Errorf("timeout %q: a duration up to %s", j.Timeout, MaxJobTimeout))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// JobNames are the stack's jobs that run before (after false) or after the
+// rollout, by name.
+func (s *Stack) JobNames(after bool) []string {
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(s.Jobs)) {
+		if s.Jobs[name].After() == after {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // ownVolumes says whether the service mounts a dataset of the stack's own,

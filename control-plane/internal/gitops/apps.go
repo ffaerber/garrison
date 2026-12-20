@@ -484,6 +484,12 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					keep(key)
 					continue
 				}
+				if c.jobFailed[key] == commit+":"+spec && !c.redo[key] {
+					// Its job failed at this commit and stack: tried again
+					// at the next of either, or when someone asks.
+					keep(key)
+					continue
+				}
 				if old, ok := prev[key]; ok && !c.redo[key] && old.Spec == spec && (s.Source == "" || old.Commit == commit) {
 					// State written before these were kept gets them here.
 					old.Private, old.Hosts = app.Private, app.Hosts
@@ -537,11 +543,28 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					}
 					c.snapped[key] = commit + ":" + spec
 				}
-				if err := apply.Stack(ctx, c.Run, s, o); err != nil {
+				_, deployedBefore := prev[key]
+				report := func(r apply.JobRun) { c.recordJob(ctx, ns, s.Source, commit, app.Stack, r) }
+				var after *apply.AfterError
+				var jobErr *apply.JobError
+				err = apply.Deploy(ctx, c.Run, s, o, apply.Jobs{First: !deployedBefore, Report: report})
+				if err != nil && !errors.As(err, &after) {
+					if errors.As(err, &jobErr) {
+						if c.jobFailed == nil {
+							c.jobFailed = map[string]string{}
+						}
+						c.jobFailed[key] = commit + ":" + spec
+						delete(c.redo, key)
+					}
 					fail(ns, s.Source, commit, "deploy %s: %v", key, err)
 					keep(key)
 					continue
 				}
+				if after != nil {
+					// The new version runs; what failed came after it.
+					fail(ns, s.Source, commit, "deploy %s: %v", key, after)
+				}
+				delete(c.jobFailed, key)
 				delete(c.redo, key)
 				delete(c.snapped, key)
 				next[key] = app
@@ -639,6 +662,26 @@ func (c *Config) missingImages(ctx context.Context, s *stack.Stack, commit strin
 		}
 	}
 	return missing
+}
+
+// recordJob puts a job's run in the feed: which, of which environment,
+// before or after its rollout, how long, and the end of its log.
+func (c *Config) recordJob(ctx context.Context, ns, repo, commit, env string, r apply.JobRun) {
+	when := r.When
+	if when == stack.JobBefore || when == stack.JobAfter {
+		when += " the rollout"
+	}
+	ev := events.Event{Kind: events.KindJob, Status: events.StatusOK, Unit: ns, Repo: repo, Commit: commit,
+		Title:  fmt.Sprintf("job %s of %s ran %s at %.7s, in %s", r.Name, env, when, commit, r.Took.Round(time.Second)),
+		Detail: r.Log, Key: fmt.Sprintf("job:%s/%s@%s:%s:%d", env, r.Name, commit, r.When, time.Now().UnixNano())}
+	if r.Err != nil {
+		ev.Status = events.StatusFailed
+		ev.Title = fmt.Sprintf("job %s of %s failed %s at %.7s: %v", r.Name, env, when, commit, r.Err)
+		if r.When == stack.JobBefore {
+			ev.Title += "; the version before keeps running"
+		}
+	}
+	c.record(ctx, ev)
 }
 
 // otherCommits are the commits of other repos for the environment env, by

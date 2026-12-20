@@ -1,6 +1,7 @@
 # A front end and a back end on one hostname: the API below /api, its
-# worker from the same image, migrations before each start, two copies
-# of each that takes requests, ready while /healthz answers.
+# worker from the same image, two copies of each that takes requests,
+# ready while /healthz answers; its schema migrated before each rollout,
+# its search index rebuilt after.
 stack: shop
 unit: bakery
 source: shop
@@ -14,7 +15,6 @@ services:
   api:
     image: "{{registry}}/bakery/shop-api:{{commit}}"
     command: [shop, api]
-    init: [shop, migrate]
     port: 8081
     path: /api
     replicas: 2
@@ -32,6 +32,15 @@ services:
     secrets: [db-password]
     volumes:
       data: { dataset: db, size: 5Gi, path: /var/lib/postgresql/data }
+jobs:
+  schema:
+    service: api
+    command: [shop, migrate]
+  reindex:
+    service: api
+    command: [shop, reindex]
+    when: after
+    timeout: 30m
 environments:
   main: { private: true }
   dev: {}

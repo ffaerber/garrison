@@ -389,9 +389,12 @@ func migrationProblems(ctx context.Context, f agents.Files, ns string, stacks ma
 		}
 		for i, st := range m.Steps {
 			name, env := "", ""
-			if st.Move != nil {
+			switch {
+			case st.Move != nil:
 				name, env = st.Move.Stack, st.Move.Environment
-			} else {
+			case st.Run != nil:
+				name, env = st.Run.Stack, st.Run.Environment
+			default:
 				name, env = st.Apply.Stack, st.Apply.Environment
 			}
 			s, ok := stacks[name]
@@ -410,6 +413,11 @@ func migrationProblems(ctx context.Context, f agents.Files, ns string, stacks ma
 			case !hasEnv(s, env):
 				out = append(out, fmt.Sprintf("%s: step %d: %s has no environment %s", path, i+1, name, env))
 				continue
+			}
+			if st.Run != nil {
+				if err := s.CheckJob(st.Run.Job); err != nil {
+					out = append(out, fmt.Sprintf("%s: step %d: %v", path, i+1, err))
+				}
 			}
 			if st.Apply != nil {
 				if to := m.MovedTo(i, name, env); to != "" {

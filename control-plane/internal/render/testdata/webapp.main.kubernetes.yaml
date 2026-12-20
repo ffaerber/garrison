@@ -78,21 +78,6 @@ spec:
       enableServiceLinks: false
       imagePullSecrets:
         - name: registry-pull
-      initContainers:
-        - command:
-            - shop
-            - migrate
-          env:
-            - name: DATABASE_HOST
-              value: db
-            - name: GARRISON_INGRESS_KEY
-              value: abc123
-          image: git.example.com/bakery/shop-api:0123456789ab
-          name: init
-          volumeMounts:
-            - mountPath: /run/secrets
-              name: secrets
-              readOnly: true
       volumes:
         - name: secrets
           projected:
