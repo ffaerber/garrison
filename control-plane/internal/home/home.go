@@ -276,7 +276,7 @@ func query(r *http.Request, v events.Visibility) (events.Query, url.Values) {
 	switch view := r.URL.Query().Get("view"); view {
 	case "changes":
 		q.Kinds = []string{events.KindPush, events.KindBranchCreated, events.KindBranchDeleted, events.KindRepoCreated, events.KindRepoDeleted,
-			events.KindPROpened, events.KindPRUpdated, events.KindPRMerged, events.KindPRClosed, events.KindPRReopened, events.KindApproved, events.KindRejected, events.KindApprovalCheck}
+			events.KindPROpened, events.KindPRUpdated, events.KindPRMerged, events.KindPRClosed, events.KindPRReopened, events.KindApproved, events.KindRejected, events.KindApprovalCheck, events.KindFilesCheck}
 		f.Set("view", view)
 	case "deploys":
 		q.Kinds = []string{events.KindPipeline, events.KindDeploy, events.KindUndeploy, events.KindRestore, events.KindAlert}
@@ -386,7 +386,7 @@ func group(e events.Event) string {
 	case events.KindPush, events.KindBranchCreated, events.KindBranchDeleted, events.KindRepoCreated, events.KindRepoDeleted:
 		return "code"
 	case events.KindPROpened, events.KindPRUpdated, events.KindPRMerged, events.KindPRClosed, events.KindPRReopened,
-		events.KindApproved, events.KindRejected, events.KindApprovalCheck:
+		events.KindApproved, events.KindRejected, events.KindApprovalCheck, events.KindFilesCheck:
 		return "review"
 	case events.KindPipeline, events.KindDeploy, events.KindUndeploy, events.KindRestore, events.KindAlert:
 		return "deploy"

@@ -819,3 +819,27 @@ func TestAPatchedRoutineThatWouldBeRefusedIsTakenBack(t *testing.T) {
 		t.Errorf("README: %q", text)
 	}
 }
+
+// TestBrokenFilesOfAnyRepoAreNotProposed: garrison/files, as the Git
+// server checks every push, before a change of any repo is opened (a
+// file) or kept (a patch).
+func TestBrokenFilesOfAnyRepoAreNotProposed(t *testing.T) {
+	m, env := setup(t)
+	args := map[string]any{"unit": "garrison", "repo": "grafana", "path": "dashboards/shop.json", "content": "{\"title\": \"Shop\",\n}", "title": "Shop"}
+	text, isErr := callText(t, m, "tok-alice", "propose_change", args)
+	if !isErr || !strings.Contains(text, "garrison/files would refuse dashboards/shop.json, so nothing was proposed: not valid JSON: line 2") || len(changesOf(env, "garrison", "grafana")) != 0 {
+		t.Fatalf("a broken dashboard: %q", text)
+	}
+	patch := map[string]any{"unit": "garrison", "repo": "grafana", "patch": newFile("values.yaml", "replicas: [1"), "title": "Values"}
+	text, isErr = callText(t, m, "tok-alice", "propose_patch", patch)
+	if !isErr || !strings.Contains(text, "its files would be refused: the check garrison/files failed: values.yaml: not valid YAML") || !strings.Contains(text, "taken back") {
+		t.Fatalf("a broken YAML file: %q", text)
+	}
+	if open := env.Changes("garrison", "grafana", "open"); len(open) != 0 {
+		t.Fatalf("still open: %+v", open)
+	}
+	patch["patch"] = newFile("values.yaml", "replicas: 1")
+	if text, isErr := callText(t, m, "tok-alice", "propose_patch", patch); isErr || len(env.Changes("garrison", "grafana", "open")) != 1 {
+		t.Fatalf("a good one: %q", text)
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"garrison/control-plane/internal/filecheck"
 	"garrison/control-plane/internal/gitserver"
 )
 
@@ -44,7 +45,7 @@ func New(t testing.TB) *Env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: Key, Platform: Platform}
+	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: Key, Platform: Platform, CheckFiles: filecheck.Check}
 	hs := httptest.NewServer(s.Handler())
 	t.Cleanup(hs.Close)
 	s.URL = hs.URL

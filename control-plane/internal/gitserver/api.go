@@ -1582,6 +1582,9 @@ func (s *Server) setCheck(w http.ResponseWriter, r *http.Request, c *Caller) err
 	if in.Context == "" || len(in.Context) > 200 {
 		return fmt.Errorf("%w: a check needs a context", ErrInvalid)
 	}
+	if in.Context == FilesContext {
+		return fmt.Errorf("%w: %s is the Git server's own check, set on every push", ErrForbidden, FilesContext)
+	}
 	ck := &Check{Context: in.Context, State: in.State, Description: in.Description, URL: in.URL, By: c.Name()}
 	if err := s.Store.Update(func(tx *Tx) error { return tx.PutCheck(repo.ID, sha, ck) }); err != nil {
 		return err

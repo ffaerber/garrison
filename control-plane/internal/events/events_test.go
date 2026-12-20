@@ -34,6 +34,9 @@ func TestFromGit(t *testing.T) {
 		{gev{ID: 7, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", After: "h2", Context: ApprovalContext, State: "failure", Body: "needs an admin"},
 			KindApprovalCheck, "approval check: needs an admin", StatusRefused, "h2", 0},
 		{gev{ID: 8, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", After: "h2", Context: "ci", State: "success"}, "", "", "", "", 0},
+		{gev{ID: 10, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", Actor: "bob", Branch: "main", After: "h3", Context: gitserver.FilesContext, State: gitserver.Failure, Body: "stacks/todo.yaml: not valid YAML: line 29"},
+			KindFilesCheck, "bob pushed files to main that Garrison cannot read: stacks/todo.yaml: not valid YAML: line 29", StatusRefused, "h3", 0},
+		{gev{ID: 11, Kind: gitserver.EvCheck, Unit: "todo", Repo: "config", After: "h3", Context: gitserver.FilesContext, State: gitserver.Success}, "", "", "", "", 0},
 		{gev{ID: 9, Kind: gitserver.EvRepoCreated, Unit: "todo", Repo: "secret", Actor: "alice"},
 			KindRepoCreated, "alice created the repo todo/secret", StatusInfo, "", 0},
 	} {

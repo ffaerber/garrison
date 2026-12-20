@@ -12,6 +12,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
 	"maps"
 	"net"
@@ -38,6 +39,7 @@ import (
 	"garrison/control-plane/internal/dashboards"
 	"garrison/control-plane/internal/evalcheck"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/filecheck"
 	"garrison/control-plane/internal/gate"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/gitops"
@@ -62,6 +64,7 @@ import (
 const usage = `usage:
   garrison validate STACK.yaml...
   garrison validate --in UNIT NAME.yaml...   (as config/stacks/NAME.yaml of UNIT)
+  garrison validate [--repo UNIT/REPO] DIR   (a repo's files, as the Git server checks a push)
   garrison claims [-reserved FILE] STACK.yaml...
   garrison render -domain DOMAIN [-env ENV] [-data-root DIR] STACK.yaml
   garrison apply  -domain DOMAIN [-env ENV] [-data-root DIR] [-state FILE] [-reserved FILE] STACK.yaml
@@ -149,8 +152,19 @@ func load(file string) (*stack.Stack, error) {
 }
 
 // validate checks stack files: standalone ones, or with --in UNIT
-// ones as stacks/<name>.yaml of that unit's config repo.
+// ones as stacks/<name>.yaml of that unit's config repo. Given a folder,
+// it checks the folder as the Git server checks a push (garrison/files):
+// as the repo UNIT/REPO of --repo, an app's unless named.
 func validate(files []string) error {
+	repo := "unit/app"
+	if len(files) >= 2 && files[0] == "--repo" {
+		repo, files = files[1], files[2:]
+	}
+	if len(files) == 1 {
+		if st, err := os.Stat(files[0]); err == nil && st.IsDir() {
+			return validateDir(repo, files[0])
+		}
+	}
 	ns := ""
 	if len(files) >= 2 && files[0] == "--in" {
 		ns, files = files[1], files[2:]
@@ -176,6 +190,46 @@ func validate(files []string) error {
 		}
 		fmt.Println(f, "ok")
 	}
+	return nil
+}
+
+// validateDir checks every file of dir as the repo unitRepo (UNIT/REPO),
+// leaving out git's own and installed packages.
+func validateDir(unitRepo, dir string) error {
+	unit, repo, ok := strings.Cut(unitRepo, "/")
+	if !ok || unit == "" || repo == "" {
+		return fmt.Errorf("--repo is UNIT/REPO, e.g. bakery/config or bakery/shop-api")
+	}
+	files := map[string][]byte{}
+	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == "vendor") {
+			return filepath.SkipDir
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		data, err := os.ReadFile(p)
+		files[filepath.ToSlash(rel)] = data
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	problems := filecheck.Check(unit, repo, files)
+	for _, p := range problems {
+		fmt.Println(p)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("%d problem(s) in %s", len(problems), dir)
+	}
+	fmt.Println(dir, "ok")
 	return nil
 }
 
@@ -707,7 +761,7 @@ func gitCmd(args []string) error {
 	}
 	defer st.Close()
 	s := &gitserver.Server{Store: st, Root: filepath.Join(*data, "repos"), URL: *public, App: *app, Platform: vars["ADMIN_USER"],
-		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
+		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password))), CheckFiles: filecheck.Check}
 	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
 }

@@ -3,7 +3,8 @@
 # config), and the test checks what the platform does about each: the
 # unit's admins and members and the accounts in the Git server, who may talk to its agents in the app (garrison's,
 # with crud's grants and routines), the
-# deployer's stacks, datasets, secrets and hostnames. No LLM. Sourced by
+# deployer's stacks, datasets, secrets and hostnames, and the check
+# garrison/files on what is pushed. No LLM. Sourced by
 # smoke.sh, whose helpers it uses; the unit is crud.
 
 # change_config NS APPROVER PATH=FILE|PATH=- ...: alice proposes these files of
@@ -143,6 +144,32 @@ check "other branches stay free"           test "$(git_post alice "$notes/commit
 check "alice removes bob again"            change_config $ns "" members.yaml="$(put_file m6 'admins: [alice]\nmembers: []\n')"
 free_main() { [ "$(put_main "alone-$(date +%s%N)")" = 201 ]; }
 check "alone again, she pushes to main freely" until_true 60 free_main
+
+echo "# every push is checked: a file Garrison cannot read is never merged (garrison/files)"
+# on_branch BRANCH NEW PATH CONTENT: alice commits PATH to BRANCH of notes
+# (made from main when NEW is 1); prints the status.
+on_branch() {
+  local body
+  body=$(python3 -c 'import base64,json,sys; b,new,p,c=sys.argv[1:]
+d={"message":"Write "+p,"files":[{"path":p,"content":base64.b64encode(c.encode()).decode()}]}
+d.update({"branch":"main","new_branch":b} if new=="1" else {"branch":b})
+print(json.dumps(d))' "$@")
+  git_post alice "$notes/commits" "$body"
+}
+mark=$(feed_mark alice ns=$ns)
+check "alice pushes a broken YAML file"    test "$(on_branch broken 1 deploy.yaml $'replicas: [1\n')" = 201
+bpr=$(open_change alice "$notes" broken "Deploy settings")
+files_state() { check_of "$notes" "$bpr" garrison/files; }
+check "the check names the file and line"  grep -q '^failure deploy.yaml: not valid YAML: line' <<<"$(files_state)"
+check "its change cannot be merged"        test "$(merge_at alice "$notes" "$bpr")" = 409
+check "and says why"                       grep -q 'garrison/files failed' "$tmp/git-post.json"
+told() { echo "e['kind'] == 'files-check' and e['status'] == 'refused' and 'deploy.yaml' in e['title']"; }
+check "the unit's feed tells it"           await_event alice ns=$ns 60 "$(told)" "$mark"
+head_sha=$(git_api "" "$notes/changes/$bpr" | jval 'd["head_sha"]')
+check "nobody passes it by hand"           test "$(git_post alice "$notes/checks/$head_sha" '{"context":"garrison/files","state":"success"}')" = 403
+check "alice fixes the file"               test "$(on_branch broken 0 deploy.yaml $'replicas: [1]\n')" = 201
+check "the check passes"                   grep -q '^success' <<<"$(files_state)"
+close_change "$notes" "$bpr"
 
 echo "# an agent"
 # The agents are garrison's: alice, a root admin, adds one there, and crud
