@@ -16,7 +16,8 @@ import (
 )
 
 // fakeComfy: a run finishes after two looks at its history and makes one
-// PNG, or fails if the prompt says "fail".
+// PNG, or fails if the prompt says "fail". Its output also says, as
+// ComfyUI's Save nodes do, whether it is animated: a list of booleans.
 type fakeComfy struct {
 	mu       sync.Mutex
 	queued   []map[string]map[string]any
@@ -57,7 +58,7 @@ func (f *fakeComfy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"`+id+`":{"status":{"status_str":"error","completed":false,"messages":[["execution_error",{"exception_message":"out of memory"}]]},"outputs":{}}}`)
 			return
 		}
-		io.WriteString(w, `{"`+id+`":{"status":{"status_str":"success","completed":true},"outputs":{"9":{"images":[{"filename":"ComfyUI_0001_.png","subfolder":"","type":"output"},{"filename":"preview.png","subfolder":"","type":"temp"}]}}}}`)
+		io.WriteString(w, `{"`+id+`":{"status":{"status_str":"success","completed":true},"outputs":{"9":{"images":[{"filename":"ComfyUI_0001_.png","subfolder":"","type":"output"},{"filename":"preview.png","subfolder":"","type":"temp"}],"animated":[false]}}}}`)
 	case r.Method == "POST" && r.URL.Path == "/upload/image":
 		file, head, err := r.FormFile("image")
 		if err != nil || r.FormValue("overwrite") != "true" {
