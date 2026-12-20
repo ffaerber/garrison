@@ -178,3 +178,35 @@ func TestTheFirstMinutesAfterABootDoNotCount(t *testing.T) {
 		t.Errorf("two failures after settling: %d, want 2", n)
 	}
 }
+
+// A reboot quicker than Kubernetes notices leaves the node's Ready true, last
+// changed long before: the kubelet's start (its event Starting) is when the
+// machine came up, and the failures of its first minutes do not count.
+func TestAQuickRebootLeavesReadyAloneAndStillSettles(t *testing.T) {
+	long := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	up := time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC)
+	now := up.Add(2 * time.Minute)
+	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+		switch args[1] {
+		case "nodes":
+			return []byte(`{"items":[{"metadata":{"name":"main"},"status":{"conditions":[{"type":"Ready","status":"True","lastTransitionTime":"` + long.Format(time.RFC3339) + `"}]}}]}`), nil
+		case "events":
+			return []byte(`{"items":[
+ {"involvedObject":{"kind":"Node","name":"main"},"reason":"Starting","source":{"component":"kubelet"},"lastTimestamp":"` + long.Format(time.RFC3339) + `"},
+ {"involvedObject":{"kind":"Node","name":"main"},"reason":"Starting","source":{"component":"kubelet"},"lastTimestamp":"` + up.Format(time.RFC3339) + `"},
+ {"involvedObject":{"kind":"Node","name":"main"},"reason":"Starting","source":{},"lastTimestamp":null}]}`), nil
+		case "pods":
+			return []byte(`{"items":[{"metadata":{"name":"web-1","namespace":"app-todo-todo","labels":{"app":"web"}},"spec":{"nodeName":"main"},"status":{"phase":"Running","containerStatuses":[
+ {"name":"web","ready":true,"restartCount":3,"lastState":{"terminated":{"exitCode":1,"reason":"Error","finishedAt":"` + now.Add(-30*time.Second).Format(time.RFC3339) + `"}}}]}}]}`), nil
+		case "ingresses":
+			return []byte(`{"items":[]}`), nil
+		}
+		return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"web","namespace":"app-todo-todo","labels":{"garrison.io/stack":"todo.todo"}},
+  "spec":{"replicas":1,"selector":{"matchLabels":{"app":"web"}}}}]}`), nil
+	}
+	k := &Kubernetes{Run: run, Now: func() time.Time { return now }}
+	svcs, err := k.Services(context.Background())
+	if err != nil || len(svcs) != 1 || svcs[0].Failed != 0 {
+		t.Errorf("right after a quick reboot: %+v %v, want no failures", svcs, err)
+	}
+}

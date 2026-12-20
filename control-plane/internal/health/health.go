@@ -47,7 +47,8 @@ type restarts struct {
 // Window is how far back failed containers count.
 const Window = 10 * time.Minute
 
-// Settle is how long after a machine became ready its containers' failures
+// Settle is how long after a machine became ready, or its kubelet started
+// (a quick reboot leaves Ready alone), its containers' failures
 // do not count: after a boot, some start before what they need (OpenEBS's
 // sidecars before its plugin's socket) and fail a few times on the way up.
 // A reboot is no failure (docs/stories.md, S6), and raises no alert.
@@ -142,6 +143,40 @@ func (k *Kubernetes) list(ctx context.Context, kinds string) ([]object, error) {
 	return l.Items, nil
 }
 
+// kubeletStarts is when each machine's kubelet last started ("Starting",
+// an event of the kubelet on its Node, kept an hour), by machine; none if
+// they cannot be read.
+func (k *Kubernetes) kubeletStarts(ctx context.Context) map[string]time.Time {
+	out, err := k.Run(ctx, nil, nil, "kubectl", "get", "events", "--namespace", "default",
+		"--field-selector", "involvedObject.kind=Node,reason=Starting", "--output", "json")
+	if err != nil {
+		return nil
+	}
+	var l struct {
+		Items []struct {
+			InvolvedObject struct {
+				Kind string `json:"kind"`
+				Name string `json:"name"`
+			} `json:"involvedObject"`
+			Reason string `json:"reason"`
+			Source struct {
+				Component string `json:"component"`
+			} `json:"source"`
+			LastTimestamp time.Time `json:"lastTimestamp"`
+		} `json:"items"`
+	}
+	if json.Unmarshal(out, &l) != nil {
+		return nil
+	}
+	starts := map[string]time.Time{}
+	for _, e := range l.Items {
+		if e.InvolvedObject.Kind == "Node" && e.Reason == "Starting" && e.Source.Component == "kubelet" && e.LastTimestamp.After(starts[e.InvolvedObject.Name]) {
+			starts[e.InvolvedObject.Name] = e.LastTimestamp
+		}
+	}
+	return starts
+}
+
 // Sandbox is an agent's sandbox, a pod of its own (garrison.sandbox), and
 // whom it works for: its annotations, which keep what labels cannot hold.
 type Sandbox struct {
@@ -202,6 +237,14 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 					nodeReady[n.Metadata.Name] = c.LastTransitionTime
 				}
 			}
+		}
+	}
+	// A reboot quicker than Kubernetes notices leaves Ready true all along,
+	// from long before: the kubelet's own start, an event on its node, is
+	// when it came up again.
+	for name, at := range k.kubeletStarts(ctx) {
+		if at.After(nodeReady[name]) {
+			nodeReady[name] = at
 		}
 	}
 	pods, err := k.list(ctx, "pods")
