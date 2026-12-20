@@ -169,8 +169,10 @@ func (s Sampling) Fields() map[string]any {
 // (garrison/platform/kubernetes.yaml).
 const MaxMemory = 4 << 30
 
-// MaxTurn is the longest turn an agent.yaml may give its agent.
-const MaxTurn = 60 * time.Minute
+// MaxTurn is the longest turn an agent.yaml may give its agent: agents may
+// work for hours (a short, a long build or research), a day at most, so a
+// turn that never ends still ends.
+const MaxTurn = 24 * time.Hour
 
 // ID is the instance: <unit>/<agent>. Garrison's, garrison/<agent>, is
 // the model id in the chat.
@@ -240,7 +242,7 @@ type config struct {
 	Agents      askList  `yaml:"agents,omitempty"`
 	Internet    Internet `yaml:"internet,omitempty"`
 	Enabled     *bool    `yaml:"enabled,omitempty"`
-	Turn        string   `yaml:"turn,omitempty"`     // e.g. 30m: how long a turn may take, at most MaxTurn
+	Turn        string   `yaml:"turn,omitempty"`     // e.g. 2h: how long a turn may take, at most MaxTurn (a day)
 	Memory      string   `yaml:"memory,omitempty"`   // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
 	Sampling    Sampling `yaml:"sampling,omitempty"` // how its LLM picks tokens: temperature, top_p, top_k, min_p, seed
 	Public      bool     `yaml:"public,omitempty"`   // it speaks for units in public: a person merges what it writes
@@ -645,7 +647,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	if c.Turn != "" {
 		d, err := time.ParseDuration(c.Turn)
 		if err != nil || d < time.Minute || d > MaxTurn {
-			why = append(why, fmt.Sprintf("turn %q: a duration from 1m to %s, e.g. 30m", c.Turn, MaxTurn))
+			why = append(why, fmt.Sprintf("turn %q: a duration from 1m to %s, e.g. 2h", c.Turn, MaxTurn))
 		}
 		turn = d
 	}

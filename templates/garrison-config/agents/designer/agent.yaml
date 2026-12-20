@@ -3,9 +3,10 @@
 description: Makes pictures and videos with ComfyUI in a project's styles, and cuts short vertical videos (YouTube shorts, reels) from them, in the unit's media library
 model: ""
 # A short is six video clips of about three minutes each on one GPU, then
-# its cut: its turns take 25 to 30 minutes, and may take three quarters of
-# an hour, not the usual ten minutes; and ffmpeg, cutting 1080p clips with
-# crossfades, needs more than the usual 1 GiB.
-turn: 45m
+# its cut: its turns take half an hour, longer on a slower GPU or one that
+# is busy, so they may take two hours, not the usual ten minutes; and
+# ffmpeg, cutting 1080p clips with crossfades, needs more than the usual
+# 1 GiB.
+turn: 2h
 memory: 4Gi
 tools: [generate_media, generate_speech, suggest, read_unit, list_repos, list_files, read_file, list_stacks, propose_change, propose_patch]
