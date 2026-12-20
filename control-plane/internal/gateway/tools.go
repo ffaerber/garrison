@@ -19,6 +19,7 @@ import (
 	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/filecheck"
 	"garrison/control-plane/internal/gitops"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/stack"
@@ -651,6 +652,10 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		if err := t.checkPlace(ctx, a.Unit, a.Repo, map[string]string{a.Path: a.Content}); err != nil {
 			return "", err
+		}
+		// Every other file, as the Git server will check it on its push.
+		if why := filecheck.File(filecheck.KindOf(a.Unit, a.Repo), a.Unit, a.Path, []byte(a.Content)); why != "" {
+			return "", fmt.Errorf("%w: the check %s would refuse %s, so nothing was proposed: %s. Fix it and propose it again", ErrInvalid, filecheck.Context, a.Path, why)
 		}
 		as, viaAgent, err := t.proposer(ctx, p, agent, a.Unit, a.Repo)
 		if err != nil {

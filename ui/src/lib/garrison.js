@@ -21,7 +21,7 @@ export function group(kind) {
     case 'push': case 'branch-created': case 'branch-deleted': case 'repo-created': case 'repo-deleted':
       return 'code';
     case 'pr-opened': case 'pr-updated': case 'pr-merged': case 'pr-closed': case 'pr-reopened':
-    case 'review-approved': case 'review-rejected': case 'approval-check':
+    case 'review-approved': case 'review-rejected': case 'approval-check': case 'files-check':
       return 'review';
     case 'pipeline': case 'deploy': case 'undeploy': case 'restore': case 'alert':
       return 'deploy';
@@ -141,7 +141,7 @@ export function stateClass(state) {
 export function touches(e, me) {
   const inbox =
     e.kind === 'question' ||
-    /^(pr-|review-)/.test(e.kind) || e.kind === 'approval-check' ||
+    /^(pr-|review-)/.test(e.kind) || e.kind === 'approval-check' || e.kind === 'files-check' ||
     (['pipeline', 'deploy', 'alert'].includes(e.kind) && e.status !== 'running');
   const change = e.repo ? { unit: e.unit || '', repo: e.repo, pr: e.pr || 0 } : null;
   let notice = null;

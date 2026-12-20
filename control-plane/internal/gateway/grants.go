@@ -498,17 +498,41 @@ func (g *Git) ChangedFiles(ctx context.Context, org, repo, base, head string) ([
 
 var patchedFile = regexp.MustCompile(`(?m)^diff --git a/(\S+) b/(\S+)$`)
 
+// filesFailure is why the Git server's check garrison/files failed on the
+// head of change c; "" if it passed or has not run.
+func (t *Tools) filesFailure(ctx context.Context, c Change) (string, error) {
+	out, err := t.Git.Git.Change(ctx, c.Unit, c.Repo, int64(c.Number))
+	if err != nil {
+		return "", err
+	}
+	for _, ck := range out.Status.Checks {
+		if ck.Context == gitserver.FilesContext && ck.State == gitserver.Failure {
+			return "the check " + gitserver.FilesContext + " failed: " + ck.Description, nil
+		}
+	}
+	return "", nil
+}
+
 // checkPatched checks grants.yaml and routines.yaml of a unit's config
 // as a patch left them on its branch, as the approval check will, and
 // where the stacks it changed would run. One that would be refused is taken
 // back: a new change is closed and its branch deleted; one added to is
 // left, and the agent hears what to fix.
 func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch string, fresh bool, patch string) error {
-	if c.Repo != ConfigRepo || c.Unit == PlatformUnit {
+	// Every repo: the Git server's check of the files, garrison/files.
+	broken, err := t.filesFailure(ctx, c)
+	if err != nil {
+		return err
+	}
+	config := c.Repo == ConfigRepo && c.Unit != PlatformUnit
+	if !config && broken == "" {
 		return nil
 	}
 	var paths, stackPaths []string
 	for _, m := range patchedFile.FindAllStringSubmatch(patch, -1) {
+		if !config {
+			break
+		}
 		for _, p := range m[1:] {
 			switch {
 			case (p == agents.GrantsFile || p == agents.RoutinesFile) && !slices.Contains(paths, p):
@@ -560,6 +584,11 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 			}
 		}
 	}
+	if broken != "" && len(problems) == 0 {
+		// What the config's own checks above did not say already.
+		problems = append(problems, broken)
+		paths = append(paths, "its files")
+	}
 	if len(problems) == 0 {
 		return nil
 	}
@@ -573,7 +602,7 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 	if !fresh {
 		return fmt.Errorf("%w: change %s/%s#%d holds the patch now, but %s. Fix it with another patch on branch %s; %s", ErrInvalid, c.Unit, c.Repo, c.Number, what, branch, hint)
 	}
-	err := fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
+	err = fmt.Errorf("%w: %s, so the change was taken back. Fix it and propose it again; %s", ErrInvalid, what, hint)
 	git := t.Git.as(as)
 	if cerr := git.CloseChange(ctx, c.Unit, c.Repo, int64(c.Number)); cerr != nil {
 		return fmt.Errorf("%w (change %s/%s#%d holds it; closing it failed: %v)", err, c.Unit, c.Repo, c.Number, cerr)

@@ -36,6 +36,10 @@ type Server struct {
 	// changes and units: a browser opening a repo or a change here is sent
 	// there. "": it is told there are none.
 	App string
+	// CheckFiles checks a pushed commit's YAML and JSON files of repo in
+	// unit, by path, and says what is wrong with them (filecheck.Repo);
+	// nil: no FilesContext is posted.
+	CheckFiles func(unit, repo string, files map[string][]byte) []string
 
 	Events *Hub
 

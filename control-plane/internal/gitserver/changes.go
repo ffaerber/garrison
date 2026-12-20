@@ -104,6 +104,13 @@ func (s *Server) status(ctx context.Context, r *Repo, c *Change, checks []Check)
 			}
 		}
 	}
+	// Files that do not parse, or that Garrison would refuse, are never
+	// merged, whatever the rule (FilesContext).
+	for _, ck := range checks {
+		if ck.Context == FilesContext && ck.State == Failure {
+			st.Why = append(st.Why, "the check "+FilesContext+" failed: "+ck.Description)
+		}
+	}
 	st.Mergeable = len(st.Why) == 0
 	return st
 }
@@ -181,6 +188,7 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 			}
 		}
 		s.Events.Publish(e)
+		s.checkFiles(ctx, c, r, name, old, sha)
 	}
 	var deleted []string
 	for name, old := range before {
