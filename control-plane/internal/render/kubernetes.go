@@ -569,6 +569,9 @@ func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte
 	container := pod["containers"].([]object)[0]
 	container["command"] = literal(j.Command)
 	pod["restartPolicy"] = "Never"
+	if wait := waitForNetwork(s); wait != nil {
+		pod["initContainers"] = []object{wait}
+	}
 	ns := Namespace(s, o.Environment)
 	labels := map[string]string{LabelUnit: s.Unit, LabelApp: s.Name, LabelEnvironment: o.Environment, LabelJob: name}
 	podMeta := object{"labels": labels}
@@ -578,6 +581,33 @@ func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte
 	return yaml.Marshal(object{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta(JobName(name), ns, labels, nil),
 		"spec": object{"backoffLimit": max(tries, 1) - 1, "activeDeadlineSeconds": int(j.Deadline().Seconds()),
 			"ttlSecondsAfterFinished": 3600, "template": object{"metadata": podMeta, "spec": pod}}})
+}
+
+// WaitImage is the image of a job's init container (waitForNetwork): the
+// one of garrison/openebs's DaemonSet zfs, so on every machine.
+const WaitImage = "busybox:1.38"
+
+// waitForNetwork is the init container of a job's pod, or nil if no service
+// of s has a port: it waits until one of them takes a TCP connection from
+// the pod, at most 30 s. k3s lets a new pod through its NetworkPolicies
+// only once it has seen the pod's address, a moment after the pod starts,
+// and refuses its connections before; a job that connects at once, as a
+// migration does, failed, where a service restarts and tries again. Once
+// one connection passes, the pod is let in, to every service.
+func waitForNetwork(s *stack.Stack) object {
+	var targets []string
+	for _, name := range s.ServiceNames() {
+		if svc := s.Services[name]; svc.Port > 0 && svc.VM == nil {
+			targets = append(targets, fmt.Sprintf("%s:%d", name, svc.Port))
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	script := `i=0; while [ $i -lt 60 ]; do for t in "$@"; do nc -z -w 1 "${t%:*}" "${t#*:}" && exit 0; done; i=$((i+1)); sleep 0.5; done; exit 0`
+	return object{"name": "network", "image": WaitImage, "imagePullPolicy": "IfNotPresent",
+		"command":   literal(append([]string{"sh", "-c", script, "wait"}, targets...)),
+		"resources": object{"limits": object{"memory": "16Mi"}}}
 }
 
 // dataVolumeObject is the CDI DataVolume that makes the claim claim (bound
