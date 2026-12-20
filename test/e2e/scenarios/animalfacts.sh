@@ -157,12 +157,12 @@ af_shorts() { find "$lib/shorts/shorts" -name '*.mp4' -size +0 2>/dev/null | wc 
 for animal in octopus axolotl hummingbird "sea otter" pangolin; do
   af_merge_fixes
   before=$(af_shorts)
-  answer=$(ASK_WAIT=1860 ask_agent animalfacts alice "Make the next short for the channel, about the $animal: one surprising, true fact, spoken by the project's narrator, about 30 seconds, made of video clips of the same animal (one key picture, then every clip from it), no still pictures shown. Do not ask back." designer)
+  answer=$(ASK_WAIT=2760 ask_agent animalfacts alice "Make the next short for the channel, about the $animal: one surprising, true fact, spoken by the project's narrator, about 30 seconds, made of video clips of the same animal (one key picture, then every clip from it), no still pictures shown. Do not ask back." designer)
   echo "$answer" >> "$answers"
   if [ "$(af_shorts)" -le "$before" ]; then
     printf 'retry @designer made no short of the %s; it said: %s\n' "$animal" "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
     af_merge_fixes
-    answer=$(ASK_WAIT=1860 ask_agent animalfacts alice "Please make the $animal short now: generate_speech with the fact (about 80 words), then one key picture of the $animal with the picture style, then generate_media with the video style, count 6, image the key picture, then cut the clips with ffmpeg to the narration's length, 1080x1920, crossfades, loudness -14 LUFS, with the narration as its sound, into /data/media/shorts/shorts/." designer)
+    answer=$(ASK_WAIT=2760 ask_agent animalfacts alice "Please make the $animal short now: generate_speech with the fact (about 80 words), then one key picture of the $animal with the picture style, then generate_media with the video style, count 6, image the key picture, then cut the clips with ffmpeg to the narration's length, 1080x1920, crossfades, loudness -14 LUFS, with the narration as its sound, into /data/media/shorts/shorts/." designer)
     echo "$answer" >> "$answers"
   fi
   check "a short of the $animal"           test "$(af_shorts)" -gt "$before"
@@ -440,14 +440,16 @@ sb_merge_all() {
 }
 check "alice reviews and merges them"      sb_merge_all
 sb_short() { [ -s "$lib/shorts/shorts/$sb_first.mp4" ] && grep -q "storyboards/stories/$sb_first.md" "$lib/shorts/shorts/$sb_first.mp4.json"; }
-check "the routine has @designer make the first story's short" until_true 1900 sb_short
+check "the routine has @designer make the first story's short" until_true 2800 sb_short
 sb_on_site() { req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" | grep -q "/video/shorts/$sb_first.mp4"; }
 check "and the website shows it by itself" until_true 120 sb_on_site
 for f in "$tmp/sb"/*.md; do cp "$f" "$lib/shorts/story-${f##*/}" 2>/dev/null || true; done
 
 echo "# the links it gives are real"
 af_links() {
-  python3 - "$answers" "$DOMAIN" "${site:+$site.animalfacts}" <<'PY'
+  # site.animalfacts as well: the name first asked for, which the operator's
+  # first answer gives even when the retry made it under another.
+  python3 - "$answers" "$DOMAIN" "${site:+$site.animalfacts}" site.animalfacts <<'PY'
 import re, sys
 text, domain = open(sys.argv[1]).read(), sys.argv[2]
 hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+)", text)}

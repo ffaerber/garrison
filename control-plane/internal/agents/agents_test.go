@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // mapFiles is a config repo in memory: path -> content.
@@ -106,7 +107,7 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 			t.Errorf("%s reaches %s", a.Name, a.Internet)
 		}
 		// It searches the web too, through the installation's SearXNG.
-		if a.Name == "designer" && (a.Turn != MaxTurn || a.Memory != 4<<30) {
+		if a.Name == "designer" && (a.Turn != 2*time.Hour || a.Memory != 4<<30) {
 			t.Errorf("designer's turn is %s and memory %d: its videos take long, and ffmpeg more than 1 GiB", a.Turn, a.Memory)
 		}
 		if a.Name != "designer" && (a.Turn != 0 || a.Memory != 0) {
@@ -431,5 +432,22 @@ func TestSampling(t *testing.T) {
 	}
 	if f := (Sampling{}).Fields(); len(f) != 0 {
 		t.Errorf("none set: %v", f)
+	}
+}
+
+// An agent may work for hours, a day at most: a turn of three hours is
+// given, one of two days is refused.
+func TestATurnMayTakeHoursADayAtMost(t *testing.T) {
+	got, problems := platformOnly(t, mapFiles{
+		"agents/builder/agent.yaml": "tools: [read_file]\nturn: 3h\n", "agents/builder/prompt.md": "Build.\n",
+	})
+	if len(problems) > 0 || len(got) != 1 || got[0].Turn != 3*time.Hour {
+		t.Errorf("3h: %+v %v", got, problems)
+	}
+	_, problems = platformOnly(t, mapFiles{
+		"agents/builder/agent.yaml": "tools: [read_file]\nturn: 48h\n", "agents/builder/prompt.md": "Build.\n",
+	})
+	if len(problems) != 1 || !strings.Contains(problems[0], `turn "48h"`) {
+		t.Errorf("48h: %v", problems)
 	}
 }
