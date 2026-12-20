@@ -28,7 +28,7 @@ local psql='export PGPASSWORD="${POSTGRES_PASSWORD:-$(cat "${POSTGRES_PASSWORD_F
 # with_jobs [EXTRA]: todo's stack as it was, with the jobs schema and note,
 # and EXTRA jobs (YAML lines, indented by two) before them.
 with_jobs() {
-  cat "$tmp/todo-before.yaml"
+  sed -e '$a\' "$tmp/todo-before.yaml"   # its last line may lack its newline
   cat <<YAML
 jobs:
 ${1:-}  schema:
