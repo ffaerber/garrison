@@ -125,6 +125,12 @@ PY
   sleep 1
   send -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
   sent "DELETE /api/lists/${list:-0}/members/bob" 204 200
+  # The list's page, for bob now: 404, and still the whole page, with its
+  # nav, where the list shows again if it is shared with him again.
+  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/?list=${list:-0}" > "$tmp/sent.code"
+  sent "GET /?list=${list:-0} for bob, no longer on the list" 404
+  grep -qi '<nav' "$tmp/sent" ||
+    echo "GET /?list=${list:-0} for bob, no longer on the list, answers 404 without the page's <nav> and its stream: shared with him again, the list could not show at once" >> "$tmp/sent.errors"
   wait "$listener"
   {
     echo "$deployed"
