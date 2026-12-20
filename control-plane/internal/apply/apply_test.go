@@ -147,7 +147,7 @@ func TestStack(t *testing.T) {
 		}
 	}
 	if len(zv) != 2 || !strings.Contains(zv[0], `"name":"dev-jellyfin.media.jellyfin-config"`) || !strings.Contains(zv[0], `"ownerNodeID":"node-2"`) ||
-		!strings.Contains(zv[0], `"poolName":"garrison/ns/media/stacks/dev-jellyfin"`) || !strings.Contains(zv[0], `"capacity":"5368709120"`) || !strings.Contains(zv[0], `"garrison.io/limits":"refquota"`) {
+		!strings.Contains(zv[0], `"poolName":"garrison/ns/media/stacks/dev-jellyfin"`) || !strings.Contains(zv[0], `"capacity":"5368709120"`) || !strings.Contains(zv[0], `"garrison.io/limits":"refquota"`) || !strings.Contains(zv[0], `"shared":"yes"`) {
 		t.Errorf("ZFSVolumes: %v", zv)
 	}
 	if !strings.Contains(zv[1], `"name":"media.shares.media-library"`) || !strings.Contains(zv[1], `"shared":"yes"`) {
@@ -186,18 +186,20 @@ func TestStack(t *testing.T) {
 }
 
 // A volume whose size changed keeps its machine and gets the new size as its
-// ZFSVolume's capacity and its dataset's limits, smaller too; one of the same
-// size is left alone.
+// ZFSVolume's capacity and its dataset's limits, smaller too, and is marked
+// shared if it was not; one of the same size, shared, is left alone.
 func TestAVolumeChangesItsSize(t *testing.T) {
 	s := jellyfin(t)
 	f := &fake{have: map[string]bool{"garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config": true}, secrets: map[string]string{}, stdin: map[string]string{},
 		volumes:  `{"metadata":{"name":"dev-jellyfin.media.jellyfin-config"},"spec":{"ownerNodeID":"main"}},{"metadata":{"name":"media.shares.media-library"},"spec":{"ownerNodeID":"main"}}`,
-		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "1073741824 refquota", "media.shares.media-library": "1099511627776 refquota"}}
+		capacity: map[string]string{"dev-jellyfin.media.jellyfin-config": "1073741824 refquota", "media.shares.media-library": "1099511627776 refquota yes"}}
 	if err := Stack(context.Background(), f.run, s, render.Options{Environment: "dev", Domain: "example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	got := strings.Join(f.calls, "\n")
 	for _, want := range []string{
+		// Made before volumes were shared: a job mounts it beside its service.
+		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.media.jellyfin-config --namespace garrison --type merge --patch {"spec":{"shared":"yes"}}`,
 		// Live data up to its size; snapshots apart.
 		"zfs set refquota=5368709120 quota=none garrison/ns/media/stacks/dev-jellyfin/dev-jellyfin.media.jellyfin-config",
 		`kubectl patch zfsvolumes.zfs.openebs.io dev-jellyfin.media.jellyfin-config --namespace garrison --type merge --patch {"metadata":{"labels":{"garrison.io/limits":"refquota"}},"spec":{"capacity":"5368709120"}}`,

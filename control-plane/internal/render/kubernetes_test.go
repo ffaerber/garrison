@@ -82,7 +82,8 @@ func TestAWebAppGolden(t *testing.T) {
 
 // TestAJobRunsInItsServicesContainer: a job runs its service's image at
 // the environment's commit, with its env and secrets and the job's own,
-// without its port, readiness or GPU, its command as written.
+// without its port, readiness or GPU, its command as written; first it
+// waits until the stack's services take its connections (waitForNetwork).
 func TestAJobRunsInItsServicesContainer(t *testing.T) {
 	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
 	if err != nil {
@@ -103,7 +104,8 @@ func TestAJobRunsInItsServicesContainer(t *testing.T) {
 	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-shop", "garrison.io/job: reindex",
 		"image: git.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
 		"name: DATABASE_HOST", "name: FULL", "name: db-password", "name: search-key", "restartPolicy: Never",
-		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600"} {
+		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600",
+		"initContainers:", "image: " + WaitImage, "- api:8081\n", "- db:5432\n", "- web:8080\n", "i=$$((i+1))"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the Job lacks %q:\n%s", want, got)
 		}

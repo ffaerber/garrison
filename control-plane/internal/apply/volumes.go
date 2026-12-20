@@ -326,7 +326,9 @@ func ensureVolumes(ctx context.Context, run Runner, s *stack.Stack, o render.Opt
 					return err
 				}
 			}
-			if err := ensureZFSVolume(ctx, run, vol, parent, node, size, false, labels); err != nil {
+			// Shared: a job runs in its service's container, with its
+			// volumes, beside the service's pod (render.Job).
+			if err := ensureZFSVolume(ctx, run, vol, parent, node, size, true, labels); err != nil {
 				return err
 			}
 			if err := ensurePV(ctx, run, vol, vol, parent, node, size, ns, render.DataClaim(d), labels); err != nil {
@@ -445,15 +447,27 @@ func setLimits(ctx context.Context, run Runner, ds, size string) error {
 // (setLimits), larger or smaller. (A claim cannot
 // shrink, and OpenEBS grows a dataset only through its claim, so claims
 // request render.ClaimRequest and the size lives here and in the PV.)
+// A shared one may be mounted by several pods at once; one made before
+// without it is marked shared.
 func ensureZFSVolume(ctx context.Context, run Runner, name, parent, node, size string, shared bool, labels map[string]string) error {
 	n, err := sizeBytes(size)
 	if err != nil {
 		return err
 	}
 	if out, err := run(ctx, nil, nil, "kubectl", "get", "zfsvolumes.zfs.openebs.io", name, "--namespace", ZFSVolumes,
-		"--output", `jsonpath={.spec.capacity} {.metadata.labels.garrison\.io/limits}`); err == nil {
+		"--output", `jsonpath={.spec.capacity} {.metadata.labels.garrison\.io/limits} {.spec.shared}`); err == nil {
 		capacity := strconv.FormatInt(n, 10)
-		have, limits, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
+		f := strings.Fields(string(out))
+		for len(f) < 3 {
+			f = append(f, "")
+		}
+		have, limits := f[0], f[1]
+		if shared && f[2] != "yes" {
+			if _, err := run(ctx, nil, nil, "kubectl", "patch", "zfsvolumes.zfs.openebs.io", name, "--namespace", ZFSVolumes,
+				"--type", "merge", "--patch", `{"spec":{"shared":"yes"}}`); err != nil {
+				return err
+			}
+		}
 		if have == capacity && limits == "refquota" {
 			return nil
 		}
