@@ -22,6 +22,52 @@ listen_live() {
 }
 # heard WHO TEXT: WHO's stream has carried TEXT.
 heard() { grep -qF "$2" "$tmp/events-$1"; }
+# said FILE EXPR [N]: a stream saved in FILE has carried at least N (1)
+# events whose data, as JSON d, makes the Python expression EXPR true. As
+# JSON, not as text: {"lists": true} and {"lists":true} are one.
+said() {
+  python3 - "$@" <<'PY'
+import json, sys
+n = 0
+for line in open(sys.argv[1], errors="replace"):
+    if line.startswith("data:"):
+        try:
+            d = json.loads(line[5:])
+        except ValueError:
+            continue
+        if isinstance(d, dict) and eval(sys.argv[2], {"d": d}):
+            n += 1
+sys.exit(0 if n >= int(sys.argv[3] if len(sys.argv) > 3 else 1) else 1)
+PY
+}
+# has_todo FILE TITLE BY: the JSON in FILE holds, at any depth, a todo
+# TITLE made by BY, not done.
+has_todo() {
+  python3 - "$@" <<'PY'
+import json, sys
+def todos(v):
+    if isinstance(v, dict):
+        yield v
+        for x in v.values():
+            yield from todos(x)
+    elif isinstance(v, list):
+        for x in v:
+            yield from todos(x)
+try:
+    data = json.load(open(sys.argv[1]))
+except ValueError:
+    sys.exit(1)
+sys.exit(0 if any(t.get("title") == sys.argv[2] and t.get("done") is False and t.get("created_by") == sys.argv[3] for t in todos(data)) else 1)
+PY
+}
+# sent WHAT CODE...: if the status of shared_ready's last request is none
+# of CODE, the line "WHAT answered STATUS: BODY" into $tmp/sent.errors, so
+# the agents see the error and not only the event that then never came.
+sent() {
+  local what=$1 code; code=$(cat "$tmp/sent.code" 2>/dev/null); shift
+  for c in "$@"; do [ "$code" = "$c" ] && return 0; done
+  echo "$what answered ${code:-nothing}: $(head -c 300 "$tmp/sent" 2>/dev/null | tr '\n' ' ')" >> "$tmp/sent.errors"
+}
 
 # shared_ready: what is missing of the shared lists alice asked for, one
 # line each; succeeds once they are there.
@@ -58,20 +104,30 @@ PY
   web -N --max-time 8 -b "$tmp/live-bob.jar" "https://todo.todo.$DOMAIN/events" > "$tmp/ready-bob" 2>/dev/null &
   local listener=$! list change=ready-$RANDOM
   sleep 1
-  list=$(as alice -X POST -d '{"name":"Ready check"}' "https://todo.todo.$DOMAIN/api/lists" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null)
-  as alice -o /dev/null -X POST -d '{"name":"bob"}' "https://todo.todo.$DOMAIN/api/lists/$list/members"
+  # send ARGS...: a request of alice's, its body to $tmp/sent, its status
+  # to $tmp/sent.code, for sent.
+  send() { as alice -o "$tmp/sent" -w '%{http_code}' "$@" > "$tmp/sent.code"; }
+  : > "$tmp/sent.errors"
+  send -X POST -d '{"name":"Ready check"}' "https://todo.todo.$DOMAIN/api/lists"
+  sent 'POST /api/lists {"name":"Ready check"}' 201 200
+  list=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/sent" 2>/dev/null)
+  send -X POST -d '{"name":"bob"}' "https://todo.todo.$DOMAIN/api/lists/$list/members"
+  sent "POST /api/lists/$list/members {\"name\":\"bob\"}" 204 200 201
   sleep 2
-  as alice -o /dev/null -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
+  send -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
+  sent "POST /api/todos {\"title\":\"Ready\",\"list\":${list:-0}}" 201 200
   sleep 1
-  as alice -o /dev/null -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
+  send -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
+  sent "DELETE /api/lists/${list:-0}/members/bob" 204 200
   wait "$listener"
   {
     echo "$deployed"
-    grep -qF '"lists":true' "$tmp/ready-bob" ||
+    cat "$tmp/sent.errors"
+    said "$tmp/ready-bob" "d.get('lists') is True" ||
       echo "POST /api/lists/ID/members {\"name\":\"bob\"}: bob's open GET /events gets no event: change with {\"lists\": true}"
-    grep -qF "\"id\":\"$change\"" "$tmp/ready-bob" ||
-      echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\":\"$change\""
-    [ "$(grep -cF '"lists":true' "$tmp/ready-bob")" -ge 2 ] ||
+    said "$tmp/ready-bob" "d.get('id') == '$change'" ||
+      echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\": \"$change\""
+    said "$tmp/ready-bob" "d.get('lists') is True" 2 ||
       echo "DELETE /api/lists/ID/members/bob: bob's open GET /events gets no event: change with {\"lists\": true}, so his page still shows the list"
   } > "$tmp/ready-probe"
   tail -n +2 "$tmp/ready-probe"
@@ -107,10 +163,11 @@ section_live() {
   check "alice makes a list"                test -n "$list"
   check "bob may not read it yet"           test "$(as bob -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
   check "alice shares it with bob, by name" test "$(as alice -o /dev/null -w '%{http_code}' -X POST -d '{"name":"bob"}' "$app/api/lists/$list/members")" = 204
-  check "bob's stream tells him, at once"   until_true 3 heard bob '"lists":true'
+  check "bob's stream tells him, at once"   until_true 3 said "$tmp/events-bob" "d.get('lists') is True"
   as alice -X POST -H 'X-Change: live-1' -d "{\"title\":\"Nails\",\"list\":$list}" "$app/api/todos" >/dev/null
-  check "alice adds Nails: bob hears it within 3 s" until_true 3 heard bob '"id":"live-1"'
-  check "and reads it"                      grep -q '"title":"Nails","done":false,"created_by":"alice"' <<<"$(as bob "$app/api/todos?list=$list")"
+  check "alice adds Nails: bob hears it within 3 s" until_true 3 said "$tmp/events-bob" "d.get('id') == 'live-1'"
+  as bob "$app/api/todos?list=$list" > "$tmp/bob-todos.json"
+  check "and reads it"                      has_todo "$tmp/bob-todos.json" Nails alice
   check "carol, not on the list, may not"   test "$(as carol -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
   check "the app logs the change's way" bash -c 'kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=200 | grep -q "change live-1: told bob"'
   kill %% 2>/dev/null || true
