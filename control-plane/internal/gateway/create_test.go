@@ -80,7 +80,8 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 	env.Repo("homepage", "config", map[string]string{"members.yaml": "admins: []\n"})
 	env.Repo("homepage", "todo", nil)
 	env.Write("homepage", "config", "head", "Stacks", map[string]string{
-		"stacks/todo.yaml":      "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
+		"stacks/todo.yaml":      "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\n  api: { image: \"b:{{commit:todo}}\", port: 81, path: /api }\nenvironments:\n  main: {}\n",
+		"stacks/front.yaml":     "source: todo\nentrypoint: web\nservices:\n  web: { image: \"w:{{commit:todo-web}}\", port: 80 }\nenvironments:\n  main: {}\n",
 		"stacks/ghost.yaml":     "source: ghost\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
 		"stacks/broken.yaml":    "entrypoint: web\n",
 		"stacks/named.yaml":     "stack: other\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
@@ -95,7 +96,7 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := strings.Join(problems, "\n")
-	for _, want := range []string{"stacks/ghost.yaml: there is no repo homepage/ghost", "stacks/broken.yaml:", "stacks/named.yaml: stack: other", "stacks/notes.txt: stacks/ holds only",
+	for _, want := range []string{"stacks/ghost.yaml: there is no repo homepage/ghost", "stacks/front.yaml: an image names the commit of homepage/todo-web", "stacks/broken.yaml:", "stacks/named.yaml: stack: other", "stacks/notes.txt: stacks/ holds only",
 		"restores/nostack.yaml: there is no valid stack broken", "restores/noenv.yaml: todo has no environment dev", "restores/bad.yaml: snapshot must be"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("problems lack %q:\n%s", want, got)

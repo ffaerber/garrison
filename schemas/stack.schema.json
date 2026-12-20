@@ -36,6 +36,16 @@
         "$ref": "#/$defs/service"
       }
     },
+    "jobs": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/label"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/job"
+      },
+      "description": "Scripts the deployer runs at every deploy of an environment, as Kubernetes Jobs: before (after the snapshot, before the new version rolls out; one that fails stops the deploy, the old version keeps running) or after (once the new version is ready). They must be safe to run again, e.g. a schema migration tool that applies what is new. One-off changes of data are a run step of a migration (migrations/)."
+    },
     "environments": {
       "type": "object",
       "minProperties": 1,
@@ -65,6 +75,24 @@
           "type": "string",
           "minLength": 1
         },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "What the container runs, in place of its image's CMD (its ENTRYPOINT stays), e.g. [\"bun\", \"run\", \"src/worker.ts\"]: one image, several roles."
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "description": "How many copies run (1 unless set); requests are spread over the ready ones. Not with volumes of the stack's own, which one copy holds at a time."
+        },
+        "health": {
+          "$ref": "#/$defs/path",
+          "description": "A path on the service's port that answers 2xx while it can take requests, e.g. /healthz. Requests and rollouts wait for it; a copy that stops answering gets none until it answers again."
+        },
         "vm": {
           "$ref": "#/$defs/vm"
         },
@@ -76,6 +104,10 @@
         "public": {
           "$ref": "#/$defs/label",
           "description": "Expose this service at <hostname>-<public>."
+        },
+        "path": {
+          "$ref": "#/$defs/path",
+          "description": "Route requests below this path of the environment's hostname to this service, e.g. /api, instead of to the entrypoint. The longest matching path wins; the entrypoint takes the rest. Not with public."
         },
         "devices": {
           "type": "array",
@@ -248,10 +280,82 @@
           "description": "Put the environment behind the Keycloak login, for Garrison's people."
         },
         "signin": {
-          "enum": ["public"],
+          "enum": [
+            "public"
+          ],
           "description": "public: put the environment behind the sign-in of the realm public, where anyone may sign up with a confirmed email address. Not with private."
         }
       }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command"
+      ],
+      "properties": {
+        "service": {
+          "$ref": "#/$defs/label",
+          "description": "Run in this service's image, with its env, secrets and volumes."
+        },
+        "image": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Run in this image instead; {{registry}}, {{commit}} and {{commit:<repo>}} as in a service's."
+        },
+        "command": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          },
+          "description": "What runs, in place of the image's ENTRYPOINT and CMD, e.g. [\"bunx\", \"prisma\", \"migrate\", \"deploy\"]."
+        },
+        "env": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "More environment variables, beside the service's."
+        },
+        "secrets": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "description": "More secrets, beside the service's, at /run/secrets."
+        },
+        "timeout": {
+          "type": "string",
+          "pattern": "^[0-9]+(s|m|h)$",
+          "description": "How long it may take, e.g. 10m (the default); at most 6h."
+        },
+        "when": {
+          "enum": [
+            "before",
+            "after"
+          ],
+          "description": "before (the default) or after the new version rolls out."
+        }
+      },
+      "description": "A script run in a container of the environment: one of service and image.",
+      "oneOf": [
+        {
+          "required": [
+            "service"
+          ]
+        },
+        {
+          "required": [
+            "image"
+          ]
+        }
+      ]
     }
   }
 }

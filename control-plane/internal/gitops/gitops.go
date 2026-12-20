@@ -87,6 +87,7 @@ type Config struct {
 	renameErr     map[string]string // a rename's last error put in the feed
 	transferTried map[string]bool   // <unit>/<request>@commit of transfer requests tried
 	migrated      map[string]bool   // <unit>/<migration>@commit of migrations run
+	jobFailed     map[string]string // unit/repo@env -> commit:spec whose job before the rollout failed
 	copies        copyState         // the copies between machines, when each last ran
 	pools         map[string]string // machine/pool -> the spec last made or refused (pools.go)
 	offsite       offsite           // the off-site backups, when each last ran

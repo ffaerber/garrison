@@ -2,6 +2,10 @@ package gitops
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -83,6 +87,16 @@ func (c *Config) migrate(ctx context.Context, ns, cfgDir string, pending []migra
 		started := time.Now()
 		ok := true
 		for i, st := range mg.m.Steps {
+			if st.Run != nil {
+				what, err := c.migrationRun(ctx, ns, cfgDir, mg, i, st.Run, stacks, deployed)
+				if err != nil {
+					fail(i, err)
+					ok = false
+					break
+				}
+				done = append(done, fmt.Sprintf("step %d: %s", i+1, what))
+				continue
+			}
 			if st.Move != nil {
 				what, err := c.migrationMove(ctx, ns, cfgDir, st.Move, stacks, deployed)
 				if err != nil {
@@ -106,7 +120,7 @@ func (c *Config) migrate(ctx context.Context, ns, cfgDir string, pending []migra
 				ok = false
 				break
 			}
-			o, err := c.options(ctx, s, st.Apply.Environment, app.Commit, cfgDir)
+			o, err := c.options(ctx, s, st.Apply.Environment, app.Commit, app.Commits, cfgDir)
 			if err == nil {
 				err = apply.Stack(ctx, c.Run, s, o)
 			}
@@ -125,6 +139,86 @@ func (c *Config) migrate(ctx context.Context, ns, cfgDir string, pending []migra
 		c.record(ctx, ev)
 	}
 	return errs
+}
+
+// migrationRun is a migration's run step: once ever, in the environment as
+// deployed, after a snapshot of its data, which restores what it changed;
+// WorkDir/ran.json remembers the steps that succeeded, also across
+// restarts, which run a migration again (moves and applies find their work
+// done). One that failed runs again when its migration changes.
+func (c *Config) migrationRun(ctx context.Context, ns, cfgDir string, mg migration, i int, r *stack.Run, stacks map[string]*stack.Stack, deployed map[string]App) (string, error) {
+	id := fmt.Sprintf("%s/%s@%s#%d", ns, mg.name, mg.commit, i+1)
+	ran, err := c.ranSteps()
+	if err != nil {
+		return "", err
+	}
+	if at, ok := ran[id]; ok {
+		return fmt.Sprintf("ran %s already, at %s", r.Command[0], at), nil
+	}
+	s, ok := stacks[r.Stack]
+	if !ok {
+		return "", fmt.Errorf("there is no stack %s that could be read", r.Stack)
+	}
+	if err := s.CheckJob(r.Job); err != nil {
+		return "", err
+	}
+	app, ok := deployed[appKey(ns, r.Stack, r.Environment)]
+	if !ok {
+		return "", fmt.Errorf("%s is not deployed in %s", r.Stack, r.Environment)
+	}
+	o, err := c.options(ctx, s, r.Environment, app.Commit, app.Commits, cfgDir)
+	if err != nil {
+		return "", err
+	}
+	started := time.Now()
+	snap := apply.DeploySnapshot + apply.SnapshotStamp(started) + "-" + mg.commit[:min(7, len(mg.commit))]
+	took, err := apply.SnapshotEnv(ctx, c.Run, "", s, r.Environment, snap)
+	if err != nil {
+		return "", fmt.Errorf("no snapshot before it, so not run: %w", err)
+	}
+	c.snapsChanged = c.snapsChanged || took
+	sum := sha256.Sum256([]byte(ns + "/" + mg.name))
+	name := fmt.Sprintf("run-%s-%d", hex.EncodeToString(sum[:4]), i+1)
+	log, err := apply.RunJob(ctx, c.Run, s, o, name, r.Job, 1)
+	c.recordJob(ctx, ns, "", mg.commit, app.Stack, apply.JobRun{Name: mg.rel + " step " + fmt.Sprint(i+1), When: "once, after a snapshot,", Took: time.Since(started), Log: log, Err: err})
+	if err != nil {
+		return "", fmt.Errorf("%v; its data before it is the snapshot %s", err, snap)
+	}
+	ran[id] = time.Now().UTC().Format(time.RFC3339)
+	if err := c.writeRan(ran); err != nil {
+		return "", fmt.Errorf("it ran, but could not be noted: %w", err)
+	}
+	what := fmt.Sprintf("ran %s in %s, after the snapshot %s", strings.Join(r.Command, " "), app.Stack, snap)
+	if !took {
+		what = fmt.Sprintf("ran %s in %s (no data to snapshot)", strings.Join(r.Command, " "), app.Stack)
+	}
+	return what, nil
+}
+
+// ranSteps are the migrations' run steps that succeeded, by
+// <unit>/<migration>@<commit>#<step>, with when: WorkDir/ran.json.
+func (c *Config) ranSteps() (map[string]string, error) {
+	ran := map[string]string{}
+	data, err := os.ReadFile(filepath.Join(c.WorkDir, "ran.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return ran, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return ran, json.Unmarshal(data, &ran)
+}
+
+func (c *Config) writeRan(ran map[string]string) error {
+	data, err := json.MarshalIndent(ran, "", "  ")
+	if err != nil {
+		return err
+	}
+	file := filepath.Join(c.WorkDir, "ran.json")
+	if err := os.WriteFile(file+".tmp", append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(file+".tmp", file)
 }
 
 // migrationMove is a migration's move: the environment's own data to m.To,
@@ -160,7 +254,7 @@ func (c *Config) migrationMove(ctx context.Context, ns, cfgDir string, m *stack.
 	c.snapsChanged = true
 	if err != nil {
 		if !moved {
-			if o, oerr := c.options(ctx, alone, m.Environment, app.Commit, cfgDir); oerr == nil {
+			if o, oerr := c.options(ctx, alone, m.Environment, app.Commit, app.Commits, cfgDir); oerr == nil {
 				apply.Stack(ctx, c.Run, alone, o)
 			}
 		}

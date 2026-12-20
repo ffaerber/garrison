@@ -14,8 +14,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/secrets"
@@ -48,6 +50,10 @@ type fakeApps struct {
 	missing  map[string]bool // unit/repo the Git server does not have (yet)
 	// failDeploy is the stack whose deploy fails.
 	failDeploy string
+	// failJobs are the Jobs that fail, by name (job-<name>); the others
+	// succeed. jobs are the Jobs made, in order.
+	failJobs map[string]bool
+	jobs     []string
 }
 
 func (f *fakeApps) api(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +138,15 @@ func (f *fakeApps) run(_ context.Context, _ []string, stdin []byte, name string,
 	switch {
 	case strings.HasPrefix(call, "kubectl get secret registry-pull"):
 		return []byte(`{"apiVersion":"v1","kind":"Secret","metadata":{"name":"registry-pull"},"data":{".dockerconfigjson":"e30="}}`), nil
+	case strings.HasPrefix(call, "kubectl delete job "):
+		f.jobs = append(f.jobs, args[2])
+	case strings.HasPrefix(call, "kubectl get job "):
+		if f.failJobs[args[2]] {
+			return []byte("|Failed=True:BackoffLimitExceeded;"), nil
+		}
+		return []byte("1|Complete=True:;"), nil
+	case strings.HasPrefix(call, "kubectl logs job/"):
+		return []byte("the log of " + args[1]), nil
 	case name == "git" && (slices.Contains(args, "clone") || slices.Contains(args, "reset")):
 		dir := dirArg()
 		if repo, _, _ := strings.Cut(branchOf(dir), "@"); f.missing[repo] {
@@ -213,6 +228,65 @@ func setupApps(t *testing.T) (*Config, *fakeApps) {
 		Run: f.run, HTTP: srv.Client(), password: "pw", waiting: map[string]string{},
 		Git: &gitserver.Client{URL: srv.URL, ServiceKey: "pw", HTTP: srv.Client()}}
 	return c, f
+}
+
+// TestAFrontEndOfItsOwnRepoDeploysWithItsBackEnd: a stack whose front end
+// is built in a repo of its own ({{commit:<repo>}}) runs that repo's
+// commit on the same branch, else on main's, waits for its image, and
+// redeploys when it moves.
+func TestAFrontEndOfItsOwnRepoDeploysWithItsBackEnd(t *testing.T) {
+	c, f := setupApps(t)
+	ctx := context.Background()
+	f.repos["homepage"] = append(f.repos["homepage"], "todo-web")
+	f.files["homepage/config@main"]["stacks/todo.yaml"] = `source: todo
+entrypoint: web
+services:
+  web: { image: "{{registry}}/homepage/todo-web:{{commit:todo-web}}", port: 8080 }
+  api: { image: "{{registry}}/homepage/todo:{{commit}}", port: 8081, path: /api }
+environments:
+  main: { private: true }
+  dev: { private: true }
+`
+	f.commits["homepage/todo-web@main"] = "eeeeeeeeeeee1111"
+	f.packages["homepage/todo/bbbbbbbbbbbb"] = true
+
+	// The front end's image is not built yet: nothing is deployed.
+	apps, _ := c.syncApps(ctx, false, map[string]App{})
+	if len(f.deployed()) != 0 {
+		t.Fatalf("deployed %v without the front end's image", f.deployed())
+	}
+	// Built: main and dev run it at main's commit, dev having no branch there.
+	f.packages["homepage/todo-web/eeeeeeeeeeee"] = true
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := strings.Join(f.deployed(), " "); got != "todo.homepage dev-todo.homepage" && got != "dev-todo.homepage todo.homepage" {
+		t.Fatalf("deployed %q, want main and dev", got)
+	}
+	for _, st := range []string{"todo.homepage", "dev-todo.homepage"} {
+		if !strings.Contains(f.composes[st], "git.example.com/homepage/todo-web:eeeeeeeeeeee") {
+			t.Errorf("%s runs another front end:\n%s", st, f.composes[st])
+		}
+	}
+	if a := apps["homepage/todo@dev"]; a.Commits["todo-web"] != "eeeeeeeeeeee1111" || a.Commit != "bbbbbbbbbbbb2222" {
+		t.Errorf("dev = %+v", a)
+	}
+	// The front end gets a branch dev: dev moves to it, main stays.
+	f.commits["homepage/todo-web@dev"] = "ffffffffffff2222"
+	f.packages["homepage/todo-web/ffffffffffff"] = true
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := strings.Join(f.deployed(), " "); got != "dev-todo.homepage" {
+		t.Errorf("deployed %q, want only dev-todo", got)
+	}
+	if !strings.Contains(f.composes["dev-todo.homepage"], "todo-web:ffffffffffff") {
+		t.Errorf("dev runs another front end:\n%s", f.composes["dev-todo.homepage"])
+	}
+	// Nothing moved: nothing is redeployed.
+	f.calls = nil
+	c.syncApps(ctx, false, apps)
+	if len(f.deployed()) != 0 {
+		t.Errorf("redeployed %v with nothing changed", f.deployed())
+	}
 }
 
 func TestAppsDeployOnceTheirImageExists(t *testing.T) {
@@ -654,11 +728,11 @@ func TestOnlyMainGetsStoredSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := c.options(ctx, s, "main", "c1", cfg)
+	o, err := c.options(ctx, s, "main", "c1", nil, cfg)
 	if err != nil || o.Secrets["api-key"].Value != "the key" || len(o.Secrets) != 1 || o.Secrets["api-key"].Version == "" {
 		t.Fatalf("main: %+v %v", o.Secrets, err)
 	}
-	if o, err := c.options(ctx, s, "dev", "c1", cfg); err != nil || o.Secrets != nil || len(decrypted) != 1 {
+	if o, err := c.options(ctx, s, "dev", "c1", nil, cfg); err != nil || o.Secrets != nil || len(decrypted) != 1 {
 		t.Errorf("dev got stored secrets: %+v %v", o.Secrets, err)
 	}
 
@@ -670,7 +744,7 @@ func TestOnlyMainGetsStoredSecrets(t *testing.T) {
 
 	// The deployer on the host has no keys: it leaves such apps alone.
 	c.Keys = nil
-	if _, err := c.options(ctx, s, "main", "c1", cfg); !errors.Is(err, errNoKeys) {
+	if _, err := c.options(ctx, s, "main", "c1", nil, cfg); !errors.Is(err, errNoKeys) {
 		t.Errorf("without keys: %v", err)
 	}
 }
@@ -691,7 +765,7 @@ func TestTheUnitsPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := c.options(context.Background(), s, "main", "c1", cfg)
+	o, err := c.options(context.Background(), s, "main", "c1", nil, cfg)
 	if err != nil || strings.Join(o.Members, ",") != "alice,bob" {
 		t.Fatalf("options: %v %v", o.Members, err)
 	}
@@ -727,6 +801,107 @@ func TestASnapshotOnRequest(t *testing.T) {
 		if _, err := c.TakeSnapshot(ctx, c2[0], c2[1], "alice"); !errors.Is(err, ErrNoEnvironment) {
 			t.Errorf("%v: %v", c2, err)
 		}
+	}
+}
+
+// TestAStacksJobsRunAtItsDeploys: a stack's jobs run at each deploy and are
+// told in the feed; one that fails before the rollout stops it, and is not
+// tried again until the commit or the stack changes.
+func TestAStacksJobsRunAtItsDeploys(t *testing.T) {
+	apply.JobPoll = time.Millisecond
+	c, f := setupApps(t)
+	feed := &events.Memory{}
+	c.Events = feed
+	ctx := context.Background()
+	cfg := f.files["homepage/config@main"]
+	cfg["stacks/todo.yaml"] = todoStack + "jobs:\n  schema: { service: db, command: [psql, -c, 'ALTER TABLE todos ADD COLUMN IF NOT EXISTS due date'] }\n"
+	apps, errs := c.syncApps(ctx, false, map[string]App{})
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if !slices.Equal(f.jobs, []string{"job-schema"}) || len(f.deployed()) != 1 {
+		t.Fatalf("jobs %v, deployed %v", f.jobs, f.deployed())
+	}
+	var job []events.Event
+	for _, e := range feed.All() {
+		if e.Kind == events.KindJob {
+			job = append(job, e)
+		}
+	}
+	if len(job) != 1 || job[0].Status != events.StatusOK || !strings.Contains(job[0].Title, "job schema of todo.homepage ran before the rollout at aaaaaaa") ||
+		job[0].Detail != "the log of job/job-schema" {
+		t.Errorf("feed: %+v", job)
+	}
+
+	// A new commit whose job fails: not rolled out, and not tried at every sync.
+	f.commits["homepage/todo@main"] = "dddddddddddd4444"
+	f.packages["homepage/todo/dddddddddddd"] = true
+	f.failJobs = map[string]bool{"job-schema": true}
+	f.calls, f.jobs = nil, nil
+	apps, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "job schema (before): it failed (BackoffLimitExceeded)") {
+		t.Errorf("errs = %v", errs)
+	}
+	if len(f.deployed()) != 0 || apps["homepage/todo@main"].Commit != "aaaaaaaaaaaa1111" {
+		t.Errorf("rolled out past its failed job: %v %+v", f.deployed(), apps["homepage/todo@main"])
+	}
+	f.calls, f.jobs = nil, nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if len(f.jobs) != 0 {
+		t.Errorf("the failed job ran again at the next sync: %v", f.jobs)
+	}
+	// Fixed in the stack: it runs again, and the new commit rolls out.
+	delete(f.failJobs, "job-schema")
+	cfg["stacks/todo.yaml"] = todoStack + "jobs:\n  schema: { service: db, command: [psql, -c, 'SELECT 1'] }\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c09999"
+	f.calls, f.jobs = nil, nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if !slices.Equal(f.jobs, []string{"job-schema"}) || apps["homepage/todo@main"].Commit != "dddddddddddd4444" {
+		t.Errorf("jobs %v, main %+v", f.jobs, apps["homepage/todo@main"])
+	}
+}
+
+// TestAMigrationsRunStepRunsOnce: a run step runs its script once, after a
+// snapshot, also when the deployer starts again and runs the migration
+// anew.
+func TestAMigrationsRunStepRunsOnce(t *testing.T) {
+	apply.JobPoll = time.Millisecond
+	c, f := setupApps(t)
+	feed := &events.Memory{}
+	c.Events = feed
+	ctx := context.Background()
+	apps, _ := c.syncApps(ctx, false, map[string]App{})
+	cfg := f.files["homepage/config@main"]
+	cfg["migrations/due.yaml"] = "steps:\n  - run: { stack: todo, service: db, command: [psql, -c, 'UPDATE todos SET due = now()'] }\n"
+	f.commits["homepage/config@main"] = "c0c0c0c0c0c06666"
+	f.calls, f.jobs = nil, nil
+	apps, errs := c.syncApps(ctx, false, apps)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if len(f.jobs) != 1 || !strings.HasPrefix(f.jobs[0], "job-run-") {
+		t.Fatalf("jobs %v", f.jobs)
+	}
+	if i := slices.IndexFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "zfs snapshot") }); i < 0 ||
+		i > slices.IndexFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "kubectl delete job job-run-") }) {
+		t.Errorf("no snapshot before the run:\n%s", strings.Join(f.calls, "\n"))
+	}
+	// The deployer starts again: it forgets which migrations ran, but not
+	// the run step.
+	c.migrated = nil
+	f.calls, f.jobs = nil, nil
+	c.syncApps(ctx, false, apps)
+	if len(f.jobs) != 0 {
+		t.Errorf("the run step ran again after a restart: %v", f.jobs)
+	}
+	var done string
+	for _, e := range feed.All() {
+		if e.Kind == events.KindMigration && e.Status == events.StatusOK {
+			done = e.Detail
+		}
+	}
+	if !strings.Contains(done, "ran psql already") {
+		t.Errorf("the second time says %q", done)
 	}
 }
 

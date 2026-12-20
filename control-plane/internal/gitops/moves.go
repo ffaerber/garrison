@@ -91,7 +91,7 @@ func (c *Config) moves(ctx context.Context, ns, cfgDir string, stacks map[string
 				ev.Title = fmt.Sprintf("%s moved to %s, with a problem", app.Stack, m.To)
 			}
 		}
-		o, aerr := c.options(ctx, s, m.Environment, app.Commit, cfgDir)
+		o, aerr := c.options(ctx, s, m.Environment, app.Commit, app.Commits, cfgDir)
 		if aerr == nil {
 			aerr = apply.Stack(ctx, c.Run, s, o)
 		}

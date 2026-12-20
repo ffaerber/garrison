@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -60,6 +61,9 @@ type Options struct {
 	Domain      string // installation domain, e.g. example.com
 	DataRoot    string // where the ZFS pool is mounted; defaults to DefaultDataRoot
 	Commit      string // the environment's commit, for {{commit}} in images
+	// Commits are other repos' commits, by repo, for {{commit:<repo>}} in
+	// images (stack.RepoCommitPlaceholder).
+	Commits map[string]string
 	// IngressKey, if set, is the ingress key of a private environment (see
 	// IngressHeader): letters and digits only. Empty: none.
 	IngressKey string
@@ -129,13 +133,22 @@ func Registry(domain string) string { return "git." + domain }
 // Image fills in an image's placeholders: {{registry}} is the installation's
 // registry, {{commit}} the first 12 characters of the environment's commit,
 // so a pipeline's image for each commit is deployed with that commit.
-func Image(image, domain, commit string) string {
-	if len(commit) > 12 {
-		commit = commit[:12]
-	}
+func Image(image, domain, commit string) string { return ImageWith(image, domain, commit, nil) }
+
+// ImageWith is Image, with {{commit:<repo>}} the first 12 characters of
+// commits[repo]; one not in commits stays as it is.
+func ImageWith(image, domain, commit string, commits map[string]string) string {
 	image = stack.RegistryPlaceholder.ReplaceAllLiteralString(image, Registry(domain))
-	return stack.CommitPlaceholder.ReplaceAllLiteralString(image, commit)
+	image = stack.RepoCommitPlaceholder.ReplaceAllStringFunc(image, func(m string) string {
+		if c, ok := commits[stack.RepoCommitPlaceholder.FindStringSubmatch(m)[1]]; ok {
+			return short(c)
+		}
+		return m
+	})
+	return stack.CommitPlaceholder.ReplaceAllLiteralString(image, short(commit))
 }
+
+func short(commit string) string { return commit[:min(12, len(commit))] }
 
 // DefaultDataRoot is where the installer mounts the dataset that holds all
 // units. The ZFS dataset name is this path without the leading slash.
@@ -276,7 +289,12 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
-		routed := s.ServiceHostname(o.Environment, name)
+		routed, prefix := s.ServiceHostname(o.Environment, name), "/"
+		if svc.Path != "" {
+			// Below a path of the environment's own hostname: Traefik
+			// prefers the longer rule, so the entrypoint keeps the rest.
+			routed, prefix = s.Hostname(o.Environment), svc.Path
+		}
 		key := ""
 		if routed != "" && env.SignedIn() {
 			key = o.IngressKey
@@ -286,93 +304,13 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			// the same labels, so the Service and Ingress below reach it.
 			objs = append(objs, vmObject(name, ns, svc, labels(LabelService, name), o.Halted[name]))
 		} else {
-			var envVars []object
-			vars := map[string]string{}
-			host := s.Hostname(o.Environment) + "." + o.Domain
-			for k, v := range svc.Env {
-				v = strings.ReplaceAll(v, "{{url}}", "https://"+host+"/")
-				v = strings.ReplaceAll(v, "{{host}}", host)
-				v = strings.ReplaceAll(v, "{{members}}", strings.Join(o.Members, ","))
-				// Kubernetes expands $(NAME) in env values; $$ keeps a $ as it is.
-				vars[k] = strings.ReplaceAll(v, "$(", "$$(")
-			}
-			if key != "" {
-				vars[IngressKeyEnv] = key
-			}
-			for _, k := range sortedKeys(vars) {
-				envVars = append(envVars, object{"name": k, "value": vars[k]})
-			}
-
-			container := object{"name": name, "image": Image(svc.Image, o.Domain, o.Commit)}
-			if len(envVars) > 0 {
-				container["env"] = envVars
-			}
-			var mounts, volumes []object
-			for _, vol := range sortedKeys(svc.Volumes) {
-				v := svc.Volumes[vol]
-				claim := DataClaim(v.Dataset)
-				if v.Share != "" {
-					claim = ShareClaim(v.Share)
-				}
-				m := object{"name": "v-" + vol, "mountPath": v.MountPath(vol)}
-				if v.Readonly {
-					m["readOnly"] = true
-				}
-				mounts = append(mounts, m)
-				volumes = append(volumes, object{"name": "v-" + vol, "persistentVolumeClaim": object{"claimName": claim}})
-			}
-			annotations := map[string]string{}
-			if len(svc.Secrets) > 0 {
-				var sources []object
-				for _, sec := range svc.Secrets {
-					sources = append(sources, object{"secret": object{"name": sec}})
-					if st, ok := o.Secrets[sec]; ok {
-						annotations["garrison.io/secret-"+sec] = st.Version
-					}
-				}
-				mounts = append(mounts, object{"name": "secrets", "mountPath": "/run/secrets", "readOnly": true})
-				volumes = append(volumes, object{"name": "secrets", "projected": object{"sources": sources}})
-			}
-			if len(mounts) > 0 {
-				container["volumeMounts"] = mounts
-			}
-			limits, gpu := object{}, false
-			if svc.Resources.Memory != "" {
-				limits["memory"] = svc.Resources.Memory
-			}
-			for _, d := range svc.Devices {
-				if d == "gpu" {
-					limits[GPUResource] = 1
-					gpu = true
-				}
-			}
-			if len(limits) > 0 {
-				container["resources"] = object{"limits": limits}
-			}
-			if svc.Port > 0 {
-				container["ports"] = []object{{"containerPort": svc.Port}}
-			}
-			pod := object{
-				"containers":                   []object{container},
-				"imagePullSecrets":             []object{{"name": PullSecret}},
-				"automountServiceAccountToken": false,
-				// No environment variables of every other Service in the namespace.
-				"enableServiceLinks": false,
-			}
-			if len(volumes) > 0 {
-				pod["volumes"] = volumes
-			}
-			if gpu {
-				// NVIDIA's runtime gives the container the GPU the device
-				// plugin assigned (garrison/platform).
-				pod["runtimeClassName"] = GPURuntimeClass
-			}
+			pod, annotations := podOf(s, o, name, svc, key)
 			podMeta := object{"labels": labels(LabelService, name)}
 			if len(annotations) > 0 {
 				podMeta["annotations"] = annotations
 			}
 			spec := object{
-				"replicas": 1,
+				"replicas": max(svc.Replicas, 1),
 				"selector": object{"matchLabels": map[string]string{LabelService: name}},
 				"template": object{"metadata": podMeta, "spec": pod},
 			}
@@ -409,7 +347,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = mw
 		}
 		ingSpec := object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
-			"path": "/", "pathType": "Prefix",
+			"path": prefix, "pathType": "Prefix",
 			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}
 		switch {
 		case o.CertResolver != "":
@@ -474,6 +412,172 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		return nil, err
 	}
 	return []byte(b.String()), nil
+}
+
+// podOf is the pod of a service's container, as its Deployment runs it
+// and a job of it does: its env with the placeholders filled in (and the
+// ingress key, if key is set), its volumes, secrets, limits, GPU and
+// readiness; and the pod's annotations, which restart it when a stored
+// secret changes.
+func podOf(s *stack.Stack, o Options, name string, svc stack.Service, key string) (object, map[string]string) {
+	var envVars []object
+	vars := map[string]string{}
+	host := s.Hostname(o.Environment) + "." + o.Domain
+	for k, v := range svc.Env {
+		v = strings.ReplaceAll(v, "{{url}}", "https://"+host+"/")
+		v = strings.ReplaceAll(v, "{{host}}", host)
+		v = strings.ReplaceAll(v, "{{members}}", strings.Join(o.Members, ","))
+		// Kubernetes expands $(NAME) in env values; $$ keeps a $ as it is.
+		vars[k] = strings.ReplaceAll(v, "$(", "$$(")
+	}
+	if key != "" {
+		vars[IngressKeyEnv] = key
+	}
+	for _, k := range sortedKeys(vars) {
+		envVars = append(envVars, object{"name": k, "value": vars[k]})
+	}
+
+	container := object{"name": name, "image": ImageWith(svc.Image, o.Domain, o.Commit, o.Commits)}
+	if len(svc.Command) > 0 {
+		// The image's CMD; its ENTRYPOINT, if any, stays.
+		container["args"] = literal(svc.Command)
+	}
+	if len(envVars) > 0 {
+		container["env"] = envVars
+	}
+	var mounts, volumes []object
+	for _, vol := range sortedKeys(svc.Volumes) {
+		v := svc.Volumes[vol]
+		claim := DataClaim(v.Dataset)
+		if v.Share != "" {
+			claim = ShareClaim(v.Share)
+		}
+		m := object{"name": "v-" + vol, "mountPath": v.MountPath(vol)}
+		if v.Readonly {
+			m["readOnly"] = true
+		}
+		mounts = append(mounts, m)
+		volumes = append(volumes, object{"name": "v-" + vol, "persistentVolumeClaim": object{"claimName": claim}})
+	}
+	annotations := map[string]string{}
+	if len(svc.Secrets) > 0 {
+		var sources []object
+		for _, sec := range svc.Secrets {
+			sources = append(sources, object{"secret": object{"name": sec}})
+			if st, ok := o.Secrets[sec]; ok {
+				annotations["garrison.io/secret-"+sec] = st.Version
+			}
+		}
+		mounts = append(mounts, object{"name": "secrets", "mountPath": "/run/secrets", "readOnly": true})
+		volumes = append(volumes, object{"name": "secrets", "projected": object{"sources": sources}})
+	}
+	if len(mounts) > 0 {
+		container["volumeMounts"] = mounts
+	}
+	limits, gpu := object{}, false
+	if svc.Resources.Memory != "" {
+		limits["memory"] = svc.Resources.Memory
+	}
+	for _, d := range svc.Devices {
+		if d == "gpu" {
+			limits[GPUResource] = 1
+			gpu = true
+		}
+	}
+	if len(limits) > 0 {
+		container["resources"] = object{"limits": limits}
+	}
+	if svc.Port > 0 {
+		container["ports"] = []object{{"containerPort": svc.Port}}
+	}
+	if svc.Health != "" {
+		// Ready while it answers: the Service, so Traefik, and a
+		// rollout wait for it. No liveness probe: one killed slow
+		// starters after a reboot.
+		container["readinessProbe"] = object{"httpGet": object{"path": svc.Health, "port": svc.Port},
+			"periodSeconds": 5, "failureThreshold": 3}
+	}
+	pod := object{
+		"containers":                   []object{container},
+		"imagePullSecrets":             []object{{"name": PullSecret}},
+		"automountServiceAccountToken": false,
+		// No environment variables of every other Service in the namespace.
+		"enableServiceLinks": false,
+	}
+	if len(volumes) > 0 {
+		pod["volumes"] = volumes
+	}
+	if gpu {
+		// NVIDIA's runtime gives the container the GPU the device
+		// plugin assigned (garrison/platform).
+		pod["runtimeClassName"] = GPURuntimeClass
+	}
+	return pod, annotations
+}
+
+// literal keeps a command's words as they are: Kubernetes expands $(NAME)
+// in them as in env values, and $$ keeps a $, so a shell's $(cat file)
+// reaches the shell.
+func literal(words []string) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = strings.ReplaceAll(w, "$(", "$$(")
+	}
+	return out
+}
+
+// LabelJob names the job a Job runs, in its environment's namespace.
+const LabelJob = "garrison.io/job"
+
+// JobName is the Kubernetes Job of a job: job-<name>, made anew at each run.
+func JobName(name string) string { return "job-" + name }
+
+// Job renders a job of an environment as a Kubernetes Job: in its
+// service's container as the Deployment has it (image at the environment's
+// commit, env, secrets, volumes, memory), without its GPU, port or
+// readiness, running the job's command in place of ENTRYPOINT and CMD,
+// with the job's env and secrets besides. A job tries up to tries times
+// (Kubernetes waits 10 s, 20 s, 40 s... between), within its deadline, and
+// stays an hour after it ended, with its log.
+func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte, error) {
+	if _, ok := s.Environments[o.Environment]; !ok {
+		return nil, fmt.Errorf("stack %s has no environment %q", s.Name, o.Environment)
+	}
+	if err := s.CheckJob(j); err != nil {
+		return nil, fmt.Errorf("job %s: %w", name, err)
+	}
+	var svc stack.Service
+	if j.Service != "" {
+		svc = s.Services[j.Service]
+	}
+	if j.Image != "" {
+		svc = stack.Service{Image: j.Image}
+	}
+	env := map[string]string{}
+	maps.Copy(env, svc.Env)
+	maps.Copy(env, j.Env)
+	svc.Env = env
+	secrets := slices.Clone(svc.Secrets)
+	for _, sec := range j.Secrets {
+		if !slices.Contains(secrets, sec) {
+			secrets = append(secrets, sec)
+		}
+	}
+	svc.Secrets = secrets
+	svc.Devices, svc.Port, svc.Health, svc.Command = nil, 0, "", nil
+	pod, annotations := podOf(s, o, "job", svc, "")
+	container := pod["containers"].([]object)[0]
+	container["command"] = literal(j.Command)
+	pod["restartPolicy"] = "Never"
+	ns := Namespace(s, o.Environment)
+	labels := map[string]string{LabelUnit: s.Unit, LabelApp: s.Name, LabelEnvironment: o.Environment, LabelJob: name}
+	podMeta := object{"labels": labels}
+	if len(annotations) > 0 {
+		podMeta["annotations"] = annotations
+	}
+	return yaml.Marshal(object{"apiVersion": "batch/v1", "kind": "Job", "metadata": meta(JobName(name), ns, labels, nil),
+		"spec": object{"backoffLimit": max(tries, 1) - 1, "activeDeadlineSeconds": int(j.Deadline().Seconds()),
+			"ttlSecondsAfterFinished": 3600, "template": object{"metadata": podMeta, "spec": pod}}})
 }
 
 // dataVolumeObject is the CDI DataVolume that makes the claim claim (bound

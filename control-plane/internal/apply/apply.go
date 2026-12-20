@@ -43,6 +43,11 @@ func Exec(ctx context.Context, env []string, stdin []byte, name string, args ...
 // run again: existing datasets and secrets are kept, and kubectl apply
 // changes only what differs, and prunes what the stack no longer has.
 func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) error {
+	return stackWith(ctx, run, s, o, nil)
+}
+
+// stackWith is Stack, and with jobs set, the stack's jobs around it (Deploy).
+func stackWith(ctx context.Context, run Runner, s *stack.Stack, o render.Options, jobs *Jobs) error {
 	if o.DataRoot == "" {
 		o.DataRoot = render.DefaultDataRoot
 	}
@@ -118,8 +123,35 @@ func Stack(ctx context.Context, run Runner, s *stack.Stack, o render.Options) er
 	} else if s.HasVMs() {
 		return fmt.Errorf("its VMs need KubeVirt, which is not installed (garrison/kubevirt): %w", err)
 	}
-	_, err = run(ctx, nil, manifests, "kubectl", args...)
-	return err
+	if jobs != nil && !jobs.First {
+		if err := jobs.run(ctx, run, s, o, false, 2); err != nil {
+			return err
+		}
+	}
+	if _, err := run(ctx, nil, manifests, "kubectl", args...); err != nil {
+		return err
+	}
+	if jobs == nil {
+		return nil
+	}
+	if jobs.First {
+		// Nothing ran before to keep from the new schema: the stack starts
+		// first, so that its database is there for the job, which tries
+		// again while it starts.
+		if err := jobs.run(ctx, run, s, o, false, 6); err != nil {
+			return err
+		}
+	}
+	if len(s.JobNames(true)) == 0 {
+		return nil
+	}
+	if err := rolledOut(ctx, run, s, ns); err != nil {
+		return &AfterError{Err: fmt.Errorf("the new version did not become ready, so no job after it ran: %w", err)}
+	}
+	if err := jobs.run(ctx, run, s, o, true, 2); err != nil {
+		return &AfterError{Err: err}
+	}
+	return nil
 }
 
 // StoppedAnnotation marks a VM a person stopped in the app (kube's, which

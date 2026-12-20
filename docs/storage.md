@@ -182,7 +182,16 @@ steps:
 ```
 
 - The approval check plays the whole plan through: each step must be possible after the ones before it (step 2's placement after step 1's move). One review covers it; a person merges it.
-- Built: the steps `move` (an environment's own data, without the shares its new stack mounts) and `apply` (deploy a stack as on main). Until a migration ran at the commit that last changed it, the deployer holds back the stacks it applies; it runs each once per commit, and again after a restart, which finds the moves done.
+- Built: the steps `move` (an environment's own data, without the shares its new stack mounts), `apply` (deploy a stack as on main) and `run` (a script, once):
+
+  ```yaml
+  # todo/config/migrations/due-dates.yaml
+  steps:
+    - run: { stack: todo, service: db, command: [sh, -c, "psql -c 'UPDATE todos SET due = created + 7'"] }
+  ```
+
+  `run` takes a snapshot of the environment's data first, then runs the command as a Kubernetes Job in the service's container as deployed (or an `image`, with `env` and `secrets` as a stack's jobs have), once: the deployer notes each run step that succeeded (its `ran.json`), so neither a restart nor a redeploy runs it again; one that failed runs again when its migration changes, and says which snapshot holds the data from before it.
+- Until a migration ran at the commit that last changed it, the deployer holds back the stacks it applies; it runs each once per commit, and again after a restart, which finds its moves done and skips its run steps that ran.
 - Not built: `move: { share: media, to: main }` moves a share with every stack of the unit that mounts it, as one group: all stop, the share's and their datasets go in one stream, all start there (way b).
 - `moves/<name>.yaml` stays, as a migration of one step.
 - An agent writes the plan from the refusal's ways out; it never merges it, whatever its grants: a migration stops apps.

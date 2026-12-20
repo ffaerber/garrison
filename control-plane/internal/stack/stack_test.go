@@ -91,6 +91,62 @@ func TestParseRejects(t *testing.T) {
 			strings.Replace(minimal, "environments:", "  admin: { image: a:1, public: admin }\nenvironments:", 1),
 			"is public and needs a port",
 		},
+		"a path on the entrypoint": {
+			strings.Replace(minimal, ", port: 80", ", port: 80, path: /web", 1),
+			"cannot set path",
+		},
+		"public and path": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, public: api, path: /api }\nenvironments:", 1),
+			"routed one way or the other",
+		},
+		"a path without a port": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, path: /api }\nenvironments:", 1),
+			"needs a port",
+		},
+		"a path with a trailing slash": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, path: /api/ }\nenvironments:", 1),
+			"without a trailing slash",
+		},
+		"two services on one path": {
+			strings.Replace(minimal, "environments:", "  a: { image: a:1, port: 1, path: /api }\n  b: { image: b:1, port: 2, path: /api }\nenvironments:", 1),
+			"both use path /api",
+		},
+		"health without a port": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, health: /healthz }\nenvironments:", 1),
+			"needs a port to ask it on",
+		},
+		"copies of a service with data": {
+			strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    replicas: 2\n    volumes:\n      a: { dataset: a, size: 1Gi }\nenvironments:", 1),
+			"held by one copy at a time",
+		},
+		"no replicas": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, replicas: 0 }\nenvironments:", 1),
+			"schema",
+		},
+		"an empty command": {
+			strings.Replace(minimal, "environments:", "  w: { image: a:1, command: [] }\nenvironments:", 1),
+			"schema",
+		},
+		"a job of no service": {
+			minimal + "jobs:\n  schema: { service: api, command: [migrate] }\n",
+			`job "schema": there is no service "api"`,
+		},
+		"a job of a service and an image": {
+			minimal + "jobs:\n  schema: { service: web, image: a:1, command: [migrate] }\n",
+			"schema",
+		},
+		"a job without a command": {
+			minimal + "jobs:\n  schema: { service: web }\n",
+			"schema",
+		},
+		"a job neither before nor after": {
+			minimal + "jobs:\n  schema: { service: web, command: [migrate], when: during }\n",
+			"schema",
+		},
+		"a job of seven hours": {
+			minimal + "jobs:\n  schema: { service: web, command: [migrate], timeout: 7h }\n",
+			"a duration up to 6h",
+		},
 		"duplicate public name": {
 			strings.Replace(minimal, "environments:",
 				"  a: { image: a:1, port: 1, public: x }\n  b: { image: b:1, port: 2, public: x }\nenvironments:", 1),
@@ -212,6 +268,24 @@ func TestMigrations(t *testing.T) {
 		t.Error("MovedTo")
 	}
 	for _, bad := range []string{"steps: []\n", "steps:\n  - {}\n", "steps:\n  - move: { stack: todo }\n", "steps:\n  - apply: { stack: todo }\n    move: { stack: todo, to: x }\n", "steps:\n  - remove: {}\n"} {
+		if _, err := ParseMigration([]byte(bad)); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	// A run step: a script once, in a service's container.
+	m, err = ParseMigration([]byte("steps:\n  - apply: { stack: todo }\n  - run: { stack: todo, service: db, command: [psql, -c, 'UPDATE todos SET done = false'] }\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := m.Steps[1].Run; r == nil || r.Environment != "main" || r.Service != "db" || len(r.Command) != 3 {
+		t.Errorf("run step %+v", m.Steps[1].Run)
+	}
+	for _, bad := range []string{
+		"steps:\n  - run: { stack: todo, service: db }\n",                                           // no command
+		"steps:\n  - run: { stack: todo, command: [x] }\n",                                          // neither service nor image
+		"steps:\n  - run: { stack: todo, service: db, command: [x], when: after }\n",                // it runs as its step
+		"steps:\n  - run: { stack: todo, service: db, command: [x] }\n    apply: { stack: todo }\n", // two in one
+	} {
 		if _, err := ParseMigration([]byte(bad)); err == nil {
 			t.Errorf("accepted %q", bad)
 		}

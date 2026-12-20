@@ -49,6 +49,72 @@ func TestGolden(t *testing.T) {
 	}
 }
 
+// TestAWebAppGolden renders a front end and a back end on one hostname:
+// the API's Ingress below /api, its migrations as an init container, a
+// worker from the same image with its own command, replicas and readiness.
+func TestAWebAppGolden(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Kubernetes(s, Options{Environment: "main", Domain: "example.com", Commit: "0123456789abcdef", IngressKey: "abc123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden := "testdata/webapp.main.kubernetes.yaml"
+	if *update {
+		if err := os.WriteFile(golden, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Errorf("rendered differs from %s:\n%s", golden, got)
+	}
+}
+
+// TestAJobRunsInItsServicesContainer: a job runs its service's image at
+// the environment's commit, with its env and secrets and the job's own,
+// without its port, readiness or GPU, its command as written.
+func TestAJobRunsInItsServicesContainer(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := s.Jobs["reindex"]
+	j.Command = []string{"sh", "-c", `PGPASSWORD="$(cat /run/secrets/db-password)" shop reindex`}
+	j.Env, j.Secrets = map[string]string{"FULL": "1"}, []string{"search-key"}
+	out, err := Job(s, Options{Environment: "dev", Domain: "example.com", Commit: "0123456789abcdef"}, "reindex", j, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-shop", "garrison.io/job: reindex",
+		"image: git.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
+		"name: DATABASE_HOST", "name: FULL", "name: db-password", "name: search-key", "restartPolicy: Never",
+		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the Job lacks %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"readinessProbe", "containerPort", "args:", "garrison.io/stack"} {
+		if strings.Contains(got, unwanted) {
+			t.Errorf("the Job has %q:\n%s", unwanted, got)
+		}
+	}
+}
+
 // TestAVMGolden renders a stack with a VM: a VirtualMachine in place of a
 // Deployment, its disks' claims asking for their size, the boot disk's
 // naming the image CDI copies in.
@@ -111,6 +177,19 @@ func TestImagePlaceholders(t *testing.T) {
 	} {
 		if got := Image(image, "example.com", "aaaaaaaaaaaa1111"); got != want {
 			t.Errorf("Image(%q) = %q, want %q", image, got, want)
+		}
+	}
+	// Another repo's commit, a front end's beside its back end's: known, it
+	// is filled in; not known, it stays, and the deployer waits.
+	commits := map[string]string{"shop-web": "bbbbbbbbbbbb2222"}
+	for image, want := range map[string]string{
+		"{{registry}}/bakery/shop-web:{{commit:shop-web}}":   "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-web:{{ commit:shop-web }}": "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-api:{{commit}}":            "git.example.com/bakery/shop-api:aaaaaaaaaaaa",
+		"{{registry}}/bakery/other:{{commit:other}}":         "git.example.com/bakery/other:{{commit:other}}",
+	} {
+		if got := ImageWith(image, "example.com", "aaaaaaaaaaaa1111", commits); got != want {
+			t.Errorf("ImageWith(%q) = %q, want %q", image, got, want)
 		}
 	}
 }

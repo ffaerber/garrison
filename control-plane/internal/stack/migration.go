@@ -24,14 +24,25 @@ type Migration struct {
 	Steps []Step `yaml:"steps"`
 }
 
-// Step is one step of a migration: one of Move and Apply.
+// Step is one step of a migration: one of Move, Apply and Run.
 type Step struct {
+	// Run runs a script once in an environment, e.g. to change its data,
+	// after a snapshot; the deployer remembers that it ran.
+	Run *Run `yaml:"run,omitempty"`
 	// Move moves an environment's own data to another machine, as a
 	// moves/ request does, leaving out the shares its stack mounts.
 	Move *Move `yaml:"move,omitempty"`
 	// Apply deploys an environment of a stack as stacks/<stack>.yaml has
 	// it on main; until then the deployer holds that stack back.
 	Apply *Apply `yaml:"apply,omitempty"`
+}
+
+// Run is a job run once in an environment of a stack, as deployed: its
+// service's image is that environment's.
+type Run struct {
+	Stack       string `yaml:"stack"`
+	Environment string `yaml:"environment"` // main if empty
+	Job         `yaml:",inline"`
 }
 
 // Apply names an environment of a stack to deploy.
@@ -60,8 +71,22 @@ func ParseMigration(data []byte) (*Migration, error) {
 		st := &m.Steps[i]
 		at := fmt.Sprintf("steps[%d]", i)
 		switch {
-		case (st.Move == nil) == (st.Apply == nil):
-			why = append(why, fmt.Errorf("%s: one of move and apply", at))
+		case btoi(st.Move != nil)+btoi(st.Apply != nil)+btoi(st.Run != nil) != 1:
+			why = append(why, fmt.Errorf("%s: one of move, apply and run", at))
+		case st.Run != nil:
+			if st.Run.Environment == "" {
+				st.Run.Environment = MainEnvironment
+			}
+			st.Run.Stack = OwnName(st.Run.Stack)
+			if !fileName.MatchString(st.Run.Stack) || !fileName.MatchString(st.Run.Environment) {
+				why = append(why, fmt.Errorf("%s: run needs a stack of this unit, and an environment", at))
+			}
+			if st.Run.When != "" {
+				why = append(why, fmt.Errorf("%s: run takes no when: it runs as its step", at))
+			}
+			if len(st.Run.Command) == 0 || (st.Run.Service == "") == (st.Run.Image == "") {
+				why = append(why, fmt.Errorf("%s: run needs a command, and one of service and image", at))
+			}
 		case st.Move != nil:
 			if st.Move.Environment == "" {
 				st.Move.Environment = MainEnvironment
@@ -81,6 +106,13 @@ func ParseMigration(data []byte) (*Migration, error) {
 		}
 	}
 	return &m, errors.Join(why...)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Applies are the environments a migration deploys, as "<stack>/<env>".

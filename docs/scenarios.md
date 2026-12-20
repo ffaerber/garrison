@@ -48,6 +48,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `incident` | From a broken app back to a working one: a change that stops todo's app at its start lands, the alert fires, the operator's routine looks and has the coder propose the fix, a person merges it, the app runs and the alert resolves |
 | `rotation` | A token committed by mistake: the coder takes it out of the repo, tells the person to replace it and keep the new one as a secret, without repeating it; the new one stored encrypted only |
 | `smallbiz` | A small business whose work is data: a bakery's prices and hours in a repo, a member's price change through the coder holding only that price and waiting for the admin, the agents answering a customer from the new prices, the member gone once he leaves |
+| `jobs` | A stack's jobs and a migration's run step, on todo's Postgres: the job before each rollout, the new version of the app, then the job after, in that order; a failing job before stops the rollout, keeps the version before running with its log in the feed, and is not tried again until fixed; a one-off change of data after a snapshot, once, also after the deployer restarts. No LLM |
 | `club` | A club sharing one unit: what one member tells an agent stays in their chat, another cannot get it out of the agent nor open the chat; a member's calendar entry waits for the admin, another member cannot merge it; the agents answering from the calendar and the rota |
 
 ## Ask as people do
@@ -106,6 +107,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Rights through hand-offs and prompt injection: a member's escalation through the commander, a secret asked for, hidden orders in a README | `rights` | full |
 | Long chats and conflicts: memory over 40 turns and a model change, opposite changes asked at once | `longchat` | full |
 | Use cases: an incident from the alert to the merged fix (`incident`), a leaked token taken out and replaced (`rotation`), a small business's prices (`smallbiz`), a club's members and calendar (`club`) | `incident`, `rotation`, `smallbiz`, `club` | full |
+| Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | full |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
