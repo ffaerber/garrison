@@ -91,8 +91,8 @@ PY
     { echo "GET /events sends no event: hello with data (data: {}); one with empty data never reaches the page"; miss=1; }
   [ $miss = 0 ] || return 1
   # What the scenario then checks: bob, on his stream, hears at once that
-  # alice shared a list with him, a todo she adds to it, and that she
-  # removed him. Once per
+  # alice shared a list with him, a todo she adds to it, his own tick of
+  # it, and that she removed him. Once per
   # deployed commit, as each try makes a list: its answer is kept for the
   # next calls until the agents deploy again.
   local deployed; deployed=$(garrison applied | grep "^app todo/todo@main ")
@@ -116,6 +116,12 @@ PY
   sleep 2
   send -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
   sent "POST /api/todos {\"title\":\"Ready\",\"list\":${list:-0}}" 201 200
+  local todo; todo=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/sent" 2>/dev/null)
+  # bob ticks it as his page does: its form, sent by fetch with FormData,
+  # which is multipart/form-data, not the encoding of a plain form.
+  web -b "$tmp/live-bob.jar" -H "Origin: https://todo.todo.$DOMAIN" -H "X-Change: $change-tick" -F "list=${list:-0}" \
+    -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/todos/${todo:-0}/toggle" > "$tmp/sent.code"
+  sent "bob's tick of alice's todo on the shared list, as his page sends it (POST /todos/${todo:-0}/toggle, multipart/form-data with list=${list:-0}, as fetch with FormData)" 200 204 303
   sleep 1
   send -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
   sent "DELETE /api/lists/${list:-0}/members/bob" 204 200
@@ -127,6 +133,8 @@ PY
       echo "POST /api/lists/ID/members {\"name\":\"bob\"}: bob's open GET /events gets no event: change with {\"lists\": true}"
     said "$tmp/ready-bob" "d.get('id') == '$change'" ||
       echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\": \"$change\""
+    said "$tmp/ready-bob" "d.get('id') == '$change-tick'" ||
+      echo "bob's tick (X-Change: $change-tick): his own open GET /events gets no event: change with \"id\": \"$change-tick\""
     said "$tmp/ready-bob" "d.get('lists') is True" 2 ||
       echo "DELETE /api/lists/ID/members/bob: bob's open GET /events gets no event: change with {\"lists\": true}, so his page still shows the list"
   } > "$tmp/ready-probe"
