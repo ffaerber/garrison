@@ -82,3 +82,28 @@ func keys(m map[string]string) []string {
 	}
 	return out
 }
+
+// TestAppFilesWebApp: the pattern web-app's two repos, a Go API with its
+// end-to-end tests and a Svelte front end, named after the repo.
+func TestAppFilesWebApp(t *testing.T) {
+	api := AppFiles("go-api", "bakery", "shop-api")
+	for _, f := range []string{"main.go", "events.go", "db.go", "main_test.go", "e2e/e2e_test.go", "migrations/0001_start.sql",
+		"openapi.yaml", "compose.yaml", "Dockerfile", "go.mod", "go.sum", ".garrison/build.yaml", "README.md"} {
+		if _, ok := api[f]; !ok {
+			t.Errorf("go-api has no %s", f)
+		}
+	}
+	if !strings.HasPrefix(api["go.mod"], "module shop-api\n") || !strings.Contains(api["README.md"], "{{registry}}/bakery/shop-api:{{commit}}") {
+		t.Errorf("go-api is not named after its repo:\n%s", api["go.mod"])
+	}
+	web := AppFiles("svelte-web", "bakery", "shop-web")
+	for _, f := range []string{"package.json", "package-lock.json", "src/App.svelte", "src/lib/api.js", "src/lib/live.js", "test/api.test.js",
+		"nginx.conf", "Dockerfile", "compose.yaml", ".garrison/build.yaml", "README.md"} {
+		if _, ok := web[f]; !ok {
+			t.Errorf("svelte-web has no %s", f)
+		}
+	}
+	if !strings.Contains(web["package.json"], `"name": "shop-web"`) || !strings.Contains(web["README.md"], "{{commit:shop-web}}") {
+		t.Errorf("svelte-web is not named after its repo:\n%s", web["package.json"])
+	}
+}

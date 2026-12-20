@@ -8,3 +8,5 @@ tools: all    # every tool of the platform, including those added later
 # An app's code is the coder's: the operator makes the repo and the stack,
 # and asks the coder to write what the app does.
 agents: [coder]
+# How web apps are built (skills/web-app): loaded when one is made or changed.
+skills: [web-app]

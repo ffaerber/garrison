@@ -1,0 +1,53 @@
+# To run the API on a laptop, with its database, and test it:
+#
+#   export LOCAL_DB_PASSWORD=local       # any value: the local database's
+#   docker compose up --build -d api     # http://localhost:8080/api/health
+#   docker compose run --rm e2e          # the end-to-end tests against it
+#   docker compose down -v
+#
+# With the front end: its repo's compose.yaml starts this one too, when
+# both repos are checked out side by side. In Garrison the stack in the
+# unit's config runs it instead (README.md).
+services:
+  api:
+    build: .
+    ports: ["${API_PORT:-8080}:8080"]   # API_PORT=18080 when 8080 is taken
+    environment:
+      DATABASE_HOST: db
+      DATABASE_NAME: app
+      DATABASE_USER: app
+      DATABASE_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+  migrate:
+    build: .
+    command: [migrate]
+    environment:
+      DATABASE_HOST: db
+      DATABASE_NAME: app
+      DATABASE_USER: app
+      DATABASE_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    depends_on:
+      db: { condition: service_healthy }
+  db:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: app
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+    secrets: [db-password]
+    healthcheck:
+      test: [CMD, pg_isready, -U, app]
+      interval: 2s
+  e2e:
+    build: .
+    entrypoint: [/usr/local/bin/e2e, -test.v]
+    environment:
+      BASE_URL: http://api:8080
+    profiles: [test]
+    depends_on: [api]
+secrets:
+  db-password:
+    environment: LOCAL_DB_PASSWORD

@@ -115,6 +115,37 @@ func TestAJobRunsInItsServicesContainer(t *testing.T) {
 	}
 }
 
+// TestAJobHasItsServicesIngressKey: a job of a service reached through the
+// sign-in may call the environment as people do, so it gets the key the
+// service gets; one in a public environment, or of its own image, none.
+func TestAJobHasItsServicesIngressKey(t *testing.T) {
+	data, err := os.ReadFile("../stack/testdata/webapp.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := stack.Parse(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		env  string
+		job  stack.Job
+		want bool
+	}{
+		{"main", s.Jobs["reindex"], true},
+		{"dev", s.Jobs["reindex"], false},
+		{"main", stack.Job{Image: "busybox:1", Command: []string{"true"}}, false},
+	} {
+		out, err := Job(s, Options{Environment: c.env, Domain: "example.com", Commit: "0123456789abcdef", IngressKey: "k3y"}, "e2e", c.job, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(string(out), IngressKeyEnv); got != c.want {
+			t.Errorf("%s, %+v: key %v, want %v:\n%s", c.env, c.job, got, c.want, out)
+		}
+	}
+}
+
 // TestAVMGolden renders a stack with a VM: a VirtualMachine in place of a
 // Deployment, its disks' claims asking for their size, the boot disk's
 // naming the image CDI copies in.

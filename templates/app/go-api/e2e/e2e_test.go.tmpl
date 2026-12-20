@@ -1,0 +1,122 @@
+//go:build e2e
+
+// Package e2e tests the running API from outside, over HTTP, as the front
+// end and its people use it: against BASE_URL (http://localhost:8080 by
+// default). They are built into the app's image as /usr/local/bin/e2e, and
+// the stack runs them as its job after each deploy, so every environment
+// (main, dev, a preview) is checked once it is up; compose.yaml runs them
+// on a laptop. `go test ./...` leaves them out (the build tag e2e).
+//
+// Requests go to the API directly, past Traefik, so they bring what
+// Traefik adds: the environment's ingress key (GARRISON_INGRESS_KEY, which
+// the job has as the app has) and a signed-in name (E2E_USER).
+//
+// Write a test here for every route in openapi.yaml, and keep what they
+// create apart from people's data: under E2E_USER, removed again.
+package e2e
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	base = env("BASE_URL", "http://localhost:8080")
+	user = env("E2E_USER", "e2e-tester")
+)
+
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return strings.TrimSuffix(v, "/")
+	}
+	return fallback
+}
+
+// request asks the API, signed in as user unless anonymous.
+func request(t *testing.T, ctx context.Context, method, path string, body io.Reader, anonymous bool) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if key := os.Getenv("GARRISON_INGRESS_KEY"); key != "" {
+		req.Header.Set("X-Garrison-Ingress", key)
+	}
+	if !anonymous {
+		req.Header.Set("X-Auth-Request-Preferred-Username", user)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	return res
+}
+
+// getJSON asks for path and reads its JSON answer into v, expecting code.
+func getJSON(t *testing.T, path string, code int, v any) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res := request(t, ctx, "GET", path, nil, false)
+	defer res.Body.Close()
+	if res.StatusCode != code {
+		b, _ := io.ReadAll(res.Body)
+		t.Fatalf("GET %s: %d %s, not %d", path, res.StatusCode, b, code)
+	}
+	if v != nil {
+		if err := json.NewDecoder(res.Body).Decode(v); err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+	}
+}
+
+func TestHealth(t *testing.T) {
+	var h struct{ Status string }
+	getJSON(t, "/api/health", 200, &h)
+	if h.Status != "ok" {
+		t.Fatalf("status %q", h.Status)
+	}
+}
+
+func TestMe(t *testing.T) {
+	var me struct{ Name string }
+	getJSON(t, "/api/me", 200, &me)
+	if me.Name != user {
+		t.Fatalf("name %q, not %q", me.Name, user)
+	}
+}
+
+func TestNobodyIsRefused(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res := request(t, ctx, "GET", "/api/me", nil, true)
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("%d", res.StatusCode)
+	}
+}
+
+func TestEventsSayHello(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	res := request(t, ctx, "GET", "/api/events", nil, false)
+	defer res.Body.Close()
+	lines := bufio.NewScanner(res.Body)
+	var got []string
+	for len(got) < 2 && lines.Scan() {
+		got = append(got, lines.Text())
+	}
+	if strings.Join(got, "|") != "event: hello|data: {}" {
+		t.Fatalf("%q", got)
+	}
+}

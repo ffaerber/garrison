@@ -289,16 +289,8 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
-		routed, prefix := s.ServiceHostname(o.Environment, name), "/"
-		if svc.Path != "" {
-			// Below a path of the environment's own hostname: Traefik
-			// prefers the longer rule, so the entrypoint keeps the rest.
-			routed, prefix = s.Hostname(o.Environment), svc.Path
-		}
-		key := ""
-		if routed != "" && env.SignedIn() {
-			key = o.IngressKey
-		}
+		routed, prefix := route(s, o.Environment, name, svc)
+		key := ingressKey(s, o, name, svc)
 		if svc.VM != nil {
 			// A VM in place of a container: its pod (virt-launcher) carries
 			// the same labels, so the Service and Ingress below reach it.
@@ -532,6 +524,27 @@ const LabelJob = "garrison.io/job"
 // JobName is the Kubernetes Job of a job: job-<name>, made anew at each run.
 func JobName(name string) string { return "job-" + name }
 
+// route is the hostname a service is reached at in env, and the path
+// prefix there; "" when it is not reached from outside. A service with a
+// path is below that path of the environment's own hostname: Traefik
+// prefers the longer rule, so the entrypoint keeps the rest.
+func route(s *stack.Stack, env, name string, svc stack.Service) (string, string) {
+	if svc.Path != "" {
+		return s.Hostname(env), svc.Path
+	}
+	return s.ServiceHostname(env, name), "/"
+}
+
+// ingressKey is the ingress key a service of the environment gets: the
+// environment's, when the service is reached through the sign-in.
+func ingressKey(s *stack.Stack, o Options, name string, svc stack.Service) string {
+	routed, _ := route(s, o.Environment, name, svc)
+	if routed != "" && s.Environments[o.Environment].SignedIn() {
+		return o.IngressKey
+	}
+	return ""
+}
+
 // Job renders a job of an environment as a Kubernetes Job: in its
 // service's container as the Deployment has it (image at the environment's
 // commit, env, secrets, volumes, memory), without its GPU, port or
@@ -564,8 +577,15 @@ func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte
 		}
 	}
 	svc.Secrets = secrets
+	key := ""
+	if j.Service != "" {
+		// Its service's code, so its key too: a job may call the
+		// environment's services as people do through Traefik (tests
+		// after a deploy).
+		key = ingressKey(s, o, j.Service, s.Services[j.Service])
+	}
 	svc.Devices, svc.Port, svc.Health, svc.Command = nil, 0, "", nil
-	pod, annotations := podOf(s, o, "job", svc, "")
+	pod, annotations := podOf(s, o, "job", svc, key)
 	container := pod["containers"].([]object)[0]
 	container["command"] = literal(j.Command)
 	pod["restartPolicy"] = "Never"

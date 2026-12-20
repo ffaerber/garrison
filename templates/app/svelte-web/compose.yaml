@@ -1,0 +1,39 @@
+# The whole app on a laptop, as Garrison runs it: this front end, the API
+# from its own repo checked out beside this one, its database, and a proxy
+# in Traefik's place that sends /api to the API and the rest here, adding
+# the sign-in's header (DEV_USER).
+#
+#   export API_DIR=../shop-api LOCAL_DB_PASSWORD=local
+#   docker compose up --build -d          # http://localhost:8000
+#   docker compose run --rm e2e           # the API's tests, against the API itself
+#   docker compose down -v
+#
+# For work on the pages alone, `npm run dev` is quicker: Vite reloads on
+# each change, with /api passed to API_URL (vite.config.js).
+include:
+  - path: ${API_DIR:?the folder of the API's repo, e.g. ../shop-api}/compose.yaml
+
+services:
+  web:
+    build: .
+  proxy:
+    image: nginx:1.31-alpine
+    ports: ["${WEB_PORT:-8000}:8000"]
+    configs:
+      - source: proxy
+        target: /etc/nginx/conf.d/default.conf
+    depends_on: [web, api]
+
+configs:
+  proxy:
+    content: |
+      server {
+        listen 8000;
+        location /api/ {
+          proxy_pass http://api:8080;
+          proxy_set_header X-Auth-Request-Preferred-Username ${DEV_USER:-dev};
+          proxy_buffering off;          # server-sent events pass at once
+          proxy_read_timeout 1h;
+        }
+        location / { proxy_pass http://web:8080; }
+      }

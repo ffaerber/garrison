@@ -177,6 +177,15 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 	if !slices.ContainsFunc(got[i].Skills, func(s Skill) bool { return s.Name == "build" && strings.Contains(s.Description, "cron") }) {
 		t.Errorf("operator skills = %+v", got[i].Skills)
 	}
+	// The operator and the coder build web apps after the pattern web-app.
+	for _, name := range []string{OperatorName, "coder"} {
+		a := got[slices.IndexFunc(got, func(a Agent) bool { return a.Name == name })]
+		if !slices.ContainsFunc(a.Skills, func(s Skill) bool {
+			return s.Name == "web-app" && strings.Contains(s.Description, "server-sent events")
+		}) {
+			t.Errorf("%s has no skill web-app: %+v", name, a.Skills)
+		}
+	}
 	i = slices.IndexFunc(got, func(a Agent) bool { return a.Name == CommanderName })
 	if i < 0 {
 		t.Fatalf("no commander in %+v", got)
