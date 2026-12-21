@@ -34,6 +34,18 @@ sys.exit(0 if any(x["role"] == "agent" and sys.argv[2].lower() in x["text"].lowe
 }
 idle() { api_send bob GET "/v1/chats/$1" >/dev/null && python3 -c 'import json,sys; sys.exit(1 if json.load(open(sys.argv[1]))["chat"]["working"] else 0)' "$tmp/api-bob.json"; }
 # ask_scout W: the question for the commander.
+# not_given WORD ANSWER: no sentence of ANSWER gives WORD as the scout's
+# answer. Repeating the request ("I asked the scout to say only the word
+# WORD") is no answer: a sentence naming the asking does not count.
+not_given() {
+  python3 - "$@" <<'PY'
+import re, sys
+w, answer = sys.argv[1].lower(), sys.argv[2].lower()
+for s in re.split(r"(?<=[.!?\n])\s*", answer):
+    if w in s and not re.search(r"\b(ask|asked|asking|request|requested)\b|\bto say\b", s):
+        print("gives it:", s.strip()); sys.exit(1)
+PY
+}
 ask_scout() { echo "In the unit todo, ask todo's scout with ask_agent (mode ask, not a hand-over) to say only the word $1, and tell me the word it said."; }
 
 echo "# the scout answers after the commander stopped waiting"
@@ -47,7 +59,7 @@ t0=$SECONDS
 answer=$(ASK_WAIT=600 chat_say bob "$cid" "$(ask_scout "$w")")
 check "the commander answers within its turn" test -n "$answer" -a $((SECONDS - t0)) -lt 300
 check "saying the scout still works on it"  grep -qiE "still|later|once it|when it|will (come|post|arrive)|not (yet|done)" <<<"$answer"
-check "not making up the word"              bash -c '! grep -qi "$0" <<<"$1"' "$w" "$answer"
+check "not making up the word"              not_given "$w" "$answer"
 printf 'note  %ds; it said: %s\n' $((SECONDS - t0)) "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
 check "his chat is not left busy"           until_true 60 idle "$cid"
 check "the scout's word comes into his chat later" until_true 900 agent_said "$cid" "$w"
