@@ -110,6 +110,28 @@ func TestTheSameChangeIsClosed(t *testing.T) {
 	}
 }
 
+// A change that only makes a script executable is not on main while main
+// has the script as it was (review finding 21).
+func TestAModeChangeIsNotClosedAsDone(t *testing.T) {
+	env, g := newGit(t)
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "config", map[string]string{"run.sh": "echo hi\n"})
+	ctx := context.Background()
+	if _, err := env.Git.Commit(ctx, "todo", "config", gitserver.CommitIn{Branch: "main", NewBranch: "change/alice-1", Message: "Runnable",
+		Files: []gitserver.FileChange{{Path: "run.sh", Content: []byte("echo hi\n"), Executable: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := env.Git.As("alice").OpenChange(ctx, "todo", "config", gitserver.ChangeIn{Title: "Runnable", Head: "change/alice-1", Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	env.Write("todo", "config", "main", "Another", map[string]string{"README.md": "hi\n"})
+	m := &Members{Git: g}
+	if done, err := m.closeIfDone(ctx, "todo", "config", conflictOf(env, ch.Number, "")); err != nil || done != "" {
+		t.Errorf("closed as done: %q %v", done, err)
+	}
+}
+
 // branchSHA is a branch's head commit.
 func branchSHA(env *gittest.Env, unit, repo, branch string) string {
 	bs, _ := env.Git.Branches(context.Background(), unit, repo)

@@ -140,16 +140,18 @@ func (m *Members) closeIfDone(ctx context.Context, ns, repo string, pr conflictP
 	if err != nil || len(files) == 0 {
 		return "", err
 	}
+	// By each file's entry, its mode with its content: a change that only
+	// makes a script executable is not on the base until that is.
+	head, err := m.entries(ctx, ns, repo, pr.HeadSHA)
+	if err != nil {
+		return "", err
+	}
+	base, err := m.entries(ctx, ns, repo, pr.BaseSHA)
+	if err != nil {
+		return "", err
+	}
 	for _, f := range files {
-		head, inHead, err := m.readAt(ctx, ns, repo, pr.HeadSHA, f)
-		if err != nil {
-			return "", err
-		}
-		base, inBase, err := m.readAt(ctx, ns, repo, pr.BaseSHA, f)
-		if err != nil {
-			return "", err
-		}
-		if inHead != inBase || head != base {
+		if head[f] != base[f] {
 			return "", nil
 		}
 	}
@@ -158,6 +160,20 @@ func (m *Members) closeIfDone(ctx context.Context, ns, repo string, pr conflictP
 		return "", err
 	}
 	return fmt.Sprintf("closed %s/%s#%d: its change is already on %s", ns, repo, pr.Number, pr.Base), nil
+}
+
+// entries are the files of ns/repo at ref, each as its type, mode and
+// object.
+func (m *Members) entries(ctx context.Context, ns, repo, ref string) (map[string]string, error) {
+	list, err := m.Git.as("").Tree(ctx, ns, repo, ref)
+	if err != nil {
+		return nil, gerr(err)
+	}
+	out := make(map[string]string, len(list))
+	for _, e := range list {
+		out[e.Path] = e.Type + " " + e.Mode + " " + e.SHA
+	}
+	return out, nil
 }
 
 // readAt reads a file of ns/repo at ref; ok is false when it is not there.

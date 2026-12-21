@@ -1296,6 +1296,15 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 	if ch.State == Merged {
 		return fmt.Errorf("%w: #%d is merged", ErrConflict, ch.Number)
 	}
+	// Reopened, it is of its branches as they are now: pushes while it was
+	// closed did not move it, and its diff and merge are of what it holds.
+	var tips map[string]string
+	if in.State != nil && *in.State == Open {
+		defer s.lock(repo.ID)()
+		if tips, err = s.bare(repo).Branches(r.Context()); err != nil {
+			return err
+		}
+	}
 	var events []Event
 	err = s.Store.Update(func(tx *Tx) error {
 		cur, err := tx.Change(repo.ID, ch.Number)
@@ -1319,6 +1328,11 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 				cur.State, cur.Closed = Closed, &now
 				events = append(events, Event{Kind: EvChangeClosed, Change: cur.Number, Title: cur.Title})
 			case Open:
+				head, base := tips[cur.Head], tips[cur.Base]
+				if head == "" || base == "" {
+					return fmt.Errorf("%w: #%d cannot be reopened: its branch %s or %s is gone", ErrConflict, cur.Number, cur.Head, cur.Base)
+				}
+				cur.HeadSHA, cur.BaseSHA = head, base
 				cur.State, cur.Closed = Open, nil
 				events = append(events, Event{Kind: EvChangeOpened, Change: cur.Number, Title: cur.Title, Body: cur.Body})
 			default:
@@ -1455,6 +1469,13 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, c *Caller) error 
 	}
 	if in.Head != "" && in.Head != ch.HeadSHA {
 		return fmt.Errorf("%w: #%d moved to %s since", ErrConflict, ch.Number, short(ch.HeadSHA))
+	}
+	// What was reviewed is its commit: a branch that has moved past it (a
+	// push not seen yet) is not merged without being seen.
+	if tip, err := s.bare(repo).Branch(ctx, ch.Head); err != nil {
+		return err
+	} else if tip != "" && tip != ch.HeadSHA {
+		return fmt.Errorf("%w: #%d: its branch %s is at %s, not the %s it shows", ErrConflict, ch.Number, ch.Head, short(tip), short(ch.HeadSHA))
 	}
 	var checks []Check
 	s.Store.View(func(tx *Tx) (err error) { checks, err = tx.Checks(repo.ID, ch.HeadSHA); return })

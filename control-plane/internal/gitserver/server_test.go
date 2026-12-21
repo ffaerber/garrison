@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -412,5 +413,83 @@ func TestTheHubKeepsEventsForThoseWhoStartLate(t *testing.T) {
 	stop3()
 	if len(all) != 2 || len(after) != 1 || after[0].Repo != "b" || len(none) != 0 {
 		t.Errorf("all %v, after the first %v, new only %v", all, after, none)
+	}
+}
+
+// A runner asks for a build once: a commit built long ago, with more than
+// a page of builds since, is not built again, and one whose runner went
+// away before it ended is ended and built anew (review findings 19, 20).
+func TestABuildIsStartedOnce(t *testing.T) {
+	ts := newServer(t)
+	sha := strings.Repeat("a", 40)
+	first, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true, Lease: 3600})
+	if err != nil || first.Existing {
+		t.Fatalf("%v %+v", err, first)
+	}
+	if err := ts.c.EditBuild(ctx, first.ID, BuildEdit{State: Success}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 60 {
+		if _, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: fmt.Sprintf("%040x", i+1), Branch: "main"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	again, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true, Lease: 3600})
+	if err != nil || !again.Existing || again.ID != first.ID {
+		t.Errorf("built again: %v %+v", err, again)
+	}
+	// A runner that stopped mid-build: within its lease the build is left
+	// to it; past it, ended as errored and started anew.
+	gone, _ := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600})
+	if b, _ := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600}); !b.Existing {
+		t.Errorf("a running build was started again: %+v", b)
+	}
+	ts.Store.Update(func(tx *Tx) error {
+		b, _ := tx.Build(gone.ID)
+		b.Created = b.Created.Add(-2 * time.Hour)
+		return tx.PutBuild(b)
+	})
+	anew, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600})
+	if err != nil || anew.Existing || anew.ID == gone.ID {
+		t.Fatalf("not built anew: %v %+v", err, anew)
+	}
+	if old, _ := ts.c.Build(ctx, gone.ID); old.State != Errored || old.Finished == nil {
+		t.Errorf("the build left behind: %+v", old.Build)
+	}
+}
+
+// A change closed at A, its branch pushed on to B, then reopened: it shows
+// and merges B, and a merge of what was approved at A is refused (review
+// finding 22).
+func TestAReopenedChangeIsOfItsBranchNow(t *testing.T) {
+	ts := newServer(t)
+	alice := ts.c.As("alice")
+	a, err := alice.Commit(ctx, "todo", "app", CommitIn{Branch: "main", NewBranch: "fix", Message: "A", Files: []FileChange{file("a.txt", "A\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch, err := alice.OpenChange(ctx, "todo", "app", ChangeIn{Title: "Fix", Head: "fix", Base: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alice.CloseChange(ctx, "todo", "app", ch.Number); err != nil {
+		t.Fatal(err)
+	}
+	b, err := alice.Commit(ctx, "todo", "app", CommitIn{Branch: "fix", Message: "B", Files: []FileChange{file("b.txt", "B\n")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := Open
+	re, err := alice.EditChange(ctx, "todo", "app", ch.Number, ChangeEdit{State: &open})
+	if err != nil || re.HeadSHA != b.SHA {
+		t.Fatalf("reopened at %s, want B %s (A %s): %v", re.HeadSHA, b.SHA, a.SHA, err)
+	}
+	_, err = alice.Merge(ctx, "todo", "app", ch.Number, MergeIn{Head: a.SHA})
+	wantErr(t, err, ErrConflict, "merging what was approved at A")
+	if _, err := alice.Merge(ctx, "todo", "app", ch.Number, MergeIn{Head: b.SHA}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := alice.Read(ctx, "todo", "app", "b.txt", "main"); err != nil || string(got) != "B\n" {
+		t.Errorf("main lacks B's edit: %q %v", got, err)
 	}
 }

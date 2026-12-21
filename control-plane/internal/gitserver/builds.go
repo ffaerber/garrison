@@ -42,10 +42,15 @@ const Running = "running"
 // BuildContext is the check a build sets on its commit.
 const BuildContext = "build"
 
-// BuildIn starts a build.
+// BuildIn starts a build. Once: only if the commit on that branch has no
+// build yet, or only one that has not ended within Lease (seconds), whose
+// runner is gone: it ends as errored and this one takes its place. A build
+// there is answered instead, as Existing.
 type BuildIn struct {
 	SHA    string `json:"sha"`
 	Branch string `json:"branch"`
+	Once   bool   `json:"once,omitempty"`
+	Lease  int64  `json:"lease,omitempty"`
 }
 
 // BuildOut is a build, and for its runner the token of the unit's build
@@ -55,6 +60,8 @@ type BuildOut struct {
 	Account string `json:"account,omitempty"`
 	Token   string `json:"token,omitempty"`
 	URL     string `json:"url"`
+	// Existing: asked with Once, the build there already; none started.
+	Existing bool `json:"existing,omitempty"`
 }
 
 // BuildEdit reports a build's progress: its state and its steps'.
@@ -80,6 +87,22 @@ func (t *Tx) PutBuild(b *Build) error {
 		b.ID, b.Created = id, time.Now().UTC()
 	}
 	return t.put(bBuilds, idKey(b.ID), b)
+}
+
+// BuildOf is the newest build of a repo's commit on branch, nil if none:
+// all of them are looked at, not only the newest.
+func (t *Tx) BuildOf(repo int64, sha, branch string) (*Build, error) {
+	c := t.tx.Bucket(bBuilds).Cursor()
+	for k, data := c.Last(); k != nil; k, data = c.Prev() {
+		var b Build
+		if err := jsonUnmarshal(data, &b); err != nil {
+			return nil, err
+		}
+		if b.Repo == repo && b.SHA == sha && b.Branch == branch {
+			return &b, nil
+		}
+	}
+	return nil, nil
 }
 
 // Builds lists a repo's builds, newest first, up to n.
@@ -127,7 +150,28 @@ func (s *Server) startBuild(w http.ResponseWriter, r *http.Request, c *Caller) e
 	secret := NewToken()
 	b := &Build{Repo: repo.ID, Unit: repo.Unit, Name: repo.Name, SHA: in.SHA, Branch: in.Branch, State: Pending}
 	builder := BuilderName(repo.Unit)
+	var existing, gone *Build
 	err = s.Store.Update(func(tx *Tx) error {
+		if in.Once {
+			old, err := tx.BuildOf(repo.ID, in.SHA, in.Branch)
+			if err != nil {
+				return err
+			}
+			if old != nil && (old.Finished != nil || in.Lease <= 0 || time.Since(old.Created) < time.Duration(in.Lease)*time.Second) {
+				existing = old
+				return nil
+			}
+			if old != nil {
+				// Its runner stopped before it ended: it never will.
+				now := time.Now().UTC()
+				old.State, old.Finished = Errored, &now
+				tx.DeleteToken(builder, old.TokenID)
+				if err := tx.PutBuild(old); err != nil {
+					return err
+				}
+				gone = old
+			}
+		}
 		if _, err := tx.Account(builder); err != nil {
 			if err := tx.PutAccount(&Account{Name: builder, Kind: KindBuild}); err != nil {
 				return err
@@ -145,6 +189,16 @@ func (s *Server) startBuild(w http.ResponseWriter, r *http.Request, c *Caller) e
 	})
 	if err != nil {
 		return err
+	}
+	if existing != nil {
+		existing.Unit, existing.Name = repo.Unit, repo.Name
+		writeJSON(w, 200, BuildOut{Build: *existing, URL: s.buildURL(existing), Existing: true})
+		return nil
+	}
+	if gone != nil {
+		gone.Unit, gone.Name = repo.Unit, repo.Name
+		s.builds.poke(gone.ID)
+		s.Events.Publish(Event{Kind: EvBuild, Unit: repo.Unit, Repo: repo.Name, Branch: gone.Branch, After: gone.SHA, State: Errored, Build: gone.ID, URL: s.buildURL(gone)})
 	}
 	os.MkdirAll(filepath.Dir(s.logPath(b.ID)), 0o755)
 	s.Events.Publish(Event{Kind: EvBuild, Unit: repo.Unit, Repo: repo.Name, Branch: in.Branch, After: in.SHA, State: Pending, Build: b.ID, URL: s.buildURL(b)})

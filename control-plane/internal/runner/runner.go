@@ -263,16 +263,16 @@ func (r *Runner) build(ctx context.Context, e gitserver.Event) {
 	if perr == nil && !bf.Wants(e.Branch, files) {
 		return
 	}
-	if built, err := r.Git.Builds(ctx, e.Unit, e.Repo); err == nil {
-		for _, old := range built {
-			if old.SHA == e.After && old.Branch == e.Branch {
-				return // a push seen again, after the runner started anew
-			}
-		}
-	}
-	b, err := r.Git.StartBuild(ctx, e.Unit, e.Repo, gitserver.BuildIn{SHA: e.After, Branch: e.Branch})
+	// Once: a push seen again after the runner started anew is not built
+	// again, however many builds came since; one whose runner stopped
+	// before it ended (past twice a build's time) is built anew.
+	b, err := r.Git.StartBuild(ctx, e.Unit, e.Repo, gitserver.BuildIn{SHA: e.After, Branch: e.Branch, Once: true,
+		Lease: int64(2 * r.timeout() / time.Second)})
 	if err != nil {
 		log.Printf("runner: %s/%s %s: cannot start a build: %v", e.Unit, e.Repo, short(e.After), err)
+		return
+	}
+	if b.Existing {
 		return
 	}
 	lw := &logWriter{ctx: ctx, git: r.Git, id: b.ID}
@@ -297,13 +297,17 @@ func short(sha string) string {
 	return sha
 }
 
+// timeout is how long a whole build may take: Timeout, an hour if unset.
+func (r *Runner) timeout() time.Duration {
+	if r.Timeout <= 0 {
+		return time.Hour
+	}
+	return r.Timeout
+}
+
 // steps runs the build's steps, and says how it went.
 func (r *Runner) steps(ctx context.Context, b *gitserver.BuildOut, bf *BuildFile, e gitserver.Event, lw *logWriter) string {
-	timeout := r.Timeout
-	if timeout <= 0 {
-		timeout = time.Hour
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, r.timeout())
 	defer cancel()
 	for _, s := range bf.Steps {
 		b.Steps = append(b.Steps, gitserver.BuildStep{Name: s.Name, State: gitserver.Pending})
@@ -360,7 +364,7 @@ func (r *Runner) steps(ctx context.Context, b *gitserver.BuildOut, bf *BuildFile
 		if err != nil {
 			b.Steps[i].State = gitserver.Failure
 			if ctx.Err() != nil {
-				lw.printf("==> stopped: the build took longer than %s\n", timeout)
+				lw.printf("==> stopped: the build took longer than %s\n", r.timeout())
 			} else {
 				lw.printf("==> %s failed: %v\n", name, err)
 			}
