@@ -331,7 +331,11 @@ func failedEnd(t *terminated) bool {
 // was seen of it before. The first time, only the terminations it shows
 // count; after that, each restart after an error counts, at the time it is
 // seen, so none is lost between two looks. Failures before settled (its
-// machine's first minutes, Settle) do not count.
+// machine's first minutes, Settle) count only once it fails after them
+// too: one that comes up with its machine is no failure, but one that
+// keeps failing is, and Kubernetes's growing wait between restarts (up
+// to five minutes) would otherwise leave too few failures after them to
+// raise ServiceFailing for a quarter of an hour.
 func (k *Kubernetes) failures(key string, count int, last, current *terminated, now, settled time.Time, seen map[string]bool) int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -356,13 +360,17 @@ func (k *Kubernetes) failures(key string, count int, last, current *terminated, 
 		}
 		r.count = count
 	}
-	kept := r.failed[:0]
+	kept, later := r.failed[:0], false
 	for _, t := range r.failed {
-		if now.Sub(t) < Window && !t.Before(settled) {
+		if now.Sub(t) < Window {
 			kept = append(kept, t)
+			later = later || !t.Before(settled)
 		}
 	}
 	r.failed = kept
+	if !later {
+		return 0
+	}
 	return len(kept)
 }
 

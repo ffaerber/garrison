@@ -140,8 +140,8 @@ func TestARebootIsNoFailure(t *testing.T) {
 }
 
 // In a machine's first minutes after it became ready, containers that fail
-// on the way up (OpenEBS's sidecars before its plugin) do not count; later
-// failures do.
+// on the way up (OpenEBS's sidecars before its plugin) do not count; once
+// one fails after them, it keeps failing, and they count with the later.
 func TestTheFirstMinutesAfterABootDoNotCount(t *testing.T) {
 	up := time.Date(2026, 12, 4, 13, 0, 0, 0, time.UTC)
 	now, restarts := up.Add(2*time.Minute), 3
@@ -174,8 +174,14 @@ func TestTheFirstMinutesAfterABootDoNotCount(t *testing.T) {
 		t.Errorf("settled, with only the boot's failures: %d failed, want 0", n)
 	}
 	now, restarts = now.Add(time.Minute), 5
+	// It keeps failing: the boot's failure within Window counts again.
+	if n := failed(); n != 3 {
+		t.Errorf("two failures after settling: %d, want 3 with the boot's", n)
+	}
+	// Past Window, only the later ones.
+	now = now.Add(Window - time.Minute)
 	if n := failed(); n != 2 {
-		t.Errorf("two failures after settling: %d, want 2", n)
+		t.Errorf("the boot's failure past Window: %d, want 2", n)
 	}
 }
 
