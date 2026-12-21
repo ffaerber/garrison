@@ -1,7 +1,7 @@
 <script>
   // Talking to one of a unit's agents: the person's chats with it there,
   // private, and the one open. The agent works in the unit, as the person;
-  // what it changes reaches the unit as a change to approve.
+  // what it changes goes to the unit, which decides whether people approve it.
   import { get } from '../lib/api.js';
   import Chat from '../lib/Chat.svelte';
 

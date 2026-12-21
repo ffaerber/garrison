@@ -3,6 +3,7 @@
   // now, and who decides on its changes. Its admins switch that: back to
   // people at once, to the agents as a change to approve.
   import { get, post } from '../lib/api.js';
+  import { whoDecides } from '../lib/chat.js';
   let { unit, me, go } = $props();
   let u = $state(null);
   let error = $state('');
@@ -66,7 +67,7 @@
   {#if unit && agents.length}
     <section class="talk-to" data-testid="unit-agents">
       <h2>Talk to its agents</h2>
-      <p class="muted">Privately: they work in {unit} as you, and what they change comes to the unit as a change to approve.</p>
+      <p class="muted">Privately: they work in {unit} as you. {whoDecides(unit, u.decide)}</p>
       <div class="agents">
         {#each agents as a (a.id)}
           <a class="panel agent" href="/u/{unit}/{a.name}"><b>{a.name}</b><span class="muted">{a.description}</span></a>

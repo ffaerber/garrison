@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdown, sseReader, turnState, applyTurn } from '../src/lib/chat.js';
+import { markdown, sseReader, turnState, applyTurn, one, whoDecides } from '../src/lib/chat.js';
 
 test('an answer as HTML, with nothing passing as HTML', () => {
   assert.equal(markdown('Hello <b>you</b> & "them"'), '<p>Hello &lt;b&gt;you&lt;/b&gt; &amp; &quot;them&quot;</p>');
@@ -39,4 +39,27 @@ test('a turn read from its stream, in pieces', () => {
   assert.deepEqual(applyTurn(turnState(), 'done', { text: 'Done.', next: ['Have @coder fix it'] }).next, ['Have @coder fix it']);
   assert.equal(applyTurn({ ...s, text: 'I will look' }, 'retract', {}).text, '');
   assert.equal(applyTurn(turnState(), 'failed', { error: 'no' }).error, 'no');
+});
+
+test('a message sent twice while the first is on its way goes once', async () => {
+  let calls = 0, release;
+  const send = one(async () => { calls++; await new Promise((ok) => { release = ok; }); });
+  const first = send();
+  assert.equal(await send(), false);
+  release();
+  assert.equal(await first, true);
+  assert.equal(calls, 1);
+  const again = send(); // after it, another goes
+  release();
+  await again;
+  assert.equal(calls, 2);
+});
+
+test('an empty chat says who decides in its unit, and promises no review it does not make', () => {
+  assert.match(whoDecides('todo', 'people'), /waits for a person's approval/);
+  const off = whoDecides('todo', 'agents');
+  assert.match(off, /merge and deploy ordinary changes by themselves/);
+  assert.match(off, /restores/);
+  assert.doesNotMatch(off, /waits for a person's approval/);
+  assert.match(whoDecides('garrison', ''), /that unit says whether/);
 });

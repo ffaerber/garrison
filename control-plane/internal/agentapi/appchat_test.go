@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/events"
 )
 
@@ -196,5 +197,34 @@ func TestHandingOverFromAnAppChat(t *testing.T) {
 	if !found || c.Agent != "homepage/tester" || len(msgs) != 2 || msgs[0].Text != "Handed over by homepage/lead: A website for our candy." ||
 		!strings.Contains(msgs[1].Text, "homepage/lead asks you, working for alice") || !strings.Contains(msgs[1].Text, "Task: A website for our candy.") {
 		t.Errorf("alice's chat with the tester: %+v %+v", c, msgs)
+	}
+}
+
+// A chain handed to its lead from a chat in the app: the lead's first turn
+// in the person's new chat is held to the chain's merge, as it would be
+// outside the app (review finding 04).
+func TestAChainHandedOverInTheAppKeepsItsMerge(t *testing.T) {
+	s, _, mcp := setup(t)
+	s.Agents = fakeAgents{
+		{Unit: "homepage", Name: "lead", Prompt: "Lead.", Asks: []string{"homepage/tester"}},
+		{Unit: "homepage", Name: "tester", Prompt: "Test.", Tools: []string{"list_repos"},
+			Chains: []agents.Chain{{Name: "pages", Lead: "tester", Merge: agents.MergeAuto}}},
+	}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	chats := &events.MemoryChats{}
+	s.Chats = chats
+	ctx := context.Background()
+	chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
+	code, got := say(t, s, "tok-alice", "1", `call ask_agent {"agent":"homepage/tester","task":"Run the chain pages: \u0063all list_repos {}","done_when":"y","mode":"hand_over"}`)
+	if code != 200 || !strings.Contains(strings.Join(got, "\n"), "?chat=2") {
+		t.Fatalf("lead: %d %v", code, got)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for len(mcp.mergeModes()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if modes := mcp.mergeModes(); len(modes) == 0 || modes[0] != agents.MergeAuto {
+		t.Errorf("merge modes the gateway heard: %v, want %s", modes, agents.MergeAuto)
 	}
 }

@@ -135,3 +135,31 @@ export function quiet(levels, { speak = 0.04, pause = 1500 } = {}) {
   }
   return spoke && since !== null && levels.length > 0 && levels[levels.length - 1][0] - since >= pause;
 }
+
+// one returns fn run one call at a time: a call while one runs is dropped
+// (false). A message sent twice before its chat exists, by two Enters,
+// would otherwise make two chats and two turns.
+export function one(fn) {
+  let running = false;
+  return async (...args) => {
+    if (running) return false;
+    running = true;
+    try {
+      await fn(...args);
+      return true;
+    } finally {
+      running = false;
+    }
+  };
+}
+
+// whoDecides says, for an empty chat with an agent of unit, what becomes
+// of what it changes there: decide is the unit's setting ('people',
+// 'agents'), '' when it is not known or the agent works across units (the
+// commander's). Never a promise of a review the unit does not make.
+export function whoDecides(unit, decide) {
+  const always = 'Members, secrets, restores and moves of data always wait for a person.';
+  if (decide === 'people') return `In ${unit}, the human in the loop is on: what the agent changes waits for a person's approval.`;
+  if (decide === 'agents') return `In ${unit}, the human in the loop is off: the agents merge and deploy ordinary changes by themselves. ${always}`;
+  return 'What it changes goes to the unit it belongs to, and that unit says whether a person approves it first.';
+}

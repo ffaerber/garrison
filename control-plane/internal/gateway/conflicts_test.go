@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -106,5 +107,68 @@ func TestTheSameChangeIsClosed(t *testing.T) {
 	}
 	if open := env.Changes("todo", "config", "open"); len(open) != 1 || open[0].Number != two.Number {
 		t.Errorf("open: %+v", open)
+	}
+}
+
+// branchSHA is a branch's head commit.
+func branchSHA(env *gittest.Env, unit, repo, branch string) string {
+	bs, _ := env.Git.Branches(context.Background(), unit, repo)
+	for _, b := range bs {
+		if b.Name == branch {
+			return b.SHA
+		}
+	}
+	return ""
+}
+
+// A change into dev is made again into dev, not main; and one that edits
+// a file dev has since removed is left open, for someone to decide
+// (review finding 05).
+func TestAChangeIntoDevIsRepairedIntoDev(t *testing.T) {
+	env, g := newGit(t)
+	ctx := context.Background()
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "config", map[string]string{"routines.yaml": "- name: daily\n", "grants.yaml": "- agent: coder\n"})
+	env.Write("todo", "config", "dev", "Dev", map[string]string{"publishes.yaml": "[]\n"})
+	start := branchSHA(env, "todo", "config", "dev")
+	open := func(head string, files map[string]string) conflictPR {
+		in := gitserver.CommitIn{Branch: "dev", NewBranch: head, Message: head}
+		for p, c := range files {
+			in.Files = append(in.Files, gitserver.FileChange{Path: p, Content: []byte(c)})
+		}
+		if _, err := env.Git.Commit(ctx, "todo", "config", in); err != nil {
+			t.Fatal(err)
+		}
+		ch, err := env.Git.As("alice").OpenChange(ctx, "todo", "config", gitserver.ChangeIn{Title: head, Head: head, Base: "dev"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return conflictPR{Number: int(ch.Number), Title: ch.Title, Author: "alice", Head: head, HeadSHA: ch.HeadSHA, Base: "dev", MergeBase: start}
+	}
+	topics := open("change/alice-1", map[string]string{"routines.yaml": "- name: daily\n- name: topics\n"})
+	grants := open("change/alice-2", map[string]string{"grants.yaml": "- agent: coder\n- agent: scout\n"})
+	env.Write("todo", "config", "dev", "Weekly", map[string]string{"routines.yaml": "- name: daily\n- name: weekly\n", "grants.yaml": ""})
+	m := &Members{Git: g, Events: &events.Memory{}}
+	for _, pr := range []*conflictPR{&topics, &grants} {
+		pr.BaseSHA = branchSHA(env, "todo", "config", "dev")
+	}
+	if did, err := m.repairConflict(ctx, "todo", "config", topics); err != nil {
+		t.Fatalf("%q %v", did, err)
+	}
+	again := env.Changes("todo", "config", "open")
+	var up *gitserver.ChangeOut
+	for i := range again {
+		if again[i].Head == "change/alice-1-up" {
+			up = &again[i]
+		}
+	}
+	if up == nil || up.Base != "dev" || env.Read("todo", "config", "routines.yaml", up.Head) != "- name: daily\n- name: weekly\n- name: topics\n" {
+		t.Errorf("made again: %+v", up)
+	}
+	if did, err := m.repairConflict(ctx, "todo", "config", grants); !errors.Is(err, errUnresolved) || did != "grants.yaml" {
+		t.Errorf("an edit of a file dev removed: %q %v", did, err)
+	}
+	if ch := env.Get("todo", "config", int64(grants.Number)); ch.State != gitserver.Open {
+		t.Errorf("closed: %s", ch.State)
 	}
 }

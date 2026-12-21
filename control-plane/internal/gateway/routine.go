@@ -263,6 +263,16 @@ func (t *Tools) checkFiles(ctx context.Context, ns string, files map[string]stri
 // person or account as: one commit on a new branch from main, and its pull
 // request.
 func (g *Git) ProposeAs(ctx context.Context, as, org, repo string, files map[string]string, title, description, branch, note string) (Change, error) {
+	return g.ProposeOn(ctx, as, org, repo, "main", "", files, title, description, branch, note)
+}
+
+// ProposeOn is ProposeAs into base, another branch than main; with expect,
+// only while base is still at that commit (what the files were made on),
+// else it fails as a conflict and nothing is proposed.
+func (g *Git) ProposeOn(ctx context.Context, as, org, repo, base, expect string, files map[string]string, title, description, branch, note string) (Change, error) {
+	if base == "" {
+		base = "main"
+	}
 	if err := validOrg(org); err != nil {
 		return Change{}, err
 	}
@@ -294,10 +304,10 @@ func (g *Git) ProposeAs(ctx context.Context, as, org, repo string, files map[str
 		ops = append(ops, gitserver.FileChange{Path: p, Content: []byte(files[p])})
 	}
 	git := g.as(as)
-	if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: "main", NewBranch: branch, Message: title, Files: ops}); err != nil {
+	if _, err := git.Commit(ctx, org, repo, gitserver.CommitIn{Branch: base, NewBranch: branch, Expect: expect, Message: title, Files: ops}); err != nil {
 		return Change{}, gerr(err)
 	}
-	pr, err := git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: "main", Title: title, Body: description})
+	pr, err := git.OpenChange(ctx, org, repo, gitserver.ChangeIn{Head: branch, Base: base, Title: title, Body: description})
 	if err != nil {
 		return Change{}, gerr(err)
 	}

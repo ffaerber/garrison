@@ -140,7 +140,7 @@ func TestTheAnswerStreamsAsItIsWritten(t *testing.T) {
 	s.Chats = &events.MemoryChats{}
 	ctx := context.Background()
 	id, _ := s.Chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/reader"})
-	turn, _, err := s.startAppTurn(ctx, "tok-alice", gateway.Person{Name: "alice"}, id, "hello there", "")
+	turn, _, err := s.startAppTurn(ctx, "tok-alice", gateway.Person{Name: "alice"}, id, "hello there", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

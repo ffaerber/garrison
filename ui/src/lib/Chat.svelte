@@ -11,7 +11,7 @@
   // each new answer; Play on an answer speaks it again.
   import { onDestroy, tick, untrack } from 'svelte';
   import { get, post, stream } from './api.js';
-  import { markdown, turnState, applyTurn } from './chat.js';
+  import { markdown, turnState, applyTurn, one, whoDecides } from './chat.js';
   import { voice, record, transcribe, speak, silence } from './voice.js';
 
   let { agent, id = 0, started = () => {}, placeholder = 'Ask…' } = $props();
@@ -34,6 +34,14 @@
   let recording = null;
   let saying = $state(0); // the message read aloud now, by id
   let aloud = $state(false);
+  // Who decides on what the agent changes in its unit, for the empty
+  // chat: the unit's setting; unknown for the platform's agents, which
+  // work across units, and for a unit that cannot be read.
+  const unitOf = agent.split('/')[0];
+  let decide = $state('');
+  $effect(() => {
+    if (unitOf && unitOf !== 'garrison') get(`/v1/units/${unitOf}`).then((u) => (decide = u.decide || '')).catch(() => {});
+  });
   try { aloud = localStorage.getItem('garrison.aloud') === 'on'; } catch { /* no storage */ }
   function toggleAloud() {
     aloud = !aloud;
@@ -122,7 +130,9 @@
       next = live?.next || [];
       answer = live?.done && !live.error ? live.text : '';
     } catch (e) {
-      if (e.status === 409) { live = null; return follow(); }
+      // Busy with another turn (another tab's): this message was not
+      // taken. Follow that turn; the caller keeps the message.
+      if (e.status === 409) { live = null; await follow(); return 'busy'; }
       // Not reached (a network that changed, a proxy that dropped a long
       // stream): the turn may run on in the agent service; find it again.
       if (!e.status) { live = null; return recover(); }
@@ -160,8 +170,13 @@
     return run('GET', `/v1/chats/${chatId}/turn`);
   }
 
-  async function send(ev) {
+  // send sends what is in the box: one at a time (one), from the first
+  // Enter until its turn ends; the form is never sent by the browser.
+  function send(ev) {
     ev?.preventDefault();
+    return sendOnce();
+  }
+  const sendOnce = one(async () => {
     const said = text.trim();
     if (!said || live) return;
     error = '';
@@ -178,9 +193,13 @@
     text = '';
     next = [];
     messages = [...messages, { id: -Date.now(), role: 'person', text: said }];
-    await run('POST', `/v1/chats/${chatId}/messages`, { text: said });
+    if (await run('POST', `/v1/chats/${chatId}/messages`, { text: said }) === 'busy') {
+      // Not sent: back in the box, unless something new was typed meanwhile.
+      if (!text.trim()) text = said;
+      error = 'The agent was still answering another message here, so yours was not sent. It is back in the box: send it again when this answer is done.';
+    }
     box?.focus();
-  }
+  });
 
   function keys(ev) {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) send(ev);
@@ -216,7 +235,7 @@
         {#each next as step}<button type="button" onclick={() => { text = step; send(); }}>{step}</button>{/each}
       </div>
     {/if}
-    {#if !messages.length && !live}<p class="muted empty">Private: only you see this chat. What the agent changes shows to others as a change to approve.</p>{/if}
+    {#if !messages.length && !live}<p class="muted empty" data-testid="who-decides">Private: only you see this chat. {whoDecides(unitOf, decide)}</p>{/if}
   </div>
   {#if error}<p class="error" data-testid="chat-error">{error}</p>{/if}
   {#if hearing}<p class="muted hearing" data-testid="hearing">{hearing === 'listening' ? 'Listening… it sends when you pause, or press ■.' : 'Writing down what you said…'}</p>{/if}

@@ -207,7 +207,7 @@ func sayIn(t *testing.T, s *Server, token, chat, agent, text string) (status int
 		appChats.Store(key, id)
 		v = id
 	}
-	turn, status, err := s.startAppTurn(ctx, token, person, v.(int64), text, "")
+	turn, status, err := s.startAppTurn(ctx, token, person, v.(int64), text, nil)
 	if err != nil {
 		return status, "", err.Error()
 	}

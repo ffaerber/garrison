@@ -89,6 +89,10 @@ func (m *Members) repairConflict(ctx context.Context, ns, repo string, pr confli
 			return "", err
 		}
 		switch {
+		case !inBase && inFrom:
+			// The base removed what the change edits: whether it should
+			// come back is for a person or an agent to decide.
+			unresolved = append(unresolved, f)
 		case !inBase || (inFrom && base == from):
 			merged[f] = head // the base never changed it: the change's own
 		case repo == ConfigRepo && strings.HasSuffix(f, ".yaml"):
@@ -117,7 +121,8 @@ func (m *Members) repairConflict(ctx context.Context, ns, repo string, pr confli
 	branch := pr.Head + "-up"
 	note := fmt.Sprintf("Made again by Garrison on %s as it is now, from %s, which conflicted with it: the same change, entry by entry (%s). Approvals of %s do not carry over.",
 		pr.Base, link(pr.Number), strings.Join(slices.Sorted(mapKeys(merged)), ", "), link(pr.Number))
-	c, err := g.ProposeAs(ctx, pr.Author, ns, repo, merged, pr.Title, pr.Body, branch, note)
+	// Into the same branch, as it was when merged was made.
+	c, err := g.ProposeOn(ctx, pr.Author, ns, repo, pr.Base, pr.BaseSHA, merged, pr.Title, pr.Body, branch, note)
 	if err != nil {
 		return "", fmt.Errorf("making %s again: %w", link(pr.Number), err)
 	}

@@ -343,7 +343,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	// with it there, private, and they go on in it.
 	if in.Background && strings.HasPrefix(c.Chat, AppChatPrefix) && s.Chats != nil && !c.Run.Unattended {
 		said := fmt.Sprintf("Handed over by %s: %s", c.Agent, strings.TrimSpace(in.Task))
-		link, err := s.handOverInApp(context.WithoutCancel(ctx), c.Token, gateway.Person{Name: who, Admin: c.Run.Admin}, target, said, text)
+		link, err := s.handOverInApp(context.WithoutCancel(ctx), c.Token, gateway.Person{Name: who, Admin: c.Run.Admin}, target, said, &handOver{Prompt: text, Run: run})
 		if err != nil {
 			return "not allowed: " + err.Error() + "; ask with mode answer, or tell the person whom to talk to", true
 		}
