@@ -117,6 +117,14 @@ PY
   send -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
   sent "POST /api/todos {\"title\":\"Ready\",\"list\":${list:-0}}" 201 200
   local todo; todo=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/sent" 2>/dev/null)
+  # The list as each of them reads it: bob, in the API, alice's todo with
+  # its maker; alice, the list's page.
+  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/api/todos?list=${list:-0}" > "$tmp/sent.code"
+  sent "GET /api/todos?list=${list:-0} for bob, on the list" 200
+  has_todo "$tmp/sent" Ready alice ||
+    echo "GET /api/todos?list=${list:-0} for bob, on the list, does not hold alice's todo {\"title\": \"Ready\", \"done\": false, \"created_by\": \"alice\"}" >> "$tmp/sent.errors"
+  send "https://todo.todo.$DOMAIN/?list=${list:-0}"
+  sent "GET /?list=${list:-0}, the page of alice's own list shared with bob" 200
   # bob ticks it as his page does: its form, sent by fetch with FormData,
   # which is multipart/form-data, not the encoding of a plain form.
   web -b "$tmp/live-bob.jar" -H "Origin: https://todo.todo.$DOMAIN" -H "X-Change: $change-tick" -F "list=${list:-0}" \
