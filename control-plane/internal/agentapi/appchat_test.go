@@ -124,16 +124,29 @@ func TestOneTurnAtATimeInAnAppChat(t *testing.T) {
 		if len(got) < 2 || got[0] != `text {"text":"Half"}` || !strings.HasPrefix(got[len(got)-1], "done ") {
 			t.Errorf("followed: %v", got)
 		}
+		// Its end once (review finding 18).
+		n := 0
+		for _, e := range got {
+			if strings.HasPrefix(e, "done ") {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("done %d times: %v", n, got)
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("following never ended")
 	}
 	delete(s.appRuns.runs, id)
+	// Marked working, though no turn runs (clearing it had failed): asked
+	// for its turn, it is cleared, so the page stops asking (finding 16).
+	chats.SetChatWorking(context.Background(), id, true)
 	r := httptest.NewRequest(http.MethodGet, "/app/chats/1/turn", nil)
 	r.Header.Set("Authorization", "Bearer tok-alice")
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
-	if w.Code != http.StatusNoContent {
-		t.Errorf("no turn: %d", w.Code)
+	if c, _, _ := chats.ChatOf(context.Background(), id, "alice"); w.Code != http.StatusNoContent || c.Working {
+		t.Errorf("a stale working chat: %d, working %v", w.Code, c.Working)
 	}
 }
 

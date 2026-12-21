@@ -229,3 +229,13 @@ export function drives(pool) {
   }
   return [...n].map(([s, k]) => (k > 1 ? `${s} ×${k}` : s)).join(', ');
 }
+
+// latest numbers a page's loads: start() gives a new one, now() the newest
+// (for a load that adds to it, as a next page), and current(n) tells
+// whether n is still the newest; end() makes none current (the page
+// is gone). A load whose answer comes after a newer one began is dropped:
+// the feed of one filter would otherwise show the rows of an earlier one.
+export function latest() {
+  let n = 0;
+  return { start: () => ++n, now: () => n, current: (k) => k === n, end: () => { n = -1; } };
+}

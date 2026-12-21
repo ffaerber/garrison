@@ -26,8 +26,12 @@
     }
   });
 
+  // fresh counts the New chats asked for: part of the Chat's key, so New
+  // right after a new chat began (shown still 0) starts another one.
+  let fresh = $state(0);
   function pick(ev) {
     shown = +ev.target.value;
+    if (!shown) fresh++;
   }
 </script>
 
@@ -39,10 +43,10 @@
         <option value={0}>New chat</option>
         {#each chats as c (c.id)}<option value={c.id}>{c.unread && c.id !== shown ? '• ' : ''}{c.title || 'A chat'}</option>{/each}
       </select>
-      <button class="ghost" onclick={() => (shown = 0)} title="Start a new chat">New</button>
+      <button class="ghost" onclick={() => { shown = 0; fresh++; }} title="Start a new chat">New</button>
       <button class="ghost" onclick={() => (open = false)} aria-label="Close">×</button>
     </div>
-    {#key shown}
+    {#key `${shown}:${fresh}`}
       <Chat {agent} id={shown} started={list} placeholder="Ask about anything in Garrison: an app, a link, a change, a new unit…" />
     {/key}
   </aside>

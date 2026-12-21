@@ -97,13 +97,15 @@
     if (list) list.scrollTop = list.scrollHeight;
   }
 
-  async function load() {
+  // load reads the chat; one working is followed, unless again is false:
+  // after a follow that found no turn, which would ask once more and again.
+  async function load(again = true) {
     if (!chatId) return;
     try {
       const c = await get(`/v1/chats/${chatId}`);
       messages = c.messages;
       scroll();
-      if (c.chat.working && !live) follow();
+      if (c.chat.working && !live && again) follow();
     } catch (e) {
       error = e.message;
     }
@@ -139,7 +141,7 @@
       error = e.message;
     }
     live = null;
-    await load();
+    await load(method !== 'GET' || had);
     if (aloud && offers.speech && answer.trim()) {
       const last = messages.findLast((m) => m.role !== 'person');
       if (last) play(last);

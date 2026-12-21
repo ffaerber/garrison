@@ -247,7 +247,8 @@ func (s *Server) appFollow(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusNotFound, "no such chat")
 		return
 	}
-	if _, found, err := s.Chats.ChatOf(r.Context(), id, person.Name); err != nil || !found {
+	chat, found, err := s.Chats.ChatOf(r.Context(), id, person.Name)
+	if err != nil || !found {
 		apiError(w, http.StatusNotFound, "no such chat")
 		return
 	}
@@ -255,6 +256,14 @@ func (s *Server) appFollow(w http.ResponseWriter, r *http.Request) {
 	turn := s.appRuns.runs[id]
 	s.appRuns.mu.Unlock()
 	if turn == nil {
+		// None runs here: a chat still marked working was left so when
+		// clearing it failed. Cleared now, or the page, told it works,
+		// would ask for its turn again and again.
+		if chat.Working {
+			if err := s.Chats.SetChatWorking(r.Context(), id, false); err != nil {
+				log.Printf("agents: chat %d: %v", id, err)
+			}
+		}
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -294,19 +303,23 @@ func (s *Server) streamAppTurn(w http.ResponseWriter, r *http.Request, turn *app
 	}
 	keep := time.NewTicker(15 * time.Second)
 	defer keep.Stop()
+	ended := false // its done or failed was sent
 	for {
 		select {
 		case e, open := <-ch:
 			if !open {
+				// Closed after its end: sent already, unless this listener
+				// could not keep up and missed it.
 				turn.mu.Lock()
 				final, done := turn.final, turn.done
 				turn.mu.Unlock()
-				if done {
+				if done && !ended {
 					send(final)
 				}
 				return
 			}
 			send(e)
+			ended = ended || e.Kind == "done" || e.Kind == "failed"
 		case <-keep.C:
 			fmt.Fprint(w, ": working\n\n")
 			flush()

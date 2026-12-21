@@ -12,6 +12,9 @@
   let shown = $state(0);
   // active is the chat being had: shown, or the new one it became.
   let active = $state(0);
+  // fresh counts the New chats asked for: part of the Chat's key, so New
+  // right after a new chat began (shown still 0) starts another one.
+  let fresh = $state(0);
   let error = $state('');
 
   async function list() {
@@ -42,12 +45,12 @@
 {#if error}<p class="error" data-testid="error">{error}</p>{/if}
 <div class="talk">
   <nav class="chats" aria-label="Chats">
-    <button class:on={active === 0} onclick={() => (shown = active = 0)}>+ New chat</button>
+    <button class:on={active === 0} onclick={() => { shown = active = 0; fresh++; }}>+ New chat</button>
     {#each chats as c (c.id)}
       <button class:on={active === c.id} onclick={() => (shown = active = c.id)} title={c.title}>{#if c.unread && active !== c.id}<span class="dot" title="New from the agent"></span>{/if}{c.title || 'A chat'}{#if c.working} <i class="busy">working</i>{/if}</button>
     {/each}
   </nav>
-  {#key shown}
+  {#key `${shown}:${fresh}`}
     <Chat agent={id} id={shown} started={(c) => { active = c; list(); }} placeholder="Ask {agent} about {unit}…" />
   {/key}
 </div>

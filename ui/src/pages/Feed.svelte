@@ -4,7 +4,7 @@
   // feed, with the same filter); older ones page by page.
   import { onMount } from 'svelte';
   import { get, follow } from '../lib/api.js';
-  import { views, query, merge } from '../lib/garrison.js';
+  import { views, query, merge, latest } from '../lib/garrison.js';
   import Entry from '../lib/Entry.svelte';
 
   let { me, inbox } = $props();
@@ -21,19 +21,27 @@
   const page = 100;
   let stop = () => {};
 
+  // loads: only the newest load's answer is shown, and only it follows
+  // the stream; one that comes back after a newer began is dropped.
+  const loads = latest();
   async function load() {
     stop();
+    stop = () => {};
+    const mine = loads.start();
     loading = true;
     error = '';
     const q = query(filter);
     history.replaceState({}, '', q ? `/?${q}` : '/');
+    let got = [];
     try {
-      events = await get(`/v1/events?limit=${page}&${q}`);
-      more = events.length === page;
+      got = await get(`/v1/events?limit=${page}&${q}`);
     } catch (e) {
+      if (!loads.current(mine)) return;
       error = e.message;
-      events = [];
     }
+    if (!loads.current(mine)) return;
+    events = got;
+    more = events.length === page;
     loading = false;
     // Live from the newest shown: nothing between is missed.
     stop = follow(q, events[0]?.id || 0, {
@@ -46,8 +54,10 @@
   }
 
   async function older() {
+    const mine = loads.now();
     const last = events[events.length - 1];
     const es = await get(`/v1/events?limit=${page}&before=${last.id}&${query(filter)}`);
+    if (!loads.current(mine)) return;
     events = [...events, ...es];
     more = es.length === page;
   }
@@ -61,7 +71,7 @@
   onMount(() => {
     load();
     const tick = setInterval(() => (now = Date.now()), 30000);
-    return () => { stop(); clearInterval(tick); };
+    return () => { loads.end(); stop(); clearInterval(tick); clearTimeout(typing); };
   });
 </script>
 

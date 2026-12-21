@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL, consoleURL, bytes, drives } from '../src/lib/garrison.js';
+import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL, consoleURL, bytes, drives, latest } from '../src/lib/garrison.js';
 
 test('the API is at api.<domain>, the dashboard at the domain', () => {
   const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
@@ -120,4 +120,15 @@ test('sizes and drives', () => {
   assert.equal(drives({ disks: [{ disk: '/var/lib/p.img', model: 'a file on the system disk', kind: 'file' }] }), 'a file on the system disk');
   assert.equal(drives(undefined), '');
   assert.deepEqual(route('/storage'), { page: 'storage' });
+});
+
+test('a load answered after a newer one began is dropped', () => {
+  const loads = latest();
+  const a = loads.start();
+  const b = loads.start();
+  assert.equal(loads.current(a), false);
+  assert.equal(loads.current(b), true);
+  assert.equal(loads.current(loads.now()), true); // a next page of b
+  loads.end();
+  assert.equal(loads.current(b), false);
 });
