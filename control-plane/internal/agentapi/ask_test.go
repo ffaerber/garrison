@@ -1134,3 +1134,91 @@ func TestAnAnswerComesLaterWhenTheAskerRunsOut(t *testing.T) {
 		t.Errorf("posted %+v", got)
 	}
 }
+
+// A watcher whose first look found nothing has looked: after a restart, a
+// failure that came while the service was down starts its routine once
+// (review finding 07). A burst of more events than a page between two
+// looks reaches it whole, its oldest too (finding 08).
+func TestOnEventAfterARestartAndABurst(t *testing.T) {
+	s, _, _ := setup(t)
+	_, g := unitGit(t, "todo", []string{"alice"}, nil)
+	feed := &events.Memory{}
+	ctx := context.Background()
+	s.Agents = fakeAgents{{Unit: "todo", Name: "operator", Prompt: "Op.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
+		{Name: "failed-deploys", OnEvent: &agents.EventMatch{Kind: "deploy"}, Owner: "alice", Task: "Find out why it failed."},
+	}}}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	poster := &fakePoster{}
+	s.Poster = poster
+	store := &memState{}
+	(&Routines{Server: s, Git: g, Feed: feed, Store: store, Now: time.Now}).Check(ctx) // first look: nothing
+	feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Title: "deploy todo/web: while it was down"})
+	r := &Routines{Server: s, Git: g, Feed: feed, Store: store, Now: time.Now} // restarted
+	wait := func(n int) []gateway.Post {
+		deadline := time.Now().Add(5 * time.Second)
+		for len(poster.all()) < n && time.Now().Before(deadline) {
+			time.Sleep(20 * time.Millisecond)
+		}
+		time.Sleep(300 * time.Millisecond)
+		return poster.all()
+	}
+	r.Check(ctx)
+	if posts := wait(1); len(posts) != 1 || !strings.Contains(posts[0].Text, "while it was down") {
+		t.Fatalf("after a restart: %+v", posts)
+	}
+	r.Check(ctx)
+	if posts := wait(2); len(posts) != 1 {
+		t.Fatalf("ran twice on one event: %+v", posts)
+	}
+
+	for i := 1; i <= eventsSeen+11; i++ {
+		feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Title: fmt.Sprintf("deploy todo/web: burst %d.", i)})
+	}
+	r.Check(ctx)
+	posts := wait(2)
+	if len(posts) != 2 || !strings.Contains(posts[1].Text, "burst 1.") || !strings.Contains(posts[1].Text, fmt.Sprintf("burst %d.", eventsSeen+11)) {
+		t.Fatalf("a burst: %d posts, the last %.300q", len(posts), posts[len(posts)-1].Text)
+	}
+	r.Check(ctx)
+	if posts := wait(3); len(posts) != 2 {
+		t.Fatalf("a burst ran it again: %d posts", len(posts))
+	}
+}
+
+// Two releases between two looks both reach an on_release routine, oldest
+// first (review finding 08).
+func TestOnReleaseTellsEveryReleaseSince(t *testing.T) {
+	s, _, _ := setup(t)
+	env, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"}, "app")
+	makeTag(t, env, "todo", "app", "v1")
+	s.Agents = fakeAgents{{Unit: "todo", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"}, Routines: []agents.Routine{
+		{Name: "news", OnRelease: &agents.Release{Repo: "app"}, Owner: "bob", Task: "Write the news."},
+	}}}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	poster := &fakePoster{}
+	s.Poster = poster
+	r := &Routines{Server: s, Git: g, Now: time.Now}
+	r.Check(context.Background()) // first seen: v1
+	for _, tag := range []string{"v2", "v3"} {
+		time.Sleep(1100 * time.Millisecond)
+		push(env, "todo", "app", map[string]string{"VERSION": tag + "\n"})
+		makeTag(t, env, "todo", "app", tag)
+	}
+	r.Check(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for len(poster.all()) < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	posts := poster.all()
+	if len(posts) != 1 || !strings.Contains(posts[0].Text, "todo/app released v2, v3") {
+		t.Fatalf("two releases: %+v", posts)
+	}
+	r.Check(context.Background())
+	time.Sleep(300 * time.Millisecond)
+	if got := poster.all(); len(got) != 1 {
+		t.Fatalf("ran again: %+v", got)
+	}
+}

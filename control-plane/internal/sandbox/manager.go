@@ -10,6 +10,7 @@ import (
 	"log"
 	"net"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -95,6 +96,10 @@ type Session struct {
 	since     time.Time // when the running turn started
 	lastUsed  time.Time
 	stderr    *tail
+	// starting: its sandbox is being made; it counts as running for its
+	// person's limit (makeRoom), so two chats starting at once cannot
+	// both take the last place.
+	starting bool
 }
 
 // Pi is the session's harness.
@@ -286,7 +291,11 @@ func (m *Manager) Turn(ctx context.Context, want Want, run Run, fn func(*Session
 		if err := m.makeRoom(ctx, want.Person, s); err != nil {
 			return err
 		}
-		if err := m.start(ctx, s); err != nil {
+		err := m.start(ctx, s)
+		s.mu.Lock()
+		s.starting = false
+		s.mu.Unlock()
+		if err != nil {
 			m.stop(context.Background(), s)
 			return err
 		}
@@ -317,7 +326,8 @@ func lock(ctx context.Context, mu *sync.Mutex) error {
 }
 
 // makeRoom stops the person's oldest idle sandbox when they have as many
-// running as allowed.
+// running, or starting, as allowed, and marks except as starting: its
+// place is taken until it has started or failed to (Run clears it).
 func (m *Manager) makeRoom(ctx context.Context, person string, except *Session) error {
 	if m.PerPerson <= 0 {
 		return nil
@@ -327,23 +337,31 @@ func (m *Manager) makeRoom(ctx context.Context, person string, except *Session) 
 	used := map[*Session]time.Time{}
 	for _, s := range m.sessions {
 		s.mu.Lock()
-		if s != except && s.pi != nil && s.want.Person == person {
+		if s != except && (s.pi != nil || s.starting) && s.want.Person == person {
 			mine = append(mine, s)
 			used[s] = s.lastUsed
 		}
 		s.mu.Unlock()
 	}
-	m.mu.Unlock()
 	if len(mine) < m.PerPerson {
+		except.mu.Lock()
+		except.starting = true
+		except.mu.Unlock()
+		m.mu.Unlock()
 		return nil
 	}
+	m.mu.Unlock()
 	sort.Slice(mine, func(i, j int) bool { return used[mine[i]].Before(used[mine[j]]) })
 	for _, s := range mine {
-		if s.turn.TryLock() {
+		s.mu.Lock()
+		starting := s.starting
+		s.mu.Unlock()
+		if !starting && s.turn.TryLock() {
 			log.Printf("sandbox %s: stopped to make room for %s", s.name, person)
 			m.stop(ctx, s)
 			s.turn.Unlock()
-			return nil
+			// Taken again by whoever counts first: this one, now.
+			return m.makeRoom(ctx, person, except)
 		}
 	}
 	return fmt.Errorf("%w: %d of your agent chats are working; wait for one to finish", ErrBusy, len(mine))
@@ -643,13 +661,30 @@ func (m *Manager) Clean(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// This run's own, started or starting: tried again after a failed
+	// listing, Clean runs while chats already have their sandboxes.
+	mine := map[string]bool{}
+	m.mu.Lock()
+	for _, s := range m.sessions {
+		s.mu.Lock()
+		if s.pi != nil || s.starting {
+			mine["/"+s.name], mine[s.name] = true, true
+		}
+		s.mu.Unlock()
+	}
+	m.mu.Unlock()
+	n := 0
 	for _, c := range list {
+		if slices.ContainsFunc(c.Names, func(name string) bool { return mine[name] }) {
+			continue
+		}
 		if err := m.Engine.Remove(ctx, c.ID); err != nil {
 			log.Printf("sandbox: %v", err)
 		}
+		n++
 	}
-	if len(list) > 0 {
-		log.Printf("sandbox: removed %d containers of earlier runs", len(list))
+	if n > 0 {
+		log.Printf("sandbox: removed %d containers of earlier runs", n)
 	}
 	return nil
 }

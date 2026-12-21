@@ -120,6 +120,39 @@ func TestAllBusyIsRefused(t *testing.T) {
 	}
 }
 
+// Two chats of one person starting their sandboxes at once: the second
+// counts the first, still starting, and does not exceed the limit (review
+// finding 12).
+func TestAStartingSandboxTakesItsPlace(t *testing.T) {
+	m, d := manager(t)
+	m.PerPerson = 1
+	d.Hold = make(chan struct{})
+	first := make(chan error, 1)
+	go func() {
+		first <- m.Turn(context.Background(), sandbox.Want{Key: "a", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error { return nil })
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for d.Waiting() == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	second := make(chan error, 1)
+	go func() {
+		second <- m.Turn(context.Background(), sandbox.Want{Key: "b", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error { return nil })
+	}()
+	select {
+	case err := <-second:
+		if !errors.Is(err, sandbox.ErrBusy) {
+			t.Errorf("the second chat: %v, want busy", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Errorf("the second chat started a sandbox beside the first's (%d waiting to be made)", d.Waiting())
+	}
+	close(d.Hold)
+	if err := <-first; err != nil {
+		t.Errorf("the first chat: %v", err)
+	}
+}
+
 func TestCleanRemovesEarlierContainers(t *testing.T) {
 	m, d := manager(t)
 	ask(t, m, sandbox.Want{Key: "a", Person: "alice"}, "hi")
@@ -129,6 +162,24 @@ func TestCleanRemovesEarlierContainers(t *testing.T) {
 	}
 	if d.Running() != 0 {
 		t.Errorf("running %d", d.Running())
+	}
+}
+
+// Clean run again by this service, after its first try failed, leaves
+// the sandboxes it started meanwhile (review finding 13).
+func TestCleanLeavesItsOwnSandboxes(t *testing.T) {
+	m, d := manager(t)
+	old := &sandbox.Manager{Engine: m.Engine, Image: m.Image, Network: m.Network, API: m.API, Memory: m.Memory, CPUs: m.CPUs, Pids: m.Pids}
+	ask(t, old, sandbox.Want{Key: "a", Person: "alice"}, "hi") // a run before
+	ask(t, m, sandbox.Want{Key: "b", Person: "bob"}, "hi")     // this run's
+	if err := m.Clean(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if d.Running() != 1 {
+		t.Fatalf("running %d, want bob's", d.Running())
+	}
+	if got := ask(t, m, sandbox.Want{Key: "b", Person: "bob"}, "again"); got == "" {
+		t.Error("bob's sandbox does not answer")
 	}
 }
 

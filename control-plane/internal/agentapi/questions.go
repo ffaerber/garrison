@@ -195,62 +195,94 @@ func (q *Questions) Run(ctx context.Context) {
 }
 
 // Check looks at each waiting question once: its answer starts the run
-// again; one that waited too long ends.
+// again; one that waited too long ends. A question answered whose run did
+// not go on to the end (the service stopped meanwhile) goes on now.
 func (q *Questions) Check(ctx context.Context) {
 	list, err := q.Store.Questions(ctx, events.QuestionWaiting)
 	if err != nil {
 		log.Printf("questions: %v", err)
 		return
 	}
+	resuming, err := q.Store.Questions(ctx, events.QuestionResuming)
+	if err != nil {
+		log.Printf("questions: %v", err)
+		return
+	}
+	for _, x := range resuming {
+		q.start(ctx, x)
+	}
 	for _, x := range list {
-		q.mu.Lock()
-		if q.busy == nil {
-			q.busy = map[int64]bool{}
-		}
-		busy := q.busy[x.ID]
-		q.mu.Unlock()
-		if busy {
+		if q.isBusy(x.ID) {
 			continue
 		}
-		if q.now().Sub(x.At) > q.wait() {
-			q.expire(ctx, x)
+		// The answer first: one given in time counts, however late it is
+		// read.
+		answer, at, ok, err := q.answer(ctx, x)
+		late := q.now().Sub(x.At) > q.wait()
+		if ok && late && !at.IsZero() && at.Sub(x.At) > q.wait() {
+			ok = false // given after it stopped waiting
+		}
+		if !ok || err != nil {
+			if err != nil {
+				log.Printf("questions: %d: %v", x.ID, err)
+			}
+			if late && (err == nil || q.now().Sub(x.At) > q.wait()+time.Hour) {
+				q.expire(ctx, x)
+			}
 			continue
 		}
-		answer, ok, err := q.answer(ctx, x)
-		if err != nil {
-			log.Printf("questions: %d: %v", x.ID, err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		x.Status, x.Answer, x.Answered = events.QuestionAnswered, answer, q.now()
+		x.Status, x.Answer, x.Answered = events.QuestionResuming, answer, q.now()
 		if err := q.Store.SetQuestion(ctx, x); err != nil {
 			log.Printf("questions: %d: %v", x.ID, err)
 			continue
 		}
 		q.record(ctx, x, events.StatusOK, fmt.Sprintf("%s\n\n%s answered: %s", x.Text, x.Person, answer))
-		q.mu.Lock()
-		q.busy[x.ID] = true
-		q.mu.Unlock()
-		q.wg.Add(1)
-		go func() {
-			defer q.wg.Done()
-			defer func() {
-				q.mu.Lock()
-				delete(q.busy, x.ID)
-				q.mu.Unlock()
-			}()
-			q.resume(context.WithoutCancel(ctx), x)
-		}()
+		q.start(ctx, x)
 	}
 }
 
-// answer is the person's first reply in the question's thread after it.
-func (q *Questions) answer(ctx context.Context, x events.Question) (string, bool, error) {
+func (q *Questions) isBusy(id int64) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.busy[id]
+}
+
+// start goes on with x's run in the background, unless it already is; at
+// its end, x is answered.
+func (q *Questions) start(ctx context.Context, x events.Question) {
+	q.mu.Lock()
+	if q.busy == nil {
+		q.busy = map[int64]bool{}
+	}
+	if q.busy[x.ID] {
+		q.mu.Unlock()
+		return
+	}
+	q.busy[x.ID] = true
+	q.mu.Unlock()
+	q.wg.Add(1)
+	go func() {
+		defer q.wg.Done()
+		defer func() {
+			q.mu.Lock()
+			delete(q.busy, x.ID)
+			q.mu.Unlock()
+		}()
+		ctx := context.WithoutCancel(ctx)
+		q.resume(ctx, x)
+		x.Status = events.QuestionAnswered
+		if err := q.Store.SetQuestion(ctx, x); err != nil {
+			log.Printf("questions: %d: %v", x.ID, err)
+		}
+	}()
+}
+
+// answer is the person's first reply in the question's thread after it,
+// and when it was written (zero if the thread does not say).
+func (q *Questions) answer(ctx context.Context, x events.Question) (string, time.Time, bool, error) {
 	thread, err := q.Server.Poster.Thread(ctx, x.Channel, x.Root)
 	if err != nil {
-		return "", false, err
+		return "", time.Time{}, false, err
 	}
 	// Replies after the question: all of the thread if it starts it.
 	if i := slices.IndexFunc(thread, func(m gateway.ThreadMessage) bool { return m.ID == x.Message }); i >= 0 {
@@ -258,10 +290,14 @@ func (q *Questions) answer(ctx context.Context, x events.Question) (string, bool
 	}
 	for _, m := range thread {
 		if m.User == x.User && strings.TrimSpace(m.Content) != "" {
-			return strings.TrimSpace(m.Content), true, nil
+			var at time.Time
+			if m.At > 0 {
+				at = time.Unix(0, m.At)
+			}
+			return strings.TrimSpace(m.Content), at, true, nil
 		}
 	}
-	return "", false, nil
+	return "", time.Time{}, false, nil
 }
 
 func (q *Questions) expire(ctx context.Context, x events.Question) {

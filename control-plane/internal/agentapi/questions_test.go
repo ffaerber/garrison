@@ -242,3 +242,69 @@ func TestAppPosterPostsToTheFeedAndIntoChats(t *testing.T) {
 		t.Errorf("the unit's place: %s", url)
 	}
 }
+
+// An answer given in time counts though it is read after the wait ran out
+// (review finding 09); an answer whose run did not go on to the end, as
+// when the service stopped, goes on after a restart, once (finding 10).
+func TestAnAnswerInTimeAndAfterARestart(t *testing.T) {
+	s, _, _ := setup(t)
+	s.Agents = fakeAgents{{Unit: "homepage", Name: "dev", Prompt: "Dev."}}
+	withSandboxes(t, s)
+	poster := &fakePoster{}
+	s.Poster = poster
+	store := &events.MemoryQuestions{}
+	ctx := context.Background()
+	asked := time.Now().Add(-QuestionWait - time.Minute)
+	question := func(status, answer string) *events.Question {
+		x := &events.Question{At: asked, Unit: "homepage", Agent: "homepage/dev", Person: "bob", Text: "Blue or green?",
+			Channel: "ch-homepage", User: "u-bob", Key: "routine\x00homepage/dev/colours", Run: []byte(`{"started_by":"routine colours"}`),
+			Status: status, Answer: answer, Message: "m-" + status, Root: "m-" + status}
+		if err := store.AddQuestion(ctx, x); err != nil {
+			t.Fatal(err)
+		}
+		return x
+	}
+	said := func(answer string) int {
+		n := 0
+		for _, p := range poster.all() {
+			if strings.Contains(p.Text, "Their answer: "+answer) {
+				n++
+			}
+		}
+		return n
+	}
+	statusOf := func(id int64) string {
+		for _, st := range []string{events.QuestionWaiting, events.QuestionResuming, events.QuestionAnswered, events.QuestionExpired} {
+			list, _ := store.Questions(ctx, st)
+			for _, x := range list {
+				if x.ID == id {
+					return st
+				}
+			}
+		}
+		return ""
+	}
+
+	x := question(events.QuestionWaiting, "")
+	poster.mu.Lock()
+	poster.threads = map[string][]gateway.ThreadMessage{"ch-homepage/" + x.Root: {{ID: "r1", User: "u-bob", Content: "Green.",
+		At: asked.Add(QuestionWait - time.Minute).UnixNano()}}}
+	poster.mu.Unlock()
+	q := &Questions{Server: s, Store: store}
+	q.Check(ctx)
+	q.wg.Wait()
+	if said("Green.") != 1 || statusOf(x.ID) != events.QuestionAnswered {
+		t.Errorf("an answer in time, read late: %d runs, %s; posts %+v", said("Green."), statusOf(x.ID), poster.all())
+	}
+
+	y := question(events.QuestionResuming, "Blue.")
+	q = &Questions{Server: s, Store: store} // restarted
+	q.Check(ctx)
+	q.Check(ctx)
+	q.wg.Wait()
+	q.Check(ctx)
+	q.wg.Wait()
+	if said("Blue.") != 1 || statusOf(y.ID) != events.QuestionAnswered {
+		t.Errorf("after a restart: %d runs, %s", said("Blue."), statusOf(y.ID))
+	}
+}

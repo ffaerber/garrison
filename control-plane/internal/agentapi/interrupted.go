@@ -35,7 +35,7 @@ type Interrupter interface {
 }
 
 // InterruptedWhy is what an interrupted turn's trace and events say.
-const InterruptedWhy = "Cut off: the agent service restarted while this ran (a restart or an update of Garrison). Nothing was finished; ask again."
+const InterruptedWhy = "Cut off: the agent service restarted while this ran (a restart or an update of Garrison). It did not finish; what it did before, such as a change it proposed, stays. Ask again."
 
 // ReportInterrupted ends the turns left running from before this start of
 // the agent service and tells their people. The database may not answer
@@ -101,9 +101,11 @@ func (s *Server) ReportInterrupted(ctx context.Context, store Interrupter) {
 		if !isApp || s.Poster == nil || t.Person == "" {
 			continue
 		}
-		text := fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. Nothing was changed by it. Please ask me again.", task)
+		// What its tools did before stays (a change proposed, a file
+		// written): the person is not told that nothing happened.
+		text := fmt.Sprintf("I was cut off before I could finish: Garrison restarted while I worked on %q. What I did before stays (a change I proposed, for one), the rest did not happen: look at my changes, then ask me again.", task)
 		if asked {
-			text = fmt.Sprintf("%s was cut off before it could finish what %s asked of it for you (%q): Garrison restarted. Its answer will not come; please ask again.",
+			text = fmt.Sprintf("%s was cut off before it could finish what %s asked of it for you (%q): Garrison restarted. Its answer will not come; what it did before stays. Please ask again.",
 				t.Agent, strings.TrimPrefix(t.StartedBy, "agent "), task)
 		}
 		if _, err := s.Poster.Post(ctx, gateway.Post{Agent: t.Agent, Channel: t.Chat, Mention: t.Person, Text: text}); err != nil {

@@ -651,6 +651,44 @@ func (g *Git) LatestRelease(ctx context.Context, org, repo string) (Release, err
 	return Release{Tag: t.Name, Name: t.Name, Notes: t.Message, URL: url}, nil
 }
 
+// ReleasesSince are a repo's tags newer than prev, newest first, at most
+// max: every release since the last look, not only the newest, so two made
+// between two looks both reach a routine. With prev not among them (gone,
+// or none yet), only the newest.
+func (g *Git) ReleasesSince(ctx context.Context, org, repo, prev string, max int) ([]Release, error) {
+	if err := validOrg(org); err != nil {
+		return nil, err
+	}
+	if err := validRepo(repo); err != nil {
+		return nil, err
+	}
+	tags, err := g.Git.Tags(ctx, org, repo)
+	if notFound(err) || (err == nil && len(tags) == 0) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	n := slices.IndexFunc(tags, func(t gitserver.TagInfo) bool { return t.Name == prev })
+	if n < 0 {
+		n = 1
+	}
+	n = min(n, max)
+	url := ""
+	if r, _ := g.Git.Repo(ctx, org, repo); r != nil {
+		url = r.URL + "/tags/"
+	}
+	var out []Release
+	for _, t := range tags[:n] {
+		u := ""
+		if url != "" {
+			u = url + t.Name
+		}
+		out = append(out, Release{Tag: t.Name, Name: t.Name, Notes: t.Message, URL: u})
+	}
+	return out, nil
+}
+
 // Publishes is a unit's publishes.yaml, what it lets other units use;
 // entries that are wrong are left out.
 func (g *Git) Publishes(ctx context.Context, org string) ([]agents.Publish, error) {

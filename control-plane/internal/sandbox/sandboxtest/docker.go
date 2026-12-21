@@ -30,6 +30,17 @@ type Docker struct {
 	Created    int
 	Missing    bool // the image is not there until pulled
 	Pulled     []string
+	// Hold, if set, keeps each container's creation waiting until it is
+	// closed; Holding counts those waiting.
+	Hold    chan struct{}
+	Holding int
+}
+
+// Waiting is how many container creations Hold keeps waiting now.
+func (d *Docker) Waiting() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Holding
 }
 
 // Mount is one of a container's mounts.
@@ -111,6 +122,13 @@ func (d *Docker) serve(w http.ResponseWriter, r *http.Request) {
 		d.mu.Unlock()
 		io.WriteString(w, `{"status":"Pulled"}`)
 	case r.Method == "POST" && p == "/containers/create":
+		if h := d.Hold; h != nil {
+			d.Holding++
+			d.mu.Unlock()
+			<-h
+			d.mu.Lock()
+			d.Holding--
+		}
 		var b struct {
 			Image      string
 			User       string

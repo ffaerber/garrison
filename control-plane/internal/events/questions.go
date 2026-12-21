@@ -26,7 +26,7 @@ type Question struct {
 	Run       json.RawMessage
 	// The feed's record of the question.
 	EventKey string
-	Status   string // QuestionWaiting, QuestionAnswered, QuestionExpired
+	Status   string // QuestionWaiting, QuestionResuming, QuestionAnswered, QuestionExpired
 	Answer   string
 	Answered time.Time
 }
@@ -34,6 +34,9 @@ type Question struct {
 const (
 	QuestionWaiting  = "waiting"
 	QuestionAnswered = "answered"
+	// QuestionResuming: answered, and its run not yet gone on to the end
+	// with the answer; after a restart it goes on then. Answered once done.
+	QuestionResuming = "resuming"
 	QuestionExpired  = "expired"
 )
 
