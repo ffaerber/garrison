@@ -47,7 +47,10 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: keycloak
-          image: quay.io/keycloak/keycloak:26.8
+          # One release, not the line 26.8: a line's tag is pulled only where
+          # it is missing, so a machine kept the build it first got. 26.8.3
+          # fixes CVE-2026-127227 (account takeover through identity brokering).
+          image: quay.io/keycloak/keycloak:26.8.4
           # Keycloak cannot read passwords from files, so a wrapper exports them.
           command: [/bin/bash, -c]
           args:
