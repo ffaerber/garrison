@@ -54,6 +54,39 @@ func envDatasets(ctx context.Context, run Runner, root string, s *stack.Stack, e
 	return out
 }
 
+// envDatasetsKnown is envDatasets for what must not be guessed (a snapshot
+// before a deploy, a restore): it fails when the pools or a dataset cannot
+// be asked about, where envDatasets takes that for none. A machine whose
+// storage does not answer in time would otherwise look like one without
+// data, and a deploy go ahead without its snapshot.
+func envDatasetsKnown(ctx context.Context, run Runner, root string, s *stack.Stack, env string) ([]string, error) {
+	if root == "" {
+		root = render.DefaultDataRoot
+	}
+	pools, err := PoolsOn(ctx, run)
+	if err != nil {
+		return nil, fmt.Errorf("the pools of %s cannot be listed: %w", s.Hostname(env), err)
+	}
+	roots := []string{root}
+	for _, p := range pools {
+		if r := PoolRoot(p); r != root {
+			roots = append(roots, r)
+		}
+	}
+	var out []string
+	for _, r := range roots {
+		ds := render.EnvParent(r, s, env)
+		ok, err := lookup(ctx, run, ds)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, ds)
+		}
+	}
+	return out, nil
+}
+
 // onEnv names, in ctx, the machine that holds an environment's data, for
 // the zfs and rsync commands that follow (WithNode).
 func onEnv(ctx context.Context, run Runner, s *stack.Stack, env string) (context.Context, error) {
@@ -72,17 +105,34 @@ func exists(ctx context.Context, run Runner, name string) bool {
 	return err == nil
 }
 
+// lookup tells whether a dataset or snapshot exists, as exists, but only
+// zfs's own "does not exist" is no: any other error (the machine away, a
+// timeout) is returned, as it tells nothing.
+func lookup(ctx context.Context, run Runner, name string) (bool, error) {
+	_, err := run(ctx, nil, nil, "zfs", "list", "-H", "-o", "name", name)
+	if err == nil {
+		return true, nil
+	}
+	if strings.Contains(err.Error(), "does not exist") {
+		return false, nil
+	}
+	return false, fmt.Errorf("whether %s exists cannot be told: %w", name, err)
+}
+
 // SnapshotEnv takes a recursive snapshot of an environment's datasets, in
 // each pool that holds some (one after the other: ZFS takes snapshots
 // together only within a pool), and prunes the oldest of the same kind. It
 // does nothing for an environment without datasets and tells whether it
-// took one.
+// took one; storage that cannot be asked is an error, not "no datasets".
 func SnapshotEnv(ctx context.Context, run Runner, root string, s *stack.Stack, env, name string) (bool, error) {
 	ctx, err := onEnv(ctx, run, s, env)
 	if err != nil {
 		return false, err
 	}
-	all := envDatasets(ctx, run, root, s, env)
+	all, err := envDatasetsKnown(ctx, run, root, s, env)
+	if err != nil {
+		return false, err
+	}
 	for _, ds := range all {
 		if _, err := run(ctx, nil, nil, "zfs", "snapshot", "-r", ds+"@"+name); err != nil {
 			return false, err
@@ -166,7 +216,10 @@ func Restored(ctx context.Context, run Runner, root string, s *stack.Stack, env 
 	}
 	// Recorded on its first dataset: the installer's pool's, if it has one.
 	// None found may be a machine away: asked as before, it then fails.
-	all := envDatasets(ctx, run, root, s, env)
+	all, err := envDatasetsKnown(ctx, run, root, s, env)
+	if err != nil {
+		return "", err
+	}
 	if len(all) == 0 {
 		all = []string{EnvDataset(root, s, env)}
 	}
@@ -187,9 +240,10 @@ var StopTimeout = 2 * time.Minute
 // snapshots the current state (restore-<stamp>), stops the environment's
 // services and copies each dataset back from the snapshot. Later snapshots
 // are kept, so the restore can be undone. Shares are not restored: they
-// belong to the whole unit. The caller deploys the environment again
-// afterwards, which starts its services, whether this succeeded or not; id
-// is recorded on success.
+// belong to the whole unit. A copy that fails puts the datasets copied
+// back from restore-<stamp>, so the data are of one time either way. The
+// caller deploys the environment again afterwards, which starts its
+// services, unless the error is a MixedError; id is recorded on success.
 func RestoreEnv(ctx context.Context, run Runner, root string, s *stack.Stack, env, snapshot, stamp, id string) error {
 	if root == "" {
 		root = render.DefaultDataRoot
@@ -198,7 +252,10 @@ func RestoreEnv(ctx context.Context, run Runner, root string, s *stack.Stack, en
 	if err != nil {
 		return err
 	}
-	all := envDatasets(ctx, run, root, s, env)
+	all, err := envDatasetsKnown(ctx, run, root, s, env)
+	if err != nil {
+		return err
+	}
 	if len(all) == 0 || !exists(ctx, run, all[0]+"@"+snapshot) {
 		return fmt.Errorf("%s has no snapshot %s", s.Hostname(env), snapshot)
 	}
@@ -230,14 +287,36 @@ func RestoreEnv(ctx context.Context, run Runner, root string, s *stack.Stack, en
 	if err := stopStack(ctx, run, render.StackName(s, env)); err != nil {
 		return err
 	}
-	for _, d := range datasets {
+	for i, d := range datasets {
 		if err := copyBack(ctx, run, d, snapshot); err != nil {
-			return err
+			// The ones copied, and this one partway, go back to how they
+			// were just before (restore-<stamp>): started on some data of
+			// the snapshot and some of now, the app would write on a mix.
+			for _, u := range datasets[:i+1] {
+				if uerr := copyBack(ctx, run, u, RestoreSnapshot+stamp); uerr != nil {
+					return &MixedError{Datasets: datasets[:i+1], Err: fmt.Errorf("%s: %w; putting %s back: %v", d, err, u, uerr)}
+				}
+			}
+			return fmt.Errorf("%s: %w; its data are as they were before", d, err)
 		}
 	}
 	_, err = run(ctx, nil, nil, "zfs", "set", RestoredProperty+"="+id, all[0])
 	return err
 }
+
+// MixedError is a restore that failed partway and could not be undone:
+// the environment's datasets hold data of different times. It is left
+// stopped, for a person to restore again or put back by hand.
+type MixedError struct {
+	Datasets []string
+	Err      error
+}
+
+func (e *MixedError) Error() string {
+	return fmt.Sprintf("not restored, and %s could not be put back as they were, so it stays stopped: %v", strings.Join(e.Datasets, ", "), e.Err)
+}
+
+func (e *MixedError) Unwrap() error { return e.Err }
 
 // copyBack copies a dataset's files back from its snapshot, on its machine.
 // OpenEBS mounts a dataset only into its pods (mountpoint legacy), and a pod

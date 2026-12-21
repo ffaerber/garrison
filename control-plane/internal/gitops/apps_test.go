@@ -54,6 +54,11 @@ type fakeApps struct {
 	// succeed. jobs are the Jobs made, in order.
 	failJobs map[string]bool
 	jobs     []string
+	// fileCommits are the commits that last changed config files, by path,
+	// and restoreLog the commits of restores/, newest first; config's head
+	// for both when unset.
+	fileCommits map[string]string
+	restoreLog  []string
 }
 
 func (f *fakeApps) api(w http.ResponseWriter, r *http.Request) {
@@ -161,8 +166,15 @@ func (f *fakeApps) run(_ context.Context, _ []string, stdin []byte, name string,
 	case name == "git" && slices.Contains(args, "rev-parse"):
 		return []byte(f.commits[branchOf(dirArg())] + "\n"), nil
 	case name == "git" && slices.Contains(args, "log"):
+		if !slices.Contains(args, "-1") && f.restoreLog != nil {
+			return []byte(strings.Join(f.restoreLog, "\n") + "\n"), nil
+		}
+		if c, ok := f.fileCommits[args[len(args)-1]]; ok {
+			return []byte(c + "\n"), nil
+		}
 		// The commit that last changed a file: config's head will do.
 		return []byte(f.commits[branchOf(dirArg())] + "\n"), nil
+
 	case name == "zfs" && args[0] == "get":
 		if f.zfsAway {
 			return nil, errors.New("the zfs pod does not answer")
@@ -538,6 +550,91 @@ func TestRedeploysSnapshotFirstAndRestoresRunOnce(t *testing.T) {
 	_, errs = c.syncApps(ctx, false, apps)
 	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "restores/todo.yaml: todo is not deployed in dev") {
 		t.Errorf("errs = %v", errs)
+	}
+}
+
+// Two restore requests for one environment: only the newer is carried
+// out, and after a restart of the deployer neither runs again, though the
+// mark holds only the newer's commit (review finding 01). A start that
+// fails after a restore is tried again by the next sync; a restore that
+// leaves data of mixed times keeps the app stopped, also through a
+// restart, until a restore of it is done (finding 02).
+func TestRestoresRunOnceAndNeverStartOnMixedData(t *testing.T) {
+	c, f := setupApps(t)
+	ctx := context.Background()
+	apps, errs := c.syncApps(ctx, false, map[string]App{})
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	const a, b = "a0a0a0a0a0a01111", "b0b0b0b0b0b02222"
+	f.files["homepage/config@main"]["restores/a.yaml"] = "stack: todo\nsnapshot: deploy-1\n"
+	f.files["homepage/config@main"]["restores/b.yaml"] = "stack: todo\nsnapshot: deploy-2\n"
+	f.fileCommits = map[string]string{"restores/a.yaml": a, "restores/b.yaml": b}
+	f.restoreLog = []string{b, a}
+	f.commits["homepage/config@main"] = b
+	f.calls = nil
+	if apps, errs = c.syncApps(ctx, false, apps); len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	if got := f.called("zfs set garrison:restored="); len(got) != 1 || !strings.HasSuffix(strings.Fields(got[0])[2], b) {
+		t.Errorf("restored: %v, want b's only", got)
+	}
+	for range 2 {
+		c.restoreTried = nil // a restart
+		f.calls = nil
+		apps, _ = c.syncApps(ctx, true, apps)
+		if got := f.called("kubectl scale deployment"); len(got) != 0 {
+			t.Errorf("restored again after a restart: %v", f.called("zfs set"))
+		}
+	}
+
+	// A start that fails after a restore: the next sync starts it.
+	const d = "d0d0d0d0d0d04444"
+	f.files["homepage/config@main"]["restores/d.yaml"] = "stack: todo\nsnapshot: deploy-3\n"
+	f.fileCommits["restores/d.yaml"], f.restoreLog = d, []string{d, b, a}
+	f.commits["homepage/config@main"] = d
+	f.failDeploy, f.calls = "todo.homepage", nil
+	apps, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "not started again") {
+		t.Fatalf("errs = %v", errs)
+	}
+	f.failDeploy, f.calls = "", nil
+	apps, _ = c.syncApps(ctx, false, apps)
+	if got := f.deployed(); len(got) != 1 {
+		t.Errorf("not started after its failed start: %v", got)
+	}
+
+	// Copies that fail and cannot be undone: it stays stopped.
+	const e = "e0e0e0e0e0e05555"
+	f.files["homepage/config@main"]["restores/e.yaml"] = "stack: todo\nsnapshot: deploy-4\n"
+	f.fileCommits["restores/e.yaml"], f.restoreLog = e, []string{e, d, b, a}
+	f.commits["homepage/config@main"] = e
+	restoreEnv = func(context.Context, apply.Runner, string, *stack.Stack, string, string, string, string) error {
+		return &apply.MixedError{Datasets: []string{"todo-db", "todo-files"}, Err: errors.New("rsync: disk full")}
+	}
+	t.Cleanup(func() { restoreEnv = apply.RestoreEnv })
+	f.calls = nil
+	apps, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "stays stopped") || apps["homepage/todo@main"].Held == "" {
+		t.Fatalf("errs = %v, held %q", errs, apps["homepage/todo@main"].Held)
+	}
+	if got := f.deployed(); len(got) != 0 {
+		t.Errorf("started on mixed data: %v", got)
+	}
+	f.commits["homepage/todo@main"] = "eeeeeeeeeeee5555"
+	f.packages["homepage/todo/eeeeeeeeeeee"] = true
+	c.restoreTried = nil
+	f.calls = nil
+	apps, _ = c.syncApps(ctx, true, apps) // a restart, and a new commit
+	if got := f.deployed(); len(got) != 0 {
+		t.Errorf("started on mixed data after a restart: %v", got)
+	}
+	// A restore that works starts it again.
+	restoreEnv, f.calls = apply.RestoreEnv, nil
+	c.restoreTried = nil
+	apps, errs = c.syncApps(ctx, false, apps)
+	if len(errs) != 0 || apps["homepage/todo@main"].Held != "" || len(f.deployed()) == 0 {
+		t.Errorf("after a restore that worked: errs %v, held %q, deployed %v", errs, apps["homepage/todo@main"].Held, f.deployed())
 	}
 }
 

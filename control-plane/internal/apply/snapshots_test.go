@@ -19,11 +19,17 @@ type zfsFake struct {
 	props    map[string]string
 	running  int // pods left; each kubectl get pods sees one fewer
 	calls    []string
+	fail     func(call string) error // an error for a call, or nil
 }
 
 func (f *zfsFake) run(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 	call := name + " " + strings.Join(args, " ")
 	f.calls = append(f.calls, call)
+	if f.fail != nil {
+		if err := f.fail(call); err != nil {
+			return nil, err
+		}
+	}
 	last := args[len(args)-1]
 	switch {
 	case call == "zfs list -H -o name -t filesystem -d 1":
@@ -245,5 +251,99 @@ func TestAMoveOfDataInTwoPoolsIsRefused(t *testing.T) {
 		if strings.HasPrefix(c, "zfs snapshot") || strings.HasPrefix(c, "zfs send") || strings.HasPrefix(c, "zfs create") {
 			t.Errorf("did %s", c)
 		}
+	}
+}
+
+// Storage that does not answer is not storage without data: a snapshot
+// before a deploy, or the mark of a restore, fails instead of reporting
+// none, so the deployer does not deploy without one (review finding 03).
+func TestStorageThatDoesNotAnswerIsNoEmptyEnvironment(t *testing.T) {
+	s := todoStack(t)
+	ctx := context.Background()
+	for _, failing := range []string{"zfs list -H -o name -t filesystem -d 1", "zfs list -H -o name " + env} {
+		f := newZFS()
+		f.fail = func(call string) error {
+			if call == failing {
+				return errors.New("zfs: timed out")
+			}
+			return nil
+		}
+		if took, err := SnapshotEnv(ctx, f.run, "", s, "main", DeploySnapshot+"1"); err == nil || took {
+			t.Errorf("%s failing: SnapshotEnv = %v, %v; want an error", failing, took, err)
+		}
+		if _, err := Restored(ctx, f.run, "", s, "main"); err == nil {
+			t.Errorf("%s failing: Restored told", failing)
+		}
+	}
+}
+
+// twoVolumes is todo with a second volume, for a restore that fails
+// between two copies.
+func twoVolumes(t *testing.T) (*zfsFake, *stack.Stack) {
+	s, err := stack.ParseIn([]byte(`entrypoint: web
+services:
+  web:
+    image: "todo:1"
+    port: 8080
+    volumes: { files: { dataset: todo-files, size: 1Gi, path: /files } }
+  db:
+    image: postgres:19-alpine
+    volumes: { data: { dataset: todo-db, size: 2Gi, path: /var/lib/postgresql } }
+environments:
+  main: {}
+`), "homepage", "todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newZFS()
+	for _, d := range []string{env, env + "/todo.homepage.todo-db", env + "/todo.homepage.todo-files"} {
+		f.datasets[d] = true
+		f.snaps[d] = []string{"deploy-1"}
+	}
+	return f, s
+}
+
+// A restore whose second copy fails puts the first back as it was, and
+// the second too, so the app starts on data of one time; if that fails as
+// well, it is a MixedError, for the caller to leave it stopped (review
+// finding 02).
+func TestARestoreThatFailsPartwayIsPutBack(t *testing.T) {
+	StopTimeout = 10 * time.Second
+	ctx := context.Background()
+	f, s := twoVolumes(t)
+	dir := func(ds string) string {
+		return "/run/garrison/restore/" + strings.ReplaceAll(env, "/", "_") + "_todo.homepage." + ds
+	}
+	f.fail = func(call string) error {
+		if strings.HasPrefix(call, "rsync") && strings.Contains(call, "todo-files/.zfs/snapshot/deploy-1/") {
+			return errors.New("rsync: disk full")
+		}
+		return nil
+	}
+	err := RestoreEnv(ctx, f.run, "", s, "main", "deploy-1", "20261113-150405", "c0ffee")
+	var mixed *MixedError
+	if err == nil || errors.As(err, &mixed) {
+		t.Fatalf("err = %v, want a plain error", err)
+	}
+	for _, ds := range []string{"todo-db", "todo-files"} {
+		back := "rsync -aH --numeric-ids --delete " + dir(ds) + "/.zfs/snapshot/" + RestoreSnapshot + "20261113-150405/ " + dir(ds) + "/"
+		if !slices.Contains(f.calls, back) {
+			t.Errorf("%s not put back: %v", ds, f.calls)
+		}
+	}
+	if _, ok := f.props[env+" "+RestoredProperty]; ok {
+		t.Error("marked restored")
+	}
+
+	f, s = twoVolumes(t)
+	f.fail = func(call string) error {
+		if strings.HasPrefix(call, "rsync") && strings.Contains(call, "todo-files/") {
+			return errors.New("rsync: disk full")
+		}
+		return nil
+	}
+	err = RestoreEnv(ctx, f.run, "", s, "main", "deploy-1", "20261113-150406", "c0ffee")
+	if !errors.As(err, &mixed) {
+		t.Fatalf("err = %v, want a MixedError", err)
 	}
 }

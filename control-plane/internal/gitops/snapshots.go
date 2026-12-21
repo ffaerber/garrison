@@ -121,13 +121,51 @@ func (c *Config) listSnapshots(ctx context.Context) error {
 	return nil
 }
 
+// restoreEnv is apply.RestoreEnv; tests put a failing one in its place.
+var restoreEnv = apply.RestoreEnv
+
 // restores carries out the restore requests of a unit's config,
 // restores/*.yaml, each once: the commit that last changed the file is
-// recorded on the environment's dataset. The environment is deployed again
-// afterwards, at the commit it runs, whether the restore worked or not.
+// recorded on the environment's dataset. Of several for one environment,
+// only the newest counts: the mark holds one, and an older request, done
+// or not, would look new again once a newer one was done, and be carried
+// out over what was written since. The environment is deployed again
+// afterwards, at the commit it runs, unless its data were left of mixed
+// times; a start that fails is tried again by the syncs after.
 func (c *Config) restores(ctx context.Context, ns, cfgDir string, stacks map[string]*stack.Stack, deployed map[string]App) []error {
 	files, _ := filepath.Glob(filepath.Join(cfgDir, stack.RestoreDir, "*.yaml"))
 	var errs []error
+	// The requests' commits, newest first, and the newest per environment.
+	order := map[string]int{}
+	if hist, err := c.git(ctx, "-C", cfgDir, "log", "--format=%H", "--", stack.RestoreDir); err == nil {
+		for i, h := range strings.Fields(hist) {
+			if _, ok := order[h]; !ok {
+				order[h] = i
+			}
+		}
+	}
+	newest := map[string]string{} // stack@environment: its file
+	newestAt := map[string]int{}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		r, err := stack.ParseRestore(data)
+		if err != nil {
+			continue
+		}
+		rel := stack.RestoreDir + "/" + filepath.Base(file)
+		id, err := c.git(ctx, "-C", cfgDir, "log", "-1", "--format=%H", "--", rel)
+		at, ok := order[id]
+		if err != nil || !ok {
+			continue
+		}
+		k := r.Stack + "@" + r.Environment
+		if cur, seen := newestAt[k]; !seen || at < cur || at == cur && file > newest[k] {
+			newest[k], newestAt[k] = file, at
+		}
+	}
 	for _, file := range files {
 		rel := stack.RestoreDir + "/" + filepath.Base(file)
 		at := fmt.Sprintf("%s/config/%s", ns, rel)
@@ -144,6 +182,9 @@ func (c *Config) restores(ctx context.Context, ns, cfgDir string, stacks map[str
 		if err != nil || id == "" {
 			errs = append(errs, fmt.Errorf("%s: its commit: %v", at, err))
 			continue
+		}
+		if f, ok := newest[r.Stack+"@"+r.Environment]; ok && f != file {
+			continue // a newer request for the same environment counts
 		}
 		s, ok := stacks[r.Stack]
 		if !ok {
@@ -177,8 +218,23 @@ func (c *Config) restores(ctx context.Context, ns, cfgDir string, stacks map[str
 		restore := events.Event{Kind: events.KindRestore, Status: events.StatusRunning, Unit: ns, Commit: id,
 			Title: fmt.Sprintf("restoring %s to the snapshot %s, as %s asks", app.Stack, r.Snapshot, rel), Key: "restore:" + app.Stack + "@" + id}
 		c.record(ctx, restore)
-		err = apply.RestoreEnv(ctx, c.Run, "", s, r.Environment, r.Snapshot, apply.SnapshotStamp(time.Now()), id)
+		err = restoreEnv(ctx, c.Run, "", s, r.Environment, r.Snapshot, apply.SnapshotStamp(time.Now()), id)
 		c.snapsChanged = true
+		var mixed *apply.MixedError
+		if errors.As(err, &mixed) {
+			// Not started on data of two times: held until a person acts.
+			errs = append(errs, fmt.Errorf("%s: %w", at, err))
+			restore.Status, restore.Detail = events.StatusFailed, err.Error()
+			restore.Title = fmt.Sprintf("%s was not restored to %s and stays stopped: its data could not be put back as they were", app.Stack, r.Snapshot)
+			c.record(ctx, restore)
+			app.Held = err.Error()
+			deployed[appKey(ns, r.Stack, r.Environment)] = app
+			continue
+		}
+		if app.Held != "" && err == nil {
+			app.Held = ""
+			deployed[appKey(ns, r.Stack, r.Environment)] = app
+		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: not restored: %w", at, err))
 			restore.Status, restore.Detail = events.StatusFailed, err.Error()
@@ -194,6 +250,12 @@ func (c *Config) restores(ctx context.Context, ns, cfgDir string, stacks map[str
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %s not started again: %w", at, app.Stack, err))
+			// Its state says deployed, unchanged: the syncs after would
+			// leave it stopped. They deploy it again instead.
+			if c.redo == nil {
+				c.redo = map[string]bool{}
+			}
+			c.redo[appKey(ns, r.Stack, r.Environment)] = true
 		}
 	}
 	return errs

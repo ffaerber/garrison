@@ -49,6 +49,10 @@ type App struct {
 	// hostnames: the entry point's and those of its public services.
 	Private bool     `json:"private,omitempty"`
 	Hosts   []string `json:"hosts,omitempty"`
+	// Held: a restore failed partway and could not be undone, so its data
+	// are of mixed times; it is not deployed, which would start it, until
+	// a restore of it is done. Why, for the feed.
+	Held string `json:"held,omitempty"`
 }
 
 func appKey(ns, repo, env string) string { return ns + "/" + repo + "@" + env }
@@ -477,6 +481,10 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					if h := s.ServiceHostname(env, svc); h != "" {
 						app.Hosts = append(app.Hosts, h)
 					}
+				}
+				if old, ok := prev[key]; ok && old.Held != "" {
+					next[key] = old // a restore request starts it (restores)
+					continue
 				}
 				if held[key] {
 					// A migration deploys it, after the steps before.
