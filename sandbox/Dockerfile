@@ -4,6 +4,9 @@
 FROM node:26-alpine3.25
 # What agents work with besides Pi's own tools.
 RUN apk add --no-cache bash git ripgrep fd curl jq
+# Go: the app templates are written in it, and each new sandbox spent its
+# first minutes, and half its turn's tool calls, on installing it.
+RUN apk add --no-cache go
 # Pictures and videos: cutting, joining and captions (the media agent).
 RUN apk add --no-cache ffmpeg font-dejavu
 # A headless browser for agents that reach the internet (the scout): the

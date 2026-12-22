@@ -118,7 +118,7 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	}
 	max := s.MaxToolCalls
 	if max <= 0 {
-		max = 60
+		max = 200
 	}
 	calls := 0
 	run.Key = key

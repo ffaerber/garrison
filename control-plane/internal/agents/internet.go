@@ -37,7 +37,7 @@ const (
 // Ubuntu, PyPI, npm, Go modules and Rust crates. Only download hosts: no
 // GitHub, whose gists and pushes would let a tricked agent send code out.
 var PackageDomains = []string{
-	"dl-cdn.alpinelinux.org",
+	"dl-cdn.alpinelinux.org", "cdn.alpinelinux.org", // the older images' and the newer's
 	"deb.debian.org", "security.debian.org",
 	"archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com",
 	"pypi.org", "files.pythonhosted.org",

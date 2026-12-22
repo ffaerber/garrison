@@ -144,7 +144,7 @@ fi
 check "it installs Python from Alpine's registry" installed
 check "and says what it printed"           grep -q 42 <<<"$answer"
 check "through the proxy, logged with bob and the agent" \
-  bash -c 'kubectl --namespace garrison logs deployment/agents --since-time="$0" 2>&1 | grep -q "agents: internet: bob: todo/builder: CONNECT dl-cdn.alpinelinux.org:443"' "$at"
+  bash -c 'kubectl --namespace garrison logs deployment/agents --since-time="$0" 2>&1 | grep -qE "agents: internet: bob: todo/builder: CONNECT (dl-)?cdn.alpinelinux.org:443"' "$at"
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 refused_site() { logs_since "$at" agents | grep -q "agents: internet: bob: todo/builder: example.org:443 refused"; }
 answer=$(ask_agent todo bob "Run exactly this command in your sandbox and show me what it printed: curl -sS -m 10 https://example.org/" builder)

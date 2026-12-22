@@ -48,7 +48,7 @@ type Server struct {
 	MaxRounds    int    // tool rounds per turn; 0: 25
 	TurnTimeout  time.Duration
 	Sandboxes    *sandbox.Manager // nil: every turn runs in this process
-	MaxToolCalls int              // tool calls per turn in a sandbox; 0: 60
+	MaxToolCalls int              // tool calls per turn in a sandbox; 0: 200
 	GitProxy     *GitProxy        // Git for the sandboxes; nil: none
 	Git          *gateway.Git     // who may use an agent (visible); nil: everyone
 	// Media reads the units' configs for their media library (the

@@ -21,7 +21,7 @@ type harness struct {
 	stop  func()      // ends the turn early
 	where string      // agent and chat, for the log
 
-	calls          int
+	calls, running int
 	capped, looped bool
 	failure        string // the LLM's error that ended it
 	// Text goes out as Pi writes it. Whether a message is the answer or a
@@ -98,12 +98,15 @@ func (h *harness) on(ev sandbox.Event) {
 		}
 	case "tool_execution_start":
 		h.calls++
+		h.running++
 		h.out.reasoning(fmt.Sprintf("%s(%s)\n", ev.ToolName, shorten(string(ev.Args), 200)))
-		if h.calls >= h.max && !h.capped {
+	case "tool_execution_end":
+		// Used up: stopped once its last call is done, not in the middle of
+		// it, which cut off a merge.
+		if h.running--; h.calls >= h.max && h.running <= 0 && !h.capped {
 			h.capped = true
 			h.stop()
 		}
-	case "tool_execution_end":
 		if h.run.Repeats.Stuck() && !h.looped {
 			h.looped = true
 			h.stop()

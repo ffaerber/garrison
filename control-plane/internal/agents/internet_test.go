@@ -61,6 +61,7 @@ func TestInternetAllows(t *testing.T) {
 		{packages, "pypi.org", true},
 		{packages, "files.pythonhosted.org", true},
 		{packages, "dl-cdn.alpinelinux.org", true},
+		{packages, "cdn.alpinelinux.org", true},
 		{packages, "PyPI.org.", true},
 		{packages, "github.com", false},
 		{packages, "evilpypi.org", false},
