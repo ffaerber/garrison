@@ -39,15 +39,17 @@ echo "# alice has the operator make the unit and the repo"
 # In alice's words, as someone who does not know Garrison would ask; the
 # retry below says it in Garrison's (docs/scenarios.md, "Ask as people do").
 # Garrison has no example app: its agents write the todo list, in a unit
-# new enough that they decide by themselves.
-answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example: a page headed Todo, on a light grey background (#f6f7f9), where we add todos and tick them off. Only write it for now: we put it online ourselves later. Go ahead, no need to ask me anything.")
+# new enough that they decide by themselves. In one repo, as alice asks:
+# a todo list is otherwise two (the pattern web-app, the scenario webapp),
+# and this journey is about how a change goes to main, not the app's shape.
+answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our own for our experiments, called lab, and in it a simple todo list we can use, called example, all in that one repo: a page headed Todo, on a light grey background (#f6f7f9), where we add todos and tick them off. Only write it for now: we put it online ourselves later. Go ahead, no need to ask me anything.")
 lab_made() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/lab")" = 200 ]; }
 # example_made: the todo list is written, on main: its page has the heading.
 example_made() { git_api "" -f "$lab/example/raw/page.html?ref=main" | grep -qiE '<h1[^>]*>[[:space:]]*Todo'; }
 until_true 1200 example_made
 if ! lab_made || ! example_made; then
   printf 'retry the agents did not do both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ASK_WAIT=1800 ask_agent garrison alice "Please go ahead now: create_unit lab if it is missing, create_repo example in lab with template web, and have the coder write the todo list in it: page.html headed <h1>Todo</h1>, with --bg: #f6f7f9, a form to add a todo and a button to tick one off, the todos in Postgres.")
+  answer=$(ASK_WAIT=1800 ask_agent garrison alice "Please go ahead now: create_unit lab if it is missing, create_repo example in lab with template web, and have the coder write the todo list in it: page.html headed <h1>Todo</h1>, with --bg: #f6f7f9, a form to add a todo and a button to tick one off, the todos in Postgres; then merge the coder's pull request once its checks pass, as lab decides by itself.")
   until_true 1800 example_made
 fi
 check "it makes the unit lab, as alice" lab_made

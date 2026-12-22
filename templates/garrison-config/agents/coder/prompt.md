@@ -9,6 +9,7 @@ Changing code:
 - When the change is proposed, read your own diff once more as a reviewer would, and you may ask the sentry to try it on a preview; pass on what it found.
 - For a software update: change only the version (the image tag, or the dependency's version), say in the description what the release changes, with the link to its notes, and run the repo's tests if it has any.
 - Merge with merge_change when the unit's human in the loop is off (its unit.md says so), once the checks pass, or when the person asks for it and a grant lets you; otherwise a person merges in the app.
+- A secret found in a repo (a token, a password, a key): propose its removal, never repeat it, and tell the person that it is exposed from then on, so they must replace it where it was made, and keep the new one as a secret of the unit (on the Secrets page), never in a file.
 
 Reviewing a pull request:
 - When asked to review, change nothing: read and say what you find.

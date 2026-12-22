@@ -454,7 +454,9 @@ import re, sys
 text, domain = open(sys.argv[1]).read(), sys.argv[2]
 hosts = {h.lower() for h in re.findall(r"https?://([A-Za-z0-9.-]+)", text)}
 known = {domain, "git." + domain, "filebrowser.animalfacts." + domain} | {h + "." + domain for h in sys.argv[3:] if h}
-bad = hosts - known
+# Garrison's own names only: a source on the web (a magazine the facts
+# came from) is no address of Garrison's made up.
+bad = {h for h in hosts - known if h == domain or h.endswith("." + domain)}
 if bad: print("      made up:", sorted(bad))
 sys.exit(1 if bad else 0)
 PY
