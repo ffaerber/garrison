@@ -1135,6 +1135,56 @@ func TestAnAnswerComesLaterWhenTheAskerRunsOut(t *testing.T) {
 	}
 }
 
+// TestALateAnswerWakesTheAsker: in a person's chat in the app the late
+// answer is posted, and then begins a turn of the asker's with it, once the
+// chat is free; the person is not made to have said anything. A turn so
+// begun asks again only so often before the person speaks.
+func TestALateAnswerWakesTheAsker(t *testing.T) {
+	s, _, _ := setup(t)
+	withTeam(s)
+	withSandboxes(t, s)
+	chats := &events.MemoryChats{}
+	s.Chats = chats
+	s.Poster = &AppPoster{Chats: chats, Domain: "example.com"}
+	s.TurnTimeout = AnswerMargin
+	defer func(d time.Duration) { wakeEvery = d }(wakeEvery)
+	wakeEvery = 20 * time.Millisecond
+	ctx := context.Background()
+	alice := gateway.Person{Name: "alice"}
+	ask := func(woken int) []events.ChatMessage {
+		id, _ := chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
+		text := `call ask_agent {"agent":"homepage/tester","task":"Check the login page.","done_when":"It says whether it works.","mode":"answer"}`
+		var from *handOver
+		if woken > 0 {
+			from = &handOver{Prompt: text, Run: sandbox.Run{StartedBy: "person", Chain: []string{"homepage/lead"}, Woken: woken}}
+		}
+		if _, _, err := s.startAppTurn(ctx, "tok-alice", alice, id, text, from); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(1500 * time.Millisecond)
+		ms, _ := chats.ChatMessages(ctx, id)
+		return ms
+	}
+	ms := ask(0)
+	if len(ms) != 4 {
+		t.Fatalf("want the person's message, the first answer, the tester's and the lead's again: %+v", ms)
+	}
+	people, posted := 0, false
+	for _, m := range ms {
+		if m.Role == events.ChatPerson {
+			people++
+		}
+		posted = posted || strings.Contains(m.Text, "homepage/tester, which homepage/lead asked for alice, is done")
+	}
+	last := ms[len(ms)-1].Text
+	if people != 1 || !posted || !strings.Contains(last, "This is Garrison, not alice") || !strings.Contains(last, "Task: Check the login page.") {
+		t.Errorf("said by the person %d, posted %v, the woken turn: %s", people, posted, last)
+	}
+	if ms := ask(MaxWakes); len(ms) != 3 || !strings.Contains(ms[1].Text+ms[2].Text, "is still working on it") || strings.Contains(ms[1].Text+ms[2].Text, "This is Garrison") {
+		t.Errorf("woken without end: %+v", ms)
+	}
+}
+
 // A watcher whose first look found nothing has looked: after a restart, a
 // failure that came while the service was down starts its routine once
 // (review finding 07). A burst of more events than a page between two

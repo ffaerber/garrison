@@ -173,6 +173,9 @@ type Run struct {
 	// Ends is when the turn runs out of time; zero: no limit known. An
 	// agent it asks to answer works on past it, its answer posted later.
 	Ends time.Time `json:"-"`
+	// Woken counts the turns begun one after the other by a late answer
+	// (agentapi's wake), with no word of the person's between them.
+	Woken int
 	// Eval, if set, makes the turn an eval's (agentapi.EvalRun): its tools
 	// are answered by the eval's fake, and it is not traced.
 	Eval   any `json:"-"`

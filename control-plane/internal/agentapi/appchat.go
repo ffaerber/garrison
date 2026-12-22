@@ -411,6 +411,9 @@ var ErrAppBusy = errors.New("the agent is still answering here; wait for its ans
 type handOver struct {
 	Prompt string
 	Run    sandbox.Run
+	// Woken: no hand-over but a late answer the agent goes on with (wake):
+	// nothing is stored as the person's message, who said nothing.
+	Woken bool
 }
 
 // startAppTurn stores text as the person's message in chat id and starts
@@ -461,7 +464,7 @@ func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.
 	s.appRuns.mu.Unlock()
 
 	history, err := s.Chats.ChatMessages(ctx, id)
-	if err == nil {
+	if err == nil && (from == nil || !from.Woken) { // woken, the person said nothing
 		_, err = s.Chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: text})
 	}
 	if err != nil {
@@ -510,7 +513,7 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 		if from != nil {
 			h := from.Run
 			run.StartedBy, run.Chain, run.Merge, run.Follows, run.Parent = h.StartedBy, h.Chain, h.Merge, h.Follows, h.Parent
-			run.Owner, run.Answered = h.Owner, h.Answered
+			run.Owner, run.Answered, run.Woken = h.Owner, h.Answered, h.Woken
 		}
 		msg := func(fresh bool) (string, []sandbox.Image) { return promptFrom(messages, fresh) }
 		rounds, err = s.sandboxTurn(ctx, run, person.Name, key, key+"\x00"+agent.ID(), agent, msg, out)

@@ -163,3 +163,9 @@ export function whoDecides(unit, decide) {
   if (decide === 'agents') return `In ${unit}, the human in the loop is off: the agents merge and deploy ordinary changes by themselves. ${always}`;
   return 'What it changes goes to the unit it belongs to, and that unit says whether a person approves it first.';
 }
+
+// news tells whether the chat as read again holds a message the page does
+// not show: its last one is another.
+export function news(shown, read) {
+  return read.length > 0 && read[read.length - 1].id !== shown[shown.length - 1]?.id;
+}

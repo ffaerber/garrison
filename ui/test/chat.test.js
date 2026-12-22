@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { markdown, sseReader, turnState, applyTurn, one, whoDecides } from '../src/lib/chat.js';
+import { markdown, sseReader, turnState, applyTurn, one, whoDecides, news } from '../src/lib/chat.js';
 
 test('an answer as HTML, with nothing passing as HTML', () => {
   assert.equal(markdown('Hello <b>you</b> & "them"'), '<p>Hello &lt;b&gt;you&lt;/b&gt; &amp; &quot;them&quot;</p>');
@@ -62,4 +62,12 @@ test('an empty chat says who decides in its unit, and promises no review it does
   assert.match(off, /restores/);
   assert.doesNotMatch(off, /waits for a person's approval/);
   assert.match(whoDecides('garrison', ''), /that unit says whether/);
+});
+
+test('a message come later is news, the same chat read again is not', () => {
+  const a = [{ id: 1 }, { id: 2 }];
+  assert.equal(news(a, [{ id: 1 }, { id: 2 }]), false);
+  assert.equal(news(a, [...a, { id: 3 }]), true);
+  assert.equal(news([], []), false);
+  assert.equal(news([], a), true);
 });

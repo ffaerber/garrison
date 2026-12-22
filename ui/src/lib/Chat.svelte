@@ -11,7 +11,7 @@
   // each new answer; Play on an answer speaks it again.
   import { onDestroy, tick, untrack } from 'svelte';
   import { get, post, stream } from './api.js';
-  import { markdown, turnState, applyTurn, one, whoDecides } from './chat.js';
+  import { markdown, turnState, applyTurn, one, whoDecides, news } from './chat.js';
   import { voice, record, transcribe, speak, silence } from './voice.js';
 
   let { agent, id = 0, started = () => {}, placeholder = 'Ask…' } = $props();
@@ -112,6 +112,21 @@
   }
   // Once: another chat is another Chat ({#key} where it is used).
   $effect(() => untrack(load));
+
+  // look reads the chat again while nothing runs here: an agent says things
+  // no message waits for (a late answer, and its turn with it), which an
+  // open page would show only when loaded again.
+  async function look() {
+    if (!chatId || live || document.hidden) return;
+    try {
+      const c = await get(`/v1/chats/${chatId}`);
+      if (live) return; // sent meanwhile
+      if (news(messages, c.messages)) { messages = c.messages; scroll(); }
+      if (c.chat.working) follow();
+    } catch { /* the next look, or what the person does, says it */ }
+  }
+  const looking = setInterval(look, 10000);
+  onDestroy(() => clearInterval(looking));
 
   // run reads a turn's stream into live, then the stored messages.
   async function run(method, path, body) {

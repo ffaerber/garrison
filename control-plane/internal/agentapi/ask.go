@@ -290,7 +290,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	run := sandbox.Run{
 		Token: c.Token, StartedBy: "agent " + c.Agent, Chain: append(slices.Clone(c.Run.Chain), target.ID()),
 		Unattended: c.Run.Unattended, Owner: c.Run.Owner, Admin: c.Run.Admin, Merge: c.Run.Merge, Answered: c.Run.Answered,
-		Follows: c.Run.Follows, Parent: c.Run.Trace,
+		Follows: c.Run.Follows, Parent: c.Run.Trace, Woken: c.Run.Woken,
 	}
 	follow(&run, &target, in.Task)
 	key := c.Chat + "\x00" + target.ID()
@@ -398,6 +398,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	}()
 	later := func() (string, bool) {
 		go s.answerLater(c, target, who, done, record)
+		if s.wakes(c) {
+			return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done, and you then get a new turn with it, to check it and finish. Tell %s so, with what you know so far, and end your turn; do not wait for it.", target.ID(), c.Person), false
+		}
 		return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done. Tell %s so, with what you know so far, and end your turn; do not wait for it. Nothing brings you back when it is done, so do not promise to merge or check anything then: say what is left for them to do or to ask.", target.ID(), c.Person), false
 	}
 	var wait <-chan time.Time
@@ -459,6 +462,57 @@ func (s *Server) answerLater(c sandbox.Caller, target agents.Agent, who string, 
 	}
 	if _, err := s.Poster.Post(ctx, post); err != nil {
 		log.Printf("agents: %s: %s's answer for %s, after it stopped waiting: %v", who, target.ID(), c.Agent, err)
+	}
+	if s.wakes(c) {
+		s.wake(c, target.ID(), answer)
+	}
+}
+
+// MaxWakes is how many turns in a row late answers may begin in a chat
+// before its person says something: agents do not keep each other going.
+const MaxWakes = 3
+
+// wakeEvery and wakeFor are how often, and how long, a late answer tries to
+// begin its turn while the chat is busy with another.
+var (
+	wakeEvery = 10 * time.Second
+	wakeFor   = time.Hour
+)
+
+// wakes tells whether a late answer for c begins a turn: in a person's chat
+// in the app, not in a routine's run, and not too often in a row.
+func (s *Server) wakes(c sandbox.Caller) bool {
+	_, ok := appChannelID(c.Chat)
+	return ok && s.Chats != nil && !c.Run.Unattended && c.Run.Woken < MaxWakes
+}
+
+// wake gives the agent of c's chat a new turn with the late answer of the
+// agent from: the asker had ended its turn, and nobody checked the answer,
+// merged what it proposed or told the person how it ended. The run keeps
+// what the asker's was held to (its chain's merge). The answer itself is in
+// the chat already, so nothing is lost if no turn can begin.
+func (s *Server) wake(c sandbox.Caller, from, answer string) {
+	id, _ := appChannelID(c.Chat)
+	ctx := context.Background()
+	chat, found, err := s.Chats.ChatOf(ctx, id, c.Person)
+	if err != nil || !found {
+		log.Printf("agents: %s: chat %d: not woken with %s's answer: found %v, %v", c.Person, id, from, found, err)
+		return
+	}
+	run := c.Run
+	run.Chain, run.Parent, run.Woken = []string{chat.Agent}, c.Run.Trace, c.Run.Woken+1
+	prompt := fmt.Sprintf("This is Garrison, not %s, who has said nothing new. %s, which %s asked earlier in this chat, has finished after that turn ended. Its answer, which %s sees in the chat already:\n\n<answer from=%q>\n%s\n</answer>\n\nGo on where you stopped: check that it did what %s asked for, do what is left and is yours to do, and tell %s shortly how it stands. Do not repeat the answer. If nothing is left, say only that.",
+		c.Person, from, c.Agent, c.Person, from, answer, c.Person, c.Person)
+	for end := time.Now().Add(wakeFor); ; time.Sleep(wakeEvery) {
+		_, status, err := s.startAppTurn(ctx, c.Token, gateway.Person{Name: c.Person, Admin: c.Run.Admin}, id, "", &handOver{Prompt: prompt, Run: run, Woken: true})
+		if err == nil {
+			log.Printf("agents: %s: %s: chat %d: goes on with %s's answer", c.Person, chat.Agent, id, from)
+			return
+		}
+		if status != http.StatusConflict || time.Now().After(end) {
+			log.Printf("agents: %s: %s: chat %d: not woken with %s's answer: %v", c.Person, chat.Agent, id, from, err)
+			return
+		}
 	}
 }
 
