@@ -64,6 +64,18 @@ printf 'note  %ds; it said: %s\n' $((SECONDS - t0)) "$(head -c 300 <<<"$answer" 
 check "his chat is not left busy"           until_true 60 idle "$cid"
 check "the scout's word comes into his chat later" until_true 900 agent_said "$cid" "$w"
 check "the scout's turn ended"              until_true 120 scout_done
+# The commander is woken with it: a turn of its own after the scout's
+# message, though bob said nothing.
+goes_on() {
+  api_send bob GET "/v1/chats/$1" >/dev/null && python3 -c '
+import json,sys
+m=json.load(open(sys.argv[1]))["messages"]
+at=[i for i,x in enumerate(m) if x["role"] == "agent" and "which garrison/commander asked for bob, is done" in x["text"]]
+after=m[at[-1]+1:] if at else []
+sys.exit(0 if after and all(x["role"] == "agent" for x in after) else 1)' "$tmp/api-bob.json"
+}
+check "and the commander goes on with it by itself" until_true 300 goes_on "$cid"
+check "then his chat is free again"         until_true 120 idle "$cid"
 
 echo "# the agent service restarts while the scout still works"
 w=late$RANDOM$RANDOM
