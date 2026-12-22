@@ -43,14 +43,11 @@ const Running = "running"
 const BuildContext = "build"
 
 // BuildIn starts a build. Once: only if the commit on that branch has no
-// build yet, or only one that has not ended within Lease (seconds), whose
-// runner is gone: it ends as errored and this one takes its place. A build
-// there is answered instead, as Existing.
+// build yet; one there is answered instead, as Existing.
 type BuildIn struct {
 	SHA    string `json:"sha"`
 	Branch string `json:"branch"`
 	Once   bool   `json:"once,omitempty"`
-	Lease  int64  `json:"lease,omitempty"`
 }
 
 // BuildOut is a build, and for its runner the token of the unit's build
@@ -150,26 +147,16 @@ func (s *Server) startBuild(w http.ResponseWriter, r *http.Request, c *Caller) e
 	secret := NewToken()
 	b := &Build{Repo: repo.ID, Unit: repo.Unit, Name: repo.Name, SHA: in.SHA, Branch: in.Branch, State: Pending}
 	builder := BuilderName(repo.Unit)
-	var existing, gone *Build
+	var existing *Build
 	err = s.Store.Update(func(tx *Tx) error {
 		if in.Once {
 			old, err := tx.BuildOf(repo.ID, in.SHA, in.Branch)
 			if err != nil {
 				return err
 			}
-			if old != nil && (old.Finished != nil || in.Lease <= 0 || time.Since(old.Created) < time.Duration(in.Lease)*time.Second) {
+			if old != nil {
 				existing = old
 				return nil
-			}
-			if old != nil {
-				// Its runner stopped before it ended: it never will.
-				now := time.Now().UTC()
-				old.State, old.Finished = Errored, &now
-				tx.DeleteToken(builder, old.TokenID)
-				if err := tx.PutBuild(old); err != nil {
-					return err
-				}
-				gone = old
 			}
 		}
 		if _, err := tx.Account(builder); err != nil {
@@ -194,11 +181,6 @@ func (s *Server) startBuild(w http.ResponseWriter, r *http.Request, c *Caller) e
 		existing.Unit, existing.Name = repo.Unit, repo.Name
 		writeJSON(w, 200, BuildOut{Build: *existing, URL: s.buildURL(existing), Existing: true})
 		return nil
-	}
-	if gone != nil {
-		gone.Unit, gone.Name = repo.Unit, repo.Name
-		s.builds.poke(gone.ID)
-		s.Events.Publish(Event{Kind: EvBuild, Unit: repo.Unit, Repo: repo.Name, Branch: gone.Branch, After: gone.SHA, State: Errored, Build: gone.ID, URL: s.buildURL(gone)})
 	}
 	os.MkdirAll(filepath.Dir(s.logPath(b.ID)), 0o755)
 	s.Events.Publish(Event{Kind: EvBuild, Unit: repo.Unit, Repo: repo.Name, Branch: in.Branch, After: in.SHA, State: Pending, Build: b.ID, URL: s.buildURL(b)})

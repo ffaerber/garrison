@@ -417,12 +417,11 @@ func TestTheHubKeepsEventsForThoseWhoStartLate(t *testing.T) {
 }
 
 // A runner asks for a build once: a commit built long ago, with more than
-// a page of builds since, is not built again, and one whose runner went
-// away before it ended is ended and built anew (review findings 19, 20).
+// a page of builds since, is not built again (review finding 19).
 func TestABuildIsStartedOnce(t *testing.T) {
 	ts := newServer(t)
 	sha := strings.Repeat("a", 40)
-	first, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true, Lease: 3600})
+	first, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true})
 	if err != nil || first.Existing {
 		t.Fatalf("%v %+v", err, first)
 	}
@@ -434,27 +433,9 @@ func TestABuildIsStartedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	again, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true, Lease: 3600})
+	again, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: sha, Branch: "main", Once: true})
 	if err != nil || !again.Existing || again.ID != first.ID {
 		t.Errorf("built again: %v %+v", err, again)
-	}
-	// A runner that stopped mid-build: within its lease the build is left
-	// to it; past it, ended as errored and started anew.
-	gone, _ := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600})
-	if b, _ := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600}); !b.Existing {
-		t.Errorf("a running build was started again: %+v", b)
-	}
-	ts.Store.Update(func(tx *Tx) error {
-		b, _ := tx.Build(gone.ID)
-		b.Created = b.Created.Add(-2 * time.Hour)
-		return tx.PutBuild(b)
-	})
-	anew, err := ts.c.StartBuild(ctx, "todo", "app", BuildIn{SHA: strings.Repeat("b", 40), Branch: "main", Once: true, Lease: 3600})
-	if err != nil || anew.Existing || anew.ID == gone.ID {
-		t.Fatalf("not built anew: %v %+v", err, anew)
-	}
-	if old, _ := ts.c.Build(ctx, gone.ID); old.State != Errored || old.Finished == nil {
-		t.Errorf("the build left behind: %+v", old.Build)
 	}
 }
 

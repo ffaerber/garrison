@@ -264,10 +264,20 @@ func (r *Runner) build(ctx context.Context, e gitserver.Event) {
 		return
 	}
 	// Once: a push seen again after the runner started anew is not built
-	// again, however many builds came since; one whose runner stopped
-	// before it ended (past twice a build's time) is built anew.
-	b, err := r.Git.StartBuild(ctx, e.Unit, e.Repo, gitserver.BuildIn{SHA: e.After, Branch: e.Branch, Once: true,
-		Lease: int64(2 * r.timeout() / time.Second)})
+	// again, however many builds came since. One that has not ended was cut
+	// off with an earlier run, as this one builds one at a time: it is ended
+	// and built anew now, since its push is not seen a third time.
+	in := gitserver.BuildIn{SHA: e.After, Branch: e.Branch, Once: true}
+	b, err := r.Git.StartBuild(ctx, e.Unit, e.Repo, in)
+	if err == nil && b.Existing && b.Finished == nil {
+		log.Printf("runner: build %d of %s/%s was cut off by a restart: built anew", b.ID, e.Unit, e.Repo)
+		if err := r.Git.EditBuild(ctx, b.ID, gitserver.BuildEdit{State: gitserver.Errored}); err != nil && !errors.Is(err, gitserver.ErrConflict) {
+			log.Printf("runner: build %d: %v", b.ID, err)
+			return
+		}
+		in.Once = false
+		b, err = r.Git.StartBuild(ctx, e.Unit, e.Repo, in)
+	}
 	if err != nil {
 		log.Printf("runner: %s/%s %s: cannot start a build: %v", e.Unit, e.Repo, short(e.After), err)
 		return

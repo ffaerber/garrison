@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/runner"
 	"regexp"
 	"slices"
 	"strings"
@@ -308,6 +309,15 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 			if state != "success" {
 				return "", refused{fmt.Sprintf("the check %s is %s on %.12s; wait until it passes, then ask again", want, state, pr.HeadSHA)}
 			}
+		}
+	}
+	// Where the agents decide, nobody looks at it either: code with a
+	// pipeline is merged only once its build passed.
+	if decided && repo != ConfigRepo {
+		if ok, state, err := g.buildPassed(ctx, org, repo, pr); err != nil {
+			return "", err
+		} else if !ok {
+			return "", refused{fmt.Sprintf("its build is %s on %.12s: an agent merges only once it passed. Wait a minute and ask again; if it failed, read why and fix it on the same branch", state, pr.HeadSHA)}
 		}
 	}
 	// A chain merging by itself (merge: auto) merges code only once its
@@ -670,7 +680,9 @@ func (g *Git) ReleasesSince(ctx context.Context, org, repo, prev string, max int
 		return nil, err
 	}
 	n := slices.IndexFunc(tags, func(t gitserver.TagInfo) bool { return t.Name == prev })
-	if n < 0 {
+	if prev == "" { // none before: every one is new
+		n = len(tags)
+	} else if n < 0 { // prev is gone: how many came since cannot be told
 		n = 1
 	}
 	n = min(n, max)
@@ -764,6 +776,37 @@ func (g *Git) failureComment(ctx context.Context, org, repo string, number int, 
 		}
 	}
 	return "", nil
+}
+
+// buildPassed says whether pr's build passed, or its state if not. A repo
+// without a pipeline (.garrison/build.yaml), or whose pipeline does not
+// build this branch or these files, has none to wait for.
+func (g *Git) buildPassed(ctx context.Context, org, repo string, pr *gitserver.ChangeOut) (bool, string, error) {
+	checks, err := g.Git.Checks(ctx, org, repo, pr.HeadSHA)
+	if err != nil {
+		return false, "", err
+	}
+	for _, c := range checks {
+		if c.Context == gitserver.BuildContext {
+			return c.State == gitserver.Success, c.State, nil
+		}
+	}
+	data, found, err := g.raw(ctx, "", org, repo, runner.File, pr.HeadSHA)
+	if err != nil || !found {
+		return err == nil, "", err
+	}
+	bf, err := runner.Parse([]byte(data))
+	if err != nil {
+		return false, "not started (" + runner.File + ": " + err.Error() + ")", nil
+	}
+	files, err := g.pullFiles(ctx, org, repo, int(pr.Number))
+	if err != nil {
+		return false, "", err
+	}
+	if !bf.Wants(pr.Head, files) {
+		return true, "", nil
+	}
+	return false, "not started", nil
 }
 
 // commitGreen says whether every check on sha of org/repo passed, and
