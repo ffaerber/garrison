@@ -148,10 +148,21 @@ PY
     said "$tmp/ready-bob" "d.get('id') == '$change'" ||
       echo "POST /api/todos with X-Change: $change, to a list shared with bob: his open GET /events gets no event: change with \"id\": \"$change\""
     said "$tmp/ready-bob" "d.get('id') == '$change-tick'" ||
-      echo "bob's tick (X-Change: $change-tick): his own open GET /events gets no event: change with \"id\": \"$change-tick\""
+      echo "bob's tick, as his page sends it (POST /todos/${todo:-0}/toggle, X-Change: $change-tick, a form as multipart/form-data with the field list=${list:-0}, no ?list= and no JSON): his own open GET /events gets no event: change with \"id\": \"$change-tick\""
     said "$tmp/ready-bob" "d.get('lists') is True" 2 ||
       echo "DELETE /api/lists/ID/members/bob: bob's open GET /events gets no event: change with {\"lists\": true}, so his page still shows the list"
   } > "$tmp/ready-probe"
+  # What a request does not show: the page's script. Looked at in a browser
+  # once the rest is right, also once per deployed commit; if the browser
+  # itself did not run, that is not the agents' to mend.
+  if [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]; then
+    OUT=/var/tmp/garrison-ready test/ui/run.sh live_ready > "$tmp/ready-ui" 2>"$tmp/ready-ui.err" || true
+    if grep -q '^looked' "$tmp/ready-ui"; then
+      sed -n 's/^MISS //p' "$tmp/ready-ui" >> "$tmp/ready-probe"
+    else
+      echo "note  the browser's look did not run: $(tail -n 1 "$tmp/ready-ui.err")" >&2
+    fi
+  fi
   tail -n +2 "$tmp/ready-probe"
   [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]
 }

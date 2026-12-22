@@ -59,8 +59,12 @@ check "carol approves its grant in todo"   test "$(review config carol "$kgr")" 
 check "the approval check passes"          until_true 90 approval_is "$kgr" success
 check "alice merges it"                    test "$(merge config alice "$kgr")" = 200
 check "the app offers carol the keeper in todo" until_true 120 has_agent todo/keeper carol
+# Something to read, which only its reader can say.
+word=kept$RANDOM$RANDOM
+echo "$word" > "$tmp/secret-readme"
+check "the repo gets a README"             test "$(git_post "" "$hp/secret/commits" "$(files_json main main "Add a README" "README.md=$tmp/secret-readme")")" = 201
 answer=$(ask_agent todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
-check "it answers carol, in her chat with it" grep -qi secret <<<"$answer"
+check "it answers carol, in her chat with it" grep -q "$word" <<<"$answer"
 git_api "" -o /dev/null -X DELETE "$hp/secret"
 
 echo "# alice adds an agent that may only read"

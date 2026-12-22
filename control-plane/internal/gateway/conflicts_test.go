@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -192,5 +193,32 @@ func TestAChangeIntoDevIsRepairedIntoDev(t *testing.T) {
 	}
 	if ch := env.Get("todo", "config", int64(grants.Number)); ch.State != gitserver.Open {
 		t.Errorf("closed: %s", ch.State)
+	}
+}
+
+// list_changes says how each change's checks stand: the coder could not see
+// its pipeline, and left a change for others to merge.
+func TestListChangesSaysTheChecks(t *testing.T) {
+	env, g := newGit(t)
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "app", map[string]string{"main.go": "package main\n"})
+	ch := env.Change("alice", "todo", "app", "change/alice-1", "One", "", map[string]string{"a.txt": "1\n"})
+	ctx := context.Background()
+	tools := &Tools{Git: g}
+	list := func() string {
+		out, err := tools.Call(ctx, Person{Name: "alice"}, nil, "list_changes", json.RawMessage(`{"unit":"todo"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if out := list(); !strings.Contains(out, "checks: garrison/files success\n") {
+		t.Errorf("before its build: %s", out)
+	}
+	if err := env.Git.SetCheck(ctx, "todo", "app", ch.HeadSHA, gitserver.CheckIn{Context: "build", State: gitserver.Failure}); err != nil {
+		t.Fatal(err)
+	}
+	if out := list(); !strings.Contains(out, "build failure") {
+		t.Errorf("with a failed build: %s", out)
 	}
 }

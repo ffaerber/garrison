@@ -238,7 +238,8 @@ inputs() {
     platform) echo "$shared" test/e2e/stacks ;;
     webapp)   echo "$shared" templates/app installer/push-repo.sh ;;
     deploy)   echo "$shared" templates/app test/apps/todo.md test/e2e/apps/quotes installer/push-repo.sh ;;
-    ui|live)  echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
+    live)     echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/lib.py test/ui/live.py test/ui/live_ready.py ;;
+    ui)       echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     people|guided|threads|invites|stories|autonomy|voice)
               echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)

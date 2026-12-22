@@ -398,7 +398,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	}()
 	later := func() (string, bool) {
 		go s.answerLater(c, target, who, done, record)
-		return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done. Tell %s so, with what you know so far, and end your turn; do not wait for it.", target.ID(), c.Person), false
+		return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done. Tell %s so, with what you know so far, and end your turn; do not wait for it. Nothing brings you back when it is done, so do not promise to merge or check anything then: say what is left for them to do or to ask.", target.ID(), c.Person), false
 	}
 	var wait <-chan time.Time
 	if !c.Run.Ends.IsZero() {

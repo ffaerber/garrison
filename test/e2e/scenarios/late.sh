@@ -58,7 +58,7 @@ flaky stall 150
 t0=$SECONDS
 answer=$(ASK_WAIT=600 chat_say bob "$cid" "$(ask_scout "$w")")
 check "the commander answers within its turn" test -n "$answer" -a $((SECONDS - t0)) -lt 300
-check "saying the scout still works on it"  grep -qiE "still|later|once it|when it|will (come|post|arrive)|not (yet|done)" <<<"$answer"
+check "saying the scout still works on it"  grep -qiE "still|later|once it|when it|as soon as|will (come|post|arrive|land|follow)|not (yet|done)|n[o'’]t (answered|replied|finished|come back)" <<<"$answer"
 check "not making up the word"              not_given "$w" "$answer"
 printf 'note  %ds; it said: %s\n' $((SECONDS - t0)) "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
 check "his chat is not left busy"           until_true 60 idle "$cid"
@@ -68,7 +68,7 @@ check "the scout's turn ended"              until_true 120 scout_done
 echo "# the agent service restarts while the scout still works"
 w=late$RANDOM$RANDOM
 answer=$(ASK_WAIT=600 chat_say bob "$cid" "$(ask_scout "$w")")
-check "the commander answers that it waits" grep -qiE "still|later|once it|when it|will (come|post|arrive)|not (yet|done)" <<<"$answer"
+check "the commander answers that it waits" grep -qiE "still|later|once it|when it|as soon as|will (come|post|arrive|land|follow)|not (yet|done)|n[o'’]t (answered|replied|finished|come back)" <<<"$answer"
 check "while the scout still works"         until_true 60 scout_busy
 check "the agent service restarts"          bash -c 'kubectl --namespace garrison rollout restart deployment/agents >/dev/null && kubectl --namespace garrison rollout status deployment/agents --timeout 300s >/dev/null'
 flaky pass

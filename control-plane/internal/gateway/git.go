@@ -221,6 +221,8 @@ type Change struct {
 	Author string `json:"author"`
 	URL    string `json:"url"`
 	Diff   string `json:"diff,omitempty"`
+	// Checks are its head's, each as "build success".
+	Checks []string `json:"checks,omitempty"`
 }
 
 // CanWrite tells whether person may push to a repo, and so propose a
@@ -408,6 +410,11 @@ func (g *Git) Changes(ctx context.Context, as, org string) ([]Change, error) {
 		for _, p := range open {
 			c := Change{Unit: org, Repo: r.Name, Number: int(p.Number), Title: p.Title, Body: p.Body, Author: p.Author, URL: p.URL}
 			c.Diff, _ = git.Diff(ctx, org, r.Name, p.Number)
+			if checks, err := git.Checks(ctx, org, r.Name, p.HeadSHA); err == nil {
+				for _, k := range checks {
+					c.Checks = append(c.Checks, k.Context+" "+k.State)
+				}
+			}
 			out = append(out, c)
 		}
 	}

@@ -180,7 +180,7 @@ func baseSpecs() []Spec {
 		spec("list_repos", "Lists the repos of a unit. In garrison, each repo with a kubernetes.yaml is a system stack.", map[string]any{"unit": nsArg}, "unit"),
 		spec("list_files", "Lists a directory of a repo's main branch.", map[string]any{"unit": nsArg, "repo": str("repo name"), "path": str("directory, empty for the top")}, "unit", "repo"),
 		spec("read_file", "Reads a file of a repo's main branch.", map[string]any{"unit": nsArg, "repo": str("repo name"), "path": str("file path, e.g. kubernetes.yaml or members.yaml (at the repo's root)")}, "unit", "repo", "path"),
-		spec("list_changes", "Lists a unit's proposed changes (open pull requests) with their diffs and links.", map[string]any{"unit": nsArg}, "unit"),
+		spec("list_changes", "Lists a unit's proposed changes (open pull requests) with their checks (the pipeline's is build), their diffs and links.", map[string]any{"unit": nsArg}, "unit"),
 		spec("read_feed", "Reads what happened in a unit, as its feed on the dashboard shows it to the person you work for: merges, builds, deploys, failures, alerts, agents' work and their questions, oldest first, with links. For a brief, a retro or an announcement of what changed.", map[string]any{
 			"unit":  nsArg,
 			"hours": map[string]any{"type": "integer", "description": "how far back, in hours: 24 by default, at most 336 (two weeks)"},
@@ -549,7 +549,11 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		var b strings.Builder
 		for _, c := range changes {
-			fmt.Fprintf(&b, "%s#%d %q by %s: %s\n%s\n\n", c.Repo, c.Number, c.Title, c.Author, c.URL, firstLines(c.Diff, 60))
+			checks := "none ran on it"
+			if len(c.Checks) > 0 {
+				checks = strings.Join(c.Checks, ", ")
+			}
+			fmt.Fprintf(&b, "%s#%d %q by %s: %s\nchecks: %s\n%s\n\n", c.Repo, c.Number, c.Title, c.Author, c.URL, checks, firstLines(c.Diff, 60))
 		}
 		return b.String(), nil
 	case "screenshot":
