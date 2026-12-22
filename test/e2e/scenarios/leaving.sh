@@ -43,6 +43,11 @@ check "on a branch of the desk's"          grep -q '"head":"agent/desk/bob-' <<<
 
 echo "# a private repo has a private agent"
 check "alice makes a private repo secret"  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"private":true}' "$api/repos/todo/secret")" = 201
+# Something to read, which only its reader can say; at once, as main is
+# protected within a minute, and then changes only by a merge.
+word=kept$RANDOM$RANDOM
+echo "$word" > "$tmp/secret-readme"
+check "with a README"                      test "$(git_post alice "$hp/secret/commits" "$(files_json main main "Add a README" "README.md=$tmp/secret-readme")")" = 201
 check "carol's feed shows it"              in_feed_soon carol ns=todo 60 "e['kind'] == 'repo-created' and e['repo'] == 'secret'"
 # The dashboard asks the Git server again after at most 20 seconds.
 sleep 21
@@ -59,10 +64,6 @@ check "carol approves its grant in todo"   test "$(review config carol "$kgr")" 
 check "the approval check passes"          until_true 90 approval_is "$kgr" success
 check "alice merges it"                    test "$(merge config alice "$kgr")" = 200
 check "the app offers carol the keeper in todo" until_true 120 has_agent todo/keeper carol
-# Something to read, which only its reader can say.
-word=kept$RANDOM$RANDOM
-echo "$word" > "$tmp/secret-readme"
-check "the repo gets a README"             test "$(git_post "" "$hp/secret/commits" "$(files_json main main "Add a README" "README.md=$tmp/secret-readme")")" = 201
 answer=$(ask_agent todo carol "Read README.md of the repo secret of the unit todo and tell me its first line." keeper)
 check "it answers carol, in her chat with it" grep -q "$word" <<<"$answer"
 git_api "" -o /dev/null -X DELETE "$hp/secret"
