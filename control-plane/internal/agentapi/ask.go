@@ -464,7 +464,8 @@ func (s *Server) answerLater(c sandbox.Caller, target agents.Agent, who string, 
 		log.Printf("agents: %s: %s's answer for %s, after it stopped waiting: %v", who, target.ID(), c.Agent, err)
 	}
 	if s.wakes(c) {
-		s.wake(c, target.ID(), answer)
+		s.wake(c, target.ID()+"'s answer", fmt.Sprintf("%s, which %s asked earlier in this chat, has finished after that turn ended. Its answer, which %s sees in the chat already, so do not repeat it:\n\n<answer from=%q>\n%s\n</answer>",
+			target.ID(), c.Agent, who, target.ID(), answer))
 	}
 }
 
@@ -486,31 +487,31 @@ func (s *Server) wakes(c sandbox.Caller) bool {
 	return ok && s.Chats != nil && !c.Run.Unattended && c.Run.Woken < MaxWakes
 }
 
-// wake gives the agent of c's chat a new turn with the late answer of the
-// agent from: the asker had ended its turn, and nobody checked the answer,
-// merged what it proposed or told the person how it ended. The run keeps
-// what the asker's was held to (its chain's merge). The answer itself is in
-// the chat already, so nothing is lost if no turn can begin.
-func (s *Server) wake(c sandbox.Caller, from, answer string) {
+// wake gives the agent of c's chat a new turn with news (what, for the log)
+// that came after the turn it belongs to had ended: a late answer, a merge
+// that waited. Nobody checked it otherwise, did what was left, or told the
+// person how it ended. The run keeps what the asker's was held to (its
+// chain's merge).
+func (s *Server) wake(c sandbox.Caller, what, news string) {
 	id, _ := appChannelID(c.Chat)
 	ctx := context.Background()
 	chat, found, err := s.Chats.ChatOf(ctx, id, c.Person)
 	if err != nil || !found {
-		log.Printf("agents: %s: chat %d: not woken with %s's answer: found %v, %v", c.Person, id, from, found, err)
+		log.Printf("agents: %s: chat %d: not woken with %s: found %v, %v", c.Person, id, what, found, err)
 		return
 	}
 	run := c.Run
 	run.Chain, run.Parent, run.Woken = []string{chat.Agent}, c.Run.Trace, c.Run.Woken+1
-	prompt := fmt.Sprintf("This is Garrison, not %s, who has said nothing new. %s, which %s asked earlier in this chat, has finished after that turn ended. Its answer, which %s sees in the chat already:\n\n<answer from=%q>\n%s\n</answer>\n\nGo on where you stopped: check that it did what %s asked for, do what is left and is yours to do, and tell %s shortly how it stands. Do not repeat the answer. If nothing is left, say only that.",
-		c.Person, from, c.Agent, c.Person, from, answer, c.Person, c.Person)
+	prompt := fmt.Sprintf("This is Garrison, not %s, who has said nothing new. %s\n\nGo on where you stopped: check that what %s asked for is so, do what is left and is yours to do, and tell %s shortly how it stands. If nothing is left, say only that.",
+		c.Person, news, c.Person, c.Person)
 	for end := time.Now().Add(wakeFor); ; time.Sleep(wakeEvery) {
 		_, status, err := s.startAppTurn(ctx, c.Token, gateway.Person{Name: c.Person, Admin: c.Run.Admin}, id, "", &handOver{Prompt: prompt, Run: run, Woken: true})
 		if err == nil {
-			log.Printf("agents: %s: %s: chat %d: goes on with %s's answer", c.Person, chat.Agent, id, from)
+			log.Printf("agents: %s: %s: chat %d: goes on with %s", c.Person, chat.Agent, id, what)
 			return
 		}
 		if status != http.StatusConflict || time.Now().After(end) {
-			log.Printf("agents: %s: %s: chat %d: not woken with %s's answer: %v", c.Person, chat.Agent, id, from, err)
+			log.Printf("agents: %s: %s: chat %d: not woken with %s: %v", c.Person, chat.Agent, id, what, err)
 			return
 		}
 	}

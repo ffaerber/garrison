@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,8 +51,13 @@ func TestAFailedBuildIsNotMergedByAnAgent(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := tools.Call(ctx, bob, helper, "merge_change", merge); err == nil {
+		_, err := tools.Call(ctx, bob, helper, "merge_change", merge)
+		if err == nil {
 			t.Fatalf("merged with its build %q", state)
+		}
+		// Waited for only while it may still pass (agentapi's mergeWhenGreen).
+		if waits := strings.Contains(err.Error(), ChecksRun); waits != (state != gitserver.Failure) {
+			t.Errorf("build %q: waits %v: %v", state, waits, err)
 		}
 	}
 	env.Git.SetCheck(ctx, "homepage", "todo", ch.HeadSHA, gitserver.CheckIn{Context: gitserver.BuildContext, State: gitserver.Success})

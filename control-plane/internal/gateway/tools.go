@@ -261,7 +261,7 @@ func baseSpecs() []Spec {
 			"branch": str("the new branch's name, e.g. dev"),
 			"base":   str("the branch it starts from; default main"),
 		}, "unit", "repo", "branch"),
-		spec("merge_change", "Merges a pull request of one of your proposals, with your own account, if one of your grants allows merging into its base branch for the person you talk to and its checks have passed. A merge into a branch that deploys (main, dev) deploys it. If it is refused, say why; do not work around it.", map[string]any{
+		spec("merge_change", "Merges a pull request of one of your proposals, with your own account, if one of your grants allows merging into its base branch for the person you talk to. Call it once, right after proposing: it waits until the change's checks have passed, so never sleep or ask again for them. If they take long, it says so and merges later by itself; then end your turn. A merge into a branch that deploys (main, dev) deploys it. If it is refused, say why; do not work around it.", map[string]any{
 			"unit":   nsArg,
 			"repo":   str("repo name"),
 			"number": map[string]any{"type": "integer", "description": "the pull request's number"},

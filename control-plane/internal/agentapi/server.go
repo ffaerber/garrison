@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -85,6 +86,12 @@ type Server struct {
 	Chats    events.Chats
 	appRuns  appTurns
 	stopping atomic.Bool // the service is stopping (Stop)
+
+	// MergeWaits keeps the merges that wait for their checks, told after a
+	// restart; nil: not kept. merging are those waited for now, by change
+	// and commit.
+	MergeWaits MergeWaits
+	merging    sync.Map
 	// turnCounts count the turns and the problems they ended with
 	// (metrics.go), for /metrics.
 	turnCounts turnMetrics

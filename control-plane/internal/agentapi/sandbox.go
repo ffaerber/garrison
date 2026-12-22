@@ -440,9 +440,15 @@ func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, ar
 	case VMStart, VMRun, VMStop:
 		return s.vmTool(ctx, c, name, args)
 	}
-	text, isErr, err := s.Gateway.Call(ctx, AsOf(c), c.Agent, name, string(args))
-	if err != nil {
-		text, isErr = "error: "+err.Error(), true
+	call := func(ctx context.Context) (string, bool) {
+		text, isErr, err := s.Gateway.Call(ctx, AsOf(c), c.Agent, name, string(args))
+		if err != nil {
+			text, isErr = "error: "+err.Error(), true
+		}
+		return text, isErr
 	}
-	return text, isErr
+	if name == "merge_change" {
+		return s.mergeWhenGreen(ctx, c, args, call)
+	}
+	return call(ctx)
 }

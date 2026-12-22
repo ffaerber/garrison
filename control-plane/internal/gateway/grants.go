@@ -110,6 +110,24 @@ func (g *Git) CanUse(ctx context.Context, a *agents.Agent, p Person) (bool, erro
 // needed.
 type refused struct{ msg string }
 
+// ChecksRun is in merge_change's refusal when only checks that have not
+// ended hold a merge back: the agent service then waits for them and asks
+// again (agentapi's mergeWhenGreen).
+const ChecksRun = "its checks have not ended"
+
+// ended tells whether a check's state is final.
+func ended(state string) bool {
+	return state == gitserver.Success || state == gitserver.Failure || state == gitserver.Errored
+}
+
+// notGreen is the refusal of a merge whose check (what) is in state at sha.
+func notGreen(what, state, sha, fix string) error {
+	if !ended(state) && !strings.HasPrefix(state, "not started (") {
+		return refused{fmt.Sprintf("%s: %s is %s on %.12s", ChecksRun, what, state, sha)}
+	}
+	return refused{fmt.Sprintf("%s is %s on %.12s: %s", what, state, sha, fix)}
+}
+
 func (r refused) Error() string { return "not allowed: " + r.msg }
 
 // instance is the agent as it works in org, with the grants org gives it:
@@ -281,7 +299,10 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 				if passed, st, err := g.approvalPassed(ctx, org, pr.HeadSHA); err != nil {
 					return "", err
 				} else if !passed {
-					return "", refused{fmt.Sprintf("its approval check is not green yet (%s); wait a moment and try again", st)}
+					if st == "not run yet" {
+						return "", notGreen("the approval check", st, pr.HeadSHA, "")
+					}
+					return "", refused{fmt.Sprintf("its approval check is not green (%s)", st)}
 				}
 			}
 		}
@@ -307,7 +328,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 				}
 			}
 			if state != "success" {
-				return "", refused{fmt.Sprintf("the check %s is %s on %.12s; wait until it passes, then ask again", want, state, pr.HeadSHA)}
+				return "", notGreen("the check "+want, state, pr.HeadSHA, "read why, and fix it on the same branch")
 			}
 		}
 	}
@@ -317,7 +338,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		if ok, state, err := g.buildPassed(ctx, org, repo, pr); err != nil {
 			return "", err
 		} else if !ok {
-			return "", refused{fmt.Sprintf("its build is %s on %.12s: an agent merges only once it passed. Wait a minute and ask again; if it failed, read why and fix it on the same branch", state, pr.HeadSHA)}
+			return "", notGreen("its build", state, pr.HeadSHA, "an agent merges only once it passed: read why, and fix it on the same branch")
 		}
 	}
 	// A chain merging by itself (merge: auto) merges code only once its
@@ -327,7 +348,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		if ok, state, err := g.commitGreen(ctx, org, repo, pr.HeadSHA); err != nil {
 			return "", err
 		} else if !ok {
-			return "", refused{fmt.Sprintf("its pipeline is %s on %.12s: this chain merges by itself only once it passed. Wait and ask again; if it failed, read why, fix it on the same branch, or close it and say why", state, pr.HeadSHA)}
+			return "", notGreen("its pipeline", state, pr.HeadSHA, "this chain merges by itself only once it passed: read why, fix it on the same branch, or close it and say why")
 		}
 	}
 	// Whose work it is: the pull request's author, if a person, everyone

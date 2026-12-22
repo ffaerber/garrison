@@ -1119,6 +1119,9 @@ func agentsCmd(args []string) error {
 		if store != nil {
 			// Turns cut off by the last stop: ended, and their people told.
 			go srv.ReportInterrupted(ctx, store)
+			// So were the merges that waited for their checks.
+			srv.MergeWaits = store
+			go srv.ReportMergeWaits(ctx)
 		}
 		if *alertsListen != "" {
 			token, err := os.ReadFile(*alertsTokenFile)
