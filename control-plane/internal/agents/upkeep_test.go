@@ -162,6 +162,60 @@ func TestRepoUpdates(t *testing.T) {
 	}
 }
 
+// platformFiles are garrison's config and repos: no members.yaml, and an
+// owner all the same.
+type platformFiles struct{ unitFiles }
+
+func (platformFiles) Owner(context.Context) (string, error) { return "alice", nil }
+
+// A system stack says itself whether its updates merge by themselves: then
+// the coder may merge versions there with nobody watching, and nothing else;
+// never into the control plane, and not where a person reviews.
+func TestSystemStacksUpdate(t *testing.T) {
+	platform := mapFiles{
+		"agents/coder/agent.yaml": "tools: [read_file, propose_change]\n", "agents/coder/prompt.md": "Code.\n",
+		"agents/scout/agent.yaml": "tools: [read_file]\n", "agents/scout/prompt.md": "Search.\n",
+		"chains/dependency-updates.yaml": "description: Updates what a repo is built from\nlead: coder\nwhen: updates\nmerge: review\nsteps:\n  - {agent: coder, does: List.}\n  - {agent: scout, does: Look.}\n",
+	}
+	defs, _, err := Definitions(context.Background(), platform, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := platformFiles{unitFiles{unit: PlatformUnit, mapFiles: platform, repos: map[string]mapFiles{
+		"grafana":        {RepoUpkeepFile: "updates: {merge: auto}\n"},
+		"keycloak":       {RepoUpkeepFile: "updates: {merge: review}\n"},
+		ControlPlaneRepo: {RepoUpkeepFile: "updates: {merge: auto}\n"},
+	}}}
+	grants, routines, problems, err := Bindings(context.Background(), f, defs)
+	if err != nil || len(problems) > 0 {
+		t.Fatalf("%v %q", err, problems)
+	}
+	merges := map[string]bool{}
+	for _, g := range grants["coder"] {
+		if g.Level == LevelPropose {
+			continue
+		}
+		merges[g.Repo] = true
+		if !g.Images || !g.Unattended || g.Branch != "main" || g.For != ForAdmins {
+			t.Errorf("grant: %+v", g)
+		}
+	}
+	if len(merges) != 1 || !merges["grafana"] {
+		t.Errorf("merges by itself into %v", merges)
+	}
+	for _, r := range routines["coder"] {
+		if r.Owner != "alice" || !strings.Contains(r.Task, "only at the image: lines") {
+			t.Errorf("%s: %+v", r.Name, r)
+		}
+		if auto := strings.Contains(r.Task, "goes back"); auto != (r.Merge == MergeAuto) {
+			t.Errorf("%s: says it merges: %v", r.Name, auto)
+		}
+	}
+	if len(routines["coder"]) != 3 {
+		t.Errorf("routines: %+v", routines)
+	}
+}
+
 func TestSpans(t *testing.T) {
 	for in, want := range map[string]time.Duration{"2d": 48 * time.Hour, "1w": 7 * 24 * time.Hour, "12h": 12 * time.Hour, "30m": 30 * time.Minute} {
 		if got, err := ParseDays(in); err != nil || got != want {

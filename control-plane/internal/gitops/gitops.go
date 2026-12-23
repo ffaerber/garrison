@@ -121,6 +121,10 @@ type State struct {
 	Stacks  map[string]string `json:"stacks"`
 	Apps    map[string]App    `json:"apps,omitempty"` // unit/repo@environment -> deployed app
 	Applied time.Time         `json:"applied"`
+	// Watch are the stacks whose new commit is not known to run yet, Held
+	// those that went back from one (rollback.go).
+	Watch map[string]Watch `json:"watch,omitempty"`
+	Held  map[string]Held  `json:"held,omitempty"`
 }
 
 // Names lists the applied stacks in name order.
@@ -410,7 +414,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 		}
 	}
 
-	next := State{Stacks: map[string]string{}, Apps: prev.Apps}
+	next := State{Stacks: map[string]string{}, Apps: prev.Apps, Watch: map[string]Watch{}, Held: map[string]Held{}}
 	var errs []error
 	present := map[string]bool{}
 	checkouts := map[string]string{} // every fetched repo, stack or not, for dashboards
@@ -425,6 +429,12 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 			if old, ok := prev.Stacks[r.Name]; ok {
 				next.Stacks[r.Name] = old
 				present[r.Name] = true
+				if w, ok := prev.Watch[r.Name]; ok {
+					next.Watch[r.Name] = w
+				}
+				if h, ok := prev.Held[r.Name]; ok {
+					next.Held[r.Name] = h
+				}
 			}
 			continue
 		}
@@ -433,8 +443,33 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 			continue // not a stack
 		}
 		present[r.Name] = true
+		// It went back from this commit: the one before stays, also when
+		// everything is deployed again.
+		if h, ok := prev.Held[r.Name]; ok && h.Bad == commit {
+			next.Stacks[r.Name], next.Held[r.Name] = h.Good, h
+			if c.redo[r.Name] {
+				if err := c.deployAt(ctx, r.Name, dir, h.Good); err != nil {
+					errs = append(errs, fmt.Errorf("deploy %s: %w", r.Name, err))
+					continue
+				}
+				delete(c.redo, r.Name)
+			}
+			continue
+		}
 		if !c.redo[r.Name] && prev.Stacks[r.Name] == commit {
 			next.Stacks[r.Name] = commit
+			if w, ok := prev.Watch[r.Name]; ok && w.Commit == commit {
+				on, held, err := c.look(ctx, r.Name, dir, w, time.Now())
+				if err != nil {
+					errs = append(errs, err)
+				}
+				if on != nil {
+					next.Watch[r.Name] = *on
+				}
+				if held != nil {
+					next.Stacks[r.Name], next.Held[r.Name] = held.Good, *held
+				}
+			}
 			continue
 		}
 		systemFailed := len(errs) > 0
@@ -453,7 +488,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 		}
 		// Recorded before deploying the deployer, which may end this process.
 		if r.Name == LastStack {
-			pending := State{Stacks: map[string]string{}, Apps: next.Apps, Applied: time.Now().UTC()}
+			pending := State{Stacks: map[string]string{}, Apps: next.Apps, Applied: time.Now().UTC(), Watch: next.Watch, Held: next.Held}
 			for k, v := range next.Stacks {
 				pending.Stacks[k] = v
 			}
@@ -470,6 +505,9 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 			if old, ok := prev.Stacks[r.Name]; ok {
 				next.Stacks[r.Name] = old // still running, at the old commit
 			}
+			if w, ok := prev.Watch[r.Name]; ok {
+				next.Watch[r.Name] = w
+			}
 			// Tried again even if that is this commit, as when a forced
 			// deploy of an unchanged stack fails.
 			c.again(r.Name)
@@ -477,6 +515,9 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 		}
 		delete(c.redo, r.Name)
 		next.Stacks[r.Name] = commit
+		if w, ok := watchFor(prev, r.Name, commit, time.Now()); ok {
+			next.Watch[r.Name] = w
+		}
 		log.Printf("deployed %s at %.12s", r.Name, commit)
 		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Repo: r.Name, Commit: commit,
 			Title: fmt.Sprintf("deployed the system stack %s", r.Name)})

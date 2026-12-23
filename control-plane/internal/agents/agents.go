@@ -46,6 +46,8 @@ const (
 	CommanderName = "commander"
 	// PlatformUnit is the platform's own unit.
 	PlatformUnit = "garrison"
+	// ControlPlaneRepo is the platform's repo the deployer itself runs from.
+	ControlPlaneRepo = "control-plane"
 	// AnyAgent, as agents: any, lets an agent ask every agent the person may
 	// use. Only garrison's agents, which root admins approve, may.
 	AnyAgent  = "any"
@@ -444,6 +446,13 @@ func Bindings(ctx context.Context, f Files, defs []Agent) (map[string][]Grant, m
 		routines[r.Agent] = append(routines[r.Agent], ok...)
 		if repo := upkeepRepo[r.Name]; repo != "" && !slices.ContainsFunc(grants[r.Agent], func(g Grant) bool { return g.Repo == repo && g.Unattended }) {
 			grants[r.Agent] = append(grants[r.Agent], Grant{Agent: r.Agent, Repo: repo, Level: LevelPropose, For: ForMembers, Unattended: true})
+			// A system stack whose repo lets its updates merge by themselves:
+			// garrison has no autonomy.yaml, so the right is this one, for
+			// versions alone. Never the control plane: it is what goes back
+			// when an update fails.
+			if rf, ok := f.(RepoFiles); ok && rf.Unit() == PlatformUnit && r.Chain == UpdatesChain && r.Merge == MergeAuto && repo != ControlPlaneRepo {
+				grants[r.Agent] = append(grants[r.Agent], Grant{Agent: r.Agent, Repo: repo, Branch: "main", Level: LevelAutonomous, For: ForAdmins, Unattended: true, Images: true})
+			}
 		}
 	}
 	// What the unit publishes to others is checked with the rest, though

@@ -1,0 +1,6 @@
+# Garrison's upkeep of this repo (docs/agents.md, Upkeep). merge: review: newer
+# releases are proposed, and a root admin merges each one: a bad one keeps
+# everyone out of the apps.
+updates:
+  every: 1w
+  merge: review

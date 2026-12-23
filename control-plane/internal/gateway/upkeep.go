@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/gitserver"
 )
 
 // A unit's config files also read its other repos (agents.RepoFiles), for
@@ -35,6 +36,25 @@ type cachedRepoFile struct {
 var upkeepFiles = &upkeepCache{repos: map[string]cachedRepos{}, files: map[string]cachedRepoFile{}}
 
 func (f configFiles) Unit() string { return f.ns }
+
+// Owner is whom garrison's upkeep is for, as it has no members.yaml: the
+// first root admin, the platform's own account aside. "" for other units.
+func (f configFiles) Owner(ctx context.Context) (string, error) {
+	if f.ns != PlatformUnit {
+		return "", nil
+	}
+	list, err := f.g.Git.Accounts(ctx)
+	if err != nil {
+		return "", err
+	}
+	var first gitserver.Account
+	for _, a := range list {
+		if a.Root && !a.Locked && a.Kind == gitserver.KindPerson && a.Name != f.g.User && (first.Name == "" || a.Created.Before(first.Created)) {
+			first = a
+		}
+	}
+	return first.Name, nil
+}
 
 // Repos lists the unit's repos.
 func (f configFiles) Repos(ctx context.Context) ([]string, error) {

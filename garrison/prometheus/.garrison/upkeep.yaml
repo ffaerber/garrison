@@ -1,0 +1,8 @@
+# Garrison's upkeep of this repo (docs/agents.md, Upkeep). merge: auto: newer
+# releases within the major version go live without a person; the gateway
+# lets nothing but image tags through, and the deployer goes back to the
+# version before if the new one does not run. merge: review has a root admin
+# merge each one.
+updates:
+  every: 1w
+  merge: auto

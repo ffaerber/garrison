@@ -25,3 +25,6 @@ tasks:
     chain: news-page
     on_stale: true
     do: The news went stale. Update them, and say what kept them from updating.
+updates:              # base images and packages, merged once the build passed
+  every: 1w
+  merge: auto

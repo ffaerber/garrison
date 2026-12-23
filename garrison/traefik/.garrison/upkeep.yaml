@@ -1,0 +1,7 @@
+# Garrison's upkeep of this repo (docs/agents.md, Upkeep). merge: review: newer
+# releases are proposed, and a root admin merges each one: without it
+# nothing is reached, the page to undo it neither.
+updates:
+  every: 1w
+  merge: review
+  do: The tag names a line (v3.8); propose the exact release (v3.8.2).

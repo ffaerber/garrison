@@ -1,0 +1,7 @@
+# What this app needs to stay current: Garrison's upkeep (docs/agents.md,
+# Upkeep). Its base images and packages follow their newest releases that
+# are two weeks old. merge: auto merges each once its build and tests passed,
+# where the unit's agents decide; otherwise a person merges it.
+updates:
+  every: 1w
+  merge: auto

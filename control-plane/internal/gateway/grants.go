@@ -314,6 +314,12 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	if agents.Rank(grant.Level) < agents.Rank(agents.LevelAutonomous) && slices.Contains(agents.Deploying, pr.Base) {
 		return "", refused{"a merge into " + pr.Base + " deploys, which needs autonomous"}
 	}
+	// A system stack that updates itself: versions, and nothing else.
+	if grant.Images {
+		if err := t.onlyImageUpdates(ctx, org, repo, pr); err != nil {
+			return "", err
+		}
+	}
 	// Green checks.
 	if len(grant.Checks) > 0 {
 		checks, err := g.Git.Checks(ctx, org, repo, pr.HeadSHA)
@@ -344,7 +350,9 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	// A chain merging by itself (merge: auto) merges code only once its
 	// pipeline passed on the proposal: nobody looked at it, so the tests
 	// are what stands between it and main.
-	if p.Merge == agents.MergeAuto && repo != ConfigRepo {
+	// (A system stack has none: imageUpdates and the deployer's way back
+	// stand there instead.)
+	if p.Merge == agents.MergeAuto && repo != ConfigRepo && !grant.Images {
 		if ok, state, err := g.commitGreen(ctx, org, repo, pr.HeadSHA); err != nil {
 			return "", err
 		} else if !ok {

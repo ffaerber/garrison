@@ -95,6 +95,7 @@ func (f *fakeGit) write(dir string) {
 	os.RemoveAll(dir)
 	os.MkdirAll(filepath.Join(dir, ".git"), 0o755)
 	for file, content := range f.repos[filepath.Base(dir)] {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, file)), 0o755)
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o644); err != nil {
 			f.t.Fatal(err)
 		}

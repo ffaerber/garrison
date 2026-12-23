@@ -284,7 +284,26 @@ func (up *Updates) task(unit, repo string) string {
 	if len(up.Files) > 0 {
 		files = "only " + strings.Join(up.Files, ", ")
 	}
+	if unit == PlatformUnit {
+		return up.platformTask(repo, age)
+	}
 	t := fmt.Sprintf("Dependency updates of %s/%s (its %s, updates): look at %s; propose updates only to releases published at least %s ago (min_age), newest such first.", unit, repo, RepoUpkeepFile, files, age)
+	if d := strings.TrimSpace(up.Do); d != "" {
+		t += " The repo says: " + d
+	}
+	return t
+}
+
+// platformTask is the updates' instruction for a system stack, a repo of
+// garrison: other people's software, of which Garrison only names the
+// version. It has no pipeline; the gateway checks that a merge by itself
+// changes nothing but versions, and the deployer goes back to the one before
+// if the new one does not run.
+func (up *Updates) platformTask(repo, age string) string {
+	t := fmt.Sprintf("Updates of the system stack %s/%s (its %s, updates): look only at the image: lines of its kubernetes.yaml, and change nothing but their tags, each to an exact release of the same image and variant (13.4.2, not 13.4 or latest); propose only releases published at least %s ago (min_age), newest such first. A new major version, and one whose notes name a breaking change, a migration or a manual step, you only report. All of the repo's images that move go in one pull request.", PlatformUnit, repo, RepoUpkeepFile, age)
+	if up.Merge == MergeAuto {
+		t += " The repo has no pipeline, so merge_change needs none: call it in this run, right after proposing. The deployer watches the new version and goes back to the one before if it does not run; if the feed says it went back from a version, do not propose that version again."
+	}
 	if d := strings.TrimSpace(up.Do); d != "" {
 		t += " The repo says: " + d
 	}
@@ -301,6 +320,12 @@ func ParseUnitUpkeep(data []byte) (UnitUpkeep, error) {
 		return u, fmt.Errorf("%s: owner %q is not a person's name", UpkeepFile, u.Owner)
 	}
 	return u, nil
+}
+
+// UnitOwner is implemented by files of a unit without members.yaml, whose
+// upkeep is for whom Owner names: garrison's, for its first root admin.
+type UnitOwner interface {
+	Owner(ctx context.Context) (string, error)
 }
 
 // RepoFiles reads the unit's other repos, for their upkeep.yaml; the files
@@ -344,6 +369,12 @@ func unitUpkeep(ctx context.Context, f Files) (routines []Routine, repoOf map[st
 			if len(m.Admins) > 0 {
 				owner = m.Admins[0]
 			}
+		}
+	}
+	if o, ok := f.(UnitOwner); ok && owner == "" {
+		if owner, err = o.Owner(ctx); err != nil {
+			log.Printf("upkeep: %s: cannot tell whose it is: %v", rf.Unit(), err)
+			return nil, nil, nil, nil
 		}
 	}
 	if owner == "" {

@@ -50,6 +50,10 @@ type Grant struct {
 	For        string   `yaml:"for"`        // admins, members (default) or everyone
 	Checks     []string `yaml:"checks"`     // commit statuses that must be green before a merge
 	Unattended bool     `yaml:"unattended"` // may runs without a person use it
+	// Images: only changes that move the images of a system stack to newer
+	// releases within their major version (gateway.imageUpdates). Never
+	// written in a file: a platform repo's updates with merge: auto give it.
+	Images bool `yaml:"-"`
 }
 
 // Routine is work an agent starts by itself in the unit whose

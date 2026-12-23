@@ -1,0 +1,7 @@
+# Garrison's upkeep of this repo (docs/agents.md, Upkeep). merge: review: newer
+# releases are proposed, and a root admin merges each one: everything's
+# data is in it.
+updates:
+  every: 1w
+  merge: review
+  do: The tag names a line (19-alpine); propose the exact release of it (19.2-alpine). Both images of the file move together.
