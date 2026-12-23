@@ -52,28 +52,35 @@ func (r *registry) do(ctx context.Context, method, path string, header http.Head
 		req.Header[k] = v
 	}
 	if r.token == "" {
-		q := url.Values{"service": {gitserver.RegistryService}, "scope": r.scopes}
-		tr, err := http.NewRequestWithContext(ctx, http.MethodGet, r.c.gitURL()+"/registry/token?"+q.Encode(), nil)
-		if err != nil {
+		if err := r.sign(ctx); err != nil {
 			return nil, err
 		}
-		tr.Header.Set("Authorization", "Bearer "+r.c.password)
-		resp, err := r.c.HTTP.Do(tr)
-		if err != nil {
-			return nil, err
-		}
-		var t struct {
-			Token string `json:"token"`
-		}
-		err = json.NewDecoder(resp.Body).Decode(&t)
-		resp.Body.Close()
-		if err != nil || t.Token == "" {
-			return nil, fmt.Errorf("registry token: %s %v", resp.Status, err)
-		}
-		r.token = t.Token
 	}
 	req.Header.Set("Authorization", "Bearer "+r.token)
 	return r.c.HTTP.Do(req)
+}
+
+// sign gets a token for r's scopes from the Git server; it holds ten minutes.
+func (r *registry) sign(ctx context.Context) error {
+	q := url.Values{"service": {gitserver.RegistryService}, "scope": r.scopes}
+	tr, err := http.NewRequestWithContext(ctx, http.MethodGet, r.c.gitURL()+"/registry/token?"+q.Encode(), nil)
+	if err != nil {
+		return err
+	}
+	tr.Header.Set("Authorization", "Bearer "+r.c.password)
+	resp, err := r.c.HTTP.Do(tr)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var t struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&t); err != nil || t.Token == "" {
+		return fmt.Errorf("registry token: %s %v", resp.Status, err)
+	}
+	r.token = t.Token
+	return nil
 }
 
 // has tells whether the registry holds name:tag.

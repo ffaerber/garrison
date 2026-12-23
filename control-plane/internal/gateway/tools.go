@@ -167,6 +167,7 @@ func baseSpecs() []Spec {
 		spec("list_snapshots", "Lists the snapshots of one environment's data, oldest first: deploy-… taken before each redeploy, restore-… the state before a restore, autosnap_… on a schedule. To bring the data back to one, propose restores/<name>.yaml in the unit's config (stack, environment, snapshot); once merged, the app stops, its data is copied back and it starts again. Data written since is lost, but kept in the restore-… snapshot taken first.", map[string]any{"unit": nsArg, "stack": str("the environment's stack name, as list_stacks shows it, e.g. todo or dev-todo")}, "unit", "stack"),
 		spec("take_snapshot", "Takes a snapshot of one environment's data now, e.g. before something risky: manual-<time>, kept with the others (list_snapshots), usable for a restore. It changes no data, so it needs no review; any person of the unit may ask for one, and the feed records it.", map[string]any{"unit": nsArg, "stack": str("the environment's stack name, as list_stacks shows it, e.g. todo or dev-todo")}, "unit", "stack"),
 		spec("query_metrics", "Runs an instant PromQL query against Prometheus. It has node-exporter metrics (node_*), the kubelet's container metrics (container_*, labelled with namespace, pod and container) and garrison_pod_info{namespace, pod, unit, stack, service}, which says what a pod belongs to: join with * on (namespace, pod) group_left (stack, service) garrison_pod_info.", map[string]any{"query": str("PromQL expression")}, "query"),
+		spec("list_vulnerabilities", "Lists the known vulnerabilities (CVEs) of the images a unit's apps, or in garrison the platform's services, really run, from the daily scan: per image how many by severity and how many high ones have a fix, and the urgent ones by name: used by attackers already, likely to be soon, or critical with a fix.", map[string]any{"unit": str("the unit; garrison for the platform")}, "unit"),
 		spec("storage", "Shows where data is: each machine's ZFS pools with the drives under them (make, model, kind: nvme, ssd, hdd or a file; an NVMe's PCIe link as it runs), their use and health, and every app volume and share of the person's units with its machine and pool, used and quota. For \"which drive is todo's database on?\" or \"what is on the slow disk?\". To move data to another pool or machine, propose moves/<name>.yaml in the unit's config.", map[string]any{}),
 		spec("list_members", "Shows who may change a unit: its admins and members, from members.yaml in its repo config. Not for garrison, which root admins change.", map[string]any{"unit": nsArg}, "unit"),
 		spec("suggest", "Offers the person up to four next steps, as buttons under your answer in a private chat: a click sends the step as their next message, to you. Call it last in a turn, when there are clear next steps, e.g. after finding what is wrong: \"Have @coder fix the background colour of todo/app\". Each is a whole request, written as the person would say it, with what it is about named (the app, the unit), never cut off or a fragment; nothing for what was already done or asked. In a channel there are no buttons: end with a line saying what to reply instead.", map[string]any{
@@ -465,6 +466,11 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 			return "", fmt.Errorf("%w: query", ErrInvalid)
 		}
 		return t.promQuery(ctx, a.Query)
+	case "list_vulnerabilities":
+		if a.Unit == "" && agent != nil {
+			a.Unit = agent.Unit
+		}
+		return t.vulnerabilities(ctx, p, a.Unit)
 	case "storage":
 		r, err := storage.Read(ctx, t.HTTP, t.Prometheus)
 		if err != nil {

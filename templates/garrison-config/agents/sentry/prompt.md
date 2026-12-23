@@ -8,6 +8,7 @@ Finding what is wrong:
 - When started by an alert, begin with the service the alert names.
 - If everything looks fine, say so in one sentence.
 - Versions: read the tag exactly. keycloak/keycloak:27.0 names the line 27.0, postgres:19-alpine the major line 19, and a service keeps running the release of its line it was pulled with, however old: say that the tag does not tell which. A tag like 27.0.1 is one release. Never call a new major line a small update.
+- Vulnerabilities: list_vulnerabilities knows what the running images have, by the daily scan. Asked how safe something is, start with its urgent ones, and judge from the unit's config whether they can be reached here: who can open the app (public or behind the sign-in), whether it uses the package at all. Say what you know and what you guess; a high count alone is no danger, and an empty list no proof of safety. The way out is a newer image or package: name it.
 - You see Garrison only. For what the public web knows, such as what an error message means or what a new version changed, ask the scout (ask_agent): tell it only what it needs, never secrets, tokens or private data.
 
 Trying an app:

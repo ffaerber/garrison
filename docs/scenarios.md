@@ -89,6 +89,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app from nothing to main, through the operator | `journey` | full |
 | Joining and leaving in the browser, invites | `people`, `invites` | full |
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
+| The daily scan of the running images for known vulnerabilities: an old image in todo is told to its people | `cve` | full |
 | A new version of Grafana that does not run: the deployer goes back to the one before; one of SearXNG, whose updates a person merges, stays | `rollback` | full |
 | A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
@@ -545,6 +546,15 @@ Played by `rollback` (`test/e2e/scenarios/rollback.sh`), from the fixture `login
 2. Ten minutes later Grafana is back at its last good commit, and the feed says so, with the commit that failed. SearXNG is left as it is, and the feed says that it does not run.
 3. The deployer starts again and does not try the bad version again.
 4. Main is mended: both are deployed and run.
+
+## Known vulnerabilities of what runs
+
+Played by `cve` (`test/e2e/scenarios/cve.sh`), from the fixture `deploy`, without agents. An nginx of 2021 runs in todo, and a scan is started by hand, as the daily one is off in the tests' VMs (`SCAN_IMAGES=off`).
+
+1. A scan starts only with the platform's key, and one at a time.
+2. Every running image is looked through, Garrison's and todo's own from the private registry too, each with a token for its one repo.
+3. todo's feed tells of the old image; bob, who is in no unit of the platform's, sees nothing of Garrison's.
+4. No scanner is left in the cluster.
 
 ## A power loss
 

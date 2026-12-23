@@ -287,12 +287,16 @@ func (up *Updates) task(unit, repo string) string {
 	if unit == PlatformUnit {
 		return up.platformTask(repo, age)
 	}
-	t := fmt.Sprintf("Dependency updates of %s/%s (its %s, updates): look at %s; propose updates only to releases published at least %s ago (min_age), newest such first.", unit, repo, RepoUpkeepFile, files, age)
+	t := fmt.Sprintf("Dependency updates of %s/%s (its %s, updates): look at %s; propose updates only to releases published at least %s ago (min_age), newest such first."+urgentUpdates, unit, repo, RepoUpkeepFile, files, age)
 	if d := strings.TrimSpace(up.Do); d != "" {
 		t += " The repo says: " + d
 	}
 	return t
 }
+
+// urgentUpdates lets a mend of what attackers use land at once: waiting for
+// others to find a release's faults costs more there than it saves.
+const urgentUpdates = " One that mends a vulnerability list_vulnerabilities calls urgent here need not wait for that age: name the vulnerability in the change."
 
 // platformTask is the updates' instruction for a system stack, a repo of
 // garrison: other people's software, of which Garrison only names the
@@ -300,7 +304,7 @@ func (up *Updates) task(unit, repo string) string {
 // changes nothing but versions, and the deployer goes back to the one before
 // if the new one does not run.
 func (up *Updates) platformTask(repo, age string) string {
-	t := fmt.Sprintf("Updates of the system stack %s/%s (its %s, updates): look only at the image: lines of its kubernetes.yaml, and change nothing but their tags, each to an exact release of the same image and variant (13.4.2, not 13.4 or latest); propose only releases published at least %s ago (min_age), newest such first. A new major version, and one whose notes name a breaking change, a migration or a manual step, you only report. All of the repo's images that move go in one pull request.", PlatformUnit, repo, RepoUpkeepFile, age)
+	t := fmt.Sprintf("Updates of the system stack %s/%s (its %s, updates): look only at the image: lines of its kubernetes.yaml, and change nothing but their tags, each to an exact release of the same image and variant (13.4.2, not 13.4 or latest); propose only releases published at least %s ago (min_age), newest such first."+urgentUpdates+" A new major version, and one whose notes name a breaking change, a migration or a manual step, you only report. All of the repo's images that move go in one pull request.", PlatformUnit, repo, RepoUpkeepFile, age)
 	if up.Merge == MergeAuto {
 		t += " The repo has no pipeline, so merge_change needs none: call it in this run, right after proposing. The deployer watches the new version and goes back to the one before if it does not run; if the feed says it went back from a version, do not propose that version again."
 	}

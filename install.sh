@@ -64,6 +64,9 @@ SMTP_HOST= SMTP_PORT=587 SMTP_FROM= SMTP_USER= SMTP_PASSWORD= SMTP_TLS=starttls
 MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
 LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
+# SCAN_IMAGES: what runs is looked through for known vulnerabilities once a
+# day, which takes about 4 GB on the system disk; off: only when asked.
+SCAN_IMAGES=on
 # shellcheck disable=SC1090
 . "$ANSWERS"
 # The time zone routines' schedules are read in; the machine's by default.
@@ -73,6 +76,7 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 [ -n "$DOMAIN" ] || fail "answers file must set DOMAIN"
 [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL="$ADMIN_USER@$DOMAIN"
 [ -n "$SMTP_FROM" ] || SMTP_FROM="garrison@$DOMAIN"
+case $SCAN_IMAGES in on|off) ;; *) fail "unknown SCAN_IMAGES: $SCAN_IMAGES (on or off)" ;; esac
 case $SMTP_TLS in starttls|ssl|none) ;; *) fail "unknown SMTP_TLS: $SMTP_TLS (starttls, ssl or none)" ;; esac
 case $TLS_MODE in
   selfsigned) ;;
@@ -304,6 +308,7 @@ ADMIN_EMAIL=$ADMIN_EMAIL
 LLM_BASE_URL=$LLM_BASE_URL
 LLM_MODEL=$LLM_MODEL
 TIMEZONE=$TIMEZONE
+SCAN_IMAGES=$SCAN_IMAGES
 ENV
 
 # The agents' LLM key, root-only. It may also be put in this file by hand:

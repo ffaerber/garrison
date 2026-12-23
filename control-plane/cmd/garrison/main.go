@@ -380,6 +380,7 @@ func deployCmd(args []string) error {
 	caDir := fs.String("ca", "", "the installation's CA, ca.crt and ca.key (e.g. "+etcDir+"/ca), which signs each unit's certificate for *.<unit>.<domain>; empty: apps get Traefik's default certificate")
 	promURL := fs.String("prometheus", "", "Prometheus's URL, which knows each pool's kind of disk, for placing new volumes by class (e.g. http://prometheus:9090); empty: they go on the installer's pool")
 	apiKeys := fs.String("apikeys", "", "where to write the units' API keys (secrets apikey-<name>), for the agent service's proxy (e.g. "+etcDir+"/apikeys); empty: not written")
+	scanner := fs.String("scanner", "", "the image (Grype) that looks through the running images for known vulnerabilities once a day, unless "+etcDir+"/install.env says SCAN_IMAGES=off; empty: never")
 	feed := eventsFlags(fs)
 	fs.Parse(args)
 
@@ -401,6 +402,8 @@ func deployCmd(args []string) error {
 		Apps:         *apps,
 		Prometheus:   *promURL,
 		WorkDir:      *work,
+		Scanner:      *scanner,
+		ScanOff:      vars["SCAN_IMAGES"] == "off",
 		Env:          env,
 		// ZFS, rsync and mount on the machine of the data, through its zfs pod.
 		Run: apply.NodeExec(apply.Exec),
@@ -471,6 +474,8 @@ func deployCmd(args []string) error {
 		mux.Handle("GET /apps", cluster.AppsHandler())
 		// The gateway asks for a snapshot here, for a person of the unit.
 		mux.Handle("POST /snapshots/{unit}/{stack}", c.SnapshotHandler(gateway.ServiceKey(strings.TrimSpace(string(pw))), gateway.ServiceHeader))
+		// A scan of the running images now, not at its time.
+		mux.Handle("POST /scan", c.ScanHandler(ctx, gateway.ServiceKey(strings.TrimSpace(string(pw))), gateway.ServiceHeader))
 		if keys != nil {
 			// The app asks for a unit's public keys here, to encrypt the
 			// secrets people set.

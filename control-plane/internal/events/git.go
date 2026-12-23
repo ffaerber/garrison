@@ -25,35 +25,36 @@ const (
 	KindApprovalCheck = "approval-check"
 	// KindFilesCheck: a pushed commit's files do not parse, or Garrison
 	// would refuse them (gitserver.FilesContext). Only failures are told.
-	KindFilesCheck  = "files-check"
-	KindDeploy      = "deploy"
-	KindUndeploy    = "undeploy"
-	KindRestore     = "restore"
-	KindSnapshot    = "snapshot"    // a snapshot someone asked for
-	KindMove        = "move"        // an environment moved to another machine
-	KindRename      = "rename"      // a machine renamed
-	KindMigration   = "migration"   // a migration's steps, in order
-	KindJob         = "job"         // a stack's job at a deploy, or a migration's run step
-	KindCopy        = "copy"        // a machine's data copied to another
-	KindPool        = "pool"        // a pool made on a machine's disks, or refused
-	KindMirror      = "mirror"      // a repo's copy elsewhere, e.g. on GitHub
-	KindOffsite     = "offsite"     // every machine's data backed up off-site
-	KindRelease     = "release"     // a new version of Garrison, taken as changes into garrison's repos
-	KindConflict    = "conflict"    // a change that conflicts with its base, and what became of it
-	KindTransfer    = "transfer"    // an app moved from one unit to another
-	KindInterrupted = "interrupted" // an agent's turn cut off by a restart of the agent service
-	KindAutonomy    = "autonomy"    // who decides in a unit changed, or is proposed to
-	KindRoutine     = "routine"
-	KindAsk         = "ask" // an agent handed work to another
-	KindAlert       = "alert"
-	KindSecret      = "secret"   // a secret set or deleted in the app
-	KindPeople      = "people"   // an invite or reset link made, a person joined
-	KindModel       = "model"    // an agent's model cannot be used: it got the default
-	KindQuestion    = "question" // an agent asks a person and waits for the answer
-	KindUnit        = "unit"     // a unit is set up
-	KindMedia       = "media"    // an agent made pictures or videos into a media library
-	KindPost        = "post"     // an agent tells a unit's people something no one asked for now: a routine's report, a brief
-	KindLesson      = "lesson"   // an agent learnt something: a sharper ask helped, a skill proposed or merged
+	KindFilesCheck    = "files-check"
+	KindDeploy        = "deploy"
+	KindUndeploy      = "undeploy"
+	KindRestore       = "restore"
+	KindSnapshot      = "snapshot"      // a snapshot someone asked for
+	KindMove          = "move"          // an environment moved to another machine
+	KindRename        = "rename"        // a machine renamed
+	KindMigration     = "migration"     // a migration's steps, in order
+	KindJob           = "job"           // a stack's job at a deploy, or a migration's run step
+	KindCopy          = "copy"          // a machine's data copied to another
+	KindPool          = "pool"          // a pool made on a machine's disks, or refused
+	KindMirror        = "mirror"        // a repo's copy elsewhere, e.g. on GitHub
+	KindOffsite       = "offsite"       // every machine's data backed up off-site
+	KindVulnerability = "vulnerability" // what runs has a known vulnerability that is urgent
+	KindRelease       = "release"       // a new version of Garrison, taken as changes into garrison's repos
+	KindConflict      = "conflict"      // a change that conflicts with its base, and what became of it
+	KindTransfer      = "transfer"      // an app moved from one unit to another
+	KindInterrupted   = "interrupted"   // an agent's turn cut off by a restart of the agent service
+	KindAutonomy      = "autonomy"      // who decides in a unit changed, or is proposed to
+	KindRoutine       = "routine"
+	KindAsk           = "ask" // an agent handed work to another
+	KindAlert         = "alert"
+	KindSecret        = "secret"   // a secret set or deleted in the app
+	KindPeople        = "people"   // an invite or reset link made, a person joined
+	KindModel         = "model"    // an agent's model cannot be used: it got the default
+	KindQuestion      = "question" // an agent asks a person and waits for the answer
+	KindUnit          = "unit"     // a unit is set up
+	KindMedia         = "media"    // an agent made pictures or videos into a media library
+	KindPost          = "post"     // an agent tells a unit's people something no one asked for now: a routine's report, a brief
+	KindLesson        = "lesson"   // an agent learnt something: a sharper ask helped, a skill proposed or merged
 )
 
 // ApprovalContext is the check the gateway's approval check posts.

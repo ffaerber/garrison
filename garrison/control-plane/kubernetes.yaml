@@ -292,6 +292,11 @@ spec:
             # the agent service's proxy, which adds them to agents' requests.
             - -apikeys=/etc/garrison/apikeys
             - -prometheus=http://prometheus:9090
+            # What runs is looked through for known vulnerabilities once a
+            # day by this image (internal/gitops/scan.go), pinned by its
+            # digest: it reads every image. SCAN_IMAGES=off in install.env
+            # turns it off.
+            - -scanner=anchore/grype:v0.122.1-nonroot@sha256:35e6adfef62c2d04fa4995a30dd28829963ce62506c343bf3ed4ae9b5db1dadc
             # The installation's CA: it signs each unit's certificate, for
             # its apps at *.<unit>.<domain>.
             - -ca=/etc/garrison/ca

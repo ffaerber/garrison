@@ -66,6 +66,12 @@ type Config struct {
 	Outside      *http.Client      // fetches releases from outside (releases.go); a client of its own if nil
 	Prometheus   string            // where the pools' kinds of disk are known (storage), for placing new volumes; empty: not known
 
+	// Scanner is the image that scans what runs for known vulnerabilities
+	// (scan.go); empty: nothing is scanned. ScanOff: only when asked.
+	Scanner string
+	ScanOff bool
+	scan    scanState
+
 	password string
 	home     string            // HOME for git, holding the .netrc
 	waiting  map[string]string // app environment -> commit whose image is awaited, to log it once
@@ -625,6 +631,7 @@ func (c *Config) Serve(ctx context.Context, interval time.Duration) error {
 		}
 		c.upkeepDue(ctx, time.Now())
 		c.releasesDue(ctx, time.Now())
+		c.scanDue(ctx, time.Now())
 		if !hooks.Sleep(ctx, interval, c.Wake) {
 			return nil
 		}
