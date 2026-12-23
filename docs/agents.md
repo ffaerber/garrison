@@ -394,7 +394,7 @@ A new unit or repo starts nothing: the agents work in it at once, and containers
 
 - Per person: at most 3 running sandboxes; a new chat stops that person's oldest idle one, or is refused while all three work.
 - Machine: a cap from free memory; idle sandboxes are stopped first.
-- Per turn: a time limit (10 minutes) and a cap on tool calls (200 in a sandbox), after which the turn is stopped, once the last call is done.
+- Per turn: a time limit (10 minutes) and a cap on tool calls (200 in a sandbox), after which the turn is stopped, once the last call is done. A command (`bash`) whose call names no `timeout` ends after 15 minutes (`COMMAND_TIMEOUT` in `sandbox/garrison.ts`).
 
 ## Observability
 

@@ -190,8 +190,16 @@ async function proposeWorkspace(p: Proposal, signal?: AbortSignal) {
   return text;
 }
 
+// How long a command runs whose call names no timeout, in seconds. Pi has
+// none: one ffmpeg reading an endless test tone took the rest of a turn of
+// two hours, with the finished video beside it.
+const COMMAND_TIMEOUT = 15 * 60;
+
 export default async function (pi: ExtensionAPI) {
   if (!api) return;
+  pi.on("tool_call", (event) => {
+    if (event.toolName === "bash" && !event.input.timeout) event.input.timeout = COMMAND_TIMEOUT;
+  });
   const res = await call("/tools");
   if (res.status !== 200) throw new Error(`garrison: cannot list the tools: ${res.status} ${res.text}`);
   const specs = JSON.parse(res.text) as Spec[];
