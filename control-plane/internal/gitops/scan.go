@@ -66,6 +66,7 @@ type Finding struct {
 	Fixed     string   `json:"fixed,omitempty"` // the package's version that mends it; empty: none yet
 	Exploited bool     `json:"exploited,omitempty"`
 	EPSS      float64  `json:"epss,omitempty"`
+	Unsure    bool     `json:"unsure,omitempty"` // compared in a way that says little (unsure)
 }
 
 // Urgent: attackers use it already or likely soon, or it is critical and
@@ -82,6 +83,7 @@ type ImageScan struct {
 	Counts map[string]int `json:"counts,omitempty"` // by severity
 	Fixed  int            `json:"fixed"`            // high and critical ones that have a fix
 	Urgent []Finding      `json:"urgent,omitempty"`
+	Unsure int            `json:"unsure,omitempty"` // left out of all of the above: Finding.Unsure
 	Error  string         `json:"error,omitempty"`
 }
 
@@ -262,8 +264,12 @@ func (c *Config) scanAll(ctx context.Context) error {
 }
 
 func (i *ImageScan) count(found []Finding) {
-	i.Counts, i.Fixed, i.Urgent = map[string]int{}, 0, nil
+	i.Counts, i.Fixed, i.Urgent, i.Unsure = map[string]int{}, 0, nil, 0
 	for _, f := range found {
+		if f.Unsure {
+			i.Unsure++
+			continue
+		}
 		i.Counts[f.Severity]++
 		if f.Fixed != "" && (f.Severity == "High" || f.Severity == "Critical") {
 			i.Fixed++
@@ -298,7 +304,7 @@ func (c *Config) tellScan(ctx context.Context, prev, next Scan) {
 			for _, p := range img.Where {
 				for _, f := range img.Urgent {
 					k := key{p.Unit, p.Stack}
-					do(k, img, f, k.unit+"/"+k.stack+"/"+f.ID+"/"+f.Package)
+					do(k, img, f, k.unit+"/"+k.stack+"/"+f.ID) // once, in however many packages
 				}
 			}
 		}
@@ -414,7 +420,7 @@ func (c *Config) runningImages(ctx context.Context) ([]ImageScan, error) {
 }
 
 // scanTemplate has Grype print a line per finding, its fields between tabs.
-const scanTemplate = "{{- range .Matches}}\n" + scanMark + "\t{{.Vulnerability.ID}}\t{{.Vulnerability.Severity}}\t{{.Vulnerability.Fix.State}}\t{{join \",\" .Vulnerability.Fix.Versions}}\t{{.Artifact.Name}}\t{{.Artifact.Version}}\t{{len .Vulnerability.KnownExploited}}\t{{range $i, $e := .Vulnerability.EPSS}}{{if eq $i 0}}{{$e.EPSS}}{{end}}{{end}}\t{{range $i, $r := .RelatedVulnerabilities}}{{if $i}},{{end}}{{$r.ID}}{{end}}\n{{- end}}\n" + scanMark + "-END\n"
+const scanTemplate = "{{- range .Matches}}\n" + scanMark + "\t{{.Vulnerability.ID}}\t{{.Vulnerability.Severity}}\t{{.Vulnerability.Fix.State}}\t{{join \",\" .Vulnerability.Fix.Versions}}\t{{.Artifact.Name}}\t{{.Artifact.Version}}\t{{len .Vulnerability.KnownExploited}}\t{{range $i, $e := .Vulnerability.EPSS}}{{if eq $i 0}}{{$e.EPSS}}{{end}}{{end}}\t{{range $i, $r := .RelatedVulnerabilities}}{{if $i}},{{end}}{{$r.ID}}{{end}}\t{{.Artifact.Type}}\t{{.Vulnerability.Namespace}}\t{{$.Distro.Name}} {{join \" \" $.Distro.IDLike}}\n{{- end}}\n" + scanMark + "-END\n"
 
 // scanSetup applies what every scan shares: the volume the list of
 // vulnerabilities is kept in (about 4 GB), and the template.
@@ -543,6 +549,31 @@ func (c *Config) scanJob(ctx context.Context, name, image string) (map[string]an
 	}, nil
 }
 
+// packagesOf is the kind of package each distribution's list of
+// vulnerabilities is about.
+var packagesOf = map[string]string{
+	"redhat": "rpm", "almalinux": "rpm", "rocky": "rpm", "oracle": "rpm", "amazon": "rpm", "sles": "rpm",
+	"debian": "deb", "ubuntu": "deb",
+	"alpine": "apk", "wolfi": "apk", "chainguard": "apk",
+}
+
+// unsure: a finding in a package of kind, from the list namespace, in an
+// image of distro, says little about the image. Two cases, both common in
+// KubeVirt's images:
+//   - a package was compared with another distribution's list, whose version
+//     numbers mean something else: Debian's packages in an image that calls
+//     itself CentOS;
+//   - a program without its package was compared by its maker's version
+//     number, in an image of Red Hat's family, which mends its programs
+//     without changing that number.
+func unsure(kind, namespace string, distro []string) bool {
+	list, _, _ := strings.Cut(namespace, ":")
+	if want := packagesOf[list]; want != "" && slices.Contains([]string{"rpm", "deb", "apk"}, kind) && kind != want {
+		return true
+	}
+	return kind == "binary" && slices.ContainsFunc(distro, func(d string) bool { return d == "redhat" || d == "rhel" })
+}
+
 // parseScan reads the scanner's lines; without the last one it was cut off.
 func parseScan(out string) ([]Finding, error) {
 	var found []Finding
@@ -556,7 +587,7 @@ func parseScan(out string) ([]Finding, error) {
 		if f[0] != scanMark {
 			continue
 		}
-		if len(f) != 10 {
+		if len(f) != 13 {
 			return nil, fmt.Errorf("a line of the scanner is not as expected: %q", line)
 		}
 		x := Finding{ID: f[1], Severity: f[2], Package: f[5], Version: f[6], Exploited: f[7] != "0"}
@@ -567,6 +598,7 @@ func parseScan(out string) ([]Finding, error) {
 		if f[9] != "" {
 			x.CVEs = strings.Split(f[9], ",")
 		}
+		x.Unsure = unsure(f[10], f[11], strings.Fields(f[12]))
 		if k := x.ID + " " + x.Package + " " + x.Version; !seen[k] {
 			seen[k] = true
 			found = append(found, x)

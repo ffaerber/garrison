@@ -48,6 +48,9 @@ func (t *Tools) vulnerabilities(ctx context.Context, p Person, unit string) (str
 		}
 		fmt.Fprintf(&b, "  critical %d, high %d, medium %d, low %d; %d high or critical have a fix\n",
 			i.Counts["Critical"], i.Counts["High"], i.Counts["Medium"], i.Counts["Low"]+i.Counts["Negligible"], i.Fixed)
+		if i.Unsure > 0 {
+			fmt.Fprintf(&b, "  %d more left out: the scanner compared them with another distribution's versions, so they say little either way\n", i.Unsure)
+		}
 		for _, f := range i.Urgent {
 			fmt.Fprintf(&b, "  urgent: %s\n", f)
 		}

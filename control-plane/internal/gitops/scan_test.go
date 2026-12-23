@@ -20,7 +20,14 @@ const (
 	digestB = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 )
 
-func scanLine(f ...string) string { return scanMark + "\t" + strings.Join(f, "\t") + "\n" }
+// scanLine is a line of the scanner's: the first nine fields, and the last
+// three (kind, list, distribution) where they matter.
+func scanLine(f ...string) string {
+	if len(f) == 9 {
+		f = append(f, "go-module", "github:language:go", "alpine ")
+	}
+	return scanMark + "\t" + strings.Join(f, "\t") + "\n"
+}
 
 var scanPods = `{"items": [
   {"metadata": {"name": "g", "namespace": "garrison", "labels": {"garrison.io/stack": "grafana"}},
@@ -184,5 +191,33 @@ func TestParseScan(t *testing.T) {
 	}
 	if f, err := parseScan("\n" + scanMark + "-END\n"); err != nil || len(f) != 0 {
 		t.Errorf("nothing found: %v %v", f, err)
+	}
+}
+
+// What was compared with the wrong distribution's versions is neither
+// counted nor urgent, however bad it looks, but its number is kept.
+func TestScanUnsure(t *testing.T) {
+	for _, c := range []struct {
+		kind, list, distro string
+		want               bool
+	}{
+		{"deb", "redhat:distro:redhat:9", "centos redhat fedora", true},
+		{"rpm", "redhat:distro:redhat:9", "redhat fedora", false},
+		{"binary", "nvd:cpe", "centos redhat fedora", true},
+		{"binary", "nvd:cpe", " ", false},
+		{"binary", "nvd:cpe", "alpine ", false},
+		{"deb", "debian:distro:debian:12", "debian ", false},
+		{"apk", "alpine:distro:alpine:3.22", "alpine ", false},
+		{"go-module", "github:language:go", "centos redhat fedora", false},
+	} {
+		found, err := parseScan(scanLine("CVE-1", "Critical", "fixed", "2", "a", "1", "1", "0.9", "", c.kind, c.list, c.distro) + scanMark + "-END\n")
+		if err != nil || len(found) != 1 {
+			t.Fatalf("%+v: %v %v", c, found, err)
+		}
+		var i ImageScan
+		i.count(found)
+		if found[0].Unsure != c.want || (i.Unsure == 1) != c.want || (len(i.Urgent) == 0) != c.want || (i.Counts["Critical"] == 0) != c.want {
+			t.Errorf("%+v: %+v", c, i)
+		}
 	}
 }
