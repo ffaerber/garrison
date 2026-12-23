@@ -13,6 +13,10 @@
   let login = $state({ login: '', site: '', username: '', password: '' });
   let apikey = $state({ key: '', site: '', header: 'Authorization', value: '' });
 
+  // In quotes, as markup reads {0,30} as code; the dash escaped, as browsers
+  // read a pattern with the flag v.
+  const NAME = '[a-z0-9]([a-z0-9\\-]{0,30}[a-z0-9])?';
+
   async function load() {
     try {
       s = await get('/v1/secrets' + (ns ? `?ns=${encodeURIComponent(ns)}` : ''));
@@ -31,9 +35,9 @@
     error = notice = '';
     try {
       const r = await fn();
-      notice = r.done === 'deleted' ? `Deleted ${r.name}.` : `Saved ${r.name}. Apps that use it get the new value as they redeploy, in a minute.`;
       after?.();
-      await load();
+      await load(); // first the list, then that it is so
+      notice = r.done === 'deleted' ? `Deleted ${r.name}.` : `Saved ${r.name}. Apps that use it get the new value as they redeploy, in a minute.`;
     } catch (e) { error = e.message; }
     busy = false;
   }
@@ -63,7 +67,7 @@
     </ol>
     <form class="panel form setform" onsubmit={(e) => { e.preventDefault(); setSecret(); }}>
       <h2>Set a secret</h2>
-      <label>Name <input name="name" bind:value={secret.name} required pattern="[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?" placeholder="db-password" title="lowercase letters, digits and dashes" autocomplete="off" /></label>
+      <label>Name <input name="name" bind:value={secret.name} required pattern={NAME} placeholder="db-password" title="lowercase letters, digits and dashes" autocomplete="off" /></label>
       <label>Value <input name="value" type="password" bind:value={secret.value} required autocomplete="new-password" /></label>
       <button disabled={busy}>Save</button>
     </form>
