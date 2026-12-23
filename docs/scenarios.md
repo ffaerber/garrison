@@ -160,8 +160,8 @@ Bob, to the operator: *In the repo app of todo, change the heading of page.html 
 
 Alice adds the agent `marketing` (folder `agents/marketing` in `garrison/config`, tools `list_stacks` and `screenshot`, the shared skill `homepage-screenshots`); a root admin approves it. Bob, to the marketing: *Take a screenshot of https://todo.<domain>/ and put it into the repo app as docs/screenshots/todo.png.*
 
-- The gateway's browser loads the todo app signed in as bob and the agent opens a pull request on `todo/app`, as bob, holding the PNG.
-- The pull request says it shows the todo app as bob, with the page title *Our todos*, not the sign-in page.
+- The gateway's browser loads the todo app signed in with the agent's own account and the agent opens a pull request on `todo/app`, as bob, holding the PNG.
+- The pull request says it shows the todo app as the agent, with the page title *Our todos*, not the sign-in page.
 
 Then bob: *Show me a screenshot of https://todo.<domain>/ here in the chat. Do not put it into a repo.*
 

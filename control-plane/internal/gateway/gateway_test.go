@@ -552,7 +552,7 @@ func TestThePublicWeb(t *testing.T) {
 			t.Errorf("Public(%q) = %v, want %v", u, got, want)
 		}
 	}
-	none := func() (string, string, error) { return "", "", nil }
+	none := func() (string, error) { return "", nil }
 	if _, err := b.Browse(context.Background(), "k", "todo/scout", none, Action{URL: "https://example.org/"}); err == nil || !strings.Contains(err.Error(), "only pages at https://<name>.example.com") {
 		t.Errorf("without a browser for the web: %v", err)
 	}
@@ -567,7 +567,7 @@ func TestThePublicWeb(t *testing.T) {
 	// the person.
 	tools := &Tools{Browser: b}
 	scout := &agents.Agent{Unit: "todo", Name: "scout", Tools: []string{"browse"}, Internet: agents.Internet{All: true}}
-	if _, err := tools.Call(context.Background(), Person{Name: "bob", Token: "bobs"}, scout, "browse", json.RawMessage(`{"url":"https://todo.example.com/"}`)); err == nil || !strings.Contains(err.Error(), "does not use Garrison's pages as the person") {
+	if _, err := tools.Call(context.Background(), Person{Name: "bob", Token: "bobs"}, scout, "browse", json.RawMessage(`{"url":"https://todo.example.com/"}`)); err == nil || !strings.Contains(err.Error(), "does not use Garrison's pages") {
 		t.Errorf("the scout on Garrison's pages: %v", err)
 	}
 	if BrowserProxyPassword("k", "todo/scout") == BrowserProxyPassword("k", "todo/coder") || BrowserProxyPassword("k", "a") == BrowserProxyPassword("j", "a") {

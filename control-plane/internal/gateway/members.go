@@ -373,7 +373,10 @@ func (m *Members) accounts(ctx context.Context, ns string, users []gitserver.Acc
 			}
 			log.Printf("members: locked the account %s: its agent is gone, switched off or has no grants", u.Name)
 		}
-		if err := m.keycloak(ctx, u.Name, strings.TrimPrefix(u.FullName, AccountPrefix), false); err != nil {
+		// Without grants an agent still looks at the apps when a person asks
+		// it: only one that is gone or switched off can no longer sign in.
+		there := slices.ContainsFunc(list, func(a agents.Agent) bool { return AgentAccount(&a) == u.Name })
+		if err := m.keycloak(ctx, u.Name, strings.TrimPrefix(u.FullName, AccountPrefix), there); err != nil {
 			return err
 		}
 	}

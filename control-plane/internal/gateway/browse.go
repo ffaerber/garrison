@@ -19,11 +19,11 @@ import (
 	"github.com/chromedp/chromedp/remote"
 )
 
-// Browsing: an agent uses a page as the person would, click by click, in the
-// gateway's Chrome, signed in as them. Each person and agent has a tab of
-// its own in a browser context of its own, kept between calls for a few
-// minutes, so a page can be filled in over several calls. Like Shoot, it
-// reaches only the installation's own names.
+// Browsing: an agent uses a page as a person would, click by click, in the
+// gateway's Chrome, signed in with its own account (Tools.signIn). Each
+// person and agent has a tab of its own in a browser context of its own,
+// kept between calls for a few minutes, so a page can be filled in over
+// several calls. Like Shoot, it reaches only the installation's own names.
 
 // BrowseIdle is how long a browsing tab is kept without a call.
 const BrowseIdle = 5 * time.Minute
@@ -64,9 +64,6 @@ type Page struct {
 	URL      string    `json:"url"`
 	Text     string    `json:"text"`
 	Elements []Element `json:"elements"`
-	// As is the agent's own account when the page was opened with it, as the
-	// person's sign-in had run out; empty as the person.
-	As string `json:"-"`
 }
 
 // Element is a thing on a page to click or type into, numbered.
@@ -185,14 +182,6 @@ func (b *Browser) webTab(ctx context.Context, key, agent string) (*tab, error) {
 	return t, nil
 }
 
-// open tells whether key has a tab open.
-func (b *Browser) open(key string) bool {
-	b.browsing.mu.Lock()
-	defer b.browsing.mu.Unlock()
-	t := b.browsing.tabs[key]
-	return t != nil && t.ctx.Err() == nil
-}
-
 func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
 	b.browsing.mu.Lock()
 	defer b.browsing.mu.Unlock()
@@ -244,12 +233,10 @@ func (b *Browser) reap() {
 }
 
 // Browse does one action in the tab of key and returns the page as it is
-// then: on the installation's own pages as the person whose token token
-// gives (and own, if it is the agent's own account instead), on the public
-// web as agent, anonymous, through the internet proxy. The two sign-ins have
-// a tab each: what one opened is never gone on with as the other.
+// then: on the installation's own pages as the account whose token token
+// gives, on the public web as agent, anonymous, through the internet proxy.
 // Without a url, it acts where key's last page was.
-func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (tok, own string, err error), a Action) (p Page, err error) {
+func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (string, error), a Action) (p Page, err error) {
 	b.browsing.mu.Lock()
 	web := b.browsing.web[key]
 	b.browsing.mu.Unlock()
@@ -268,19 +255,11 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (t
 	if web {
 		t, err = b.webTab(ctx, key, agent)
 	} else {
-		var tok, own string
-		if tok, own, err = token(); err != nil {
+		var tok string
+		if tok, err = token(); err != nil {
 			return Page{}, err
 		}
-		tabKey := key
-		if own != "" {
-			tabKey += "\x00" + own
-			if a.URL == "" && !b.open(tabKey) {
-				return Page{}, fmt.Errorf("%w: the person's sign-in has run out, so the page you had open is gone; open it again with url: you are then signed in with your own account, %s", ErrInvalid, own)
-			}
-		}
-		defer func() { p.As = own }()
-		t, err = b.tab(ctx, tabKey, tok)
+		t, err = b.tab(ctx, key, tok)
 	}
 	if err != nil {
 		return Page{}, err
@@ -377,9 +356,6 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (t
 // String is the page as the agent reads it.
 func (p Page) String() string {
 	var s strings.Builder
-	if p.As != "" {
-		fmt.Fprintf(&s, "Signed in with your own account, %s, as the person's sign-in has run out: the app shows what is yours there, not what is theirs, and may not let you see everything they do. Say so if it matters to what you report.\n", p.As)
-	}
 	fmt.Fprintf(&s, "Page: %s\nAt: %s\n\n%s\n\nElements (use their numbers to click or type):\n", p.Title, p.URL, strings.TrimSpace(p.Text))
 	for _, e := range p.Elements {
 		fmt.Fprintf(&s, "[%d] %s", e.N, e.Tag)

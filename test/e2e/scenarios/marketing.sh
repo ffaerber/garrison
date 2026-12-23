@@ -39,8 +39,8 @@ check "the marketing agent takes it, as bob"   grep -q "mcp: bob: screenshot" <<
 check "it proposes the screenshot, as bob" test -n "$spr"
 check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha app "$spr")")" != none
 body=$(git_api "" "$hp/app/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
-check "it shows the todo app, signed in as bob" \
-  bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as bob" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
+check "it shows the todo app, signed in as the agent" \
+  bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
 check "the answer links it"                grep -q "/todo/app/changes/${spr:-0}\\|/c/todo/app/${spr:-0}" <<<"$answer"
 # Close it, and whatever else it proposed (a model may follow its skill
 # unasked), so 4c starts afresh.

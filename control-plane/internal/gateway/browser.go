@@ -20,27 +20,27 @@ import (
 	"github.com/chromedp/chromedp/remote"
 )
 
-// Browser takes screenshots with the control plane's headless Chrome, as a
-// person. Chrome sends every name to Traefik; this lets through only
+// Browser takes screenshots with the control plane's headless Chrome, with
+// the sign-in of whoever asks: an agent's own account. Chrome sends every name to Traefik; this lets through only
 // requests to the installation's own names, those to private environments
-// with the person's Keycloak token, which the sign-in in front of them
+// with that account's Keycloak token, which the sign-in in front of them
 // accepts and removes. Each screenshot
 // gets a fresh browser context, so nothing of one person stays for the next.
 type Browser struct {
 	URL    string // Chrome's DevTools, e.g. http://browser:9222
 	Domain string
 	// Private tells whether a hostname (todo, of todo.<domain>) is behind
-	// the sign-in, which takes the person's token and removes it before the
+	// the sign-in, which takes the token and removes it before the
 	// request reaches the app. Only those, and the dashboard, get the token:
 	// any other page would receive it as it is, and could use it elsewhere
-	// as the person. nil: only the dashboard.
+	// as that account. nil: only the dashboard.
 	Private func(host string) bool
 
 	// Web is the DevTools of a second Chrome, for the public web
 	// (http://webbrowser:9222): it reaches the internet only through the
 	// agent service's internet proxy, as the agent browsing, so the agent's
 	// internet in agent.yaml holds, and never the home network. It checks
-	// certificates, and holds no person's token. "": browse stays at the
+	// certificates, and holds no one's token. "": browse stays at the
 	// installation's own names.
 	Web string
 	// ProxyKey is the service key, from which the proxy password of each
@@ -90,7 +90,7 @@ func (b *Browser) Allowed(u string) bool {
 	return host == b.Domain || strings.HasSuffix(host, "."+b.Domain)
 }
 
-// SendsToken tells whether a request to u carries the person's token: to
+// SendsToken tells whether a request to u carries the token: to
 // the dashboard and to private environments, where the sign-in in front
 // consumes it.
 func (b *Browser) SendsToken(u string) bool {
@@ -106,7 +106,7 @@ func (b *Browser) SendsToken(u string) bool {
 	return b.Private != nil && b.Private(name)
 }
 
-// continueAs lets a paused request go on: with the person's token where
+// continueAs lets a paused request go on: with the token where
 // SendsToken says so, as the page made it elsewhere.
 func (b *Browser) continueAs(e *fetch.EventRequestPaused, token string) fetch.ContinueRequestParams {
 	p := fetch.ContinueRequestParams{RequestID: e.RequestID}
@@ -184,7 +184,7 @@ func devtoolsOf(ctx context.Context, base string) (string, error) {
 	return u.String(), nil
 }
 
-// Shoot loads page as the person whose token this is and takes a
+// Shoot loads page as the account whose token this is and takes a
 // screenshot: of the window, or of the whole page.
 func (b *Browser) Shoot(ctx context.Context, token, page string, width, height int, fullPage bool) (Shot, error) {
 	if !b.Allowed(page) {
@@ -231,7 +231,7 @@ func (b *Browser) Shoot(ctx context.Context, token, page string, width, height i
 		return Shot{}, fmt.Errorf("browser: %w", err)
 	}
 	shot.Blocked = int(blocked.Load())
-	// A page that sent the browser to sign in was not shot as the person.
+	// A page that sent the browser to sign in was not shot signed in.
 	if p, err := url.Parse(shot.URL); err == nil {
 		switch strings.ToLower(p.Hostname()) {
 		case "keycloak." + b.Domain, "sso." + b.Domain:
