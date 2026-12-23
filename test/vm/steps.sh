@@ -971,8 +971,12 @@ trunk() {
   if [ -n "$resume" ]; then
     say "Restoring snapshot ${NUMBER[$resume]} $resume"
     vm_stop "$VM" 2>/dev/null || true
-    vm_restore "$VM" "$resume" >/dev/null || { say "Could not restore $VM to its snapshot $resume"; return 1; }
-    start_vm "$VM" || return 1
+    if vm_restore "$VM" "$resume" >/dev/null; then
+      start_vm "$VM" || return 1
+    else
+      say "Could not restore $VM to its snapshot $resume: it is made anew"
+      resume=
+    fi
   fi
   local go=${resume:+no}
   for s in "${steps[@]}"; do
@@ -1223,6 +1227,12 @@ echo $$ > "$ROOT/bin/lock-run"   # its process ID, for test/vm/watch.py
 exec > >(tee "$ROOT/bin/steps.out" 8>&-) 2>&1
 stop_leftovers
 fit_jobs
+# A full pool stops a running VM where it is, without a word.
+pool=$(vm_pool_free)
+if [ "$pool" -lt "${POOL_GB:-40}" ]; then
+  echo "only ${pool}G are free in the VMs' storage pool (POOL_GB=${POOL_GB:-40} are needed): 'test/vm/steps.sh --clean' deletes the tests' VMs" >&2
+  exit 1
+fi
 [ -z "$from" ] || forget "$from"
 rm -rf "$ROOT/bin/slots" "$ROOT/bin/slots.log" && mkdir -p "$ROOT/bin/slots"
 rm -f "$ROOT/bin/state/"*

@@ -150,11 +150,11 @@ vm_unsnapshot() { ic snapshot delete "$1" "$2"; }
 # its later snapshots are dropped (zfs.remove_snapshots), and so are NAME's
 # own copies made from them (NAME-*: the fixtures below the trunk, stale
 # once it goes back), first: ZFS cannot drop a snapshot a copy came from,
-# and Incus forgets the snapshots even when the restore fails. Making
-# the VM again as a copy of SNAP instead kept the VM it replaced, deleted,
-# below Incus's `deleted`, for as long as the copy lived: a generation at
-# every run, until the pool was full. That is the last resort here, for a
-# copy that is not NAME's.
+# and Incus forgets the snapshots even when the restore fails. It fails
+# then, and the VM is to be made anew from nothing: making it again as a
+# copy of SNAP kept the VM it replaced, deleted, below Incus's `deleted`, for
+# as long as the copy lived, a generation at every run, until 19 of them had
+# filled the pool and the running VM stood still.
 vm_restore() {
   ic storage volume set default "virtual-machine/$1" zfs.remove_snapshots true </dev/null 2>/dev/null || true
   local v from kept
@@ -163,23 +163,27 @@ vm_restore() {
     from=$(vm_copied_from "$v" "$1") || continue
     [[ $kept == *" $from "* ]] || vm_delete "$v" >&2
   done
-  ic snapshot restore "$1" "$2" </dev/null 2>/dev/null && return 0
-  local stamp; stamp=$(vm_stamp "$1" "$2")
-  ic delete "$1-restoring" --force >/dev/null 2>&1 || true
-  ic copy "$1/$2" "$1-restoring" &&
-    ic delete "$1" --force &&
-    ic move "$1-restoring" "$1" &&
-    vm_snapshot "$1" "$2" "$stamp"
+  ic snapshot restore "$1" "$2" </dev/null
 }
 # vm_copied_from VM NAME: the snapshot of NAME that VM was copied from, as
-# ZFS knows it (its disk's origin); fails if it is no copy of NAME's.
+# ZFS knows it (its disk's origin), also by way of copies deleted since: a
+# failed scenario's VM is kept while the fixture it came from is made anew.
+# Fails if it is no copy of NAME's.
 vm_copied_from() {
-  local origin
-  origin=$(sudo -n zfs get -H -o value origin "default/virtual-machines/$1.block" 2>/dev/null) || return 1
-  case $origin in "default/virtual-machines/$2.block@"*) ;; *) return 1 ;; esac
+  local origin=default/virtual-machines/$1.block
+  while :; do
+    origin=$(sudo -n zfs get -H -o value origin "${origin%@*}" 2>/dev/null) || return 1
+    case $origin in
+      "default/virtual-machines/$2.block@"*) break ;;
+      default/deleted/virtual-machines/*@*) ;;
+      *) return 1 ;;
+    esac
+  done
   origin=${origin##*@}
   echo "${origin#snapshot-}"
 }
+# vm_pool_free: the space free in the VMs' storage pool, in GB.
+vm_pool_free() { echo $(($(sudo -n zfs get -Hp -o value available default) >> 30)); }
 # vm_clone NAME SNAP DEST: DEST, stopped, a new VM as NAME was at its
 # snapshot SNAP; NAME stays as it is.
 vm_clone() { ic copy "$1/$2" "$3"; }
