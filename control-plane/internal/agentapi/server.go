@@ -93,6 +93,13 @@ type Server struct {
 	// and commit.
 	MergeWaits MergeWaits
 	merging    sync.Map
+	// Feed is where a change's builds, deploys and alerts are read from
+	// (follow.go); nil: changes are not followed. following are those
+	// followed now, by change, each with who goes on with it; told are the
+	// commits whose failed build an agent was told of.
+	Feed      FeedReader
+	following sync.Map
+	told      sync.Map
 	// turnCounts count the turns and the problems they ended with
 	// (metrics.go), for /metrics.
 	turnCounts turnMetrics

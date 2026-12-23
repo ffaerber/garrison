@@ -447,8 +447,16 @@ func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, ar
 		}
 		return text, isErr
 	}
+	var text string
+	var isErr bool
 	if name == "merge_change" {
-		return s.mergeWhenGreen(ctx, c, args, call)
+		text, isErr = s.mergeWhenGreen(ctx, c, args, call)
+	} else {
+		text, isErr = call(ctx)
 	}
-	return call(ctx)
+	s.knows(text, isErr)
+	if !isErr {
+		s.followed(c, text)
+	}
+	return text, isErr
 }

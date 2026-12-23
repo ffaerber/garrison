@@ -128,6 +128,10 @@ func (s *Server) mergeWhenGreen(ctx context.Context, c sandbox.Caller, args json
 			text, isErr = fmt.Sprintf("its checks have not ended within %s", mergeFor), true
 		}
 		log.Printf("agents: %s: %s: %s, merged when green: %v", c.Person, c.Agent, what, !isErr)
+		s.knows(text, isErr)
+		if !isErr {
+			s.followed(c, text)
+		}
 		s.mergeEnded(c, what, text, isErr)
 	}()
 	return fmt.Sprintf("The checks of %s still run. Garrison waits for them now, merges it as soon as they pass, and then starts a new turn in this chat to go on. Do not wait, and do not ask again: do what does not need the merge, then say so and end your turn.", what), false

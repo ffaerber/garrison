@@ -998,6 +998,8 @@ func agentsCmd(args []string) error {
 	// Each turn's trace, for the dashboard's agent pages (kept 14 days).
 	if store != nil {
 		srv.Traces = store
+		// What fails of a change wakes the agent that proposed it.
+		srv.Feed = store
 	}
 	// ComfyUI, outside Garrison, e.g. http://192.168.1.20:8188: the agents'
 	// generate_media, into their unit's media library.
