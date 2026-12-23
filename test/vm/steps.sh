@@ -106,6 +106,7 @@ cd "$ROOT"
 #                                             +- 4.6 releases
 #                                             +- 4.7 iso
 #                                             +- 4.8 webapp
+#                                             +- 4.9 rollback
 #                                             +- 4.4 models [F] -+- 5.1 media
 #                                                                +- 5.7 animalfacts
 #                                                                +- 5.8 agents
@@ -153,11 +154,11 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases iso webapp models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup live updates journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
-declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [iso]=login [webapp]=login
+STEPS=(base install login platform crud ui releases iso webapp rollback models media animalfacts agents onboarding vmwork deploy pools rename letsencrypt signup live updates journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
+declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [iso]=login [webapp]=login [rollback]=login
   [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [deploy]=models [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [rename]=deploy [letsencrypt]=deploy [signup]=deploy [live]=deploy [updates]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team [faults]=team [soak]=team [crowd]=team [late]=team [rights]=team [longchat]=team [incident]=team [rotation]=team [smallbiz]=team [club]=team [jobs]=team)
-declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [iso]=4.7 [webapp]=4.8
+declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [iso]=4.7 [webapp]=4.8 [rollback]=4.9
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [live]=5.18 [updates]=5.19 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
@@ -414,6 +415,7 @@ step_smallbiz()  { scenario smallbiz; }
 step_club()      { scenario club; }
 step_jobs()      { scenario jobs; }
 step_webapp()    { scenario webapp; }
+step_rollback()  { scenario rollback; }
 step_operator()  { scenario operator; }
 step_leaving()   { scenario leaving; }
 

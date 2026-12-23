@@ -89,6 +89,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | An app from nothing to main, through the operator | `journey` | full |
 | Joining and leaving in the browser, invites | `people`, `invites` | full |
 | Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
+| A new version of Grafana that does not run: the deployer goes back to the one before; one of SearXNG, whose updates a person merges, stays | `rollback` | full |
 | A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
@@ -535,6 +536,15 @@ Played by `updates` (`test/e2e/scenarios/updates.sh`), from the fixture `deploy`
 1. Its updates become the routine `upkeep-speaker-updates` of todo, running the chain `dependency-updates`.
 2. The coder finds the old Alpine, the scout its releases and their dates, and the coder proposes, as its own account, a pull request moving Alpine past 3.20 to a release at least two weeks old, leaving the golang image.
 3. Its pipeline passes, and a later run of the chain merges it by itself: main has the newer Alpine, and todo's feed has the runs.
+
+## An update that does not run
+
+Played by `rollback` (`test/e2e/scenarios/rollback.sh`), from the fixture `login`, without agents. Main of `garrison/grafana` (its updates merge by themselves) and of `garrison/searxng` (a person merges them) is moved to a version that does not exist.
+
+1. Both are deployed; the old Grafana goes on answering beside the one that cannot start.
+2. Ten minutes later Grafana is back at its last good commit, and the feed says so, with the commit that failed. SearXNG is left as it is, and the feed says that it does not run.
+3. The deployer starts again and does not try the bad version again.
+4. Main is mended: both are deployed and run.
 
 ## A power loss
 
