@@ -2,12 +2,15 @@ package gateway
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"garrison/control-plane/internal/agents"
 )
@@ -209,10 +212,10 @@ func TestARunWithoutAPersonSignsInAsTheAgent(t *testing.T) {
 	agent := &agents.Agent{Unit: "todo", Name: "designer", Tools: []string{"browse", "screenshot"}}
 	routine := Person{Name: AgentAccount(agent), Unattended: true, Owner: "bob"}
 	tools := &Tools{Keycloak: &Keycloak{URL: srv.URL, User: "root", Password: "pw"}}
-	if tok, err := tools.signIn(context.Background(), routine, agent); err != nil || tok != "token-of-agent-todo-designer" {
+	if tok, _, err := tools.signIn(context.Background(), routine, agent); err != nil || tok != "token-of-agent-todo-designer" {
 		t.Errorf("routine: %q %v", tok, err)
 	}
-	if tok, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, agent); err != nil || tok != "bobs" {
+	if tok, own, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, agent); err != nil || tok != "bobs" || own != "" {
 		t.Errorf("person: %q %v", tok, err)
 	}
 	// Garrison's own pages need a sign-in, which a routine without Keycloak
@@ -223,5 +226,32 @@ func TestARunWithoutAPersonSignsInAsTheAgent(t *testing.T) {
 	}
 	if _, err := none.Call(context.Background(), routine, agent, "screenshot", json.RawMessage(`{"url":"https://todo.example.test/"}`)); err == nil || !strings.Contains(err.Error(), "gives agents none in Keycloak") {
 		t.Errorf("screenshot without Keycloak: %v", err)
+	}
+}
+
+// Late in a turn the person's token has run out, and the sign-in in front of
+// the apps takes it no more: the agent uses its own account, and knows it.
+func TestTheAgentSignsInItselfOnceThePersonsSignInRanOut(t *testing.T) {
+	_, srv := newFakeKeycloak(t)
+	agent := &agents.Agent{Unit: "garrison", Name: "operator", Tools: []string{"browse"}}
+	tools := &Tools{Keycloak: &Keycloak{URL: srv.URL, User: "root", Password: "pw"}}
+	ending := func(in time.Duration) string {
+		return "e30." + base64.RawURLEncoding.EncodeToString([]byte(fmt.Sprintf(`{"exp":%d}`, time.Now().Add(in).Unix()))) + ".sig"
+	}
+	fresh, old := ending(4*time.Minute), ending(-time.Minute)
+	if tok, own, err := tools.signIn(context.Background(), Person{Name: "bob", Token: fresh}, agent); err != nil || tok != fresh || own != "" {
+		t.Errorf("fresh: %q %q %v", tok, own, err)
+	}
+	if tok, own, err := tools.signIn(context.Background(), Person{Name: "bob", Token: old}, agent); err != nil || tok != "token-of-agent-garrison-operator" || own != "agent-garrison-operator" {
+		t.Errorf("run out: %q %q %v", tok, own, err)
+	}
+	// A click on the page the person's sign-in had open does not go on as another.
+	b := &Browser{Domain: "example.test"}
+	_, err := b.Browse(context.Background(), "k", "", func() (string, string, error) { return "t", "agent-garrison-operator", nil }, Action{Click: 1})
+	if err == nil || !strings.Contains(err.Error(), "open it again with url") {
+		t.Errorf("a click: %v", err)
+	}
+	if s := (Page{As: "agent-garrison-operator"}).String(); !strings.HasPrefix(s, "Signed in with your own account, agent-garrison-operator") {
+		t.Errorf("the page says %q", s)
 	}
 }

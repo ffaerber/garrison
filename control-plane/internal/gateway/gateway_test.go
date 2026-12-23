@@ -552,7 +552,7 @@ func TestThePublicWeb(t *testing.T) {
 			t.Errorf("Public(%q) = %v, want %v", u, got, want)
 		}
 	}
-	none := func() (string, error) { return "", nil }
+	none := func() (string, string, error) { return "", "", nil }
 	if _, err := b.Browse(context.Background(), "k", "todo/scout", none, Action{URL: "https://example.org/"}); err == nil || !strings.Contains(err.Error(), "only pages at https://<name>.example.com") {
 		t.Errorf("without a browser for the web: %v", err)
 	}

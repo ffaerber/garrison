@@ -314,7 +314,7 @@ Routines: work one of garrison's agents does in a unit by itself, in `routines.y
 ## Previews and browsing
 
 - **Previews:** a stack with an environment `preview` gets one per open pull request of its source repo, from a branch of the repo itself: `pr-<n>`, at `pr-<n>-<name>.<unit>.<domain>`, deployed like `preview` from the pull request's branch once its pipeline has built the image, and taken down when the pull request closes. At most the three newest pull requests of a repo have one. Branches named `pr-<number>` cannot be environments.
-- **`browse`:** an agent uses a page as the person would, in the gateway's Chrome, signed in as them: open a page, click an element, type into a field (and press Enter), each call answered with the page's text and its links, buttons and fields, numbered. Each person and agent has a tab of its own, in a browser context of its own, kept for five minutes between calls. Like `screenshot`, it loads only the installation's own names.
+- **`browse`:** an agent uses a page as the person would, in the gateway's Chrome, signed in as them, or with its own account in Keycloak once their sign-in has run out (it lasts five minutes; the agent is told whose view it has): open a page, click an element, type into a field (and press Enter), each call answered with the page's text and its links, buttons and fields, numbered. Each person and agent has a tab of its own, in a browser context of its own, kept for five minutes between calls. Like `screenshot`, it loads only the installation's own names.
 - Together: an agent proposes a change, waits for its preview, and tries it with `browse`, or asks a tester agent to.
 
 ## Skills

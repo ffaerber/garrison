@@ -64,6 +64,9 @@ type Page struct {
 	URL      string    `json:"url"`
 	Text     string    `json:"text"`
 	Elements []Element `json:"elements"`
+	// As is the agent's own account when the page was opened with it, as the
+	// person's sign-in had run out; empty as the person.
+	As string `json:"-"`
 }
 
 // Element is a thing on a page to click or type into, numbered.
@@ -182,6 +185,14 @@ func (b *Browser) webTab(ctx context.Context, key, agent string) (*tab, error) {
 	return t, nil
 }
 
+// open tells whether key has a tab open.
+func (b *Browser) open(key string) bool {
+	b.browsing.mu.Lock()
+	defer b.browsing.mu.Unlock()
+	t := b.browsing.tabs[key]
+	return t != nil && t.ctx.Err() == nil
+}
+
 func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
 	b.browsing.mu.Lock()
 	defer b.browsing.mu.Unlock()
@@ -234,9 +245,11 @@ func (b *Browser) reap() {
 
 // Browse does one action in the tab of key and returns the page as it is
 // then: on the installation's own pages as the person whose token token
-// gives, on the public web as agent, anonymous, through the internet proxy.
+// gives (and own, if it is the agent's own account instead), on the public
+// web as agent, anonymous, through the internet proxy. The two sign-ins have
+// a tab each: what one opened is never gone on with as the other.
 // Without a url, it acts where key's last page was.
-func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (string, error), a Action) (p Page, err error) {
+func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (tok, own string, err error), a Action) (p Page, err error) {
 	b.browsing.mu.Lock()
 	web := b.browsing.web[key]
 	b.browsing.mu.Unlock()
@@ -255,11 +268,19 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	if web {
 		t, err = b.webTab(ctx, key, agent)
 	} else {
-		var tok string
-		if tok, err = token(); err != nil {
+		var tok, own string
+		if tok, own, err = token(); err != nil {
 			return Page{}, err
 		}
-		t, err = b.tab(ctx, key, tok)
+		tabKey := key
+		if own != "" {
+			tabKey += "\x00" + own
+			if a.URL == "" && !b.open(tabKey) {
+				return Page{}, fmt.Errorf("%w: the person's sign-in has run out, so the page you had open is gone; open it again with url: you are then signed in with your own account, %s", ErrInvalid, own)
+			}
+		}
+		defer func() { p.As = own }()
+		t, err = b.tab(ctx, tabKey, tok)
 	}
 	if err != nil {
 		return Page{}, err
@@ -347,7 +368,7 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	if u, err := url.Parse(p.URL); err == nil {
 		switch strings.ToLower(u.Hostname()) {
 		case "keycloak." + b.Domain, "sso." + b.Domain:
-			return p, fmt.Errorf("the page asked to sign in (at %s): the person's sign-in did not reach it", p.URL)
+			return p, fmt.Errorf("the page asked to sign in (at %s): the sign-in did not reach it", p.URL)
 		}
 	}
 	return p, nil
@@ -356,6 +377,9 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 // String is the page as the agent reads it.
 func (p Page) String() string {
 	var s strings.Builder
+	if p.As != "" {
+		fmt.Fprintf(&s, "Signed in with your own account, %s, as the person's sign-in has run out: the app shows what is yours there, not what is theirs, and may not let you see everything they do. Say so if it matters to what you report.\n", p.As)
+	}
 	fmt.Fprintf(&s, "Page: %s\nAt: %s\n\n%s\n\nElements (use their numbers to click or type):\n", p.Title, p.URL, strings.TrimSpace(p.Text))
 	for _, e := range p.Elements {
 		fmt.Fprintf(&s, "[%d] %s", e.N, e.Tag)
