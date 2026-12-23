@@ -42,6 +42,7 @@ type Agents interface {
 type Server struct {
 	Agents       Agents
 	Verifier     gateway.Verifier
+	NoteKey      string  // signs the note of who asked (gateway.NoteKey)
 	LLM          *LLM    // the LLM when Models is nil
 	Models       *Models // the providers and models of garrison's config; nil: LLM and DefaultModel
 	Gateway      *Gateway
@@ -161,7 +162,7 @@ func (s *Server) turnTimeout(a agents.Agent) time.Duration {
 // turn runs one turn of the agent: the LLM answers, calling the agent's
 // tools as the person, until it answers without a tool call. It returns
 // the number of tool calls.
-func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incoming []Message, out output) (int, error) {
+func (s *Server) turn(ctx context.Context, note string, a agents.Agent, incoming []Message, out output) (int, error) {
 	a.Internet = agents.Internet{} // without a sandbox, there is none
 	messages := []Message{{Role: "system", Content: agents.System(a, s.Domain)}}
 	for _, m := range incoming {
@@ -172,7 +173,7 @@ func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incomin
 			messages = append(messages, Message{Role: m.Role, Content: m.Content})
 		}
 	}
-	as := As{Token: token, StartedBy: "person"}
+	as := As{Note: note, StartedBy: "person"}
 	tools, err := s.Gateway.Tools(ctx, as, a.ID())
 	if err != nil {
 		return 0, err

@@ -174,7 +174,7 @@ func TestAWideAgentClonesOnlyPublicRepos(t *testing.T) {
 		{"homepage/builder", "secret", 200}, // the registries only: it may
 	} {
 		h := g.Handler(func(http.ResponseWriter, *http.Request) (sandbox.Caller, bool) {
-			return sandbox.Caller{Agent: c.agent, Person: "alice", Token: "kc"}, true
+			return sandbox.Caller{Agent: c.agent, Person: "alice", Note: "kc"}, true
 		})
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "/git/homepage/"+c.repo+".git/info/refs?service=git-upload-pack", nil))

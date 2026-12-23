@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
@@ -27,25 +26,11 @@ type Verifier interface {
 	Verify(ctx context.Context, token string) (Person, error)
 }
 
-// LateVerifier also accepts a token that expired at most grace ago, still
-// signed by the realm: for an agent's turn, which carries the token the
-// person's request came with and may outlast it.
-type LateVerifier interface {
-	VerifyWithin(ctx context.Context, token string, grace time.Duration) (Person, error)
-}
-
-// TokenGrace is how long after a person's token expired the agent service
-// may still act with it: the longest turn (agents.MaxTurn), with a margin.
-// Keycloak's access tokens live minutes, a turn up to half an hour (the
-// coder, asked by the commander, once failed halfway with 401s).
-const TokenGrace = agents.MaxTurn + 5*time.Minute
-
 // KeycloakVerifier accepts access tokens of the installation's Keycloak realm
 // that were issued to one of the allowed clients, e.g. the sign-in's, whose
 // token the API passes on with each person's chat message.
 type KeycloakVerifier struct {
 	verifier *oidc.IDTokenVerifier
-	late     *oidc.IDTokenVerifier // the same, without the expiry, checked in VerifyWithin
 	clients  []string
 }
 
@@ -59,26 +44,13 @@ func NewKeycloakVerifier(ctx context.Context, issuer string, clients []string) (
 		return nil, err
 	}
 	// Access tokens carry the client in azp, not aud; that is checked below.
-	return &KeycloakVerifier{verifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}),
-		late: provider.Verifier(&oidc.Config{SkipClientIDCheck: true, SkipExpiryCheck: true}), clients: clients}, nil
+	return &KeycloakVerifier{verifier: provider.Verifier(&oidc.Config{SkipClientIDCheck: true}), clients: clients}, nil
 }
 
 func (k *KeycloakVerifier) Verify(ctx context.Context, raw string) (Person, error) {
 	tok, err := k.verifier.Verify(ctx, raw)
 	if err != nil {
 		return Person{}, err
-	}
-	return k.person(tok)
-}
-
-// VerifyWithin is Verify for a token that may have expired up to grace ago.
-func (k *KeycloakVerifier) VerifyWithin(ctx context.Context, raw string, grace time.Duration) (Person, error) {
-	tok, err := k.late.Verify(ctx, raw)
-	if err != nil {
-		return Person{}, err
-	}
-	if late := time.Since(tok.Expiry); !tok.Expiry.IsZero() && late > grace {
-		return Person{}, fmt.Errorf("token expired %s ago, more than a turn takes", late.Round(time.Second))
 	}
 	return k.person(tok)
 }
@@ -119,6 +91,8 @@ type MCP struct {
 	// ServiceKey lets the agent service say what started a run and run an
 	// agent without a person (ServiceKey()). Empty: neither.
 	ServiceKey string
+	// NoteKey checks the agent service's notes of who asked (NoteKey()).
+	NoteKey string
 	// Events, if set, gets every call that changes something and every
 	// refusal, for the dashboard's feed.
 	Events events.Recorder
@@ -211,12 +185,13 @@ func (m *MCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // person is who a request acts for: the person whose Keycloak token it
-// carries, or, from the agent service, a routine's owner in a run without a
+// carries, or, from the agent service, the one its note names (WriteNote),
+// or, from the agent service, a routine's owner in a run without a
 // person, which then acts with the agent's own account.
 func (m *MCP) person(w http.ResponseWriter, r *http.Request, agent *agents.Agent) (Person, bool) {
 	service := m.ServiceKey != "" && hmac.Equal([]byte(r.Header.Get(ServiceHeader)), []byte(m.ServiceKey))
 	raw, hasToken := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if service && (!hasToken || raw == "") && r.Header.Get(OwnerHeader) != "" {
+	if service && (!hasToken || raw == "") && r.Header.Get(NoteHeader) == "" && r.Header.Get(OwnerHeader) != "" {
 		owner := r.Header.Get(OwnerHeader)
 		if agent == nil || !userName.MatchString(owner) {
 			http.Error(w, "a run without a person needs an agent and its owner", http.StatusBadRequest)
@@ -226,20 +201,23 @@ func (m *MCP) person(w http.ResponseWriter, r *http.Request, agent *agents.Agent
 		p.Merge, p.Answered = mergeOf(r)
 		return p, true
 	}
+	if n := r.Header.Get(NoteHeader); service && n != "" {
+		p, err := ReadNote(m.NoteKey, n)
+		if err != nil {
+			log.Printf("mcp: refused note: %v", err)
+			http.Error(w, err.Error(), http.StatusUnauthorized)
+			return Person{}, false
+		}
+		p.StartedBy = startedBy(r)
+		p.Merge, p.Answered = mergeOf(r)
+		return p, true
+	}
 	if !hasToken || raw == "" {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="garrison"`)
 		http.Error(w, "a Keycloak access token is required", http.StatusUnauthorized)
 		return Person{}, false
 	}
-	// From the agent service, a turn's token may have expired while the
-	// turn ran: it is still taken, for as long as a turn may take.
-	var p Person
-	var err error
-	if late, ok := m.Verifier.(LateVerifier); ok && service {
-		p, err = late.VerifyWithin(r.Context(), raw, TokenGrace)
-	} else {
-		p, err = m.Verifier.Verify(r.Context(), raw)
-	}
+	p, err := m.Verifier.Verify(r.Context(), raw)
 	if err != nil {
 		log.Printf("mcp: refused token: %v", err)
 		w.Header().Set("WWW-Authenticate", `Bearer realm="garrison", error="invalid_token"`)
@@ -248,10 +226,6 @@ func (m *MCP) person(w http.ResponseWriter, r *http.Request, agent *agents.Agent
 	}
 	p.Token = raw
 	p.StartedBy = "person"
-	if service {
-		p.StartedBy = startedBy(r)
-		p.Merge, p.Answered = mergeOf(r)
-	}
 	return p, true
 }
 

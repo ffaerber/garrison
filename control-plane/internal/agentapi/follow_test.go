@@ -28,7 +28,7 @@ func TestAChangeIsFollowedUntilItRuns(t *testing.T) {
 	s.Chats, s.Feed, s.Poster = chats, feed, &AppPoster{Chats: chats, Domain: "example.com"}
 	ctx := context.Background()
 	id, _ := chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
-	c := sandbox.Caller{Agent: "homepage/tester", Person: "alice", Token: "tok-alice", Chat: AppChannel(id), Run: sandbox.Run{StartedBy: "person"}}
+	c := sandbox.Caller{Agent: "homepage/tester", Person: "alice", Note: "tok-alice", Chat: AppChannel(id), Run: sandbox.Run{StartedBy: "person"}}
 	woken := func(n int, what string) {
 		t.Helper()
 		var ms []events.ChatMessage

@@ -88,7 +88,7 @@ func TestAMergeEndsAfterTheTurn(t *testing.T) {
 	s.Chats, s.MergeWaits, s.Poster = chats, waits, &AppPoster{Chats: chats, Domain: "example.com"}
 	ctx := context.Background()
 	id, _ := chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
-	c := sandbox.Caller{Agent: "homepage/tester", Person: "alice", Token: "tok-alice", Chat: AppChannel(id), Run: sandbox.Run{StartedBy: "person"}}
+	c := sandbox.Caller{Agent: "homepage/tester", Person: "alice", Note: "tok-alice", Chat: AppChannel(id), Run: sandbox.Run{StartedBy: "person"}}
 	k := waitsFor(40, "error: not allowed: its build is failure on aaaaaaaaaaaa", true)
 	out, bad := s.mergeWhenGreen(ctx, c, mergeArgs, k.try)
 	if bad || !strings.Contains(out, "end your turn") {

@@ -43,7 +43,7 @@ func TestGitFetchesOnlyWhatThePersonMayRead(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return sandbox.Caller{}, false
 		}
-		return sandbox.Caller{Agent: "homepage/dev", Person: "bob", Token: "kc"}, true
+		return sandbox.Caller{Agent: "homepage/dev", Person: "bob", Note: "kc"}, true
 	})
 	do := func(method, path string) (int, string) {
 		r := httptest.NewRequest(method, path, strings.NewReader(""))

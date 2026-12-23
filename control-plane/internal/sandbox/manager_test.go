@@ -21,7 +21,7 @@ func manager(t *testing.T) (*sandbox.Manager, *sandboxtest.Docker) {
 func ask(t *testing.T, m *sandbox.Manager, want sandbox.Want, msg string) string {
 	t.Helper()
 	var answer string
-	err := m.Turn(context.Background(), want, sandbox.Run{Token: "kc-token"}, func(s *sandbox.Session) error {
+	err := m.Turn(context.Background(), want, sandbox.Run{Note: "kc-token"}, func(s *sandbox.Session) error {
 		return s.Pi().Prompt(context.Background(), msg, nil, func(ev sandbox.Event) {
 			if ev.Type == "message_end" && ev.Message.StopReason == "stop" {
 				answer = ev.Message.Text()
@@ -112,8 +112,8 @@ func TestAPersonsOldestIdleSandboxMakesRoom(t *testing.T) {
 func TestAllBusyIsRefused(t *testing.T) {
 	m, _ := manager(t)
 	m.PerPerson = 1
-	err := m.Turn(context.Background(), sandbox.Want{Key: "a", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error {
-		return m.Turn(context.Background(), sandbox.Want{Key: "b", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error { return nil })
+	err := m.Turn(context.Background(), sandbox.Want{Key: "a", Person: "alice"}, sandbox.Run{Note: "kc"}, func(*sandbox.Session) error {
+		return m.Turn(context.Background(), sandbox.Want{Key: "b", Person: "alice"}, sandbox.Run{Note: "kc"}, func(*sandbox.Session) error { return nil })
 	})
 	if !errors.Is(err, sandbox.ErrBusy) {
 		t.Errorf("err %v", err)
@@ -129,7 +129,7 @@ func TestAStartingSandboxTakesItsPlace(t *testing.T) {
 	d.Hold = make(chan struct{})
 	first := make(chan error, 1)
 	go func() {
-		first <- m.Turn(context.Background(), sandbox.Want{Key: "a", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error { return nil })
+		first <- m.Turn(context.Background(), sandbox.Want{Key: "a", Person: "alice"}, sandbox.Run{Note: "kc"}, func(*sandbox.Session) error { return nil })
 	}()
 	deadline := time.Now().Add(5 * time.Second)
 	for d.Waiting() == 0 && time.Now().Before(deadline) {
@@ -137,7 +137,7 @@ func TestAStartingSandboxTakesItsPlace(t *testing.T) {
 	}
 	second := make(chan error, 1)
 	go func() {
-		second <- m.Turn(context.Background(), sandbox.Want{Key: "b", Person: "alice"}, sandbox.Run{Token: "kc"}, func(*sandbox.Session) error { return nil })
+		second <- m.Turn(context.Background(), sandbox.Want{Key: "b", Person: "alice"}, sandbox.Run{Note: "kc"}, func(*sandbox.Session) error { return nil })
 	}()
 	select {
 	case err := <-second:
@@ -322,7 +322,7 @@ func TestATurnStillRunningIsEnded(t *testing.T) {
 	sandbox.SetIdlePoll(20 * time.Millisecond)
 	m, _ := manager(t)
 	w := sandbox.Want{Key: "chat\x00a/b", Agent: "a/b", Person: "alice", Definition: "1"}
-	err := m.Turn(context.Background(), w, sandbox.Run{Token: "kc-token"}, func(s *sandbox.Session) error {
+	err := m.Turn(context.Background(), w, sandbox.Run{Note: "kc-token"}, func(s *sandbox.Session) error {
 		prompt := func(msg string, d time.Duration) error {
 			ctx, cancel := context.WithTimeout(context.Background(), d)
 			defer cancel()

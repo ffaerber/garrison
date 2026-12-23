@@ -169,7 +169,7 @@ func (s *Server) post(agent, chat, text string) {
 }
 
 // ReportMergeWaits tells the people whose merges waited when the service
-// stopped: it cannot go on with them, as it keeps nobody's token.
+// stopped: it cannot go on with them, as a run's note of who asked is kept nowhere.
 func (s *Server) ReportMergeWaits(ctx context.Context) {
 	if s.MergeWaits == nil || s.Poster == nil {
 		return

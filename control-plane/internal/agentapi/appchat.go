@@ -21,7 +21,8 @@ import (
 
 // The app's chats: a person talks to one agent, privately (events.Chat).
 // The API at api.<domain> keeps the chats and passes each message here,
-// with the person's own access token; a turn runs here, as the person,
+// with the person's own access token, checked here and not kept (appPerson);
+// a turn runs here, as the person,
 // stores its answer and goes on when the person closes the page.
 
 // AppChatPrefix starts the chat id of an app's chat, as the sandboxes
@@ -152,7 +153,8 @@ func appChatID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// appPerson is the person whose access token the request carries.
+// appPerson is the person whose access token the request carries, and the
+// note that they asked, which the run goes on with instead of the token.
 func (s *Server) appPerson(w http.ResponseWriter, r *http.Request) (gateway.Person, string, bool) {
 	raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || raw == "" {
@@ -165,7 +167,7 @@ func (s *Server) appPerson(w http.ResponseWriter, r *http.Request) (gateway.Pers
 		apiError(w, http.StatusUnauthorized, "invalid token")
 		return gateway.Person{}, "", false
 	}
-	return person, raw, true
+	return person, gateway.WriteNote(s.NoteKey, person, time.Now().Add(gateway.NoteLasts)), true
 }
 
 // appSay: POST /app/chats/{id}/messages, {"text": ...}: the person says
@@ -173,7 +175,7 @@ func (s *Server) appPerson(w http.ResponseWriter, r *http.Request) (gateway.Pers
 // (appChatStream) while the turn runs. The turn goes on if the caller
 // goes away; its answer is stored either way.
 func (s *Server) appSay(w http.ResponseWriter, r *http.Request) {
-	person, raw, ok := s.appPerson(w, r)
+	person, note, ok := s.appPerson(w, r)
 	if !ok {
 		return
 	}
@@ -193,7 +195,7 @@ func (s *Server) appSay(w http.ResponseWriter, r *http.Request) {
 		s.answerInApp(w, r, x, in.Text)
 		return
 	}
-	turn, status, err := s.startAppTurn(r.Context(), raw, person, id, in.Text, nil)
+	turn, status, err := s.startAppTurn(r.Context(), note, person, id, in.Text, nil)
 	if err != nil {
 		apiError(w, status, err.Error())
 		return
@@ -419,7 +421,7 @@ type handOver struct {
 // startAppTurn stores text as the person's message in chat id and starts
 // the agent's turn on it; an HTTP status with the error. from, if not
 // nil, is a hand-over the turn carries out.
-func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.Person, id int64, text string, from *handOver) (*appTurn, int, error) {
+func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.Person, id int64, text string, from *handOver) (*appTurn, int, error) {
 	if s.Chats == nil {
 		return nil, http.StatusNotFound, errors.New("chats are not kept here")
 	}
@@ -488,7 +490,7 @@ func (s *Server) startAppTurn(ctx context.Context, token string, person gateway.
 	messages = append(messages, Message{Role: "user", Content: prompt})
 
 	// The turn outlives the request that started it.
-	go s.runAppTurn(context.WithoutCancel(ctx), token, person, chat, agent, messages, turn, from)
+	go s.runAppTurn(context.WithoutCancel(ctx), note, person, chat, agent, messages, turn, from)
 	return turn, 0, nil
 }
 
@@ -499,7 +501,7 @@ func (s *Server) endAppTurn(id int64) {
 }
 
 // runAppTurn runs the agent's turn in chat and stores its answer.
-func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn, from *handOver) {
+func (s *Server) runAppTurn(ctx context.Context, note string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn, from *handOver) {
 	defer s.endAppTurn(chat.ID)
 	ctx, cancel := context.WithTimeout(ctx, s.turnTimeout(agent))
 	defer cancel()
@@ -508,7 +510,7 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 	var err error
 	var rounds int
 	if s.Sandboxes != nil {
-		run := sandbox.Run{Token: token, StartedBy: "person", Chain: []string{agent.ID()}, Admin: person.Admin, Show: out.reasoning,
+		run := sandbox.Run{Note: note, StartedBy: "person", Chain: []string{agent.ID()}, Admin: person.Admin, Show: out.reasoning,
 			Task: messages[len(messages)-1].Text()}
 		if from != nil {
 			h := from.Run
@@ -518,7 +520,7 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 		msg := func(fresh bool) (string, []sandbox.Image) { return promptFrom(messages, fresh) }
 		rounds, err = s.sandboxTurn(ctx, run, person.Name, key, key+"\x00"+agent.ID(), agent, msg, out)
 	} else {
-		rounds, err = s.turn(ctx, token, agent, messages, out)
+		rounds, err = s.turn(ctx, note, agent, messages, out)
 	}
 	answer := out.answer()
 	if err != nil {
@@ -552,12 +554,12 @@ func (s *Server) runAppTurn(ctx context.Context, token string, person gateway.Pe
 // first message the task an agent hands over from the app's chat (said
 // shows it to the person, prompt is what target is given), and runs
 // target's turn there. It returns the chat's address in the app.
-func (s *Server) handOverInApp(ctx context.Context, token string, person gateway.Person, target agents.Agent, said string, from *handOver) (string, error) {
+func (s *Server) handOverInApp(ctx context.Context, note string, person gateway.Person, target agents.Agent, said string, from *handOver) (string, error) {
 	id, err := s.Chats.MakeChat(ctx, events.Chat{Person: person.Name, Agent: target.ID()})
 	if err != nil {
 		return "", errors.New("cannot start the chat")
 	}
-	if _, _, err := s.startAppTurn(ctx, token, person, id, said, from); err != nil {
+	if _, _, err := s.startAppTurn(ctx, note, person, id, said, from); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, target.Unit, target.Name, id), nil

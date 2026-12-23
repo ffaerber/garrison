@@ -625,6 +625,7 @@ func gatewayCmd(args []string) error {
 		Verifier:   verifier,
 		Agents:     catalog,
 		ServiceKey: serviceKey,
+		NoteKey:    gateway.NoteKey(adminPassword),
 	}
 	if store != nil {
 		mcp.Events = store
@@ -981,6 +982,7 @@ func agentsCmd(args []string) error {
 	srv := &agentapi.Server{
 		Agents:       &agentapi.RepoAgents{Git: g},
 		Verifier:     verifier,
+		NoteKey:      gateway.NoteKey(adminPassword),
 		LLM:          &agentapi.LLM{URL: base, KeyFile: *keyFile},
 		Gateway:      &agentapi.Gateway{URL: *gatewayURL, ServiceKey: gateway.ServiceKey(adminPassword)},
 		Domain:       domain,

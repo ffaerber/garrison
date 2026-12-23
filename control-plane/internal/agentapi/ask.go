@@ -288,7 +288,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	text := b.String()
 	msg := func(bool) (string, []sandbox.Image) { return text, nil }
 	run := sandbox.Run{
-		Token: c.Token, StartedBy: "agent " + c.Agent, Chain: append(slices.Clone(c.Run.Chain), target.ID()),
+		Note: c.Note, StartedBy: "agent " + c.Agent, Chain: append(slices.Clone(c.Run.Chain), target.ID()),
 		Unattended: c.Run.Unattended, Owner: c.Run.Owner, Admin: c.Run.Admin, Merge: c.Run.Merge, Answered: c.Run.Answered,
 		Follows: c.Run.Follows, Parent: c.Run.Trace, Woken: c.Run.Woken,
 	}
@@ -343,7 +343,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	// with it there, private, and they go on in it.
 	if in.Background && strings.HasPrefix(c.Chat, AppChatPrefix) && s.Chats != nil && !c.Run.Unattended {
 		said := fmt.Sprintf("Handed over by %s: %s", c.Agent, strings.TrimSpace(in.Task))
-		link, err := s.handOverInApp(context.WithoutCancel(ctx), c.Token, gateway.Person{Name: who, Admin: c.Run.Admin}, target, said, &handOver{Prompt: text, Run: run})
+		link, err := s.handOverInApp(context.WithoutCancel(ctx), c.Note, gateway.Person{Name: who, Admin: c.Run.Admin}, target, said, &handOver{Prompt: text, Run: run})
 		if err != nil {
 			return "not allowed: " + err.Error() + "; ask with mode answer, or tell the person whom to talk to", true
 		}
@@ -513,7 +513,7 @@ func (s *Server) wake(c sandbox.Caller, what, news string) {
 	prompt := fmt.Sprintf("This is Garrison, not %s, who has said nothing new. %s\n\nGo on where you stopped: check that what %s asked for is so, do what is left and is yours to do, and tell %s shortly how it stands. If nothing is left, say only that.",
 		c.Person, news, c.Person, c.Person)
 	for end := time.Now().Add(wakeFor); ; time.Sleep(wakeEvery) {
-		_, status, err := s.startAppTurn(ctx, c.Token, gateway.Person{Name: c.Person, Admin: c.Run.Admin}, id, "", &handOver{Prompt: prompt, Run: run, Woken: true})
+		_, status, err := s.startAppTurn(ctx, c.Note, gateway.Person{Name: c.Person, Admin: c.Run.Admin}, id, "", &handOver{Prompt: prompt, Run: run, Woken: true})
 		if err == nil {
 			log.Printf("agents: %s: %s: chat %d: goes on with %s", c.Person, chat.Agent, id, what)
 			return

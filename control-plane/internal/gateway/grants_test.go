@@ -420,42 +420,51 @@ func TestAgentsDecide(t *testing.T) {
 	}
 }
 
-// lateVerifier: "expired" is a person's token that expired while a turn
-// ran; Verify refuses it, VerifyWithin takes it within the grace.
-type lateVerifier struct{ fakeVerifier }
-
-func (l lateVerifier) VerifyWithin(ctx context.Context, tok string, grace time.Duration) (Person, error) {
-	if tok == "expired" && grace >= agents.MaxTurn {
-		return Person{Name: "alice"}, nil
-	}
-	return l.Verify(ctx, tok)
-}
-
-// A turn may outlast the person's token: the agent service, with its key,
-// still acts with it; nobody else does.
-func TestATurnOutlastsItsToken(t *testing.T) {
+// The agent service acts for the person its note names, for as long as a
+// turn may take; the note counts only with the service's key, unchanged and
+// in time. A person's token that ended counts for nobody.
+func TestANoteSaysWhoAsked(t *testing.T) {
 	m, _ := setup(t)
-	m.ServiceKey = ServiceKey("pw")
-	m.Verifier = lateVerifier{fakeVerifier{}}
-	call := func(h map[string]string) int {
+	m.ServiceKey, m.NoteKey = ServiceKey("pw"), NoteKey("pw")
+	alice := Person{Name: "alice", Email: "alice@example.com", Admin: true}
+	good := WriteNote(m.NoteKey, alice, time.Now().Add(time.Hour))
+	if p, err := ReadNote(m.NoteKey, good); err != nil || p != alice {
+		t.Errorf("read %+v, %v", p, err)
+	}
+	body, sig, _ := strings.Cut(WriteNote(m.NoteKey, Person{Name: "bob"}, time.Now().Add(time.Hour)), ".")
+	mixed, _, _ := strings.Cut(good, ".")
+	call := func(key, note, token string) int {
 		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 		r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(string(body)))
-		r.Header.Set("Authorization", "Bearer expired")
-		for k, v := range h {
-			r.Header.Set(k, v)
+		for k, v := range map[string]string{ServiceHeader: key, NoteHeader: note, "Authorization": token} {
+			if v != "" {
+				r.Header.Set(k, v)
+			}
 		}
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, r)
 		return w.Code
 	}
-	if c := call(map[string]string{ServiceHeader: m.ServiceKey}); c != http.StatusOK {
-		t.Errorf("from the agent service: %d", c)
+	for _, c := range []struct {
+		what, key, note, token string
+		want                   int
+	}{
+		{"the agent service's note", m.ServiceKey, good, "", http.StatusOK},
+		{"without the service's key", "", good, "", http.StatusUnauthorized},
+		{"with a wrong key", "wrong", good, "", http.StatusUnauthorized},
+		{"alice's words under bob's signature", m.ServiceKey, mixed + "." + sig, "", http.StatusUnauthorized},
+		{"unsigned", m.ServiceKey, body, "", http.StatusUnauthorized},
+		{"signed with the service's key", m.ServiceKey, WriteNote(m.ServiceKey, alice, time.Now().Add(time.Hour)), "", http.StatusUnauthorized},
+		{"run out", m.ServiceKey, WriteNote(m.NoteKey, alice, time.Now().Add(-2*time.Second)), "", http.StatusUnauthorized},
+		{"a token that ended, from the service", m.ServiceKey, "", "Bearer expired", http.StatusUnauthorized},
+	} {
+		if got := call(c.key, c.note, c.token); got != c.want {
+			t.Errorf("%s: %d, want %d", c.what, got, c.want)
+		}
 	}
-	if c := call(nil); c != http.StatusUnauthorized {
-		t.Errorf("without its key: %d", c)
-	}
-	if c := call(map[string]string{ServiceHeader: "wrong"}); c != http.StatusUnauthorized {
-		t.Errorf("with a wrong key: %d", c)
+	// A gateway without a note key takes none, also one signed with nothing.
+	if _, err := ReadNote("", WriteNote("", alice, time.Now().Add(time.Hour))); err == nil {
+		t.Error("a note without a key was taken")
 	}
 }
 

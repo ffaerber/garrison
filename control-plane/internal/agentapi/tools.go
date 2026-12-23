@@ -15,7 +15,7 @@ import (
 )
 
 // Gateway calls the gateway's MCP tools as a person, for one agent: the
-// person's Keycloak token goes along, and the gateway serves the agent only
+// note of who asked goes along (gateway.WriteNote), and the gateway serves the agent only
 // its own tools and acts with the person's rights.
 type Gateway struct {
 	URL        string // e.g. http://gateway:8080/mcp
@@ -26,10 +26,10 @@ type Gateway struct {
 // AgentHeader names the agent to the gateway.
 const AgentHeader = "X-Garrison-Agent"
 
-// As is whom a call to the gateway acts for: the person whose token it is,
+// As is whom a call to the gateway acts for: the person whose note it is,
 // or, without one, a routine's owner, with the agent's own account.
 type As struct {
-	Token     string
+	Note      string
 	StartedBy string // person, agent <id>, routine <id>/<name>
 	Owner     string // a run without a person: the routine's owner
 	Merge     string // the merge mode of the chain a routine runs, if any
@@ -38,7 +38,7 @@ type As struct {
 
 // AsOf is whom a sandbox's calls act for.
 func AsOf(c sandbox.Caller) As {
-	return As{Token: c.Token, StartedBy: c.Run.StartedBy, Owner: c.Run.Owner, Merge: c.Run.Merge, Answered: c.Run.Answered}
+	return As{Note: c.Note, StartedBy: c.Run.StartedBy, Owner: c.Run.Owner, Merge: c.Run.Merge, Answered: c.Run.Answered}
 }
 
 func (g *Gateway) rpc(ctx context.Context, as As, agent, method string, params, out any) error {
@@ -49,8 +49,8 @@ func (g *Gateway) rpc(ctx context.Context, as As, agent, method string, params, 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if as.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+as.Token)
+	if as.Note != "" {
+		req.Header.Set(gateway.NoteHeader, as.Note)
 	} else if as.Owner != "" {
 		req.Header.Set(gateway.OwnerHeader, as.Owner)
 	}

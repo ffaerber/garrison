@@ -130,7 +130,7 @@ var ErrBusy = errors.New("busy")
 
 // Run is whom a turn is for and what started it.
 type Run struct {
-	Token      string   // the Keycloak token of the person whose message started it; empty without one
+	Note       string   // the signed note of the person whose message started it (gateway.WriteNote); empty without one
 	StartedBy  string   // person, agent <unit>/<agent>, routine <unit>/<agent>/<name>
 	Chain      []string // the agents of this run, the first one first, this one last
 	Unattended bool     // nobody is watching: a routine
@@ -582,7 +582,7 @@ type Caller struct {
 	Sampling map[string]any // added to each LLM request
 	Chat     string
 	Person   string // whose turn runs: the person, or a routine's owner
-	Token    string // their Keycloak token; empty without a person
+	Note     string // the signed note that they asked; empty without a person
 	Run      Run
 	// Sandbox is the sandbox's own token, which names it to the internet
 	// proxy during the turn: a VM of the agent's goes out with it too.
@@ -606,7 +606,7 @@ func (m *Manager) Caller(token string) (Caller, bool) {
 	if s.run == nil {
 		return Caller{}, false
 	}
-	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Token: s.run.Token, Run: *s.run, Sandbox: token}, true
+	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Note: s.run.Note, Run: *s.run, Sandbox: token}, true
 }
 
 // SetTrace says which trace records the session's turn now, for the

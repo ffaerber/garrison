@@ -71,7 +71,7 @@ func TestAnAppChatIsTheAgentsTurnAsThePerson(t *testing.T) {
 	if !strings.Contains(strings.Join(got, "\n"), "step ") || !strings.Contains(got[len(got)-1], "read_file(") {
 		t.Errorf("the steps are not told: %v", got)
 	}
-	if strings.Join(mcp.calls, ",") != "tok-alice homepage/reader read_file" {
+	if strings.Join(mcp.calls, ",") != "note-alice homepage/reader read_file" {
 		t.Errorf("tools ran as %v", mcp.calls)
 	}
 	msgs, _ := chats.ChatMessages(ctx, id)

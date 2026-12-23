@@ -116,7 +116,15 @@ func (f *fakeMCP) sawUnattended(owner, startedBy string) bool {
 func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.seen = append(f.seen, r.Header.Get("Authorization")+"|"+r.Header.Get(gateway.OwnerHeader)+"|"+r.Header.Get(gateway.StartedByHeader)+"|"+r.Header.Get(gateway.ServiceHeader))
+	// A run is for the person its note names; a token never comes along.
+	note := r.Header.Get(gateway.NoteHeader)
+	if p, err := gateway.ReadNote(testNoteKey, note); err == nil {
+		note = "note-" + p.Name
+	}
+	if a := r.Header.Get("Authorization"); a != "" {
+		note = "a token came along: " + a
+	}
+	f.seen = append(f.seen, note+"|"+r.Header.Get(gateway.OwnerHeader)+"|"+r.Header.Get(gateway.StartedByHeader)+"|"+r.Header.Get(gateway.ServiceHeader))
 	if v := r.Header.Get(gateway.MergeHeader); v != "" {
 		f.merges = append(f.merges, v)
 	}
@@ -127,7 +135,7 @@ func (f *fakeMCP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} `json:"params"`
 	}
 	json.NewDecoder(r.Body).Decode(&req)
-	who := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ") + " " + r.Header.Get(AgentHeader)
+	who := note + " " + r.Header.Get(AgentHeader)
 	switch req.Method {
 	case "tools/list":
 		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"read_file","description":"Reads a file.","inputSchema":{"type":"object"}}]}}`)
@@ -148,6 +156,9 @@ func toolCall(id, name, args string) ToolCall {
 	return c
 }
 
+// testNoteKey signs the tests' notes.
+const testNoteKey = "notes"
+
 func setup(t *testing.T, answers ...Message) (*Server, *fakeLLM, *fakeMCP) {
 	t.Helper()
 	llm := &fakeLLM{answers: answers}
@@ -162,6 +173,7 @@ func setup(t *testing.T, answers ...Message) (*Server, *fakeLLM, *fakeMCP) {
 			{Unit: "garrison", Name: "operator", Model: "big-model", Prompt: "You operate."},
 		},
 		Verifier:     fakeVerifier{"tok-alice": {Name: "alice"}},
+		NoteKey:      testNoteKey,
 		LLM:          &LLM{URL: ls.URL, Key: "llm-key"},
 		Gateway:      &Gateway{URL: ms.URL},
 		Domain:       "example.com",
