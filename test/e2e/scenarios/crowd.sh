@@ -117,6 +117,5 @@ change_with() {
 check "alice's change holds CROWD-A.md alone" until_true 120 change_with CROWD-A.md
 check "bob's holds CROWD-B.md alone"       until_true 120 change_with CROWD-B.md
 [ $failed -eq 0 ] || for n in 9 10; do printf 'note  %s: %s\n' "$n" "$(chat_done "$tmp/crowd-$n.sse" 2>/dev/null | head -c 300 | tr '\n' ' ')"; done
-nothing_running() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE status = 'running'" 2>/dev/null)" = 0 ]; }
 check "no turn is left running"            until_true 300 nothing_running
 }

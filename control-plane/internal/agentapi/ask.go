@@ -399,7 +399,7 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	later := func() (string, bool) {
 		go s.answerLater(c, target, who, done, record)
 		if s.wakes(c) {
-			return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done, and you then get a new turn with it, to check it and finish. Tell %s so, with what you know so far, and end your turn; do not wait for it.", target.ID(), c.Person), false
+			return fmt.Sprintf("%s is still working on it, and you wait no longer: its answer comes into this chat once it is done, and you then get a new turn with it, to check it and finish. Tell %s so, with what you know so far, and end your turn; do not wait for it.", target.ID(), c.Person), false
 		}
 		return fmt.Sprintf("%s is still working on it, and your turn is about to run out: its answer comes into this chat once it is done. Tell %s so, with what you know so far, and end your turn; do not wait for it. Nothing brings you back when it is done, so do not promise to merge or check anything then: say what is left for them to do or to ask.", target.ID(), c.Person), false
 	}
@@ -408,6 +408,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		left := time.Until(c.Run.Ends) - AnswerMargin
 		if left <= 0 {
 			return later()
+		}
+		if s.wakes(c) {
+			left = min(left, AskWait)
 		}
 		wait = time.After(left)
 	}
@@ -435,6 +438,11 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 // AnswerMargin is how long before its own turn runs out an asker stops
 // waiting for the agent it asked, to tell the person.
 const AnswerMargin = 2 * time.Minute
+
+// AskWait is how long an asker that is woken by a late answer waits for it
+// at most, however long its own turn: meanwhile the person cannot say
+// anything in the chat.
+var AskWait = 8 * time.Minute
 
 // askEnded is how an asked agent's turn ended.
 type askEnded struct {

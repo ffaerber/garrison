@@ -9,7 +9,7 @@ Garrison is a different deal. You bring a machine. Garrison turns it into the ho
 ## The idea
 
 **You talk; the work gets done; you decide.**
-You ask in a chat, the way you would ask a colleague: *"put up a page for our summer fair"*, *"why is the todo app slow?"*, *"make the background green"*. An agent looks into it, does the work, and comes back with a proposal. Nothing happens until a person says yes. Agents never get more power than the person who asked them, unless your people have agreed to it beforehand.
+You ask in a chat, the way you would ask a colleague: *"put up a page for our summer fair"*, *"why is the todo app slow?"*, *"make the background green"*. An agent looks into it, does the work, and comes back with the result. In a new unit the agents put things online by themselves, so you see something quickly. Once people rely on it, an admin turns approval on, and nothing changes until a person says yes. Members, secrets and restoring data always wait for a person. Agents never get more power than the person who asked them, unless your people have agreed to it beforehand.
 
 **An organisation, not a pile of servers.**
 Garrison is organised the way people are: in **units**, like divisions of a company or groups of a club. Each unit has its people, its apps, its chat and its own say over what happens inside it. A unit for the family's photos, one for the shop, one for the website. Each works on its own. Yet they belong to one whole: a unit can let others follow what it does, so the website can announce the shop's new release without anyone copying it over.

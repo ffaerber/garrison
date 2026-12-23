@@ -474,3 +474,43 @@ func TestAReopenedChangeIsOfItsBranchNow(t *testing.T) {
 		t.Errorf("main lacks B's edit: %q %v", got, err)
 	}
 }
+
+// TestTheFirstCommitOfAnEmptyRepo: main is protected within a minute of the
+// repo being made, and an empty repo has nothing to propose a change to: a
+// writer makes its first commit, by the API or a push; the second is a change.
+func TestTheFirstCommitOfAnEmptyRepo(t *testing.T) {
+	ts := newServer(t)
+	rules := []Rule{{Branch: "main", Approvals: 1}}
+	for _, n := range []string{"api", "pushed"} {
+		if _, err := ts.c.PutRepo(ctx, "todo", n, RepoIn{Private: ptr(true), Rules: &rules}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := CommitIn{Message: "Start", Files: []FileChange{file("README.md", "hello\n")}}
+	_, err := ts.c.As("carol").Commit(ctx, "todo", "api", first)
+	if err == nil {
+		t.Fatal("carol, not of the unit, made the first commit")
+	}
+	bob := ts.c.As("bob")
+	if _, err := bob.Commit(ctx, "todo", "api", first); err != nil {
+		t.Fatalf("bob's first commit: %v", err)
+	}
+	_, err = bob.Commit(ctx, "todo", "api", CommitIn{Message: "More", Files: []FileChange{file("b", "2")}})
+	wantErr(t, err, ErrForbidden, "a second commit to protected main")
+
+	tok, err := bob.MakeToken(ctx, "bob", "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(ts.http.URL)
+	u.User = url.UserPassword("bob", tok.Secret)
+	work := t.TempDir()
+	git(t, work, "init", "-q", "-b", "main")
+	for i, want := range []bool{true, false} {
+		git(t, work, "commit", "-q", "--allow-empty", "-m", fmt.Sprint(i))
+		out, err := git(t, work, "push", "-q", u.String()+"/todo/pushed.git", "HEAD:main")
+		if (err == nil) != want {
+			t.Fatalf("push %d: %v %s", i, err, out)
+		}
+	}
+}

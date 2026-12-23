@@ -68,6 +68,5 @@ check "main ends with one of them"         until_true 300 one_colour
 head_built() { local sha; sha=$(branch_sha "$hp/app" main) && [ -n "$sha" ] && garrison applied | grep -q "^app todo/todo@main todo.todo ${sha:0:12}"; }
 check "which is built and deployed"        until_true 1200 head_built
 check "the app is up"                      kubectl --namespace app-todo-todo rollout status deployment/web --timeout 300s
-nothing_running() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE status = 'running'" 2>/dev/null)" = 0 ]; }
 check "no turn is left running"            until_true 300 nothing_running
 }

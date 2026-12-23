@@ -171,6 +171,19 @@ until_true() {
   local deadline=$((SECONDS + $1)); shift
   until "$@" >/dev/null 2>&1; do [ $SECONDS -ge $deadline ] && return 1; sleep 3; done
 }
+# nothing_running: no agent is in the middle of a turn.
+nothing_running() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE status = 'running'" 2>/dev/null)" = 0 ]; }
+# until_idle SECONDS QUIET CMD...: as until_true, but gives up too once no
+# agent has been in a turn for QUIET seconds.
+until_idle() {
+  local deadline=$((SECONDS + $1)) quiet=$2 busy=$SECONDS; shift 2
+  until "$@" >/dev/null 2>&1; do
+    nothing_running || busy=$SECONDS
+    [ $SECONDS -ge $deadline ] && return 1
+    [ $((SECONDS - busy)) -ge "$quiet" ] && return 1
+    sleep 3
+  done
+}
 # The dashboard's feed, at the bare domain. home_login WHO signs a person in
 # to it; feed WHO PATH [CURL...] calls its API as them, signing them in
 # first if this run has not: each scenario starts with no one signed in.
@@ -651,14 +664,16 @@ print(ids[0])' "$tmp/api-$1.json" "$3" && return 0
 # deploy it, as a unit with the human in the loop off does. READY is a
 # command that says what is still missing, one line each, and succeeds
 # once the app is there; while it fails, PERSON says so and asks again, up
-# to ROUNDS times (2). Each round waits up to 40 minutes. Garrison has no
+# to ROUNDS times (2). Each round waits up to 40 minutes, and no longer once
+# no agent has worked for ten: what they made then stands, built and
+# deployed, and nobody goes on unasked. Garrison has no
 # example app of its own: its agents make them.
 app_by_agents() {
   local ns=$1 who=$2 brief=$3 ready=$4 rounds=${5:-2} r missing
   ASK_WAIT=1800 ask_agent "$ns" "$who" "$(cat "$brief")
 You have everything you need; do not ask back. Tell me when it is online." >/dev/null
   for r in $(seq 0 "$rounds"); do
-    until_true 2400 "$ready" && return 0
+    until_idle 2400 600 "$ready" && return 0
     missing=$("$ready" 2>&1 | head -n 20)
     echo "      round $r, still missing: $missing"
     [ "$r" -lt "$rounds" ] || break

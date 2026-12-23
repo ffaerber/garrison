@@ -230,7 +230,9 @@ func gitPath() string {
 
 // checkPush says which refs of a push are refused, and why: a protected
 // branch changes only by merges, unless its rule lets the caller push; it
-// is never deleted; tags are for writers too.
+// is never deleted; tags are for writers too. The first push to a repo
+// without any branch may make a protected one, as there is nothing yet to
+// propose a change to; git itself refuses it if another was faster.
 func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmds []refUpdate) map[string]string {
 	why := map[string]string{}
 	for _, cmd := range cmds {
@@ -255,6 +257,11 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 		}
 		if c.Account != nil && hasName(rule.Push, c.Account.Name) {
 			continue
+		}
+		if cmd.Old == ZeroSHA {
+			if has, err := s.bare(r).Branches(ctx); err == nil && len(has) == 0 {
+				continue
+			}
 		}
 		why[cmd.Ref] = "protected: it changes only by merging a change (push another branch and propose it)"
 	}

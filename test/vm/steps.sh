@@ -1286,6 +1286,11 @@ for s in "${STEPS[@]}"; do
   case $(cat "$ROOT/bin/state/$s" 2>/dev/null) in failed*|skipped*) failed+=("${NUMBER[$s]} $s") ;; esac
 done
 [ $evals_rc = 0 ] || failed+=("evals")
+# What the agents' turns lost time on (test/vm/waste.py), of a full run.
+if [ "$full" = 1 ] && compgen -G "$ROOT/bin/traces/*.jsonl" >/dev/null; then
+  python3 "$ROOT/test/vm/waste.py" "$ROOT"/bin/traces/*.jsonl > "$ROOT/bin/steps-waste.log" 2>&1 || true
+  say "What the agents lost time on: bin/steps-waste.log"
+fi
 if [ ${#failed[@]} -gt 0 ]; then
   say "Failed: ${failed[*]} (logs: bin/steps-<step>.log)"
   exit 1

@@ -850,13 +850,18 @@ func (s *Server) makeCommit(w http.ResponseWriter, r *http.Request, c *Caller) e
 	if strings.TrimSpace(in.Message) == "" {
 		return fmt.Errorf("%w: a commit needs a message", ErrInvalid)
 	}
-	if why := mayPushTo(c, repo, target); why != "" {
-		return fmt.Errorf("%w: %s", ErrForbidden, why)
-	}
 	defer s.lock(repo.ID)()
 	b := s.bare(repo)
 	ctx := r.Context()
-	before, _ := b.Branches(ctx)
+	before, err := b.Branches(ctx)
+	if err != nil {
+		return err
+	}
+	// The first commit of an empty repo has nothing to be a change to: whoever
+	// may write the repo makes it, though main is protected already.
+	if why := mayPushTo(c, repo, target); why != "" && len(before) > 0 {
+		return fmt.Errorf("%w: %s", ErrForbidden, why)
+	}
 	parent := before[in.Branch]
 	if in.NewBranch != "" {
 		if _, ok := before[in.NewBranch]; ok {

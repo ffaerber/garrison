@@ -1272,3 +1272,33 @@ func TestOnReleaseTellsEveryReleaseSince(t *testing.T) {
 		t.Fatalf("ran again: %+v", got)
 	}
 }
+
+// TestAnAskerWithALongTurnDoesNotWaitItOut: an asker with time left stops
+// waiting after AskWait where the answer wakes it, so the person's chat is
+// theirs again.
+func TestAnAskerWithALongTurnDoesNotWaitItOut(t *testing.T) {
+	s, _, _ := setup(t)
+	withTeam(s)
+	withSandboxes(t, s)
+	chats := &events.MemoryChats{}
+	s.Chats = chats
+	s.Poster = &AppPoster{Chats: chats, Domain: "example.com"}
+	s.TurnTimeout = time.Hour
+	defer func(d, e time.Duration) { AskWait, wakeEvery = d, e }(AskWait, wakeEvery)
+	AskWait, wakeEvery = 0, 20*time.Millisecond
+	ctx := context.Background()
+	id, _ := chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
+	text := `call ask_agent {"agent":"homepage/tester","task":"Check the login page.","done_when":"It says whether it works.","mode":"answer"}`
+	if _, _, err := s.startAppTurn(ctx, "tok-alice", gateway.Person{Name: "alice"}, id, text, nil); err != nil {
+		t.Fatal(err)
+	}
+	var all string
+	for i := 0; i < 100 && !strings.Contains(all, "you wait no longer"); i++ {
+		time.Sleep(50 * time.Millisecond)
+		ms, _ := chats.ChatMessages(ctx, id)
+		all = fmt.Sprintf("%+v", ms)
+	}
+	if !strings.Contains(all, "you wait no longer") {
+		t.Errorf("the asker waited on: %s", all)
+	}
+}

@@ -8,5 +8,8 @@ tools: all    # every tool of the platform, including those added later
 # An app's code is the coder's: the operator makes the repo and the stack,
 # and asks the coder to write what the app does.
 agents: [coder]
+# It waits for the coder, then looks at what runs: ten minutes cut it off
+# in the middle of that.
+turn: 1h
 # How web apps are built (skills/web-app): loaded when one is made or changed.
 skills: [web-app]
