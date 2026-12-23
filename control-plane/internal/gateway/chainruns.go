@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/textcut"
 )
 
 // The runs of a chain for agents (chain_runs): each run's story, turn by
@@ -405,5 +406,5 @@ func clipText(s string, n int) string {
 	for n > 0 && s[n]&0xC0 == 0x80 {
 		n--
 	}
-	return s[:n] + " …"
+	return textcut.To(s, n) + " …"
 }

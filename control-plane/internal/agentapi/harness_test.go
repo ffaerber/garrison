@@ -3,6 +3,7 @@ package agentapi
 import (
 	"context"
 	"testing"
+	"unicode/utf8"
 
 	"garrison/control-plane/internal/sandbox"
 )
@@ -27,5 +28,15 @@ func TestTheLastToolCallIsDone(t *testing.T) {
 	h.on(end)
 	if ctx.Err() == nil || !h.capped {
 		t.Error("goes on past its limit")
+	}
+}
+
+// What the steps show of a call is cut between characters: half a "…" in
+// them made Postgres refuse the turn's whole answer.
+func TestStepsAreCutBetweenCharacters(t *testing.T) {
+	for n := range 12 {
+		if got := shorten("a…b…c…d", n); !utf8.ValidString(got) {
+			t.Errorf("shorten to %d: %q", n, got)
+		}
 	}
 }

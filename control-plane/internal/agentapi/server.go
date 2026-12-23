@@ -27,6 +27,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/textcut"
 	"garrison/control-plane/internal/vms"
 )
 
@@ -211,7 +212,7 @@ func (s *Server) turn(ctx context.Context, token string, a agents.Agent, incomin
 func shorten(s string, n int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
 	if len(s) > n {
-		return s[:n] + "…"
+		return textcut.To(s, n) + "…"
 	}
 	return s
 }

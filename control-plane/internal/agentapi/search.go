@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/textcut"
 )
 
 // WebSearch is the tool web_search: the installation's SearXNG asks the
@@ -113,7 +114,7 @@ func oneLine(s string, n int) string {
 		for n > 0 && s[n]&0xC0 == 0x80 {
 			n--
 		}
-		s = s[:n] + "…"
+		s = textcut.To(s, n) + "…"
 	}
 	return s
 }

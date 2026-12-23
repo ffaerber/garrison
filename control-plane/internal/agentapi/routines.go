@@ -15,6 +15,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/textcut"
 )
 
 // Routines runs the agents' routines: work an agent starts by itself, every
@@ -466,7 +467,7 @@ func (r *Routines) happened(ctx context.Context, a agents.Agent, rt agents.Routi
 		line := fmt.Sprintf("- %s, %s: %s", e.At.Format(time.RFC3339), e.Status, e.Title)
 		if d := strings.TrimSpace(e.Detail); d != "" {
 			if len(d) > 1500 {
-				d = d[:1500] + " …"
+				d = textcut.To(d, 1500) + " …"
 			}
 			line += "\n  " + strings.ReplaceAll(d, "\n", "\n  ")
 		}
@@ -589,7 +590,7 @@ func (r *Routines) released(ctx context.Context, a agents.Agent, rt agents.Routi
 		names, urls = append(names, name), append(urls, rel.URL)
 		if n := strings.TrimSpace(rel.Notes); n != "" {
 			if len(n) > 4000/len(rels) {
-				n = n[:4000/len(rels)] + " …"
+				n = textcut.To(n, 4000/len(rels)) + " …"
 			}
 			fmt.Fprintf(&notes, "\n\n<release-notes tag=%q>\n%s\n</release-notes>", rel.Tag, n)
 		}

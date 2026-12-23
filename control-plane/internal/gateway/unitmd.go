@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"fmt"
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/textcut"
 	"net/http"
 	"slices"
 	"strings"
@@ -162,7 +163,7 @@ func (t *Tools) UnitMD(ctx context.Context, as, ns string) (string, error) {
 	}
 	out := b.String()
 	if len(out) > MaxUnitMD {
-		out = out[:MaxUnitMD] + "\n… (cut)\n"
+		out = textcut.To(out, MaxUnitMD) + "\n… (cut)\n"
 	}
 	return out, nil
 }
@@ -199,7 +200,7 @@ func (g *Git) lastCommit(ctx context.Context, as, org, repo string) (commitInfo,
 	c := list[0]
 	title, _, _ := strings.Cut(strings.TrimSpace(c.Message), "\n")
 	if len(title) > 100 {
-		title = title[:100] + "…"
+		title = textcut.To(title, 100) + "…"
 	}
 	return commitInfo{title: title, author: c.Author, at: c.When}, true
 }

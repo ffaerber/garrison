@@ -3,6 +3,8 @@ package evals
 import (
 	"fmt"
 	"strings"
+
+	"garrison/control-plane/internal/textcut"
 )
 
 // Comparing wordings (docs/ideas.md, "Tuning the agents' prompts by their
@@ -121,7 +123,7 @@ func Table(rows []Row, names []string) string {
 func label(c Case) string {
 	n := c.Agent + ": " + c.Name
 	if len(n) > 60 {
-		n = n[:59] + "…"
+		n = textcut.To(n, 59) + "…"
 	}
 	return n
 }

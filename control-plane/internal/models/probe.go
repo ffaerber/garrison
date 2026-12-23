@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+
+	"garrison/control-plane/internal/textcut"
 )
 
 // The setup tests a provider before it is saved: does it answer with its
@@ -113,7 +115,7 @@ func Try(ctx context.Context, client *http.Client, baseURL, key, model string) (
 		return "", fmt.Errorf("%s gave an empty answer", model)
 	}
 	if len(answer) > 200 {
-		answer = answer[:200] + "…"
+		answer = textcut.To(answer, 200) + "…"
 	}
 	return answer, nil
 }

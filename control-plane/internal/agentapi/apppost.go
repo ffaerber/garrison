@@ -8,6 +8,7 @@ import (
 
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/textcut"
 )
 
 // AppPoster posts what no message waits for into the app, instead of Open
@@ -57,7 +58,7 @@ func (a *AppPoster) Post(ctx context.Context, p gateway.Post) (gateway.Posted, e
 	if a.Events != nil {
 		title := firstLine(strings.TrimSpace(p.Text))
 		if len(title) > 200 {
-			title = title[:200] + "…"
+			title = textcut.To(title, 200) + "…"
 		}
 		a.Events.Record(ctx, events.Event{Source: events.SourceAgents, Kind: events.KindPost, Status: events.StatusOK,
 			Unit: unit, Audience: events.AudienceMembers, Agent: p.Agent, StartedBy: "agent " + p.Agent,
@@ -113,7 +114,7 @@ func (a *AppPoster) UnitChannel(ctx context.Context, unit string) (string, error
 func postTitle(agent, text string) string {
 	t := firstLine(strings.TrimSpace(text))
 	if len(t) > 80 {
-		t = t[:80] + "…"
+		t = textcut.To(t, 80) + "…"
 	}
 	if t == "" {
 		return "From " + agent

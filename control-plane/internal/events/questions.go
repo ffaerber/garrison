@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"garrison/control-plane/internal/textcut"
 )
 
 // Question is what an agent asked a person, in a run nobody watched: the
@@ -79,7 +81,7 @@ func (p *Postgres) AddQuestion(ctx context.Context, q *Question) error {
 	return p.Pool.QueryRow(ctx, `INSERT INTO questions
 (at, unit, agent, person, text, channel, message, root, owui_user, key, chat, run, event_key, status)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
-		q.At.UTC(), q.Unit, q.Agent, q.Person, q.Text, q.Channel, q.Message, q.Root, q.User, []byte(q.Key), q.Chat, []byte(q.Run), q.EventKey, q.Status).Scan(&q.ID)
+		q.At.UTC(), q.Unit, q.Agent, q.Person, textcut.Clean(q.Text), q.Channel, q.Message, q.Root, q.User, []byte(q.Key), q.Chat, []byte(q.Run), q.EventKey, q.Status).Scan(&q.ID)
 }
 
 func (p *Postgres) Questions(ctx context.Context, status string) ([]Question, error) {
@@ -114,7 +116,7 @@ func (p *Postgres) SetQuestion(ctx context.Context, q Question) error {
 	if !q.Answered.IsZero() {
 		answered = q.Answered.UTC()
 	}
-	_, err := p.Pool.Exec(ctx, "UPDATE questions SET status = $2, answer = $3, answered = $4 WHERE id = $1", q.ID, q.Status, q.Answer, answered)
+	_, err := p.Pool.Exec(ctx, "UPDATE questions SET status = $2, answer = $3, answered = $4 WHERE id = $1", q.ID, q.Status, textcut.Clean(q.Answer), answered)
 	return err
 }
 

@@ -15,6 +15,7 @@ import (
 
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/textcut"
 )
 
 // GenerateSpeech is the tool that speaks a text with the installation's
@@ -89,7 +90,7 @@ func (t *Speech) Speak(ctx context.Context, text, voice string, speed float64) (
 	if resp.StatusCode >= 300 {
 		why := strings.TrimSpace(string(data))
 		if len(why) > 500 {
-			why = why[:500] + "…"
+			why = textcut.To(why, 500) + "…"
 		}
 		// A voice it lacks is the usual mistake: say which it has.
 		if v, err := t.Voices(ctx); err == nil && len(v) > 0 && !slices.Contains(v, voice) {

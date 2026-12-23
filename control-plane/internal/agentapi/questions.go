@@ -15,6 +15,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/sandbox"
+	"garrison/control-plane/internal/textcut"
 )
 
 // QuestionWait is how long a question waits for its answer.
@@ -155,7 +156,7 @@ func (q *Questions) record(ctx context.Context, x events.Question, status, detai
 	}
 	title := x.Text
 	if len(title) > 200 {
-		title = title[:200] + "…"
+		title = textcut.To(title, 200) + "…"
 	}
 	if detail == "" {
 		detail = x.Text

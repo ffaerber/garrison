@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"garrison/control-plane/internal/textcut"
 )
 
 // Chat is a person's conversation with one agent, in the app: private,
@@ -134,7 +136,7 @@ func (p *Postgres) MakeChat(ctx context.Context, c Chat) (int64, error) {
 	var id int64
 	now := time.Now().UTC()
 	err := p.Pool.QueryRow(ctx, `INSERT INTO chats (person, agent, title, at, updated) VALUES ($1, $2, $3, $4, $4) RETURNING id`,
-		c.Person, c.Agent, c.Title, now).Scan(&id)
+		c.Person, c.Agent, textcut.Clean(c.Title), now).Scan(&id)
 	return id, err
 }
 
@@ -198,12 +200,12 @@ func (p *Postgres) AddChatMessage(ctx context.Context, m ChatMessage) (int64, er
 	}
 	defer tx.Rollback(ctx)
 	if err := tx.QueryRow(ctx, `INSERT INTO chat_messages (chat, role, text, steps, at) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-		m.Chat, m.Role, clip(m.Text, chatTextLimit), clip(m.Steps, chatStepsLimit), now).Scan(&id); err != nil {
+		m.Chat, m.Role, clip(textcut.Clean(m.Text), chatTextLimit), clip(textcut.Clean(m.Steps), chatStepsLimit), now).Scan(&id); err != nil {
 		return 0, err
 	}
 	title := ""
 	if m.Role == ChatPerson {
-		title = chatTitle(m.Text)
+		title = chatTitle(textcut.Clean(m.Text))
 	}
 	if _, err := tx.Exec(ctx, `UPDATE chats SET updated = $2, title = CASE WHEN title = '' THEN $3 ELSE title END, unread = unread OR $4 WHERE id = $1`,
 		m.Chat, now, title, m.Role == ChatAgent); err != nil {

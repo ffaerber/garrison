@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/textcut"
 	"strings"
 	"time"
 
@@ -245,7 +246,7 @@ func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[stri
 		title = "Models: turn on " + def
 	}
 	if len(title) > 200 {
-		title = title[:200]
+		title = textcut.To(title, 200)
 	}
 	var b strings.Builder
 	b.WriteString("Chosen on the dashboard's Models page.\n\n")

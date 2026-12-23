@@ -11,6 +11,7 @@ import (
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/textcut"
 )
 
 // Followups close the loop on the changes agents open. Once a person merges
@@ -260,7 +261,7 @@ func (f *Followups) deployed(ctx context.Context, e events.Event) {
 func firstLine(s string) string {
 	line, _, _ := strings.Cut(s, "\n")
 	if len(line) > 300 {
-		line = line[:300] + "…"
+		line = textcut.To(line, 300) + "…"
 	}
 	return line
 }

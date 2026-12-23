@@ -25,6 +25,7 @@ import (
 	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/storage"
 	"garrison/control-plane/internal/system"
+	"garrison/control-plane/internal/textcut"
 	"garrison/templates"
 )
 
@@ -341,7 +342,7 @@ func (t *Tools) Call(ctx context.Context, p Person, agent *agents.Agent, name st
 		out, err = t.call(ctx, p, agent, name, a)
 	}
 	if len(out) > maxToolOutput {
-		out = out[:maxToolOutput] + "\n[truncated]"
+		out = textcut.To(out, maxToolOutput) + "\n[truncated]"
 	}
 	return out, err
 }

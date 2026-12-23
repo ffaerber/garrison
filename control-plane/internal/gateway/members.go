@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/textcut"
 	"log"
 	"maps"
 	"slices"
@@ -834,7 +835,7 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			}
 		}
 		if len(desc) > 250 {
-			desc = desc[:250]
+			desc = textcut.To(desc, 250)
 		}
 		key := pr.HeadSHA + " " + state + " " + desc
 		if m.posted[pr.HeadSHA] == key {

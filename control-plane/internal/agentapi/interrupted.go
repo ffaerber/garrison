@@ -10,6 +10,7 @@ import (
 
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/gateway"
+	"garrison/control-plane/internal/textcut"
 )
 
 // Interrupted runs: when the agent service stops (a restart, a deploy of the
@@ -119,7 +120,7 @@ func taskLine(s string, n int) string {
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
 			if len(l) > n {
-				l = l[:n] + "…"
+				l = textcut.To(l, n) + "…"
 			}
 			return l
 		}

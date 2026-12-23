@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
+	"garrison/control-plane/internal/textcut"
 	"strings"
 )
 
@@ -84,13 +85,13 @@ func (g *Git) CommitStatus(ctx context.Context, org, repo, sha, context string) 
 // warning, failure or error, with a line of description.
 func (g *Git) SetStatus(ctx context.Context, org, repo, sha, context, state, description string) error {
 	if len(description) > 250 {
-		description = description[:250]
+		description = textcut.To(description, 250)
 	}
 	// A warning lets the change go, as a success that says so.
 	if state == "warning" {
 		state, description = gitserver.Success, "warning: "+description
 		if len(description) > 250 {
-			description = description[:250]
+			description = textcut.To(description, 250)
 		}
 	}
 	return g.Git.SetCheck(ctx, org, repo, sha, gitserver.CheckIn{Context: context, State: state, Description: description})

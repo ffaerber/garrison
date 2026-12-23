@@ -35,6 +35,7 @@ import (
 	"garrison/control-plane/internal/evals"
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/hooks"
+	"garrison/control-plane/internal/textcut"
 )
 
 // Context is the check's commit status context.
@@ -551,7 +552,7 @@ func hasAgent(files map[string]string, agent string) bool {
 func shorten(s string, n int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > n {
-		return s[:n] + "…"
+		return textcut.To(s, n) + "…"
 	}
 	return s
 }

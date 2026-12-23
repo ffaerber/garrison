@@ -10,6 +10,8 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"garrison/control-plane/internal/textcut"
 )
 
 // Sources: who recorded an event.
@@ -109,8 +111,8 @@ func (e Event) clean(now time.Time) Event {
 	if e.Status == "" {
 		e.Status = StatusInfo
 	}
-	e.Title = cut(oneLine(e.Title), maxTitle)
-	e.Detail = cut(strings.TrimSpace(e.Detail), maxDetail)
+	e.Title = cut(oneLine(textcut.Clean(e.Title)), maxTitle)
+	e.Detail = cut(strings.TrimSpace(textcut.Clean(e.Detail)), maxDetail)
 	if len(e.Commit) > 40 {
 		e.Commit = e.Commit[:40]
 	}
@@ -123,11 +125,7 @@ func cut(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	// Do not split a UTF-8 sequence.
-	for n > 0 && n < len(s) && s[n]&0xC0 == 0x80 {
-		n--
-	}
-	return s[:n] + "…"
+	return textcut.To(s, n) + "…"
 }
 
 // Logged records into r and logs what it records, for code paths that only
