@@ -110,7 +110,10 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		if a.Name == "designer" && (a.Turn != 2*time.Hour || a.Memory != 4<<30) {
 			t.Errorf("designer's turn is %s and memory %d: its videos take long, and ffmpeg more than 1 GiB", a.Turn, a.Memory)
 		}
-		if a.Name != "designer" && (a.Turn != 0 || a.Memory != 0) {
+		if a.Name == "coder" && (a.Turn != 2*time.Hour || a.Memory != 0) {
+			t.Errorf("coder's turn is %s and memory %d: at ten minutes it was cut off in the middle of an app", a.Turn, a.Memory)
+		}
+		if a.Name != "designer" && a.Name != "coder" && (a.Turn != 0 || a.Memory != 0) {
 			t.Errorf("%s has a turn or memory of its own: %s, %d", a.Name, a.Turn, a.Memory)
 		}
 		if a.Name == "scout" && !slices.Contains(a.Tools, "web_search") {
