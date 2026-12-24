@@ -14,7 +14,9 @@ CDI_VERSION=${CDI_VERSION:-v1.67.0}
 ZFS_LOCALPV_VERSION=${ZFS_LOCALPV_VERSION:-v2.11.2}   # as garrison/openebs
 K3S_VERSION=${K3S_VERSION:-v1.37.2+k3s1}               # as installer/node.sh
 
-ic() { sudo -n incus "$@"; }
+# Without input: "incus init" reads its configuration from a pipe that stays
+# open, and waits for it forever when started in the background.
+ic() { sudo -n incus "$@" </dev/null; }
 say() { printf '==> [%s] %s\n' "$(date +%T)" "$*" >&2; }
 failed=0
 # check NAME COMMAND...: runs COMMAND, prints ok or FAIL with NAME.
