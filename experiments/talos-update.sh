@@ -16,7 +16,8 @@ VM=exp-talos-up
 [ "${1:-}" = --remove ] && { remove $VM; exit 0; }
 OLD=${OLD:-v1.14.9} NEW=${NEW:-v1.15.0}
 export EXP_VM=$VM TALOS_VERSION=$OLD CHECKS=0
-"$EXP/talos.sh" || exit 1
+# GO_ON=1: the machine is as an earlier run left it; from the broken version on.
+[ "${GO_ON:-0}" = 1 ] || "$EXP/talos.sh" || exit 1
 work=$BIN/$VM
 export TALOSCONFIG=$work/talosconfig KUBECONFIG=$BIN/$VM.kubeconfig
 ip=$(vm_ip $VM)
@@ -38,6 +39,7 @@ good=$(schematic "$all") && dead=$(schematic "$all" rdinit=/not-there) && nozfs=
 gives_up=$(schematic "$all" -talos.platform talos.platform=nowhere) || exit 1
 image() { echo "factory.talos.dev/metal-installer/$1:${2:-$NEW}"; }
 
+if [ "${GO_ON:-0}" != 1 ]; then
 echo "# an app with data on ZFS"
 kubectl apply --server-side -f "https://raw.githubusercontent.com/openebs/zfs-localpv/$ZFS_LOCALPV_VERSION/deploy/zfs-operator.yaml" >/dev/null 2>&1
 k -n kube-system patch daemonset openebs-zfs-localpv-node --type=json \
@@ -79,9 +81,12 @@ kind: Service
 metadata: { name: app }
 spec: { type: NodePort, selector: { app: app }, ports: [{ port: 8080, nodePort: 30080 }] }
 EOF
+fi
 page() { curl -fsS --max-time 2 "http://$ip:30080/"; }
-check "it answers" until_true 600 page
-sum=$(page)
+if [ "${GO_ON:-0}" = 1 ]; then sum=$(cat "$work/sum"); else
+  check "it answers" until_true 600 page
+  sum=$(page); echo "$sum" > "$work/sum"
+fi
 [ -n "$sum" ] || exit 1
 
 # watch: asks the page once a second, a line "<unix time> up|down" each, and
@@ -102,6 +107,7 @@ same() { [ "$(page)" = "$sum" ]; }
 state() { echo "      $1: $(version), app away for $(away "$2") s"; }
 is() { [ "$(version)" = "$1" ]; }
 
+if [ "${GO_ON:-0}" != 1 ]; then
 echo "# 1. the update, $OLD to $NEW"
 check "the machine runs $OLD" is "$OLD"
 t=$(date +%s)
@@ -112,6 +118,7 @@ check "the app answers again by itself" until_true 600 runs
 check "its data are the same" same
 state "after the update" "$t"
 k get nodes -o wide | sed 's/^/      /'
+fi
 
 back() { local b; b=$(booted) && [ -n "$b" ] && [ "$b" != "$boot" ]; }
 good_again() { back && is "$NEW" && zfs_up; }
@@ -130,13 +137,24 @@ while time.time() < end and not done:
     if select.select([m], [], [], 1)[0]:
         seen += os.read(m, 65536)
         if b"Boot in" in seen or b"Reboot Into" in seen:
-            os.write(m, b"\x1b[H"); time.sleep(0.4)      # the first entry
+            # Up to the first entry: the arrows, as Home does not get through
+            # every serial console.
+            for _ in range(6):
+                os.write(m, b"\x1b[A"); time.sleep(0.3)
             for _ in range(n - 1):
                 os.write(m, b"\x1b[B"); time.sleep(0.4)
             os.write(m, b"\r"); done = True; time.sleep(2)
 p.kill()
 sys.exit(0 if done else 1)
 PY
+}
+# uncordon: an update takes the node out of use before it restarts, and one
+# that ends in the boot menu never puts it back: no pod starts.
+uncordon() {
+  until_true 120 k get nodes
+  k get nodes | grep -q SchedulingDisabled || return 0
+  echo "      the node still takes no pods, from the update: kubectl uncordon"
+  k uncordon "$VM" >/dev/null
 }
 # broken WHAT SCHEMATIC: updates to an image that does not come up, under a
 # version's name of its own ($OLD), and looks for the way back.
@@ -151,7 +169,9 @@ broken() {
     t2=$(date +%s); ic restart --force $VM
     if until_true 240 good_again; then how="after a reset"
     else
-      for n in 1 2; do
+      # Each version has two entries, the second to begin from nothing: never
+      # that one.
+      for n in 1 3; do
         t2=$(date +%s)
         menu $n || { echo "      no boot menu seen"; continue; }
         until_true 240 good_again && { how="by the boot menu, entry $n, $(($(date +%s) - t2)) s after the reset"; break; }
@@ -160,6 +180,7 @@ broken() {
   fi
   check "the machine is back on $NEW: ${how:-no way found}" test -n "$how"
   [ -n "$how" ] || { console 3000; exit 1; }
+  uncordon
   check "the app answers again" until_true 600 runs
   check "its data are the same" same
   state "after it" "$t"
@@ -168,13 +189,30 @@ broken() {
   if until_true 240 good_again; then echo "      the next reset boots $NEW"
   else
     echo "      the next reset boots the bad version again; from the menu, talosctl rollback makes the good one the default"
-    menu "$n"; until_true 240 good_again
+    menu 1; until_true 240 good_again; uncordon
     boot=$(booted); tc rollback 2>&1 | tail -2 | sed 's/^/      /'
     check "after talosctl rollback $NEW boots by itself" until_true 300 good_again
   fi
   until_true 600 runs
 }
-broken "a version whose kernel finds nothing to start" "$dead"
+if [ "${GO_ON:-0}" = 1 ]; then
+  # As the first broken version left it, still the boot menu's default.
+  echo "# 2. from the boot menu, then talosctl rollback"
+  boot=
+  menu 1
+  check "the good version runs" until_true 240 good_again
+  uncordon
+  check "the app answers again" until_true 600 runs
+  check "its data are the same" same
+  boot=$(booted); tc rollback 2>&1 | tail -2 | sed 's/^/      /'
+  check "talosctl rollback answers with a restart" until_true 300 back
+  echo "      it runs $(version) now"
+  boot=$(booted); ic restart --force $VM
+  check "after it a reset boots $NEW by itself" until_true 240 good_again
+  uncordon
+else
+  broken "a version whose kernel finds nothing to start" "$dead"
+fi
 broken "a version in which Talos starts and gives up" "$gives_up"
 
 echo "# 3. a version that starts, without ZFS"
