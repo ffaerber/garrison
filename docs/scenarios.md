@@ -32,6 +32,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents) |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
+| `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
 | `webapp` | The pattern web-app: a unit's API and front end from the templates `go-api` and `svelte-web`, built, deployed as one stack (the API at `/api` in two copies), its migrations before and end-to-end tests after the deploy, the sign-in in front of both, live events through either copy, and a push to the front end alone deploying it again (no agents) |
 | `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
@@ -92,6 +93,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | The daily scan of the running images for known vulnerabilities: an old image in todo is told to its people | `cve` | full |
 | A new version of Grafana that does not run: the deployer goes back to the one before; one of SearXNG, whose updates a person merges, stays | `rollback` | full |
 | A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | full |
+| Grafana updated by the agents: a release at least two weeks old, proposed, merged and deployed without a person, and still showing Prometheus' data | `sysupdate` | full |
 | Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
 | An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
@@ -537,6 +539,14 @@ Played by `updates` (`test/e2e/scenarios/updates.sh`), from the fixture `deploy`
 1. Its updates become the routine `upkeep-speaker-updates` of todo, running the chain `dependency-updates`.
 2. The coder finds the old Alpine, the scout its releases and their dates, and the coder proposes, as its own account, a pull request moving Alpine past 3.20 to a release at least two weeks old, leaving the golang image.
 3. Its pipeline passes, and a later run of the chain merges it by itself: main has the newer Alpine, and todo's feed has the runs.
+
+## The agents update one of Garrison's own services
+
+Played by `sysupdate` (`test/e2e/scenarios/sysupdate.sh`), from the fixture `models`, with the agents. `garrison/grafana` is moved to an older 13.x release, and its updates (`merge: auto`, as installed) are looked at every 10 minutes instead of every week.
+
+1. The coder and the scout find the newest 13.x release that is at least two weeks old, and the coder proposes it as its own account, changing nothing but the version.
+2. It is merged without a person, with the right the repo's own setting gives.
+3. The deployer deploys it. Grafana says it is that release and still shows what Prometheus measures, also ten minutes later, when the deployer would have gone back.
 
 ## An update that does not run
 
