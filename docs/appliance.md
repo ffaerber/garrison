@@ -2,6 +2,8 @@
 
 Not built: what comes next, in order. First two experiments, then virtual machines, then the install image. Today Garrison installs onto an Ubuntu machine someone set up (`install.sh`), and other machines join it by hand ([nodes.md](nodes.md)). The goal is the experience of Proxmox: flash an image to a USB stick, install it on a machine, answer a few questions, and the machine is a Garrison. More machines join it into a cluster, Garrison runs virtual machines as well as apps, and the agents manage all of it through Git, as they manage apps now.
 
+The system is to be Talos; the steps there are in [talos.md](talos.md).
+
 ## What exists, and what is missing
 
 | Wanted | Exists | Missing |
