@@ -449,18 +449,20 @@ done
 # first one is built here, before there is a registry, and handed to k3s,
 # which then has it without pulling it (tag bootstrap).
 say "Building the control plane's first image"
-tree=$(mktemp -d)
-"$ROOT/installer/control-plane-tree.sh" "$tree"
-tar -C "$tree" -cf - . |
-  kubectl --namespace garrison exec -i deployment/garrison-buildkit -- sh -ec '
-    dir=$(mktemp -d); trap "rm -rf $dir" EXIT
-    tar -C "$dir" -xf -
-    buildctl build --frontend dockerfile.v0 --local context="$dir" --local dockerfile="$dir/control-plane" \
-      --output "type=docker,name=$0" 2>"$dir.log" || { cat "$dir.log" >&2; exit 1; }
-    rm -f "$dir.log"' "git.$DOMAIN/garrison/control-plane:bootstrap" |
-  k3s ctr --namespace k8s.io images import - >/dev/null ||
-  fail "the control plane's image was not built, or k3s did not take it"
-rm -rf "$tree"
+# The sources and the image go by the folder BuildKit's pod shares with the
+# machine, not through kubectl exec, whose stream broke off in the middle of
+# the image.
+share=/var/lib/garrison/buildkit/bootstrap
+rm -rf "$share"
+mkdir -p "$share"
+"$ROOT/installer/control-plane-tree.sh" "$share/tree"
+kubectl --namespace garrison exec deployment/garrison-buildkit -- sh -ec '
+  cd /var/lib/buildkit/bootstrap
+  buildctl build --frontend dockerfile.v0 --local context=tree --local dockerfile=tree/control-plane \
+    --output "type=docker,name=$0,dest=image.tar" >build.log 2>&1 || { tail -n 30 build.log >&2; exit 1; }' \
+  "git.$DOMAIN/garrison/control-plane:bootstrap" || fail "the control plane's image was not built"
+k3s ctr --namespace k8s.io images import "$share/image.tar" >/dev/null || fail "k3s did not take the control plane's image"
+rm -rf "$share"
 say "Deploying the Git server, the registry and the platform's runner"
 garrison system -render "$ROOT/garrison/control-plane" |
   kubectl --namespace garrison apply -l garrison.io/bootstrap=true -f - >/dev/null ||
