@@ -21,6 +21,8 @@ type Engine interface {
 	CreateVolume(ctx context.Context, name string, labels map[string]string) error
 	// RemoveVolume removes it, if it is there: an eval's, once it ran.
 	RemoveVolume(ctx context.Context, name string) error
+	// Volumes names the workspaces that carry label.
+	Volumes(ctx context.Context, label string) ([]string, error)
 	// Create creates the sandbox and returns what names it.
 	Create(ctx context.Context, s Spec) (string, error)
 	// Pull fetches the image, after Create found none.
@@ -108,6 +110,11 @@ func (k *Kubernetes) Remove(ctx context.Context, name string) error {
 func (k *Kubernetes) RemoveVolume(ctx context.Context, name string) error {
 	_, err := k.run(ctx, nil, "delete", "persistentvolumeclaim", name, "--ignore-not-found", "--wait=false")
 	return err
+}
+
+func (k *Kubernetes) Volumes(ctx context.Context, label string) ([]string, error) {
+	out, err := k.run(ctx, nil, "get", "persistentvolumeclaims", "--selector", label, "--output", "jsonpath={.items[*].metadata.name}")
+	return strings.Fields(string(out)), err
 }
 
 func (k *Kubernetes) CreateVolume(ctx context.Context, name string, labels map[string]string) error {

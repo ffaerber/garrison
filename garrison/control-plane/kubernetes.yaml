@@ -510,6 +510,8 @@ spec:
             - -password-file=/run/secrets/admin-password
             - -sandbox-image=git.${DOMAIN}/garrison/sandbox:bootstrap
             - -sandbox-namespace=garrison-sandboxes
+            # The images of agents with packages, built as pods there.
+            - -builds-namespace=garrison-builds
             - -sandbox-runtime=gvisor
             # As the sandboxes, in another namespace, reach this service.
             - -sandbox-api=http://agents.garrison.svc.cluster.local:8071
@@ -524,6 +526,10 @@ spec:
             # The units' API keys, which the deployer writes: the proxy adds
             # them to the requests of the agents apikeys.yaml names.
             - -apikeys=/etc/garrison/apikeys
+          env:
+            # The builds run on this machine, whose address their steps know
+            # the registry by.
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
           ports: [{ containerPort: 8070 }, { containerPort: 8071 }, { containerPort: 8072 }, { containerPort: 8073 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }

@@ -699,9 +699,6 @@ func gitClient(url, account, adminPassword string) *gateway.Git {
 	return &gateway.Git{Git: &gitserver.Client{URL: url, ServiceKey: gitserver.KeyFrom(adminPassword)}, User: account}
 }
 
-// guardCmd serves the Docker API to the user units' Actions runner,
-// letting through only what running jobs needs; with -image and -label, to
-// the agent service, letting through only sandboxes.
 // gateCmd stands in front of an app that believes a header naming the
 // person, e.g. the units' file browser (files/): it takes only what came through the sign-in
 // (GARRISON_INGRESS_KEY), and lets only GARRISON_WRITERS, the unit's
@@ -908,6 +905,7 @@ func agentsCmd(args []string) error {
 	sandboxAPI := fs.String("sandbox-api", "http://agents:8071", "that address, as sandboxes reach it")
 	memory := fs.Int64("sandbox-memory", 1<<30, "memory limit of a sandbox, in bytes")
 	cpus := fs.Float64("sandbox-cpus", 1, "CPU limit of a sandbox")
+	buildsNamespace := fs.String("builds-namespace", "", "build the images of agents with packages as pods in this Kubernetes namespace; empty: every sandbox runs -sandbox-image")
 	idle := fs.Duration("sandbox-idle", 15*time.Minute, "a sandbox without a message this long is stopped")
 	perPerson := fs.Int("sandbox-per-person", 3, "running sandboxes per person")
 	runtime := fs.String("sandbox-runtime", "runsc", "the runtime sandboxes run under (gVisor), as root; empty: Docker's default, as the image's user")
@@ -1016,6 +1014,19 @@ func agentsCmd(args []string) error {
 			Proxy: *internetProxy, Runtime: *runtime,
 			Memory: *memory, CPUs: *cpus, Pids: 512, Idle: *idle, PerPerson: *perPerson,
 			RegistryAuth: base64.URLEncoding.EncodeToString(auth),
+		}
+		if store != nil {
+			// What the agents remember of their chats, kept outside the sandboxes.
+			srv.Sessions = store
+			go srv.TidySessions(ctx)
+			if *buildsNamespace != "" {
+				srv.Images = &agentapi.Images{
+					Base: *image, Agents: srv.Agents, Store: store, Events: srv.Events, Tokens: g.Git,
+					Engine:   &runner.Pods{Namespace: *buildsNamespace, Node: os.Getenv("NODE_NAME")},
+					Registry: "git." + domain, RegistryCA: string(pem),
+				}
+				go srv.Images.Run(ctx)
+			}
 		}
 		go func() {
 			for ctx.Err() == nil {

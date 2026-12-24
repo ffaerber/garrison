@@ -23,7 +23,7 @@ import (
 // Workspace is added to an agent's prompt when it runs in a sandbox.
 const Workspace = `## Your sandbox
 
-You run in a sandbox of your own for this conversation: a Linux container (Alpine) with bash, git, ripgrep, curl and jq. Your working directory, /data/work, is kept between messages, and only this conversation sees it. Use read, write, edit and bash there for drafts, scripts and checks.
+You run in a sandbox of your own for this conversation: a Linux container (Alpine) with bash, git, ripgrep, curl and jq. Your working directory, /data/work, is kept between messages, and only this conversation sees it. After a week without a message it is cleaned up; then a file RESTORED.md there says what was in it. Use read, write, edit and bash there for drafts, scripts and checks.
 
 The sandbox cannot reach the platform's services directly: use your platform tools for repos, apps and changes; they act as the person you talk to. Files in your workspace reach a repo only through a proposed change.
 
@@ -91,6 +91,9 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 	} else {
 		system += fmt.Sprintf(Online, a.Internet)
 	}
+	if len(a.Packages) > 0 {
+		system += "\n\nInstalled already, besides the above: " + strings.Join(a.Packages, ", ") + " (packages in your agent.yaml)."
+	}
 	if slices.Contains(a.Tools, "propose_patch") {
 		system += WorkspaceChanges
 	}
@@ -115,6 +118,11 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		Model: model, Prompt: system, Definition: definition(model, system, a), Media: media, Memory: a.Memory,
 		Sampling: a.Sampling.Over(evalSampling(run)).Fields(),
 		Context:  llm.Context(ctx, upstream),
+	}
+	if evalOf(run) != nil {
+		want.Image, want.Passing = s.Images.Now(ctx, a), true
+	} else {
+		want.Image = s.Images.For(ctx, a)
 	}
 	max := s.MaxToolCalls
 	if max <= 0 {
@@ -278,6 +286,10 @@ func (s *Server) SandboxHandler() http.Handler {
 	mux.HandleFunc("POST /media/generate", s.sandboxGenerate)
 	mux.HandleFunc("POST /media/speak", s.sandboxSpeak)
 	mux.HandleFunc("GET /media/out/{id}", s.sandboxOutput)
+	mux.HandleFunc("GET /session", s.sessionGet)
+	mux.HandleFunc("POST /session", s.sessionAdd)
+	mux.HandleFunc("GET /session/patches", s.sessionPatches)
+	mux.HandleFunc("PUT /session/patches", s.sessionPatches)
 	if s.GitProxy != nil {
 		mux.Handle("/git/", s.GitProxy.Handler(s.caller))
 	}

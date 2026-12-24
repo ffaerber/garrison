@@ -119,6 +119,10 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		if a.Name != "designer" && a.Name != "coder" && a.Name != "operator" && (a.Turn != 0 || a.Memory != 0) {
 			t.Errorf("%s has a turn or memory of its own: %s, %d", a.Name, a.Turn, a.Memory)
 		}
+		// What only they need is in images of their own, not in every sandbox.
+		if (a.Name == "scout") != slices.Contains(a.Packages, "chromium") || (a.Name == "designer") != slices.Contains(a.Packages, "ffmpeg") {
+			t.Errorf("%s has the packages %v", a.Name, a.Packages)
+		}
 		if a.Name == "scout" && !slices.Contains(a.Tools, "web_search") {
 			t.Errorf("the scout has no web_search")
 		}

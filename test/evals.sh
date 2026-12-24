@@ -41,7 +41,7 @@ llm=${llm//GATEWAY/127.0.0.1}
 # -record, -replay and -answers only read recorded turns: no sandbox, no LLM.
 if [[ " $* " != *" -record "* && " $* " != *" -replay "* && " $* " != *" -answers "* ]]; then
   echo "==> the sandbox image"
-  docker build -q -t garrison-sandbox:eval sandbox >/dev/null
+  docker build -q --build-arg PACKAGES='chromium ffmpeg font-dejavu' -t garrison-sandbox:eval sandbox >/dev/null
   echo "==> garrison eval on $model at $llm"
 fi
 docker volume create garrison-gocache >/dev/null

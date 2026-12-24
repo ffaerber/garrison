@@ -8,5 +8,7 @@ model: ""
 # ffmpeg, cutting 1080p clips with crossfades, needs more than the usual
 # 1 GiB.
 turn: 2h
+# Cutting, joining and captions, built into its image.
+packages: [ffmpeg, font-dejavu]
 memory: 4Gi
 tools: [generate_media, generate_speech, suggest, read_unit, list_repos, list_files, read_file, list_stacks, propose_change, propose_patch]

@@ -4,4 +4,6 @@
 description: "Researches on the public web (docs, libraries, prices, how-tos): searches it, reads and collects data from sites, fills in and sends forms, and answers with sources"
 model: ""
 tools: [web_search, browse]
+# The browser behind the command web, built into its image.
+packages: [chromium]
 internet: all

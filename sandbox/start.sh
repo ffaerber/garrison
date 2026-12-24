@@ -10,7 +10,8 @@
 #                    compacts the conversation to fit (128000 and 16384 if
 #                    unknown)
 # /data is the chat's volume: the workspace and Pi's session, kept between
-# containers, so a chat resumes where it left off.
+# containers, so a chat resumes where it left off. The session is also kept
+# by the agent service (session.mjs): a new volume gets it from there.
 set -eu
 mkdir -p /data/work /data/sessions "$HOME/.pi/agent"
 # The LLM through the agent service, which adds the key; Pi reads the token
@@ -30,6 +31,7 @@ export GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1="Agent"
 export GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2="agent@sandbox"
 export GIT_CONFIG_KEY_3=advice.detachedHead GIT_CONFIG_VALUE_3=false
 export GARRISON_GIT="$GARRISON_API/git"
+node /opt/garrison/session.mjs restore
 cd /data/work
 # Through slim.mjs, which leaves out what Pi repeats in each update.
 exec node /opt/garrison/slim.mjs pi --mode rpc --offline --provider garrison --model "$GARRISON_MODEL" \

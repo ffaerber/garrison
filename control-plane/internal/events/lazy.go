@@ -218,3 +218,75 @@ func (l *Lazy) SetQuestion(ctx context.Context, q Question) error {
 	}
 	return pg.SetQuestion(ctx, q)
 }
+
+func (l *Lazy) SessionFiles(ctx context.Context, name string) ([]SessionFile, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.SessionFiles(ctx, name)
+}
+
+func (l *Lazy) SessionData(ctx context.Context, name, file string) ([]byte, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.SessionData(ctx, name, file)
+}
+
+func (l *Lazy) AddSession(ctx context.Context, name, file string, offset int64, data []byte) error {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+	return pg.AddSession(ctx, name, file, offset, data)
+}
+
+func (l *Lazy) SetSessionPatches(ctx context.Context, name string, patches []SessionPatch) error {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+	return pg.SetSessionPatches(ctx, name, patches)
+}
+
+func (l *Lazy) SessionPatches(ctx context.Context, name string) ([]SessionPatch, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.SessionPatches(ctx, name)
+}
+
+func (l *Lazy) IdleSessions(ctx context.Context, since time.Time) ([]string, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return pg.IdleSessions(ctx, since)
+}
+
+func (l *Lazy) DeleteSession(ctx context.Context, name string) error {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+	return pg.DeleteSession(ctx, name)
+}
+
+func (l *Lazy) AgentImage(ctx context.Context, agent string) (string, error) {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return "", err
+	}
+	return pg.AgentImage(ctx, agent)
+}
+
+func (l *Lazy) SetAgentImage(ctx context.Context, agent, image string) error {
+	pg, err := l.get(ctx)
+	if err != nil {
+		return err
+	}
+	return pg.SetAgentImage(ctx, agent, image)
+}

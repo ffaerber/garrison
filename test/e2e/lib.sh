@@ -874,6 +874,11 @@ sandbox_image() {
   kubectl --namespace garrison get deployment agents -o jsonpath='{.spec.template.spec.containers[0].args}' |
     grep -oE "git\.$DOMAIN/garrison/sandbox:[A-Za-z0-9._-]+" | head -n1
 }
+# agent_image AGENT: the image AGENT's sandboxes run, once it is built from
+# the packages of its agent.yaml (agentapi/images.go).
+agent_image() {
+  kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT image FROM agent_images WHERE agent = '$1'" 2>/dev/null
+}
 # check_namespace: garrison-check, for the tests' own pods, with the pull
 # secret of the platform's images.
 check_namespace() {
@@ -883,19 +888,20 @@ check_namespace() {
       python3 -c 'import json,sys; s=json.load(sys.stdin); s["metadata"]={"name":"registry-pull"}; print(json.dumps(s))' |
       kubectl --namespace garrison-check apply -f - >/dev/null
 }
-# image_pod NAME [-g] [-d] [-v HOST:PATH] -- COMMAND...: runs COMMAND in a pod
-# of the sandbox image in garrison-check, under gVisor with -g, with the host
-# folder HOST read-only at PATH with -v. It prints the output and is gone
+# image_pod NAME [-g] [-d] [-a AGENT] [-v HOST:PATH] -- COMMAND...: runs COMMAND
+# in a pod of the sandbox image in garrison-check, or with -a of AGENT's own,
+# under gVisor with -g, with the host folder HOST read-only at PATH with -v. It prints the output and is gone
 # after, or with -d is left running in the background.
 image_pod() {
-  local name=$1 runtime= detach= vol= overrides; shift
+  local name=$1 runtime= detach= vol= image= overrides; shift
   while [ "$1" != -- ]; do
-    case $1 in -g) runtime=gvisor ;; -d) detach=1 ;; -v) vol=$2; shift ;; esac
+    case $1 in -g) runtime=gvisor ;; -d) detach=1 ;; -v) vol=$2; shift ;; -a) image=$(agent_image "$2"); shift ;; esac
     shift
   done
   shift
+  [ -n "$image" ] || image=$(sandbox_image)
   check_namespace
-  overrides=$(python3 - "$name" "$(sandbox_image)" "$runtime" "$vol" "$@" <<'PY'
+  overrides=$(python3 - "$name" "$image" "$runtime" "$vol" "$@" <<'PY'
 import json, sys
 name, image, runtime, vol, cmd = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
 c = {"name": name, "image": image, "command": cmd}
@@ -911,14 +917,14 @@ print(json.dumps({"spec": spec}))
 PY
 )
   if [ -n "$detach" ]; then
-    kubectl --namespace garrison-check run "$name" --image "$(sandbox_image)" --restart Never --overrides "$overrides" >/dev/null &&
+    kubectl --namespace garrison-check run "$name" --image "$image" --restart Never --overrides "$overrides" >/dev/null &&
       kubectl --namespace garrison-check wait --for=condition=Ready "pod/$name" --timeout 600s >/dev/null
   else
     # Not kubectl run -i: it attaches once the container runs, and loses
     # what a short command printed before. The pod's log keeps it all.
     local rc=1 phase
     kubectl --namespace garrison-check delete pod "$name" --ignore-not-found --wait >/dev/null
-    kubectl --namespace garrison-check run "$name" --image "$(sandbox_image)" --restart Never --overrides "$overrides" >/dev/null
+    kubectl --namespace garrison-check run "$name" --image "$image" --restart Never --overrides "$overrides" >/dev/null
     for _ in $(seq 300); do
       phase=$(kubectl --namespace garrison-check get pod "$name" -o jsonpath='{.status.phase}' 2>/dev/null)
       case $phase in Succeeded) rc=0; break ;; Failed) break ;; esac

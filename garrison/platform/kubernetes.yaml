@@ -332,8 +332,8 @@ kind: Namespace
 metadata:
   name: garrison-builds
 ---
-# The runners may start, watch and remove pods there and read their output,
-# and nothing else; the admission policy below decides which pods.
+# The runners, and the agent service, may start, watch and remove pods there
+# and read their output, and nothing else; the admission policy below decides which pods.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -353,7 +353,10 @@ metadata:
   name: runner
   namespace: garrison-builds
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: runner }
-subjects: [{ kind: ServiceAccount, name: runner, namespace: garrison }]
+subjects:
+  - { kind: ServiceAccount, name: runner, namespace: garrison }
+  # The agent service builds the agents' own images there.
+  - { kind: ServiceAccount, name: agents, namespace: garrison }
 ---
 # Nothing reaches a build. It reaches the internet, for its packages, and of
 # the platform what every pod does (Traefik, and so the registry), the Git

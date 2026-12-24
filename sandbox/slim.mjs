@@ -9,6 +9,7 @@
 // read as it comes, even while the agent service is slow to take what is left.
 import { spawn } from "node:child_process";
 import { createWriteStream } from "node:fs";
+import { Keeper } from "./session.mjs";
 
 // Node writes to a pipe on stdout synchronously: a slow reader would stop
 // this process, and Pi behind it. A file stream writes from a thread pool.
@@ -19,6 +20,12 @@ const pi = spawn(cmd, args, { stdio: ["inherit", "pipe", "inherit"] });
 for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"]) {
   process.on(sig, () => pi.kill(sig));
 }
+
+// Pi's session goes to the agent service as it grows, and what the workspace
+// has changed after each turn (session.mjs). Without the service, as in a
+// test, neither.
+const keeper = process.env.GARRISON_API ? new Keeper() : null;
+const beat = keeper && setInterval(() => keeper.sync(), 2000);
 
 // slim LINE: the record without the repeated message, or LINE as it was.
 function slim(line) {
@@ -41,6 +48,7 @@ pi.stdout.on("data", (chunk) => {
   const lines = (rest + chunk).split("\n");
   rest = lines.pop();
   if (lines.length === 0) return;
+  if (keeper && lines.some((l) => l.includes('"type":"agent_end"'))) keeper.patches();
   // Never paused: what is left is small, and Pi must not wait to write.
   out.write(lines.map(slim).join("\n") + "\n");
 });
@@ -51,6 +59,9 @@ pi.on("error", (err) => {
   console.error(`slim: ${cmd}: ${err.message}`);
   process.exit(127);
 });
-pi.on("close", (code, signal) => {
+pi.on("close", async (code, signal) => {
+  clearInterval(beat);
+  // The last entries, for as long as the sandbox is let: it is stopped soon.
+  if (keeper) await Promise.race([keeper.sync(), new Promise((r) => setTimeout(r, 1500))]);
   out.end(() => process.exit(code ?? (signal ? 1 : 0)));
 });

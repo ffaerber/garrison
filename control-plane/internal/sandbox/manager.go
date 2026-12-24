@@ -51,6 +51,11 @@ type Want struct {
 	// Manager's: an agent's agent.yaml may ask for more, e.g. designer, whose
 	// ffmpeg cuts videos.
 	Memory int64
+	// Image, if set, is what the sandbox runs instead of the Manager's: its
+	// agent's own (agentapi.Images).
+	Image string
+	// Passing: nothing of the sandbox is kept once it is gone (an eval's).
+	Passing bool
 }
 
 // Unit is the unit the agent works in, from Agent.
@@ -116,6 +121,14 @@ func (s *Session) Name() string { return s.name }
 func Name(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return "garrison-agent-" + hex.EncodeToString(sum[:10])
+}
+
+// image is what a sandbox runs.
+func (m *Manager) image(w Want) string {
+	if w.Image != "" {
+		return w.Image
+	}
+	return m.Image
 }
 
 func (m *Manager) init() {
@@ -264,7 +277,7 @@ func (m *Manager) Turn(ctx context.Context, want Want, run Run, fn func(*Session
 	defer s.turn.Unlock()
 
 	s.mu.Lock()
-	stale := s.pi != nil && (s.want.Definition != want.Definition || s.want.Media != want.Media || s.want.Memory != want.Memory || s.want.Context != want.Context || s.image != m.Image)
+	stale := s.pi != nil && (s.want.Definition != want.Definition || s.want.Media != want.Media || s.want.Memory != want.Memory || s.want.Context != want.Context || s.image != m.image(want))
 	if s.pi != nil {
 		select {
 		case <-s.pi.Done():
@@ -374,6 +387,7 @@ func (m *Manager) start(ctx context.Context, s *Session) error {
 	s.mu.Lock()
 	want := s.want
 	s.mu.Unlock()
+	begun := time.Now()
 	token, err := randomToken()
 	if err != nil {
 		return err
@@ -397,7 +411,7 @@ func (m *Manager) start(ctx context.Context, s *Session) error {
 		memory = want.Memory
 	}
 	spec := Spec{
-		Name: s.name, Image: m.Image, Labels: labels, Network: m.Network, Volume: s.name,
+		Name: s.name, Image: m.image(want), Labels: labels, Network: m.Network, Volume: s.name,
 		Memory: memory, CPUs: m.CPUs, Pids: m.Pids, Runtime: m.Runtime, Media: want.Media,
 		Env: []string{
 			"GARRISON_API=" + api,
@@ -430,7 +444,7 @@ func (m *Manager) start(ctx context.Context, s *Session) error {
 	}
 	id, err := m.Engine.Create(ctx, spec)
 	if errors.Is(err, ErrNotFound) {
-		if perr := m.Engine.Pull(ctx, m.Image, m.RegistryAuth); perr != nil {
+		if perr := m.Engine.Pull(ctx, m.image(want), m.RegistryAuth); perr != nil {
 			return perr
 		}
 		id, err = m.Engine.Create(ctx, spec)
@@ -441,7 +455,7 @@ func (m *Manager) start(ctx context.Context, s *Session) error {
 	// Known before Pi starts: its extension lists the tools as the caller.
 	m.mu.Lock()
 	s.mu.Lock()
-	s.token, s.container, s.image = token, id, m.Image
+	s.token, s.container, s.image = token, id, m.image(want)
 	s.stderr = &tail{}
 	s.mu.Unlock()
 	m.tokens[token] = s
@@ -469,7 +483,7 @@ func (m *Manager) start(ctx context.Context, s *Session) error {
 	s.mu.Lock()
 	s.pi = pi
 	s.mu.Unlock()
-	log.Printf("sandbox %s: started for %s, chat %s, by %s", s.name, want.Agent, want.Chat, want.Person)
+	log.Printf("sandbox %s: started for %s, chat %s, by %s, in %s", s.name, want.Agent, want.Chat, want.Person, time.Since(begun).Round(100*time.Millisecond))
 	return nil
 }
 
@@ -607,6 +621,54 @@ func (m *Manager) Caller(token string) (Caller, bool) {
 		return Caller{}, false
 	}
 	return Caller{Agent: s.want.Agent, Model: s.want.Model, Sampling: s.want.Sampling, Chat: s.want.Chat, Person: s.want.Person, Note: s.run.Note, Run: *s.run, Sandbox: token}, true
+}
+
+// Known tells the name of the sandbox with token, in a turn or between turns,
+// and whether what it is to keep is kept (not an eval's).
+func (m *Manager) Known(token string) (name string, keep, ok bool) {
+	if token == "" {
+		return "", false, false
+	}
+	m.mu.Lock()
+	s := m.tokens[token]
+	m.mu.Unlock()
+	if s == nil {
+		return "", false, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.name, !s.want.Passing, true
+}
+
+// Tidy removes the volumes that old names, but none whose chat has a sandbox
+// or is getting one, and says how many.
+func (m *Manager) Tidy(ctx context.Context, old func(name string) bool) (int, error) {
+	names, err := m.Engine.Volumes(ctx, Label)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, name := range names {
+		if !old(name) || m.inUse(name) {
+			continue
+		}
+		if err := m.Engine.RemoveVolume(ctx, name); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+func (m *Manager) inUse(name string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, s := range m.sessions {
+		if s.name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // SetTrace says which trace records the session's turn now, for the

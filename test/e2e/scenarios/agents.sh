@@ -99,16 +99,48 @@ check "its comment has the case, new, and how often it passed" \
 [ -n "$evals_pr" ] && git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$gc/changes/$evals_pr"
 
 echo "# the scout's browser, under gVisor"
-# The command web of the sandbox image, as the scout runs it: Chromium
+# The command web, as the scout runs it, in the image made for it: Chromium
 # under gVisor reads a page built by JavaScript and takes a picture of it.
 # The page comes from a pod next to it, so no model and no internet.
+own_image() { [[ $(agent_image "$1") == "$(sandbox_image)"-* ]]; }
+check "the scout's image is built, from its packages"  until_true 900 own_image scout
+check "and the designer's"                 until_true 900 own_image designer
+check "the shared image has no browser"    test -z "$(image_pod smoke-plain -- sh -c 'command -v chromium-browser ffmpeg || true' 2>&1)"
 image_pod smoke-page -d -- node -e '
 require("http").createServer((q, r) => { r.setHeader("Content-Type", "text/html");
   r.end("<title>Smoke page</title><p id=p></p><script>document.getElementById(\"p\").textContent = \"built by \" + \"script\"</script>") }).listen(8000)'
 page_ip=$(kubectl --namespace garrison-check get pod smoke-page -o jsonpath='{.status.podIP}')
-read_page=$(image_pod smoke-read -g -- web read "http://$page_ip:8000/" 2>&1)
+read_page=$(image_pod smoke-read -g -a scout -- web read "http://$page_ip:8000/" 2>&1)
 check "it reads a page built by JavaScript" bash -c 'grep -q "Title: Smoke page" <<<"$0" && grep -q "built by script" <<<"$0" || { echo "$0" | head -5; exit 1; }' "$read_page"
-shot=$(image_pod smoke-shot -g -- sh -c "web shot http://$page_ip:8000/ /tmp/p.png 390x844 >/dev/null && head -c 8 /tmp/p.png | od -An -c" 2>&1)
+shot=$(image_pod smoke-shot -g -a scout -- sh -c "web shot http://$page_ip:8000/ /tmp/p.png 390x844 >/dev/null && head -c 8 /tmp/p.png | od -An -c" 2>&1)
 check "and takes a picture of it"          grep -q P <<<"$shot"
 kubectl --namespace garrison-check delete pod smoke-page --wait=false >/dev/null 2>&1
+
+echo "# a sandbox lost with its volume: the chat goes on"
+# bob's chat with the operator from above. Its sandbox and its workspace are
+# deleted; the next message gets a new one, whose session comes from the
+# database (sandbox/session.mjs).
+bobs=$(talk_chat bob garrison operator)
+bobs_pod() {
+  kubectl --namespace garrison-sandboxes get pods --field-selector status.phase=Running --output json | python3 -c '
+import json,sys
+print(next((p["metadata"]["name"] for p in json.load(sys.stdin)["items"] if p["metadata"].get("annotations", {}).get("garrison.chat") == sys.argv[1]), ""))' "$bobs"
+}
+ask bob "Remember the word marmalade for later. Answer with one word: ok." >/dev/null
+pod=$(bobs_pod)
+check "bob's chat has a sandbox"           test -n "$pod"
+# The session as its file has it, and as the database does.
+kept() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT coalesce(sum(length(data)), 0) FROM agent_session_data WHERE name = '$pod'"; }
+in_file() { in_sandbox "$pod" sh -c 'cat /data/sessions/*.jsonl | wc -c' | tr -d ' '; }
+same_size() { local a; a=$(in_file) && [ "$a" -gt 0 ] && [ "$(kept)" = "$a" ]; }
+check "its session is in the database, whole" until_true 60 same_size
+before=$(kept)
+kubectl --namespace garrison-sandboxes delete pod "$pod" --wait >/dev/null
+kubectl --namespace garrison-sandboxes delete persistentvolumeclaim "$pod" --wait --timeout 60s >/dev/null
+answer=$(ask bob "Which word did I ask you to remember? Answer with that word.")
+check "the agent still knows the word"     grep -qi marmalade <<<"$answer"
+check "from its session, not from the chat's messages" bash -c '[ "$1" -gt "$2" ] && grep -q "went on from" <<<"$3"' _ "$(kept)" "$before" \
+  "$(kubectl --namespace garrison-sandboxes logs "$pod" 2>&1 | grep "^session:")"
+check "and is told that its workspace is new" in_sandbox "$pod" test -s /data/work/RESTORED.md
+echo "      $(kubectl --namespace garrison logs deployment/agents --tail 400 | grep -o 'started for [^ ]*, chat .* in [0-9.]*m\?s$' | tail -3 | tr '\n' ';')"
 }

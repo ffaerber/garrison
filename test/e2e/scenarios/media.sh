@@ -68,7 +68,7 @@ vid=any(r.get("12",{}).get("inputs",{}).get("length") == 49 for r in runs)
 sys.exit(0 if pic and vid else 1)' "$tmp/comfy/prompts.jsonl"
 else
   # What the real one drew: the style's size, and its number of frames.
-  probe() { image_pod "probe-$RANDOM" -v "$lib/demo:/d" -- ffprobe -v error -select_streams v:0 "$@"; }
+  probe() { image_pod "probe-$RANDOM" -a designer -v "$lib/demo:/d" -- ffprobe -v error -select_streams v:0 "$@"; }
   check "a picture, drawn in the style's 768x1024" test "$(probe -show_entries stream=width,height -of csv=p=0 "/d/${first##*/}")" = 768,1024
   video=$(ls "$lib"/demo/motion-*.mp4 2>/dev/null | head -n1)
   check "a video of the style's 49 frames" test "$(probe -count_frames -show_entries stream=nb_read_frames -of csv=p=0 "/d/${video##*/}")" = 49
@@ -88,7 +88,7 @@ fi
 check "a short in the library"             short
 # The short with its .json beside it, the finished one; else the newest
 # non-empty one, as an agent running ffmpeg itself writes no .json.
-size=$(image_pod short-size -v "$lib/demo/shorts:/s" -- sh -c '
+size=$(image_pod short-size -a designer -v "$lib/demo/shorts:/s" -- sh -c '
   f=$(ls /s/short-*.mp4.json 2>/dev/null | head -n1); f=${f%.json}
   [ -n "$f" ] || f=$(find /s -name "short-*.mp4" -size +0 | sort | tail -n1)
   ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$f"' 2>/dev/null)

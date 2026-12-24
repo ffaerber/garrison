@@ -88,6 +88,9 @@ type Agent struct {
 	// Memory is its sandbox's memory in bytes; 0: the agent service's
 	// default (1 GiB). For agents whose tools need more, e.g. designer's ffmpeg.
 	Memory int64
+	// Packages are Alpine packages its sandbox has from the start: they are
+	// built into an image of its own (agentapi.Images).
+	Packages []string
 	// Sampling is how its LLM picks each next token, where agent.yaml says
 	// (sampling: temperature, top_p, top_k, min_p, seed); the rest is the
 	// model server's default.
@@ -235,6 +238,12 @@ var (
 	modelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,127}$`)
 )
 
+// packageName is an Alpine package, without a version or a repository: the
+// name goes into the command that installs it.
+var packageName = regexp.MustCompile(`^[a-z0-9][a-z0-9+._-]{0,63}$`)
+
+const maxPackages = 40
+
 type config struct {
 	Description string   `yaml:"description"`
 	Model       string   `yaml:"model"`
@@ -246,6 +255,7 @@ type config struct {
 	Enabled     *bool    `yaml:"enabled,omitempty"`
 	Turn        string   `yaml:"turn,omitempty"`     // e.g. 2h: how long a turn may take, at most MaxTurn (a day)
 	Memory      string   `yaml:"memory,omitempty"`   // e.g. 4Gi: its sandbox's memory, 256Mi to MaxMemory
+	Packages    []string `yaml:"packages,omitempty"` // Alpine packages in its sandbox's image, e.g. [postgresql18-client, python3]
 	Sampling    Sampling `yaml:"sampling,omitempty"` // how its LLM picks tokens: temperature, top_p, top_k, min_p, seed
 	Public      bool     `yaml:"public,omitempty"`   // it speaks for units in public: a person merges what it writes
 	Wide        bool     `yaml:"wide,omitempty"`     // it serves all of Garrison: the app offers it beside every page, not in a unit
@@ -667,6 +677,14 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 			why = append(why, fmt.Sprintf("memory %q: from 256Mi to %dGi, e.g. 4Gi", c.Memory, MaxMemory>>30))
 		}
 	}
+	if len(c.Packages) > maxPackages {
+		why = append(why, fmt.Sprintf("packages: at most %d", maxPackages))
+	}
+	for _, p := range c.Packages {
+		if !packageName.MatchString(p) {
+			why = append(why, fmt.Sprintf("packages: %q is not the name of an Alpine package, e.g. postgresql18-client", p))
+		}
+	}
 	why = append(why, c.Sampling.Check()...)
 	if len(why) > 0 {
 		return Agent{}, why, nil
@@ -677,7 +695,7 @@ func load(ctx context.Context, f Files, unit, name string, tools []string, share
 	return Agent{
 		Unit: unit, Name: name, Description: c.Description, Model: c.Model,
 		Tools: []string(c.Tools), Prompt: prompt, Soul: strings.TrimSpace(soul), Skills: skills, Public: c.Public, Wide: c.Wide,
-		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory, Sampling: c.Sampling,
+		Visible: c.Visible, Asks: asks, Internet: c.Internet, Turn: turn, Memory: memory, Packages: c.Packages, Sampling: c.Sampling,
 	}, nil, nil
 }
 

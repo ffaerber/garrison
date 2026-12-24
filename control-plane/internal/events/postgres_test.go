@@ -153,3 +153,63 @@ func TestPostgresListen(t *testing.T) {
 	recording.Record(ctx, Event{Source: SourceGit, Kind: KindPush, Unit: "todo", Repo: "app", Title: "pushed"})
 	wait("by a recorded event")
 }
+
+// TestPostgresSessions: a session's file grows piece by piece, is begun anew
+// at offset 0, and goes with its session.
+func TestPostgresSessions(t *testing.T) {
+	url := os.Getenv("GARRISON_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("GARRISON_TEST_POSTGRES is not set")
+	}
+	pg, err := Open(ctx, url, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(pg.DeleteSession(ctx, "s"))
+	must(pg.AddSession(ctx, "s", "a.jsonl", 0, []byte("one\n")))
+	must(pg.AddSession(ctx, "s", "a.jsonl", 4, []byte("two\x00\n")))
+	if err := pg.AddSession(ctx, "s", "a.jsonl", 4, []byte("two\n")); err != ErrSessionOffset {
+		t.Errorf("a piece twice: %v", err)
+	}
+	if d, err := pg.SessionData(ctx, "s", "a.jsonl"); err != nil || string(d) != "one\ntwo\x00\n" {
+		t.Errorf("%q, %v", d, err)
+	}
+	if f, err := pg.SessionFiles(ctx, "s"); err != nil || len(f) != 1 || f[0].Size != 9 {
+		t.Errorf("%+v, %v", f, err)
+	}
+	must(pg.AddSession(ctx, "s", "a.jsonl", 0, []byte("new\n")))
+	if d, _ := pg.SessionData(ctx, "s", "a.jsonl"); string(d) != "new\n" {
+		t.Errorf("begun anew: %q", d)
+	}
+	must(pg.SetSessionPatches(ctx, "s", []SessionPatch{{Path: "app", Patch: "p"}}))
+	if p, err := pg.SessionPatches(ctx, "s"); err != nil || len(p) != 1 || p[0].Patch != "p" {
+		t.Errorf("%+v, %v", p, err)
+	}
+	if p, err := pg.SessionPatches(ctx, "none"); err != nil || len(p) != 0 {
+		t.Errorf("no session: %+v, %v", p, err)
+	}
+	if n, err := pg.IdleSessions(ctx, time.Now().Add(time.Hour)); err != nil || len(n) != 1 || n[0] != "s" {
+		t.Errorf("idle: %v, %v", n, err)
+	}
+	if n, _ := pg.IdleSessions(ctx, time.Now().Add(-time.Hour)); len(n) != 0 {
+		t.Errorf("idle an hour ago: %v", n)
+	}
+	must(pg.DeleteSession(ctx, "s"))
+	if f, _ := pg.SessionFiles(ctx, "s"); len(f) != 0 {
+		t.Errorf("after its end: %+v", f)
+	}
+	must(pg.SetAgentImage(ctx, "scout", "i:1"))
+	must(pg.SetAgentImage(ctx, "scout", "i:2"))
+	if i, err := pg.AgentImage(ctx, "scout"); err != nil || i != "i:2" {
+		t.Errorf("image %q, %v", i, err)
+	}
+	if i, err := pg.AgentImage(ctx, "nobody"); err != nil || i != "" {
+		t.Errorf("no image: %q, %v", i, err)
+	}
+}

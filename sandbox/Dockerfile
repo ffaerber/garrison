@@ -7,15 +7,16 @@ RUN apk add --no-cache bash git ripgrep fd curl jq
 # Go: the app templates are written in it, and each new sandbox spent its
 # first minutes, and half its turn's tool calls, on installing it.
 RUN apk add --no-cache go
-# Pictures and videos: cutting, joining and captions (the media agent).
-RUN apk add --no-cache ffmpeg font-dejavu
-# A headless browser for agents that reach the internet (the scout): the
-# command web (web.mjs), without a sign-in.
-RUN apk add --no-cache chromium
 WORKDIR /opt/garrison
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && ln -s /opt/garrison/node_modules/.bin/pi /usr/local/bin/pi
-COPY garrison.ts start.sh web.mjs slim.mjs ./
+# What only some agents need is not here but in an image of their own, made of
+# this one and the packages of their agent.yaml (agentapi/images.go): the
+# scout's browser, which the command web drives (web.mjs), the designer's
+# ffmpeg. PACKAGES adds some here, for the evals, whose agents share one image.
+ARG PACKAGES=""
+RUN [ -z "$PACKAGES" ] || apk add --no-cache $PACKAGES
+COPY garrison.ts start.sh web.mjs slim.mjs session.mjs ./
 RUN ln -s /opt/garrison/web.mjs /usr/local/bin/web && chmod 755 web.mjs
 # The extension imports Pi's packages from here.
 ENV NODE_PATH=/opt/garrison/node_modules PI_OFFLINE=1

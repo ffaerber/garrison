@@ -52,6 +52,8 @@ type Server struct {
 	TurnTimeout  time.Duration
 	Sandboxes    *sandbox.Manager // nil: every turn runs in this process
 	MaxToolCalls int              // tool calls per turn in a sandbox; 0: 200
+	Images       *Images          // the images of agents with packages; nil: every sandbox runs the Manager's
+	Sessions     events.Sessions  // the sandboxes' sessions, kept outside them; nil: only in their volumes
 	GitProxy     *GitProxy        // Git for the sandboxes; nil: none
 	Git          *gateway.Git     // who may use an agent (visible); nil: everyone
 	// Media reads the units' configs for their media library (the
