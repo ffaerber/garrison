@@ -33,7 +33,7 @@ type Images struct {
 	// if self-signed.
 	Registry, RegistryCA string
 	Timeout              time.Duration // of a build; 20 minutes if unset
-	Retry                time.Duration // after a failed one; 30 minutes if unset
+	Retry                time.Duration // after a failed one; 10 minutes if unset
 
 	mu     sync.Mutex
 	builds map[string]*imageBuild // by image
@@ -113,7 +113,7 @@ func (m *Images) Now(ctx context.Context, a agents.Agent) string {
 func (m *Images) start(a agents.Agent, want string) *imageBuild {
 	retry := m.Retry
 	if retry <= 0 {
-		retry = 30 * time.Minute
+		retry = 10 * time.Minute
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -170,6 +170,9 @@ const imageScript = `echo "$(ip route | awk '/default/ { print $3 }') $REGISTRY"
 mkdir -p "$HOME/.docker" image
 printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')" > "$HOME/.docker/config.json"
 printf 'FROM %s\nUSER root\nRUN apk add --no-cache %s\nUSER node\n' "$BASE" "$PACKAGES" > image/Dockerfile
+# Up to five minutes for BuildKit: after a restart of the machine this is
+# often there first.
+for i in $(seq 60); do buildctl --addr tcp://garrison-buildkit:1234 debug workers >/dev/null 2>&1 && break; sleep 5; done
 buildctl --addr tcp://garrison-buildkit:1234 build --progress plain --frontend dockerfile.v0 \
   --local context=image --local dockerfile=image --output "type=image,name=$IMAGE,push=true" 2>&1
 `
