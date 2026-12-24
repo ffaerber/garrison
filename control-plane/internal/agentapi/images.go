@@ -170,8 +170,9 @@ const imageScript = `echo "$(ip route | awk '/default/ { print $3 }') $REGISTRY"
 mkdir -p "$HOME/.docker" image
 printf '{"auths":{"%s":{"auth":"%s"}}}' "$REGISTRY" "$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 | tr -d '\n')" > "$HOME/.docker/config.json"
 printf 'FROM %s\nUSER root\nRUN apk add --no-cache %s\nUSER node\n' "$BASE" "$PACKAGES" > image/Dockerfile
-# Up to five minutes for BuildKit: after a restart of the machine this is
-# often there first.
+# Up to five minutes for BuildKit: the cluster's NetworkPolicies let a new
+# pod through only some seconds after it starts, and refuse it before; and
+# after a restart of the machine this is often there first.
 for i in $(seq 60); do buildctl --addr tcp://garrison-buildkit:1234 debug workers >/dev/null 2>&1 && break; sleep 5; done
 buildctl --addr tcp://garrison-buildkit:1234 build --progress plain --frontend dockerfile.v0 \
   --local context=image --local dockerfile=image --output "type=image,name=$IMAGE,push=true" 2>&1
