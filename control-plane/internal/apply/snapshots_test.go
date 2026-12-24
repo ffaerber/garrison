@@ -160,9 +160,12 @@ func TestRestoreEnv(t *testing.T) {
 	// only into pods), and unmounted after.
 	dir := "/run/garrison/restore/garrison_ns_homepage_stacks_todo_todo.homepage.todo-db"
 	mount := slices.Index(f.calls, "mount -t zfs garrison/ns/homepage/stacks/todo/todo.homepage.todo-db "+dir)
-	copy := slices.Index(f.calls, "rsync -aH --numeric-ids --delete "+dir+"/.zfs/snapshot/deploy-1/ "+dir+"/")
+	copy := slices.Index(f.calls, "rsync -aH --numeric-ids --delete "+dir+".from/ "+dir+"/")
+	snap := slices.IndexFunc(f.calls, func(c string) bool {
+		return strings.HasPrefix(c, "mount -t zfs -o ro ") && strings.HasSuffix(c, "@deploy-1 "+dir+".from")
+	})
 	umount := slices.Index(f.calls, "umount "+dir)
-	if scale < 0 || mount < scale || copy < mount || umount < copy {
+	if scale < 0 || mount < scale || snap < mount || copy < snap || umount < copy {
 		t.Errorf("calls = %v", f.calls)
 	}
 	if got, err := Restored(ctx, f.run, "", s, "main"); err != nil || got != "c0ffee" {
@@ -317,8 +320,10 @@ func TestARestoreThatFailsPartwayIsPutBack(t *testing.T) {
 		return "/run/garrison/restore/" + strings.ReplaceAll(env, "/", "_") + "_todo.homepage." + ds
 	}
 	f.fail = func(call string) error {
-		if strings.HasPrefix(call, "rsync") && strings.Contains(call, "todo-files/.zfs/snapshot/deploy-1/") {
-			return errors.New("rsync: disk full")
+		// Its snapshot cannot be mounted: nothing is copied from it, least of
+		// all an empty folder.
+		if strings.HasPrefix(call, "mount") && strings.Contains(call, "todo-files@deploy-1 ") {
+			return errors.New("mount: no such snapshot")
 		}
 		return nil
 	}
@@ -328,8 +333,10 @@ func TestARestoreThatFailsPartwayIsPutBack(t *testing.T) {
 		t.Fatalf("err = %v, want a plain error", err)
 	}
 	for _, ds := range []string{"todo-db", "todo-files"} {
-		back := "rsync -aH --numeric-ids --delete " + dir(ds) + "/.zfs/snapshot/" + RestoreSnapshot + "20261113-150405/ " + dir(ds) + "/"
-		if !slices.Contains(f.calls, back) {
+		was := "mount -t zfs -o ro " + env + "/todo.homepage." + ds + "@" + RestoreSnapshot + "20261113-150405 " + dir(ds) + ".from"
+		i := slices.Index(f.calls, was)
+		back := "rsync -aH --numeric-ids --delete " + dir(ds) + ".from/ " + dir(ds) + "/"
+		if i < 0 || f.calls[i+1] != back {
 			t.Errorf("%s not put back: %v", ds, f.calls)
 		}
 	}
@@ -339,7 +346,7 @@ func TestARestoreThatFailsPartwayIsPutBack(t *testing.T) {
 
 	f, s = twoVolumes(t)
 	f.fail = func(call string) error {
-		if strings.HasPrefix(call, "rsync") && strings.Contains(call, "todo-files/") {
+		if strings.HasPrefix(call, "rsync") && strings.Contains(call, "todo-files") {
 			return errors.New("rsync: disk full")
 		}
 		return nil

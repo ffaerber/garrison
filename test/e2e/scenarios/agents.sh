@@ -139,8 +139,9 @@ kubectl --namespace garrison-sandboxes delete pod "$pod" --wait >/dev/null
 kubectl --namespace garrison-sandboxes delete persistentvolumeclaim "$pod" --wait --timeout 60s >/dev/null
 answer=$(ask bob "Which word did I ask you to remember? Answer with that word.")
 check "the agent still knows the word"     grep -qi marmalade <<<"$answer"
-check "from its session, not from the chat's messages" bash -c '[ "$1" -gt "$2" ] && grep -q "went on from" <<<"$3"' _ "$(kept)" "$before" \
-  "$(kubectl --namespace garrison-sandboxes logs "$pod" 2>&1 | grep "^session:")"
+# What the turn added follows within two seconds.
+went_on() { [ "$(kept)" -gt "$before" ] && kubectl --namespace garrison-sandboxes logs "$pod" 2>&1 | grep -q "^session: went on from"; }
+check "from its session, not from the chat's messages" until_true 30 went_on
 check "and is told that its workspace is new" in_sandbox "$pod" test -s /data/work/RESTORED.md
 echo "      $(kubectl --namespace garrison logs deployment/agents --tail 400 | grep -o 'started for [^ ]*, chat .* in [0-9.]*m\?s$' | tail -3 | tr '\n' ';')"
 }

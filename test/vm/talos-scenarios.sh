@@ -44,7 +44,7 @@ pod sh -ec '
 s="kubectl --namespace garrison exec daemonset/zfs --container snapshots --"
 case "$*" in
   "is-active sanoid.timer") $s pgrep -f snapshots.sh >/dev/null ;;
-  "start sanoid.service") $s env PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin sanoid --take-snapshots --force-update ;;
+  "start sanoid.service") $s env PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin sanoid --take-snapshots --force-update ;;
   *) exit 1 ;;
 esac
 SH

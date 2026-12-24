@@ -320,21 +320,33 @@ func (e *MixedError) Unwrap() error { return e.Err }
 
 // copyBack copies a dataset's files back from its snapshot, on its machine.
 // OpenEBS mounts a dataset only into its pods (mountpoint legacy), and a pod
-// sees no snapshots; so it is mounted on the machine for the copy, through
-// ZFS's hidden .zfs directory, and unmounted again. --delete removes what
-// was written since.
-func copyBack(ctx context.Context, run Runner, ds, snapshot string) error {
+// sees no snapshots; so both are mounted on the machine for the copy, and
+// unmounted again. --delete removes what was written since.
+//
+// The snapshot is mounted by itself, not read through ZFS's hidden .zfs
+// directory: that one is mounted by a program of the machine's, and where
+// there is none (Talos) it looks empty, without an error, and the copy
+// emptied the dataset.
+func copyBack(ctx context.Context, run Runner, ds, snapshot string) (err error) {
 	dir := volumeMount(ds)
-	if _, err := run(ctx, nil, nil, "mkdir", "-p", dir); err != nil {
+	from := dir + ".from"
+	if _, err := run(ctx, nil, nil, "mkdir", "-p", dir, from); err != nil {
 		return err
 	}
 	if _, err := run(ctx, nil, nil, "mount", "-t", "zfs", ds, dir); err != nil {
 		return err
 	}
-	_, err := run(ctx, nil, nil, "rsync", "-aH", "--numeric-ids", "--delete", dir+"/.zfs/snapshot/"+snapshot+"/", dir+"/")
-	if _, uerr := run(ctx, nil, nil, "umount", dir); err == nil {
-		err = uerr
+	unmount := func(d string) {
+		if _, uerr := run(ctx, nil, nil, "umount", d); err == nil {
+			err = uerr
+		}
 	}
+	defer unmount(dir)
+	if _, err := run(ctx, nil, nil, "mount", "-t", "zfs", "-o", "ro", ds+"@"+snapshot, from); err != nil {
+		return err
+	}
+	defer unmount(from)
+	_, err = run(ctx, nil, nil, "rsync", "-aH", "--numeric-ids", "--delete", from+"/", dir+"/")
 	return err
 }
 
