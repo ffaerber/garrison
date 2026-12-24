@@ -795,6 +795,16 @@ func (o overlay) Read(ctx context.Context, path string) (string, error) {
 	return o.Files.Read(ctx, path)
 }
 
+// withoutHealth says what an agent's stack lacks when a service with code of
+// the unit's own has no health check, "" when none does.
+func withoutHealth(s *stack.Stack) string {
+	without := s.WithoutHealth()
+	if len(without) == 0 {
+		return ""
+	}
+	return "names no health check for " + strings.Join(without, ", ") + ", so nobody could tell whether it works. Give each such service health: <path>, a path on its port that answers 2xx without a sign-in, and only while what the app needs, such as its database, answers too (Garrison's templates have one at /healthz, go-api at /api/health). If its code has none, that comes first, in its own repo"
+}
+
 // checkConfigFile refuses a file of a unit's config the deployer
 // would not take: one under config/, as if the repo were a folder of
 // itself, or a stack that is not valid. The approval check would refuse
@@ -814,9 +824,14 @@ func checkConfigFile(ns, repo, path, content string) error {
 	if !ok || name == "" || strings.Contains(name, "/") {
 		return fmt.Errorf("%w: %s/ holds only <name>.yaml files, so nothing was proposed", ErrInvalid, stack.Dir)
 	}
-	if _, err := stack.ParseIn([]byte(content), ns, name); err != nil {
+	s, err := stack.ParseIn([]byte(content), ns, name)
+	if err != nil {
 		return fmt.Errorf("%w: the deployer would refuse %s, so nothing was proposed: %v. Fix it and propose it again", ErrInvalid, path, err)
 	}
+	if why := withoutHealth(s); why != "" {
+		return fmt.Errorf("%w: nothing was proposed: %s %s", ErrInvalid, path, why)
+	}
+
 	return nil
 }
 

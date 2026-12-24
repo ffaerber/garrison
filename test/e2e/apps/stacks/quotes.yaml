@@ -7,6 +7,7 @@ services:
   web:
     image: "{{registry}}/todo/quotes:{{commit}}"
     port: 8080
+    health: /
     resources: { memory: 32Mi }
 
 environments:

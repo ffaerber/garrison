@@ -20,6 +20,7 @@ services:
   web:
     image: "{{registry}}/{{unit}}/{{repo}}:{{commit}}"
     port: 8080
+    health: /healthz
     env:
       TITLE: "{{repo}}"
       ABOUT: ""          # a line about the channel

@@ -150,6 +150,8 @@ func TestAConfigFileTheDeployerWouldRefuseIsNotProposed(t *testing.T) {
 		{"photos", "config", "stacks/gallery.yaml", valid, ""},
 		{"photos", "config", "config/stacks/gallery.yaml", valid, "propose stacks/gallery.yaml, not config/stacks/gallery.yaml"},
 		{"photos", "config", "stacks/gallery.yaml", "services:\n  web:\n    image: traefik/whoami:v1.11\n", "the deployer would refuse stacks/gallery.yaml"},
+		{"photos", "config", "stacks/gallery.yaml", "source: gallery\nentrypoint: web\nservices:\n  web:\n    image: \"{{registry}}/photos/gallery:{{commit}}\"\n    port: 80\nenvironments:\n  main: {}\n", "stacks/gallery.yaml names no health check for web"},
+		{"photos", "config", "stacks/gallery.yaml", "source: gallery\nentrypoint: web\nservices:\n  web:\n    image: \"{{registry}}/photos/gallery:{{commit}}\"\n    port: 80\n    health: /healthz\nenvironments:\n  main: {}\n", ""},
 		{"photos", "config", "stacks/gallery", valid, "holds only <name>.yaml files"},
 		{"photos", "config", "README.md", "anything", ""},
 		{"photos", "gallery", "config/stacks/x.yaml", "anything", ""}, // an app's repo: its own business

@@ -25,6 +25,7 @@ services:
   web:
     image: "{{registry}}/{{unit}}/{{repo}}:{{commit}}"
     port: 8080
+    health: /healthz
     resources: { memory: 64Mi }
 
 environments:

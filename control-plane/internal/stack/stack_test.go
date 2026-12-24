@@ -2,8 +2,11 @@ package stack
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
+
+	"garrison/templates"
 )
 
 func TestParseSpecExample(t *testing.T) {
@@ -380,5 +383,32 @@ func TestPrivateOrPublicSignin(t *testing.T) {
 	}
 	if _, err := Parse([]byte("stack: shop\nunit: u\nentrypoint: web\nservices:\n  web: { image: \"shop:1\", port: 8080 }\nenvironments:\n  main: { signin: everyone }\n")); err == nil {
 		t.Error("signin: everyone taken")
+	}
+}
+
+// Every app template's README shows a stack an agent may propose as it is:
+// it parses, and each service with its own code has a health check.
+func TestTheTemplatesStacksHaveHealthChecks(t *testing.T) {
+	block := regexp.MustCompile("(?s)```yaml\n(source: .*?)```")
+	shown := 0
+	for _, name := range templates.Apps() {
+		m := block.FindStringSubmatch(templates.AppFiles(name, "lab", "example")["README.md"])
+		if m == nil {
+			continue
+		}
+		shown++
+		s, err := ParseIn([]byte(strings.ReplaceAll(m[1], "<app>", "example")), "lab", "example")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if w := s.WithoutHealth(); len(w) != 0 {
+			t.Errorf("%s: no health for %v", name, w)
+		}
+	}
+	if shown < 5 {
+		t.Errorf("only %d templates show a stack", shown)
+	}
+	s, err := ParseIn([]byte("source: a\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/lab/a:{{commit}}\", port: 80 }\n  worker: { image: \"{{registry}}/lab/a:{{commit}}\" }\n  other: { image: \"x:1\", port: 81 }\nenvironments:\n  main: {}\n"), "lab", "a")
+	if err != nil || strings.Join(s.WithoutHealth(), " ") != "web" {
+		t.Errorf("without health: %v, %v", s.WithoutHealth(), err)
 	}
 }

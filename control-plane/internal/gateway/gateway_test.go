@@ -771,6 +771,15 @@ func TestAPatchedStackTheDeployerWouldRefuseIsTakenBack(t *testing.T) {
 		t.Fatalf("%q", text)
 	}
 	takenBack(t, env, 1)
+
+	// Nor one of the unit's own code that nobody could tell the health of.
+	args["patch"] = newFile("stacks/site.yaml", "source: site", "entrypoint: web", "services:",
+		`  web: { image: "{{registry}}/homepage/site:{{commit}}", port: 80 }`, "environments:", "  main: {}")
+	text, isErr = callText(t, m, "tok-alice", "propose_patch", args)
+	if !isErr || !strings.Contains(text, "names no health check for web") || !strings.Contains(text, "as the app's README shows it") {
+		t.Fatalf("%q", text)
+	}
+	takenBack(t, env, 2)
 }
 
 // takenBack: homepage/config has n changes, all closed, their branches gone.

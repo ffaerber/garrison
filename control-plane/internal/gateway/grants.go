@@ -602,8 +602,13 @@ func (t *Tools) checkPatched(ctx context.Context, as string, c Change, branch st
 			files[p] = data
 			// The deployer's own parse, as propose_change has it.
 			if name, ok := stackName(p); ok {
-				if _, err := stack.ParseIn([]byte(data), c.Unit, name); err != nil {
+				s, err := stack.ParseIn([]byte(data), c.Unit, name)
+				if err != nil {
 					problems = append(problems, fmt.Sprintf("%s: %v", p, err))
+					paths = append(paths, p)
+					invalid = true
+				} else if why := withoutHealth(s); why != "" {
+					problems = append(problems, p+" "+why)
 					paths = append(paths, p)
 					invalid = true
 				}

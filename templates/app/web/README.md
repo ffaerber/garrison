@@ -20,6 +20,7 @@ services:
   web:
     image: "{{registry}}/{{unit}}/{{repo}}:{{commit}}"
     port: 8080
+    health: /healthz
     env:
       DATABASE_HOST: db
       DATABASE_NAME: app

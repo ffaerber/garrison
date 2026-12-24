@@ -325,6 +325,21 @@ func parse(data []byte) (*Stack, error) {
 	return &s, nil
 }
 
+// WithoutHealth are the services that run code of the unit's own, on a port,
+// and name no health path: whether such an app works, only the app can say.
+// It is asked of what agents propose, not of every stack, so an app from
+// before goes on.
+func (s *Stack) WithoutHealth() []string {
+	var out []string
+	for _, name := range s.ServiceNames() {
+		svc := s.Services[name]
+		if svc.Port != 0 && svc.Health == "" && (CommitPlaceholder.MatchString(svc.Image) || RepoCommitPlaceholder.MatchString(svc.Image)) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // The official Postgres image, or one made from it under its name, does not
 // start on empty data without one of these. An app's own names for them
 // (DATABASE_PASSWORD_FILE) are easily put on the database too.
