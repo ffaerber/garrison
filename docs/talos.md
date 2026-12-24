@@ -40,7 +40,7 @@ So Garrison's own way (step 6) is to rehearse an update in a VM first, and to do
 
 ## The tests
 
-The scenarios run commands on the machine (`zfs`, `garrison`, `kubectl`, some `systemctl`), and Talos has no shell. So they run in the installer's pod: `test/vm/talos.sh` installs Garrison on an empty Talos machine and checks it, and `test/vm/talos-scenarios.sh` runs scenarios of the tree on that. Not yet: those with a browser, and `test/vm/steps.sh` with the system as a setting, whose fixtures would save the time of an install each.
+The scenarios run commands on the machine (`zfs`, `garrison`, `kubectl`, some `systemctl`), and Talos has no shell. So they run in the installer's pod: `test/vm/talos.sh` installs Garrison on an empty Talos machine and checks it, and `test/vm/talos-scenarios.sh` runs scenarios of the tree on that. Not yet: those with a browser, and `test/vm/steps.sh` with the system as a setting, whose fixtures would save the time of an install each. These have passed there: `setup`, `login`, `platform`, `models`, `crud`, `deploy`, `team`, and every check of `agents` and nearly all of `change`, over two runs on one machine. A scenario leaves its changes behind on that machine, unlike in a fresh clone of `steps.sh`, so a second run of the same one may fail on what the first left. `change` needs `team` before it.
 
 **Open:**
 
