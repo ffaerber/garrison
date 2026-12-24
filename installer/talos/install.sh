@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # installer/talos/install.sh: installs Garrison on a machine that runs Talos
 # Linux (docs/talos.md). Talos has no shell and no packages: this runs on
-# another computer (Linux, with curl, python3, openssl and Docker or not, it
-# needs none), sets the machine up through Talos's API, and then runs
-# Garrison's own installer, install.sh, in a pod on it.
+# another computer (Linux, with curl, python3 and openssl), sets the machine
+# up through Talos's API, and then runs Garrison's own installer, install.sh,
+# in a pod on it.
 #
 #   installer/talos/install.sh --answers FILE --node ADDRESS \
 #       --system-disk ID --pool-disk ID [--name NAME] [--work DIR]
@@ -121,6 +121,8 @@ until_true 600 tc kubeconfig --force "$KUBECONFIG" || fail "Kubernetes does not 
 say "Waiting for Kubernetes"
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || fail "Kubernetes is not ready after 10 minutes"
 
+until_true 300 kubectl --namespace kube-system rollout status deployment coredns --timeout 60s || fail "the cluster's DNS does not start"
+
 # ---------- what k3s brings along and Talos does not ----------
 say "The storage class local-path, below /var"
 kubectl get storageclass local-path >/dev/null 2>&1 || {
@@ -151,7 +153,7 @@ spec:
   containers:
     - name: installer
       image: alpine:3.25
-      command: [sh, -ec, "apk add --no-cache bash coreutils grep sed gawk tar curl git openssl python3 age rsync kubectl containerd-ctr util-linux-misc >/dev/null; touch /ready; exec sleep infinity"]
+      command: [sh, -ec, "until apk add --no-cache bash coreutils grep sed gawk tar curl git openssl python3 age rsync kubectl containerd-ctr util-linux-misc >/dev/null; do sleep 5; done; touch /ready; exec sleep infinity"]
       securityContext: { privileged: true }
       readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 2 }
       volumeMounts:

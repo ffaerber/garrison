@@ -42,11 +42,37 @@ docs[i] = docs[i].rstrip("\n") + "\nkubeNetworkPoliciesEnabled: true\n"
 # strangers' code does (garrison/platform); its system pods need the machine.
 change("KubeAdmissionControlConfig", r"^ +enforce: baseline$", "        enforce: privileged")
 change("KubeAdmissionControlConfig", r"^ +warn: restricted$", "        warn: privileged")
-# Images side by side, and unused ones gone in time (installer/node.sh).
-change("KubeletConfig", r"^config: \{\}$", """config:
-    serializeImagePulls: false
-    imageGCHighThresholdPercent: 75
-    imageGCLowThresholdPercent: 60""")
+# The kubelet, in the form from before 1.14 (machine.kubelet), as only that
+# one knows extraMounts and Talos takes just one of the two. It runs in a
+# container of its own and sees only what it is given of the machine: the
+# pool, whose datasets are mounted while it runs (rshared), and Garrison's
+# settings. Without them no pod may mount a folder there that has to exist
+# (hostPath, type Directory), which keeps a database from starting on an empty
+# one while the pool is away. Images are pulled side by side, and unused ones
+# go in time (installer/node.sh).
+i = doc("KubeletConfig")
+image = re.search(r"(?m)^image: (\S+)", docs[i])
+if not image:
+    sys.exit("config.py: KubeletConfig names no image")
+del docs[i]
+mounts = "".join(f"""            - destination: {d}
+              type: bind
+              source: {d}
+              options: [rbind, rshared, rw]
+""" for d in ("/var/garrison", "/var/lib/garrison"))
+machine = [i for i, d in enumerate(docs) if re.search(r"(?m)^machine:$", d)]
+if len(machine) != 1:
+    sys.exit("config.py: no machine: in Talos's configuration")
+docs[machine[0]] = re.sub(r"(?m)^machine:\n", lambda _: f"""machine:
+    kubelet:
+        image: {image[1]}
+        defaultRuntimeSeccompProfileEnabled: true
+        extraConfig:
+            serializeImagePulls: false
+            imageGCHighThresholdPercent: 75
+            imageGCLowThresholdPercent: 60
+        extraMounts:
+{mounts}""", docs[machine[0]], count=1)
 
 ca = open(ca_file).read().strip().replace("\n", "\n    ")
 docs.append(f"""apiVersion: v1alpha1

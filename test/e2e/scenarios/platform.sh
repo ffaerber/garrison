@@ -62,7 +62,7 @@ check "Prometheus warns before a disk or a volume fills" bash -c "kubectl --name
 check "and when a copy to another machine is late" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q CopyLate"
 reserved_shown() { python3 -c 'import json,sys; p=json.loads(sys.argv[1])["pools"]; sys.exit(0 if p and p[0].get("reserved",0) > 0 else 1)' "$(api_as alice /v1/storage)"; }
 check "the Storage page counts what is kept free" until_true 150 reserved_shown
-check "BuildKit keeps its cache to a share of the system disk" grep -q maxUsedSpace "$ETC/buildkitd.toml"
+check "BuildKit keeps its cache to a share of the system disk" bash -c 'kubectl --namespace garrison exec deployment/garrison-buildkit -- cat /etc/buildkit/buildkitd.toml | grep -q maxUsedSpace'
 
 echo "# dashboards from Git"
 folder_count() { grafana_api "" "$g/api/search?type=dash-db&folderUIDs=ns-garrison&tag=git" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'; }

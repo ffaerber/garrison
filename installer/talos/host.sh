@@ -30,7 +30,8 @@ talos_pool() {
   if ! zpool list "$pool" >/dev/null 2>&1; then
     # Made before, on a machine whose system was installed anew: its data stay.
     zpool import -f -o cachefile=none "$pool" >/dev/null 2>&1 || {
-      disk=$(ls /dev/disk/by-id/ 2>/dev/null | grep -- "$id\$" | head -n1)
+      # The machine's own /dev: this pod's has no names by id.
+      disk=$(ls /proc/1/root/dev/disk/by-id/ | grep -- "$id\$" | head -n1 || true)
       [ -n "$disk" ] || fail "no disk in /dev/disk/by-id ends with $id"
       zpool create -f -o ashift=12 -O compression=lz4 -O atime=off -m "$POOL_ROOT" "$pool" "/dev/disk/by-id/$disk"
     }
