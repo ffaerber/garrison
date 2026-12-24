@@ -75,7 +75,7 @@ spec:
         # node-exporter's textfile collector (garrison/prometheus) and the
         # Grafana dashboard Storage.
         - name: metrics
-          image: busybox:1.38
+          image: "${TOOLS_IMAGE}"
           command: [sh, /files/zfs-metrics.sh]
           env:
             - { name: OUT, value: /metrics }
@@ -84,15 +84,19 @@ spec:
           securityContext: { privileged: true }
           resources:
             requests: { cpu: 1m, memory: 4Mi }
-            limits: { memory: 32Mi }
+            limits: { memory: 64Mi }
           volumeMounts:
             - { name: files, mountPath: /files, readOnly: true }
             - { name: metrics, mountPath: /metrics }
+            # The disks by their stable names, where the script runs here.
+            - { name: dev, mountPath: /dev }
       volumes:
         - name: files
           configMap: { name: zfs-files }
         - name: metrics
           hostPath: { path: /var/lib/garrison/metrics, type: DirectoryOrCreate }
+        - name: dev
+          hostPath: { path: /dev }
 # ---------- OpenEBS ZFS LocalPV v2.11.2 ----------
 ---
 apiVersion: scheduling.k8s.io/v1

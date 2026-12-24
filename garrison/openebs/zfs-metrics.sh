@@ -48,6 +48,20 @@
 set -u
 OUT=${OUT:-/metrics}
 host() { nsenter -t 1 -m -- "$@"; }
+# host_sh SCRIPT: runs SCRIPT on the machine, or, where that has no shell
+# (Talos), here, with the machine's zfs and zpool; its /dev is mounted here,
+# and /sys is its own.
+if host sh -c true 2>/dev/null; then
+  host_sh() { host sh -c "$1"; }
+else
+  for c in zfs zpool; do
+    printf '#!/bin/sh\nexec nsenter -t 1 -m -- %s "$@"\n' "$c" > "/usr/local/bin/$c"
+    chmod 755 "/usr/local/bin/$c"
+  done
+  export PATH=/usr/local/bin:$PATH
+  command -v smartctl >/dev/null || until apk add --no-cache smartmontools >/dev/null; do sleep 10; done
+  host_sh() { sh -c "$1"; }
+fi
 
 # family NAME HELP: a gauge's header, then its lines from stdin.
 family() {
@@ -90,7 +104,7 @@ datasets() {
 # vanished keeps the name ZFS knows it by ("was /dev/..." for one ZFS no
 # longer finds).
 disks() {
-  host sh -c '
+  host_sh '
     zpool status -P -p 2>/dev/null | awk "
       /^ *pool: / { p = \$2; next }
       /^config:/ { c = 1; next }
@@ -139,7 +153,7 @@ disks() {
 # controller's timeouts, resets, aborts and failures (nvme0 for nvme0n1);
 # then the devices and controllers the log names that are none of DISK.
 kernel_errors() {
-  host dmesg 2>/dev/null | awk -v disks="$*" '
+  host_sh 'dmesg 2>/dev/null' | awk -v disks="$*" '
     BEGIN { n = split(disks, d, " ") }
     {
       line = $0
@@ -166,7 +180,7 @@ kernel_errors() {
 # from smartctl on the host, empty where the drive does not say; nothing
 # without smartctl, or for a sleeping HDD (-n standby: not woken for it).
 smart() {
-  host sh -c "command -v smartctl >/dev/null && smartctl -n standby -H -A /dev/$1" 2>/dev/null | awk -v disk="$1" '
+  host_sh "command -v smartctl >/dev/null && smartctl -n standby -H -A /dev/$1" 2>/dev/null | awk -v disk="$1" '
     /overall-health|Health Status/ { h = ($0 ~ /PASSED|OK/) ? 1 : 0 }
     /^Percentage Used:/ { w = $3 + 0 }
     /^Available Spare:/ { s = $3 + 0 }

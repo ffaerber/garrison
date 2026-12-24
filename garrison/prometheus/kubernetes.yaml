@@ -146,9 +146,12 @@ spec:
           image: prom/node-exporter:v1.13.1
           # The textfile collector serves what the zfs DaemonSet writes
           # there: the pools' and datasets' sizes (garrison/openebs).
-          args: [--path.rootfs=/host, --collector.textfile.directory=/host/var/lib/garrison/metrics]
+          args: [--path.rootfs=/host, --collector.textfile.directory=/metrics]
           ports: [{ containerPort: 9100 }]
           volumeMounts:
             - { name: root, mountPath: /host, readOnly: true, mountPropagation: HostToContainer }
+            # By itself: below /host it may not pass /var/lib on Talos.
+            - { name: metrics, mountPath: /metrics, readOnly: true }
       volumes:
+        - { name: metrics, hostPath: { path: /var/lib/garrison/metrics, type: DirectoryOrCreate } }
         - { name: root, hostPath: { path: / } }

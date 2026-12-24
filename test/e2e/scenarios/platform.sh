@@ -53,7 +53,8 @@ d=json.loads(sys.argv[1])
 p=[p for p in d["pools"] if p["name"]=="garrison"]
 sys.exit(0 if p and all(x["state"]=="ONLINE" and not x["trouble"] for x in p[0]["disks"]) else 1)' "$(api_as alice /v1/storage)"; }
 check "with each disk ONLINE and no trouble"  until_true 150 disks_well
-check "the machine has smartctl for its drives' health" command -v smartctl
+# On Talos, which has no commands of its own, the zfs pod has it.
+check "the machine has smartctl for its drives' health" bash -c 'command -v smartctl || kubectl --namespace garrison exec daemonset/zfs --container zfs -- sh -c "command -v smartctl"'
 check "Prometheus has the alerts for lost and failing drives" bash -c "kubectl --namespace garrison exec deploy/prometheus -- wget -qO- localhost:9090/api/v1/rules | grep -q ZfsDiskNotOnline"
 # Space (docs/storage.md): headroom no app can take, room for the platform.
 check "the pool keeps a tenth free as headroom" bash -c '[ "$(zfs get -Hp -o value refreservation garrison/reserved)" -ge $(( $(zpool list -Hp -o size garrison) / 10 )) ]'
