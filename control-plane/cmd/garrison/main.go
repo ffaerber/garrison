@@ -44,7 +44,6 @@ import (
 	"garrison/control-plane/internal/gateway"
 	"garrison/control-plane/internal/gitops"
 	"garrison/control-plane/internal/gitserver"
-	"garrison/control-plane/internal/guard"
 	"garrison/control-plane/internal/health"
 	"garrison/control-plane/internal/home"
 	"garrison/control-plane/internal/hooks"
@@ -76,10 +75,8 @@ const usage = `usage:
   garrison agents [-listen ADDR] [-git URL] [-gateway URL] ...
   garrison home [-listen ADDR] [-git URL] [-events-db URL] ...
   garrison api [-listen ADDR] ...   (the dashboard's API at api.<domain>; home's flags)
-  garrison guard [-listen ADDR] [-socket PATH] [-network NAME] [-volumes PREFIXES]
-                  [-image REPOSITORY -label LABEL -max-memory BYTES]
   garrison git [-listen ADDR] [-data DIR] [-url URL] [-password-file FILE]   (the Git server, docs/git.md)
-  garrison runner [-git URL] [-units platform|others] [-docker HOST] ...   (the builds, .garrison/build.yaml)
+  garrison runner [-git URL] [-units platform|others] [-namespace NAME] ...   (the builds, .garrison/build.yaml)
   garrison registry-keys [-out DIR] [-password-file FILE]   (the registry's view of the Git server's token key)
   garrison git-key [-password-file FILE]                    (prints the Git server's service key, for the installer)
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
@@ -113,8 +110,6 @@ func main() {
 		err = gatewayCmd(args)
 	case "agents":
 		err = agentsCmd(args)
-	case "guard":
-		err = guardCmd(args)
 	case "gate":
 		err = gateCmd(args)
 	case "git":
@@ -772,22 +767,19 @@ func gitCmd(args []string) error {
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
 }
 
-// runnerCmd runs the builds of the platform's repos (-units platform), with
-// the machine's Docker, or of every other unit's (-units others), through
-// the guard (docs/git.md).
+// runnerCmd runs the builds of the platform's repos (-units platform), or of
+// every other unit's (-units others), as pods (docs/git.md).
 func runnerCmd(args []string) error {
 	fs := flag.NewFlagSet("runner", flag.ExitOnError)
 	gitURL := fs.String("git", "http://git:3000", "the Git server's API")
 	stepsGit := fs.String("steps-git", "http://git.garrison.svc.cluster.local:3000", "the Git server as the steps reach it")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
 	units := fs.String("units", "others", "platform: the garrison unit's repos; others: every other unit's")
-	dockerHost := fs.String("docker", "", "DOCKER_HOST for the steps' containers, e.g. tcp://guard:2375; empty: the machine's socket")
-	network := fs.String("network", "garrison-builds", "the network the steps join")
-	dns := fs.String("dns", "10.43.0.10", "the DNS server the steps use: the cluster's")
+	namespace := fs.String("namespace", "garrison-builds", "the namespace the builds' pods run in")
+	node := fs.String("node", os.Getenv("NODE_NAME"), "the machine they run on; empty: any")
 	registry := fs.String("registry", "", "where the steps push images (default: git.$DOMAIN)")
 	caFile := fs.String("registry-ca", "", "the registry's certificate, when it is self-signed, for the steps")
-	dockerInSteps := fs.Bool("docker-in-steps", false, "give the steps the machine's Docker (the platform's builds only)")
-	memory := fs.String("memory", "", "memory limit of each step's container, e.g. 4g")
+	memory := fs.String("memory", "", "memory limit of each step, e.g. 4Gi")
 	timeout := fs.Duration("timeout", time.Hour, "longest a build may take")
 	fs.Parse(args)
 	password, err := os.ReadFile(*passwordFile)
@@ -805,13 +797,12 @@ func runnerCmd(args []string) error {
 	}
 	platform := *units == "platform"
 	r := &runner.Runner{
-		Git:     &gitserver.Client{URL: *gitURL, ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))},
-		Docker:  runner.CLI{Host: *dockerHost},
-		For:     func(unit string) bool { return (unit == "garrison") == platform },
-		Network: *network, DNS: *dns, GitURL: *stepsGit, Registry: *registry, RegistryCA: ca,
-		DockerInSteps: *dockerInSteps, Memory: *memory, Timeout: *timeout,
+		Git:    &gitserver.Client{URL: *gitURL, ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))},
+		Engine: &runner.Pods{Namespace: *namespace, Node: *node, Memory: *memory},
+		For:    func(unit string) bool { return (unit == "garrison") == platform },
+		GitURL: *stepsGit, Registry: *registry, RegistryCA: ca, Timeout: *timeout,
 	}
-	log.Printf("runner: the builds of the %s units' repos, steps on %s", *units, *network)
+	log.Printf("runner: the builds of the %s units' repos, as pods in %s", *units, *namespace)
 	r.Run(context.Background())
 	return nil
 }
@@ -843,27 +834,6 @@ func registryKeysCmd(args []string) error {
 		return err
 	}
 	return gitserver.RegistryKeys(gitserver.KeyFrom(strings.TrimSpace(string(password))), *out)
-}
-
-func guardCmd(args []string) error {
-	fs := flag.NewFlagSet("guard", flag.ExitOnError)
-	listen := fs.String("listen", ":2375", "address to serve the guarded Docker API on")
-	socket := fs.String("socket", "/var/run/docker.sock", "the Docker daemon's socket")
-	network := fs.String("network", "garrison-builds", "the only network containers may join")
-	volumes := fs.String("volumes", "garrison-build-", "prefixes of the volumes containers may use, comma-separated")
-	image := fs.String("image", "", "the only image repository containers may run, if set")
-	label := fs.String("label", "", "the label containers must carry, and are known by, if set")
-	maxMemory := fs.Int64("max-memory", 0, "the largest memory limit a container may ask for; if set, it must ask for one")
-	runtime := fs.String("runtime", "", "the runtime containers must run under, if set, e.g. runsc (gVisor)")
-	share := fs.String("share", "", "the one host folder a container may bind, with {unit} for the one its -unit-label names, e.g. /garrison/ns/{unit}/shares/media; empty: none")
-	shareTarget := fs.String("share-target", "/data/media", "where in the container -share is bound")
-	nsLabel := fs.String("unit-label", "garrison.unit", "the label that names a container's unit, for -share")
-	fs.Parse(args)
-	g := guard.New(*socket, guard.Policy{Network: *network, VolumePrefixes: strings.Split(*volumes, ","),
-		Image: *image, Label: *label, MaxMemory: *maxMemory, Runtime: *runtime,
-		Share: *share, ShareTarget: *shareTarget, UnitLabel: *nsLabel})
-	log.Printf("docker guard on %s for %s, containers on %s", *listen, *socket, *network)
-	return (&http.Server{Addr: *listen, Handler: g, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
 }
 
 func renderCmd(args []string) error {

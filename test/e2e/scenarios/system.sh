@@ -22,13 +22,15 @@ check "Postgres is not published on the host" bash -c '! (ss -ltn | grep -q ":54
 
 echo "# who reaches whom (garrison/platform's NetworkPolicies)"
 # reaches FROM HOST PORT: whether a connection from FROM opens. FROM is
-# "pod" (a pod of another namespace, as an app's would be), "job" (a
-# Docker container on the pipelines' network) or "garrison" (a pod of the
+# "pod" (a pod of another namespace, as an app's would be), "job" (a pod
+# where the builds run) or "garrison" (a pod of the
 # platform without a role, like the agents' browser).
 reaches() {
   local from=$1 host=$2 port=$3
   case $from in
-    job) docker run --rm --network garrison-builds --dns 10.43.0.10 busybox:1.38 nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
+    job)
+      kubectl --namespace garrison-builds run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.38 --labels=garrison.build=probe \
+        --overrides='{"spec":{"automountServiceAccountToken":false}}' -- nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
     pod|garrison)
       local ns=garrison-check; [ "$from" = garrison ] && ns=garrison
       kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns" >/dev/null
@@ -41,7 +43,8 @@ check "a pod of another namespace cannot reach Postgres"   bash -c "$(declare -f
 check "nor the Git server's port"                          bash -c "$(declare -f reaches); ! reaches pod $gitsrv 3000"
 check "a build's step reaches the Git server"              bash -c "$(declare -f reaches); reaches job $gitsrv 3000"
 check "but not Postgres"                                   bash -c "$(declare -f reaches); ! reaches job $pg 5432"
-check "nor the user runner's Docker guard"                 bash -c "$(declare -f reaches); ! reaches job guard.garrison.svc.cluster.local 2375"
+check "it reaches BuildKit, by the name in the build files" bash -c "$(declare -f reaches); reaches job garrison-buildkit 1234"
+check "which no other pod does"                            bash -c "$(declare -f reaches); ! reaches pod garrison-buildkit.garrison.svc.cluster.local 1234"
 check "a pod of the platform without a role cannot reach Postgres" bash -c "$(declare -f reaches); ! reaches garrison $pg 5432"
 check "everyone reaches the installation's names, through Traefik" bash -c "$(declare -f reaches); reaches pod git.$DOMAIN 443"
 # The cluster's DNS answers a single name (git.) itself, that it does not
@@ -56,5 +59,21 @@ check "a single name is answered at once, that it does not exist" until_true 180
 cluster_name() { kubectl --namespace garrison exec deployment/deployer -- nslookup -timeout=2 sso.garrison.svc.cluster.local 2>&1 | grep -q '^Address: 10\.'; }
 check "and the cluster's own names still resolve" cluster_name
 kubectl delete namespace garrison-check --wait=false >/dev/null 2>&1 || true
+
+echo "# what a build may be (garrison/platform, the admission policy garrison-builds)"
+# build_pod OVERRIDES: whether Kubernetes would take such a pod there.
+build_pod() {
+  kubectl --namespace garrison-builds run probe --image=busybox:1.38 --restart=Never --labels=garrison.build=probe --dry-run=server --overrides="$1" >/dev/null 2>&1
+}
+check "a plain one is taken"               build_pod '{"spec":{"automountServiceAccountToken":false}}'
+refused() { ! build_pod "$1"; }
+check "not one with a token of the API"    refused '{"spec":{"automountServiceAccountToken":true}}'
+check "nor on the machine's network"       refused '{"spec":{"automountServiceAccountToken":false,"hostNetwork":true}}'
+check "nor with the machine's folders"     refused '{"spec":{"automountServiceAccountToken":false,"volumes":[{"name":"h","hostPath":{"path":"/"}}]}}'
+check "nor privileged"                     refused '{"spec":{"automountServiceAccountToken":false,"containers":[{"name":"probe","image":"busybox:1.38","securityContext":{"privileged":true}}]}}'
+# The tests' machine has a Docker of its own, for the tests; nothing of
+# Garrison's uses it.
+no_docker() { ! kubectl get pods --all-namespaces --output json | grep -q 'docker\.sock' && [ -z "$(docker ps -q 2>/dev/null)" ]; }
+check "nothing of Garrison's runs in Docker" no_docker
 
 }

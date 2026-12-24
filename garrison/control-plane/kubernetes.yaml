@@ -51,6 +51,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: git
+  # Its image is on the machine before its pod stops: the registry it is in
+  # needs this pod (internal/system, FetchFirst).
+  annotations: { garrison.io/fetch-first: "git.${DOMAIN}/" }
   # Applied by the installer before the deployer runs (install.sh).
   labels: { garrison.io/bootstrap: "true" }
 spec:
@@ -155,6 +158,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: registry
+  # Its image is on the machine before its pod stops: the registry it is in
+  # needs this pod (internal/system, FetchFirst).
+  annotations: { garrison.io/fetch-first: "git.${DOMAIN}/" }
   # Applied by the installer before the deployer runs (install.sh).
   labels: { garrison.io/bootstrap: "true" }
 spec:
@@ -197,11 +203,17 @@ spec:
 ---
 # ---------- the platform's runner ----------
 # The runner of the `garrison` unit's builds (.garrison/build.yaml; docs/git.md):
-# builds the platform's own images, such as the deployer. Only it gives
-# its steps the machine's Docker, which is root on this machine, and only
-# for the platform's repos, which only root admins may change. The steps
-# are Docker containers, not pods, on the builds network. The other units'
-# builds have their own runner, through the guard (below).
+# builds the platform's own images, such as the deployer. Each build is a
+# pod in the namespace garrison-builds, where the runners may start pods
+# and nothing else (garrison/platform). The other units' builds have their
+# own runner (below), so theirs never hold up the platform's.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: runner
+  # Applied by the installer before the deployer runs (install.sh).
+  labels: { garrison.io/bootstrap: "true" }
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -217,21 +229,30 @@ spec:
       labels: { app: runner }
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: runner
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: runner
           image: git.${DOMAIN}/garrison/control-plane:bootstrap
-          args: [runner, -units=platform, -docker-in-steps, -git=http://git:3000, -password-file=/run/secrets/admin-password]
+          args: [runner, -units=platform, -git=http://git:3000, -password-file=/run/secrets/admin-password, -registry-ca=/run/secrets/tls.crt]
           env:
             - { name: DOMAIN, value: "${DOMAIN}" }
+            # The builds run on the machine it runs on, the main one, whose
+            # address their steps know the registry by.
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
-            - { name: docker, mountPath: /var/run/docker.sock }
       volumes:
         - name: secrets
           projected:
-            sources: [{ secret: { name: admin-password } }]
-        - { name: docker, hostPath: { path: /var/run/docker.sock, type: Socket } }
+            sources:
+              - secret: { name: admin-password }
+              - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }
+              # The service account's token, where kubectl looks for it, in this
+              # volume: Kubernetes cannot add its own mount below /run/secrets.
+              - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
+              - downwardAPI: { items: [{ path: kubernetes.io/serviceaccount/namespace, fieldRef: { fieldPath: metadata.namespace } }] }
 ---
 apiVersion: v1
 kind: Service
@@ -952,41 +973,8 @@ spec:
           resources:
             limits: { memory: 1536Mi }
 ---
-# ---------- the user units' pipelines ----------
-# The Docker API for the user runner: only what running jobs needs.
-apiVersion: v1
-kind: Service
-metadata:
-  name: guard
-spec:
-  selector: { app: guard }
-  ports: [{ name: docker, port: 2375 }]
----
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: guard
-spec:
-  replicas: 1
-  selector: { matchLabels: { app: guard } }
-  template:
-    metadata:
-      labels: { app: guard }
-    spec:
-      automountServiceAccountToken: false
-      imagePullSecrets: [{ name: registry-pull }]
-      containers:
-        - name: guard
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
-          args: [guard, -listen=:2375, -network=garrison-builds]
-          ports: [{ containerPort: 2375 }]
-          volumeMounts: [{ name: docker, mountPath: /var/run/docker.sock }]
-      volumes:
-        - { name: docker, hostPath: { path: /var/run/docker.sock, type: Socket } }
----
+# ---------- the user units' builds ----------
 # The runner of every other unit's builds (.garrison/build.yaml; docs/git.md).
-# Its steps are Docker containers on the builds network, made through
-# the guard, which allows nothing else: no host folders, no privileges.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -1000,13 +988,17 @@ spec:
       labels: { app: user-runner }
     spec:
       automountServiceAccountToken: false
+      serviceAccountName: runner
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: runner
           image: git.${DOMAIN}/garrison/control-plane:bootstrap
-          args: [runner, -units=others, -docker=tcp://guard:2375, -git=http://git:3000, -password-file=/run/secrets/admin-password, -registry-ca=/run/secrets/tls.crt, -memory=4g]
+          args: [runner, -units=others, -git=http://git:3000, -password-file=/run/secrets/admin-password, -registry-ca=/run/secrets/tls.crt, -memory=4Gi]
           env:
             - { name: DOMAIN, value: "${DOMAIN}" }
+            # The builds run on the machine it runs on, the main one, whose
+            # address their steps know the registry by.
+            - { name: NODE_NAME, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
       volumes:
@@ -1015,3 +1007,8 @@ spec:
             sources:
               - secret: { name: admin-password }
               - secret: { name: tls, items: [{ key: trust.crt, path: tls.crt }] }
+              # The service account's token, where kubectl looks for it, in this
+              # volume: Kubernetes cannot add its own mount below /run/secrets.
+              - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
+              - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
+              - downwardAPI: { items: [{ path: kubernetes.io/serviceaccount/namespace, fieldRef: { fieldPath: metadata.namespace } }] }

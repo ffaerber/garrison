@@ -269,10 +269,9 @@ UNIT
 }
 
 # registry_hosts ROOT: the registry, at git.<domain>, is used by the
-# machine's containerd, which pulls the images (k3s_node), and on the main
-# machine also by Docker, for the builds. Both reach it through Traefik
-# on the main machine. cloud-init or Multipass may write /etc/hosts anew at
-# boot: a unit puts the entry back each time, before k3s and Docker start
+# machine's containerd, which pulls the images (k3s_node), through Traefik on
+# the main machine. cloud-init or Multipass may write /etc/hosts anew at
+# boot: a unit puts the entry back each time, before k3s starts
 # (host/hosts.sh, from ROOT).
 registry_hosts() {
   install -D -m 755 "$1/host/hosts.sh" /usr/local/lib/garrison/hosts.sh
@@ -280,7 +279,7 @@ registry_hosts() {
 [Unit]
 Description=Garrison: point the registry's name at the main machine in /etc/hosts
 After=local-fs.target cloud-init.service
-Before=k3s.service k3s-agent.service docker.service
+Before=k3s.service k3s-agent.service
 
 [Service]
 Type=oneshot

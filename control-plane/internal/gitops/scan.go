@@ -359,6 +359,9 @@ func (f Finding) String() string {
 	return s
 }
 
+// buildsNamespace is where the repos' builds run (internal/runner).
+const buildsNamespace = "garrison-builds"
+
 // runningImages lists the images of the running pods' containers, each once,
 // with the workloads that run it.
 func (c *Config) runningImages(ctx context.Context) ([]ImageScan, error) {
@@ -387,6 +390,9 @@ func (c *Config) runningImages(ctx context.Context) ([]ImageScan, error) {
 	}
 	by := map[string]*ImageScan{}
 	for _, p := range l.Items {
+		if p.Metadata.Namespace == buildsNamespace {
+			continue // a build's steps: gone in minutes, and what they make is scanned where it runs
+		}
 		labels := p.Metadata.Labels
 		place := ScanPlace{Unit: labels[render.LabelUnit], Stack: labels[render.LabelStack]}
 		if place.Unit == "" {

@@ -39,7 +39,7 @@ The deployer applies it (`control-plane/internal/system`). The installer does th
 
 ## Traefik and names
 
-Traefik runs on the host's network, on ports 80 and 443 (`garrison/traefik/kubernetes.yaml`, `hostNetwork: true`). People reach it there. So do the host's containerd and Docker, which pull images from `git.<domain>` (`/etc/hosts` points that name at the machine).
+Traefik runs on the host's network, on ports 80 and 443 (`garrison/traefik/kubernetes.yaml`, `hostNetwork: true`). People reach it there. So does the host's containerd, which pulls images from `git.<domain>` (`/etc/hosts` points that name at the machine).
 
 Routes are standard **Ingress** objects. A middleware, such as the login check `sso`, is defined in `garrison/traefik/dynamic.yaml`, and an Ingress names it with the annotation `traefik.ingress.kubernetes.io/router.middlewares: sso@file`. The default certificate comes from the same file.
 
@@ -90,11 +90,13 @@ A unit's stack file (`<unit>/config/stacks/<name>.yaml`) stays as it was. The de
 - **Names:** an environment is named after its address, `<name>.<unit>` (`todo.todo`, `dev-todo.todo`): its label `garrison.io/stack`, its volumes, its hostname claims. The alerts, the feed and the gateway's tools call an app's service `<stack>_<service>`, as on Swarm: `todo.todo_web` is the Deployment `web` in `app-todo-todo`.
 - **Addresses and certificates:** an app answers at `https://<name>.<unit>.<domain>`. One wildcard covers one level of names only, so the installation has a CA of its own (`/etc/garrison/ca`, made by `install.sh`), which every part of it trusts (`tls.crt` is the domain's certificate followed by the CA's; the machine's trust store holds the CA). The deployer signs a certificate per unit with it, for `<unit>.<domain>` and `*.<unit>.<domain>`, kept in its work directory and made again 30 days before it ends; each environment's namespace gets it as the Secret `unit-tls`, and each Ingress names it for its host, so Traefik serves it there. An installation from before the CA gets one when the installer runs again, with a new certificate for its domain.
 
-## What still uses Docker
+## Builds
 
-Docker stays on the machine for what has no Kubernetes way yet:
-- **The runners.** `garrison runner` runs build steps as Docker containers. Those containers look names up in the cluster's DNS (`--dns 10.43.0.10`), where the Git server is `git.garrison.svc.cluster.local`.
-- **BuildKit**, which builds the apps' images.
+- **A build is a pod** in the namespace `garrison-builds` (`control-plane/internal/runner/pods.go`). Kubernetes runs a pod's init containers one after another and stops at the first that fails, which is what a build's steps want: all but the last are init containers, and an `emptyDir` is the folder they share. The runner reads each one's output as it runs and removes the pod.
+- **BuildKit** (`garrison/buildkit`) turns Dockerfiles into images. It is the one privileged pod of the builds, in the namespace `garrison`; a NetworkPolicy lets only builds reach it. The Service of type ExternalName in `garrison-builds` gives it the name the build files know, `garrison-buildkit`.
+- **Images before pods:** the Git server and its registry run the control plane's image, from the registry they serve. The deployer has the machine fetch a new one first, by a pod that runs it for a moment (`garrison.io/fetch-first`, `internal/system`), as their pods stop before new ones start.
+
+Garrison uses no Docker. The tests' machines have one, for the tests.
 
 ## Traps found
 
@@ -105,7 +107,7 @@ Docker stays on the machine for what has no Kubernetes way yet:
 - **A new hostname is a new node.** k3s names its node after the hostname; a clone with a new hostname would register a second node, with every pod stuck on the old one. The installer pins `node-name`.
 - **The service-account token and `/run/secrets`:** see Secrets above.
 - **A pull secret works only in its own namespace.** The sandboxes' namespace needs its own copy of `registry-pull` (`installer/git.sh`).
-- **The registry's `/etc/hosts` entry is lost at boot**: cloud-init writes the file again. `garrison-hosts.service` (`host/hosts.sh`) puts it back before k3s and Docker start; without it no app image could be pulled after a reboot.
+- **The registry's `/etc/hosts` entry is lost at boot**: cloud-init writes the file again. `garrison-hosts.service` (`host/hosts.sh`) puts it back before k3s starts; without it no app image could be pulled after a reboot.
 - **On the host's network, every port is on the machine's address.** Traefik's metrics port 8082 was open to the world. Its router `metrics` (`garrison/traefik/dynamic.yaml`) answers only the pod network, 10.42.0.0/16.
 - **Deleting a namespace deletes its Secrets.** See Apps above.
 - **`kubectl run -i` loses the output of a short command**, which may end before kubectl attaches. The tests read a finished pod's log instead (`image_pod` in `test/e2e/lib.sh`).

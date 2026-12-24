@@ -771,23 +771,7 @@ settle() {
     if ! garrison/test/e2e/ready.sh 600; then
       kubectl --namespace garrison get pods >&2
       exit 1
-    fi
-    # BuildKit runs outside the cluster, in Docker, on the builds network;
-    # after a clone boots its name can be gone from that network, and
-    # pipelines fail with "lookup garrison-buildkit ... server misbehaving".
-    # It is restarted until a client on the builds network reaches it by name.
-    systemctl is-enabled --quiet garrison-buildkit.service 2>/dev/null || exit 0
-    for i in $(seq 1 6); do
-      systemctl restart garrison-buildkit.service
-      for j in $(seq 1 10); do
-        sleep 3
-        docker run --rm --network garrison-builds --entrypoint buildctl moby/buildkit:v0.35.2 \
-          --addr tcp://garrison-buildkit:1234 debug workers >/dev/null 2>&1 && exit 0
-      done
-      echo "BuildKit is not reachable on the builds network; restarting it" >&2
-    done
-    echo "BuildKit still unreachable on the builds network" >&2
-    exit 1'
+    fi'
 }
 
 

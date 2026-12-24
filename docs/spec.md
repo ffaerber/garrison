@@ -66,7 +66,7 @@ Then `https://<domain>/` is the dashboard, `https://chat.<domain>` the team chat
 | --- | --- |
 | `install.sh`, `installer/` | The installer and its helpers |
 | `garrison/` | The system stacks, one directory per repo of the unit `garrison` in the Git server, pushed at install |
-| `control-plane/` | Go: deployer, gateway, agent service, dashboard, guards; the `garrison` CLI |
+| `control-plane/` | Go: deployer, gateway, agent service, dashboard, the `garrison` CLI |
 | `templates/` | Starting contents of new config repos and app repos, the agents among them; compiled into the control plane |
 | `sandbox/` | The agents' sandbox image: Pi, its tools, a headless browser |
 | `files/` | The media library's file browser image |
@@ -85,8 +85,8 @@ Each component is a repo of the unit `garrison` in the Git server, named after i
 | 2 | `traefik` | Traefik | Routing, wildcard TLS, login check for tools without their own |
 | 3 | `keycloak` | Keycloak | Single sign-on for all people, in the realm `garrison` |
 | 4 | `sso` | Login proxy (oauth2-proxy) | Answers Traefik's login check and sends people without a session to Keycloak |
-| 5 | `control-plane` (its bootstrap part) | Git server, registry, the platform's runner | Code, config, history, images; builds the platform's own images (`garrison` only, because its steps reach the Docker daemon) |
-| 6 | `control-plane` | Deployer, gateway, agent service, guards and user runner | The deployer applies Git to the cluster, holds the SOPS key and writes change records; the gateway serves the agents' MCP tools and keeps units' members and build accounts; the agent service runs each chat with an agent in a sandbox of its own (Pi, image `garrison/sandbox`). Its repo holds its source; its `.garrison/build.yaml` builds its image and the deployer deploys it, replacing itself |
+| 5 | `control-plane` (its bootstrap part) | Git server, registry, the platform's runner | Code, config, history, images; builds the platform's own images (`garrison` only) |
+| 6 | `control-plane` | Deployer, gateway, agent service and user runner | The deployer applies Git to the cluster, holds the SOPS key and writes change records; the gateway serves the agents' MCP tools and keeps units' members and build accounts; the agent service runs each chat with an agent in a sandbox of its own (Pi, image `garrison/sandbox`). Its repo holds its source; its `.garrison/build.yaml` builds its image and the deployer deploys it, replacing itself |
 | — | `grafana`, `prometheus`, `loki` | Grafana; Prometheus, node-exporter, cAdvisor; Loki, Alloy | Dashboards, metrics, logs |
 | — | | Platform UI | Dashboard |
 | — | | Alertmanager, ntfy | Alerts and phone push |
@@ -228,8 +228,8 @@ environments:
 
 The Git server's builds (`.garrison/build.yaml`, docs/git.md) run on two runners:
 
-- The **system runner** serves only the unit `garrison`, which only root admins can change. Its jobs can use Docker, which is root on the machine; it builds the control plane.
-- The **user runner** serves every other unit. Its jobs are containers on a builds network, where they reach the Git server and BuildKit and nothing else of the platform. It reaches Docker only through the control plane's guard, which refuses anything that would let a job out of its container: privileges, capabilities, devices, security options, host namespaces, host mounts, other networks, and access to containers it did not create. Images are built by BuildKit, never by the host's Docker.
+- The **system runner** serves only the unit `garrison`, which only root admins can change; it builds the control plane.
+- The **user runner** serves every other unit. Either's builds are pods in the namespace `garrison-builds`, where they reach the Git server, BuildKit and the registry and nothing else of the platform. Kubernetes refuses, by an admission policy, any pod there that asks for more: privileges, the machine's folders, network or processes, or a token of its API.
 - **Scheduled work** of an app is a routine (below), not a build: builds run on pushes only.
 
 Each unit has a build account, kept by the gateway, which may push that unit's images and nothing else; its token reaches the unit's builds as `REGISTRY_TOKEN`. Units are created by root admins only.

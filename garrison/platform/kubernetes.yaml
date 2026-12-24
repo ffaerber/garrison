@@ -6,12 +6,11 @@
 # traffic always do: from the machine itself, so Traefik (on the host's
 # network) reaches every routed service and the kubelet its probes; and
 # within a pod. Pods of other namespaces, the apps' later, reach nothing
-# here. Docker containers outside the cluster are known by their network's
-# range: the pipelines' jobs (garrison-builds, 10.200.0.0/24, made by
-# install.sh).
+# here.
 #
 # Further down: the namespace garrison-sandboxes, where the agent service
-# runs each chat's sandbox as a pod under gVisor, and what may run there.
+# runs each chat's sandbox as a pod under gVisor, and garrison-builds, where
+# the runners run the repos' builds, and what may run in each.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -56,20 +55,21 @@ spec:
     - from:
         - podSelector: { matchLabels: { app: runner } }
         - podSelector: { matchLabels: { app: user-runner } }
-        - ipBlock: { cidr: 10.200.0.0/24 }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison-builds } }
       ports: [{ port: 3000 }]
 ---
-# The guarded Docker API of the user runner: only that runner.
+# BuildKit, which has no password: only the builds' steps. What it pushes
+# needs the build's own token.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: guard
+  name: buildkit
 spec:
-  podSelector: { matchLabels: { app: guard } }
+  podSelector: { matchLabels: { app: garrison-buildkit } }
   policyTypes: [Ingress]
   ingress:
-    - from: [{ podSelector: { matchLabels: { app: user-runner } } }]
-      ports: [{ port: 2375 }]
+    - from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: garrison-builds } } }]
+      ports: [{ port: 1234 }]
 ---
 # The agents' browser, whose DevTools have no password: only the gateway.
 apiVersion: networking.k8s.io/v1
@@ -322,3 +322,104 @@ spec:
   matchResources:
     namespaceSelector:
       matchLabels: { kubernetes.io/metadata.name: garrison-sandboxes }
+
+# ---------- the builds ----------
+---
+# Each build of a repo (.garrison/build.yaml) is a pod here, made by the
+# runners (garrison/control-plane), its steps one container after another.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: garrison-builds
+---
+# The runners may start, watch and remove pods there and read their output,
+# and nothing else; the admission policy below decides which pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runner
+  namespace: garrison-builds
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete, get, list, watch]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runner
+  namespace: garrison-builds
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: runner }
+subjects: [{ kind: ServiceAccount, name: runner, namespace: garrison }]
+---
+# Nothing reaches a build. It reaches the internet, for its packages, and of
+# the platform what every pod does (Traefik, and so the registry), the Git
+# server and BuildKit (the policies git-for-builds and buildkit above).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: builds
+  namespace: garrison-builds
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# BuildKit under the name the build files give it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: garrison-buildkit
+  namespace: garrison-builds
+spec:
+  type: ExternalName
+  externalName: garrison-buildkit.garrison.svc.cluster.local
+---
+# What a pod there may be: a build, whose images and scripts are the units'.
+# Kubernetes checks every pod against these rules and refuses the rest,
+# whatever the runners ask for.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: garrison-builds
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: all
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+  validations:
+    - expression: "object.metadata.labels[?'garrison.build'].orValue('') != ''"
+      message: "a build carries the label garrison.build"
+    - expression: "!has(object.spec.ephemeralContainers)"
+      message: "no containers added to a running build"
+    - expression: "!has(object.spec.hostNetwork) || !object.spec.hostNetwork"
+      message: "no host network"
+    - expression: "(!has(object.spec.hostPID) || !object.spec.hostPID) && (!has(object.spec.hostIPC) || !object.spec.hostIPC)"
+      message: "no host processes"
+    - expression: "variables.all.all(c, !has(c.securityContext))"
+      message: "a build's steps ask for no privileges"
+    - expression: "variables.all.all(c, !has(c.ports) || c.ports.all(p, !has(p.hostPort)))"
+      message: "no ports on the host"
+    - expression: "has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken"
+      message: "a build gets no token of the Kubernetes API"
+    - expression: "!has(object.spec.volumes) || object.spec.volumes.all(v, has(v.emptyDir))"
+      message: "a build mounts only its own work folder"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: garrison-builds
+spec:
+  policyName: garrison-builds
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: garrison-builds }

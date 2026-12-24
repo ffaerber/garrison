@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -42,23 +41,28 @@ func TestGlobAndWants(t *testing.T) {
 	}
 }
 
-// fakeDocker records the commands and fails a step whose script says fail.
-type fakeDocker struct {
-	mu   sync.Mutex
-	runs [][]string
+// fakeEngine records the jobs and fails a step whose script says fail.
+type fakeEngine struct {
+	jobs    []Job
+	removed []string
 }
 
-func (d *fakeDocker) Run(ctx context.Context, out io.Writer, args ...string) error {
-	d.mu.Lock()
-	d.runs = append(d.runs, args)
-	d.mu.Unlock()
-	if args[0] == "run" {
-		script := args[len(args)-1]
-		fmt.Fprintf(out, "ran %q\n", script)
-		if strings.Contains(script, "fail") {
-			return fmt.Errorf("exit status 1")
-		}
+func (d *fakeEngine) Start(ctx context.Context, j Job) error {
+	d.jobs = append(d.jobs, j)
+	return nil
+}
+
+func (d *fakeEngine) Step(ctx context.Context, name string, i int, out io.Writer) error {
+	script := d.jobs[len(d.jobs)-1].Steps[i].Script
+	fmt.Fprintf(out, "ran %q\n", script)
+	if strings.Contains(script, "fail") {
+		return fmt.Errorf("exit status 1")
 	}
+	return nil
+}
+
+func (d *fakeEngine) Remove(ctx context.Context, name string) error {
+	d.removed = append(d.removed, name)
 	return nil
 }
 
@@ -78,8 +82,8 @@ func TestBuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := &fakeDocker{}
-	r := &Runner{Git: git, Docker: d, Network: "garrison-builds", DNS: "10.43.0.10", GitURL: "http://git", Registry: "git.example.com"}
+	d := &fakeEngine{}
+	r := &Runner{Git: git, Engine: d, GitURL: "http://git", Registry: "git.example.com"}
 	r.build(ctx, gitserver.Event{Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Branch: "main", After: c.SHA})
 	builds, _ := git.Builds(ctx, "todo", "app")
 	if len(builds) != 1 || builds[0].State != gitserver.Success || len(builds[0].Steps) != 2 || builds[0].Steps[1].State != gitserver.Success {
@@ -93,14 +97,15 @@ func TestBuild(t *testing.T) {
 	if !strings.Contains(logText, "==> push (moby/buildkit)") || !strings.Contains(logText, `ran "echo push $SHA"`) {
 		t.Fatalf("log:\n%s", logText)
 	}
-	run := strings.Join(d.runs[1], " ")
-	for _, want := range []string{"--network garrison-builds", "--dns 10.43.0.10", "SHA=" + c.SHA, "REGISTRY_USER=todo-builder", "-v garrison-build-1:/work"} {
-		if !strings.Contains(run, want) {
-			t.Errorf("the step's docker run lacks %q: %s", want, run)
-		}
+	step := d.jobs[0].Steps[1]
+	if step.Env["SHA"] != c.SHA || step.Env["REGISTRY_USER"] != "todo-builder" || step.Env["X"] != "y" || step.Image != "moby/buildkit" {
+		t.Errorf("the second step: %+v", step)
 	}
-	if strings.Contains(run, "docker.sock") {
-		t.Error("a user unit's step gets Docker")
+	if _, leaked := d.jobs[0].Steps[0].Env["X"]; leaked {
+		t.Error("one step's env reaches another")
+	}
+	if len(d.removed) != 1 || d.removed[0] != "garrison-build-1" {
+		t.Errorf("removed: %v", d.removed)
 	}
 	// The build's token is gone once it ended.
 	tokens, _ := git.Tokens(ctx, "todo-builder")

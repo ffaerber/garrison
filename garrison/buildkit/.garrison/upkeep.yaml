@@ -1,0 +1,6 @@
+# Garrison's upkeep of this repo (docs/agents.md, Upkeep). merge: review: newer
+# releases are proposed, and a root admin merges each one:
+# change it to auto to have them merged by themselves.
+updates:
+  every: 1w
+  merge: review

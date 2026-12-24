@@ -9,8 +9,8 @@ Go: one binary, `garrison`, one role per subcommand (`cmd/garrison/main.go`). It
 | `gateway` | The MCP tools the agents call, as the person they work for, so the Git server checks that person's own rights. Syncs members and accounts to the Git server, runs the approval check `garrison/approval` on config changes, keeps open proposals up to date, and drives the browser for `screenshot` and `browse`. |
 | `agents` | The agent service: the app's chats with the agents, each in a sandbox of its own (image from `sandbox/`: Pi under gVisor). Holds the LLM key, proxies the internet per agent, serves `ask_agent` and runs routines. |
 | `api`, `home` | The API at `api.<domain>/v1` with its live feed, and the dashboard at the bare domain: the setup, links to join, a person's first visit. The front end is `ui/`, its own container. |
-| `runner` | Runs the builds (`.garrison/build.yaml`): `runner` the platform's, with the machine's Docker; `user-runner` every other unit's, through the guard. Images go to the registry beside the Git server. |
-| `guard`, `gate` | The Docker API for the user runner, letting through only what build steps need; the sign-in gate in front of apps that trust a header. |
+| `runner` | Runs the builds (`.garrison/build.yaml`), each a pod in `garrison-builds`: `runner` the platform's, `user-runner` every other unit's. Images go to the registry beside the Git server. |
+| `gate` | The sign-in gate in front of apps that trust a header. |
 
 The same binary is installed on the host as `garrison`: the installer uses it before the deployer runs, and admins use it for `applied`, `validate`, `render`, `apply` and `system`.
 
@@ -38,7 +38,7 @@ The same binary is installed on the host as `garrison`: the installer uses it be
 | `internal/models` | The LLM providers and models in garrison/config |
 | `internal/health`, `internal/storage` | Metrics for Prometheus: workloads, and where data is |
 | `internal/vms`, `internal/kube` | The agents' throwaway VMs on KubeVirt; the Kubernetes API from a pod |
-| `internal/guard`, `internal/gate` | The guarded Docker API; the sign-in gate |
+| `internal/gate` | The sign-in gate |
 | `cmd/garrison` | The CLI over these |
 
 ```

@@ -28,7 +28,7 @@ func TestABuildCutOffByARestartIsBuilt(t *testing.T) {
 	}
 	// The run before began it, and was gone.
 	git.StartBuild(ctx, "todo", "app", gitserver.BuildIn{SHA: c.SHA, Branch: "main", Once: true})
-	r := &Runner{Git: git, Docker: &fakeDocker{}, Network: "n", GitURL: "http://git", Registry: "git.example.com"}
+	r := &Runner{Git: git, Engine: &fakeEngine{}, GitURL: "http://git", Registry: "git.example.com"}
 	r.build(ctx, gitserver.Event{Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Branch: "main", After: c.SHA})
 	builds, _ := git.Builds(ctx, "todo", "app")
 	if builds[0].State != gitserver.Success {

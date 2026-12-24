@@ -3,6 +3,7 @@ package system
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -203,6 +204,47 @@ func TestPlatformRunsOnTheMainMachine(t *testing.T) {
 					t.Errorf("%s: DaemonSet %s is kept to the main machine", filepath.Base(d), obj.Metadata.Name)
 				}
 			}
+		}
+	}
+}
+
+// The Git server and its registry run an image their own registry serves: the
+// machine has it before their pods stop.
+func TestTheGitServersImageIsFetchedFirst(t *testing.T) {
+	src, err := os.ReadFile("../../../garrison/control-plane/" + Manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ tag, want string }{{"bootstrap", ""}, {"0123456789ab", "git.example.com/garrison/control-plane:0123456789ab"}} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, Manifest), bytes.ReplaceAll(src, []byte("control-plane:bootstrap"), []byte("control-plane:"+c.tag)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var calls []string
+		run := func(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
+			call := name + " " + strings.Join(args, " ")
+			if strings.Contains(call, "create --filename") {
+				call += " " + string(stdin)
+			}
+			calls = append(calls, call)
+			return nil, nil
+		}
+		if err := Deploy(context.Background(), run, Stack{Name: "control-plane", Dir: dir}, []string{"DOMAIN=example.com"}); err != nil {
+			t.Fatal(err)
+		}
+		created, applied := -1, -1
+		for i, call := range calls {
+			if strings.HasPrefix(call, "kubectl create") && c.want != "" && strings.Contains(call, `"image":"`+c.want+`"`) {
+				created = i
+			} else if strings.HasPrefix(call, "kubectl create") {
+				t.Errorf("%s: fetched: %s", c.tag, call)
+			}
+			if strings.Contains(call, "--prune") {
+				applied = i
+			}
+		}
+		if (created >= 0) != (c.want != "") || created > applied || applied < 0 {
+			t.Errorf("%s: fetched at %d, applied at %d:\n%s", c.tag, created, applied, strings.Join(calls, "\n"))
 		}
 	}
 }

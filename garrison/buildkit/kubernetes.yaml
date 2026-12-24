@@ -1,0 +1,52 @@
+# BuildKit, which turns the repos' Dockerfiles into images (docs/git.md): a
+# build's step sends it the source with buildctl, at garrison-buildkit:1234,
+# and it pushes the image to the registry. It must be privileged, to give
+# each step of a Dockerfile a sandbox of its own, without privileges; it
+# grants no insecure entitlements. Only the builds' pods reach it
+# (garrison/platform).
+#
+# Its settings are the ConfigMap buildkitd, which the installer writes
+# (install.sh): the registry's certificate, a mirror of Docker Hub if there
+# is one, and how much of the system disk its cache may take.
+apiVersion: v1
+kind: Service
+metadata:
+  name: garrison-buildkit
+spec:
+  selector: { app: garrison-buildkit }
+  ports: [{ name: buildkit, port: 1234 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: garrison-buildkit
+spec:
+  replicas: 1
+  # One at a time: its cache is a folder that one process holds.
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: garrison-buildkit } }
+  template:
+    metadata:
+      labels: { app: garrison-buildkit }
+      annotations: { garrison.io/trust: "${TRUST_HASH}" }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      containers:
+        - name: buildkit
+          image: moby/buildkit:v0.35.2
+          args: [--addr, "unix:///run/buildkit/buildkitd.sock", --addr, "tcp://0.0.0.0:1234", --config, /etc/buildkit/buildkitd.toml]
+          ports: [{ containerPort: 1234 }]
+          securityContext: { privileged: true }
+          readinessProbe:
+            exec: { command: [buildctl, debug, workers] }
+            periodSeconds: 10
+            timeoutSeconds: 10
+          volumeMounts:
+            - { name: cache, mountPath: /var/lib/buildkit }
+            - { name: config, mountPath: /etc/buildkit, readOnly: true }
+            - { name: trust, mountPath: /etc/garrison, readOnly: true }
+      volumes:
+        - { name: cache, hostPath: { path: /var/lib/garrison/buildkit, type: DirectoryOrCreate } }
+        - { name: config, configMap: { name: buildkitd } }
+        - { name: trust, secret: { secretName: tls, items: [{ key: trust.crt, path: ca.crt }] } }

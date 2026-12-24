@@ -199,9 +199,9 @@ not_to_bob() { ! where_is bob; }
 check "but not to bob, who is not in todo" not_to_bob
 
 echo "# the user runner's limits"
-# A step runs in a container of its own on the builds network, made through
-# the guard: a build file cannot ask for more (unknown fields fail it), and
-# what a step sees of processes is its own.
+# A step runs in a container of its own, in the build's pod: a build file
+# cannot ask for more (unknown fields fail it), and what a step sees of
+# processes is its own.
 git_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 git_api alice -o /dev/null -X PUT -H 'Content-Type: application/json' -d '{}' "$api/repos/todo/escape"
 printf 'steps:\n  - name: out\n    image: alpine:3.25\n    options: --pid=host --cap-add SYS_PTRACE\n    run: cat /proc/1/cmdline\n' > "$tmp/out.yaml"

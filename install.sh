@@ -90,51 +90,25 @@ case $TLS_MODE in
 esac
 
 # ---------- packages ----------
-say "Installing Docker and ZFS"
+say "Installing ZFS and gVisor"
 . "$ROOT/installer/node.sh"
 [ -z "$MACHINE_NAME" ] || machine_name "$MACHINE_NAME"
 extra=()
-command -v docker  >/dev/null || extra+=(docker.io)
-# BuildKit for the docker build of the control plane's first image, whose
-# Dockerfile uses its cache mounts; Ubuntu packages it apart.
-docker buildx version >/dev/null 2>&1 || extra+=(docker-buildx)
 command -v git     >/dev/null || extra+=(git)
 command -v age-keygen >/dev/null || extra+=(age)   # the secrets' recovery key
 node_packages "${extra[@]}"
-systemctl enable --now docker >/dev/null
-
-# Docker's settings: gVisor as the runtime runsc, and an optional
-# pull-through mirror for Docker Hub images, e.g. to avoid its rate limit on
-# anonymous pulls. Merged into daemon.json, keeping what else it says.
-changed=$(python3 - "$REGISTRY_MIRROR" <<'PYTHON'
-import json, os, sys
-path = "/etc/docker/daemon.json"
-try:
-    with open(path) as f:
-        cfg = json.load(f)
-except FileNotFoundError:
-    cfg = {}
-before = json.dumps(cfg, sort_keys=True)
-cfg.setdefault("runtimes", {})["runsc"] = {"path": "/usr/bin/runsc"}
-if sys.argv[1]:
-    cfg["registry-mirrors"] = [sys.argv[1]]
-if json.dumps(cfg, sort_keys=True) != before:
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(cfg, f, indent=2)
-        f.write("\n")
-    print("yes")
-PYTHON
-)
-if [ "$changed" = yes ] || ! docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' | grep -qw runsc; then
-  systemctl restart docker
+# An installation from before ran the builds in Docker: what Garrison had
+# there goes. Docker itself stays, for whatever else the machine does.
+if [ -e /etc/systemd/system/garrison-buildkit.service ]; then
+  systemctl disable --now garrison-buildkit >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/garrison-buildkit.service /usr/local/lib/garrison/buildkit.sh
+  systemctl daemon-reload
+  ! command -v docker >/dev/null || docker network rm garrison-builds >/dev/null 2>&1 || true
 fi
-docker info --format '{{range $k, $v := .Runtimes}}{{$k}} {{end}}' | grep -qw runsc || fail "Docker does not know the runtime runsc (gVisor)"
 
 # ---------- Kubernetes ----------
 # k3s, a Kubernetes in one binary, runs the platform and the apps, in its
-# own containerd (installer/node.sh). Docker stays for what still needs it:
-# the builds' steps and BuildKit. Other machines join as k3s agents
+# own containerd (installer/node.sh). Other machines join as k3s agents
 # (installer/join.sh).
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 k3s_node server "$DOMAIN" "$ETC/trust.crt"
@@ -145,20 +119,6 @@ until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=
   sleep 3
 done
 kubectl get namespace garrison >/dev/null 2>&1 || kubectl create namespace garrison >/dev/null
-# The builds' steps and BuildKit meet on this Docker network.
-# Fixed ranges, which the platform's NetworkPolicies name (garrison/platform):
-# steps may reach the Git server, and nothing else of it.
-docker_net() {
-  local name=$1 subnet=$2; shift 2
-  if docker network inspect "$name" >/dev/null 2>&1; then
-    [ "$(docker network inspect "$name" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}')" = "$subnet" ] && return 0
-    docker network rm "$name" >/dev/null || fail "Docker network $name is in use with another range; stop its containers and run the installer again"
-  fi
-  docker network create --subnet "$subnet" "$@" "$name" >/dev/null
-}
-docker_net garrison-builds 10.200.0.0/24
-# The agents' sandboxes were Docker containers on this network before they were pods.
-! docker network inspect garrison-sandboxes >/dev/null 2>&1 || docker network rm garrison-sandboxes >/dev/null 2>&1 || true
 
 # ---------- storage ----------
 say "Setting up the ZFS pool"
@@ -347,11 +307,8 @@ if [ -e /etc/systemd/system/garrison-repair.service ]; then
   systemctl disable garrison-repair >/dev/null 2>&1 || true
   rm -f /etc/systemd/system/garrison-repair.service /usr/local/lib/garrison/repair-services.sh
 fi
-install -D -m 644 "$ETC/trust.crt" "/etc/docker/certs.d/git.$DOMAIN/ca.crt"
-# With the containerd image store, Docker fetches registry tokens without
-# certs.d, so a self-signed certificate must also be in the system's trust
-# store, and so must an ACME server's own roots (ACME_ROOTS). Docker reads
-# that store when it starts.
+# What runs on the machine itself trusts the installation: its CA, or an ACME
+# server's own roots (ACME_ROOTS), are in the system's store.
 store=
 if [ "$TLS_MODE" = selfsigned ] && ! cmp -s "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt; then
   install -D -m 644 "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt
@@ -361,10 +318,27 @@ if [ "$TLS_MODE" = letsencrypt ] && [ -n "$ACME_ROOTS" ] && ! cmp -s "$ACME_ROOT
   install -D -m 644 "$ACME_ROOTS" /usr/local/share/ca-certificates/garrison-acme.crt
   store=new
 fi
-if [ -n "$store" ]; then
-  update-ca-certificates >/dev/null 2>&1
-  systemctl restart docker
-fi
+[ -z "$store" ] || update-ca-certificates >/dev/null 2>&1
+
+# BuildKit's settings (garrison/buildkit). It pushes to the registry at its
+# public name, through Traefik, and trusts it with the installation's
+# certificate. Its cache lives on the system disk: kept to a fifth of it,
+# and pruned while less than 15% is free (docs/storage.md, "Space").
+{
+  echo "# Written by the Garrison installer."
+  echo "[registry.\"git.$DOMAIN\"]"
+  echo "  ca = [\"/etc/garrison/ca.crt\"]"
+  if [ -n "$REGISTRY_MIRROR" ]; then
+    echo "[registry.\"docker.io\"]"
+    echo "  mirrors = [\"${REGISTRY_MIRROR#https://}\"]"
+  fi
+  echo "[worker.oci]"
+  echo "  max-parallelism = 2"
+  echo "  gc = true"
+  echo "  maxUsedSpace = \"20%\""
+  echo "  minFreeSpace = \"15%\""
+} | kubectl --namespace garrison create configmap buildkitd --from-file=buildkitd.toml=/dev/stdin --dry-run=client --output yaml |
+  kubectl apply --filename - >/dev/null
 # Inside the cluster, every name of the installation is Traefik's Service,
 # as outside it is this machine: one URL for Keycloak, the Git server and the apps
 # everywhere. k3s's CoreDNS reads *.override files of this ConfigMap, but
@@ -428,8 +402,9 @@ wait_stack() {
 # of the `garrison` unit (see garrison/). Then the deployer takes over and
 # deploys every repo of that unit, these included.
 # platform first: its NetworkPolicies say who reaches whom from the start;
-# then openebs, which the apps' volumes need.
-BOOTSTRAP="platform openebs postgres traefik keycloak sso"
+# then openebs, which the apps' volumes need. buildkit builds the control
+# plane's image, the first one below included.
+BOOTSTRAP="platform openebs postgres traefik keycloak sso buildkit"
 
 # The host has the CLI too: it applies these stacks as the deployer later
 # does, and stays for admins (garrison applied, apply, ...).
@@ -471,13 +446,21 @@ done
 
 # ---------- the Git server ----------
 # Its image is the control plane's, which it builds itself later: the
-# first one is built here, with this machine's Docker, and handed to k3s,
+# first one is built here, before there is a registry, and handed to k3s,
 # which then has it without pulling it (tag bootstrap).
 say "Building the control plane's first image"
-DOCKER_BUILDKIT=1 docker build -q -f "$ROOT/control-plane/Dockerfile" -t "git.$DOMAIN/garrison/control-plane:bootstrap" "$ROOT" >/dev/null ||
-  fail "the control plane's image was not built"
-docker save "git.$DOMAIN/garrison/control-plane:bootstrap" | k3s ctr --namespace k8s.io images import - >/dev/null ||
-  fail "k3s did not take the control plane's image"
+tree=$(mktemp -d)
+"$ROOT/installer/control-plane-tree.sh" "$tree"
+tar -C "$tree" -cf - . |
+  kubectl --namespace garrison exec -i deployment/garrison-buildkit -- sh -ec '
+    dir=$(mktemp -d); trap "rm -rf $dir" EXIT
+    tar -C "$dir" -xf -
+    buildctl build --frontend dockerfile.v0 --local context="$dir" --local dockerfile="$dir/control-plane" \
+      --output "type=docker,name=$0" 2>"$dir.log" || { cat "$dir.log" >&2; exit 1; }
+    rm -f "$dir.log"' "git.$DOMAIN/garrison/control-plane:bootstrap" |
+  k3s ctr --namespace k8s.io images import - >/dev/null ||
+  fail "the control plane's image was not built, or k3s did not take it"
+rm -rf "$tree"
 say "Deploying the Git server, the registry and the platform's runner"
 garrison system -render "$ROOT/garrison/control-plane" |
   kubectl --namespace garrison apply -l garrison.io/bootstrap=true -f - >/dev/null ||
@@ -489,46 +472,6 @@ for d in git registry runner; do
   }
 done
 "$ROOT/installer/git.sh" || fail "the Git server was not set up"
-
-# ---------- BuildKit, for the user units' builds ----------
-# It pushes to the registry at its public name, which it reaches on the
-# host through Traefik and trusts with the installation's certificate.
-{
-  echo "# Written by the Garrison installer."
-  echo "[registry.\"git.$DOMAIN\"]"
-  echo "  ca = [\"/etc/garrison/ca.crt\"]"
-  if [ -n "$REGISTRY_MIRROR" ]; then
-    echo "[registry.\"docker.io\"]"
-    echo "  mirrors = [\"${REGISTRY_MIRROR#https://}\"]"
-  fi
-  echo "[worker.oci]"
-  echo "  max-parallelism = 2"
-  # Its cache lives on the system disk: kept to a fifth of it, and pruned
-  # while less than 15% is free (docs/storage.md, "Space").
-  echo "  gc = true"
-  echo "  maxUsedSpace = \"20%\""
-  echo "  minFreeSpace = \"15%\""
-} > "$ETC/buildkitd.toml"
-install -D -m 755 "$ROOT/host/buildkit.sh" /usr/local/lib/garrison/buildkit.sh
-cat > /etc/systemd/system/garrison-buildkit.service <<UNIT
-[Unit]
-Description=Garrison: BuildKit for the user units' pipelines
-After=docker.service
-Requires=docker.service
-
-[Service]
-ExecStartPre=-/usr/bin/docker rm -f garrison-buildkit
-ExecStart=/usr/local/lib/garrison/buildkit.sh
-ExecStop=/usr/bin/docker stop garrison-buildkit
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload
-systemctl enable garrison-buildkit >/dev/null 2>&1
-systemctl restart garrison-buildkit
 
 # ---------- control plane ----------
 say "Building the control plane"

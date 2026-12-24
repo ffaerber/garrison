@@ -9,12 +9,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -285,12 +287,104 @@ func Deploy(ctx context.Context, run apply.Runner, s Stack, env []string) error 
 			return err
 		}
 	}
+	images, err := FetchFirst(rest)
+	if err != nil {
+		return err
+	}
+	for _, image := range images {
+		if err := fetch(ctx, run, image); err != nil {
+			return err
+		}
+	}
 	args := []string{"apply", "--filename", "-", "--prune", "--selector", StackLabel + "=" + s.Name}
 	for _, k := range Pruned {
 		args = append(args, "--prune-allowlist", k)
 	}
 	_, err = run(ctx, nil, rest, "kubectl", args...)
 	return err
+}
+
+// FetchAnnotation on a Deployment has its images that begin with the
+// annotation's value on the machine before it is applied. The Git server and its registry run the control plane's image,
+// from the registry they serve: their pods stop before new ones start, which
+// would wait for a registry that is gone.
+const FetchAnnotation = "garrison.io/fetch-first"
+
+// BootstrapTag is the tag of the control plane's first image, which the
+// installer gives the machine itself: no registry has it.
+const BootstrapTag = ":bootstrap"
+
+// FetchFirst lists the images of the Deployments with FetchAnnotation, each
+// once.
+func FetchFirst(manifests []byte) ([]string, error) {
+	var images []string
+	dec := yaml.NewDecoder(bytes.NewReader(manifests))
+	for {
+		var doc struct {
+			Kind     string
+			Metadata struct{ Annotations map[string]string }
+			Spec     struct {
+				Template struct {
+					Spec struct {
+						InitContainers []struct{ Image string } `yaml:"initContainers"`
+						Containers     []struct{ Image string }
+					}
+				}
+			}
+		}
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return images, nil
+		} else if err != nil {
+			return nil, err
+		}
+		prefix := doc.Metadata.Annotations[FetchAnnotation]
+		if doc.Kind != "Deployment" || prefix == "" {
+			continue
+		}
+		spec := doc.Spec.Template.Spec
+		for _, c := range append(spec.InitContainers, spec.Containers...) {
+			if strings.HasPrefix(c.Image, prefix) && !strings.HasSuffix(c.Image, BootstrapTag) && !slices.Contains(images, c.Image) {
+				images = append(images, c.Image)
+			}
+		}
+	}
+}
+
+// fetch has the main machine pull image, by a pod that runs it for a moment
+// and goes.
+func fetch(ctx context.Context, run apply.Runner, image string) error {
+	sum := sha256.Sum256([]byte(image))
+	name := "fetch-" + hex.EncodeToString(sum[:])[:12]
+	pod, err := json.Marshal(map[string]any{
+		"apiVersion": "v1", "kind": "Pod",
+		"metadata": map[string]any{"name": name, "namespace": Namespace, "labels": map[string]string{"app": "fetch"}},
+		"spec": map[string]any{
+			"containers":    []any{map[string]any{"name": "fetch", "image": image, "command": []string{"true"}}},
+			"restartPolicy": "Never", "automountServiceAccountToken": false,
+			"imagePullSecrets": []any{map[string]string{"name": "registry-pull"}},
+			"nodeSelector":     map[string]string{MainNodeLabel: "true"},
+		},
+	})
+	if err != nil {
+		return err
+	}
+	remove := func(ctx context.Context) error {
+		_, err := run(ctx, nil, nil, "kubectl", "delete", "pod", name, "--namespace", Namespace, "--ignore-not-found", "--wait")
+		return err
+	}
+	// One left by a deployer that was cut off.
+	if err := remove(ctx); err != nil {
+		return err
+	}
+	defer remove(context.WithoutCancel(ctx))
+	if _, err := run(ctx, nil, pod, "kubectl", "create", "--filename", "-"); err != nil {
+		return err
+	}
+	if _, err := run(ctx, nil, nil, "kubectl", "wait", "pod/"+name, "--namespace", Namespace,
+		"--for", "jsonpath={.status.phase}=Succeeded", "--timeout", "600s"); err != nil {
+		return fmt.Errorf("the machine did not get %s: %w", image, err)
+	}
+	return nil
 }
 
 // SplitCRDs parts rendered manifests into their CustomResourceDefinitions,

@@ -38,11 +38,11 @@ steps:
       ...
 ```
 
-- Steps run one after another, each in a container of its image, as `sh -c` of `run`, in a shared work folder `/work`, on the builds network (where BuildKit and the Git server are, nothing else of the platform). Other units' runner reaches Docker only through the guard.
+- Steps run one after another, each in a container of its image, as `sh -c` of `run`, in a shared work folder `/work`. A build is one pod in the namespace `garrison-builds`, its steps the pod's init containers and, last, its container; of the platform it reaches the Git server, BuildKit and Traefik (and so the registry), nothing else. The runners may start pods there and nowhere else, and an admission policy (`garrison/platform`) refuses one with privileges, the machine's folders, network or processes, or a token of the Kubernetes API.
 - Each step gets `GARRISON_TOKEN` (the build's token: read this repo), `REPO`, `SHA`, `BRANCH`, `REGISTRY`, `REGISTRY_CA`, and the unit's build account as `REGISTRY_USER`, `REGISTRY_TOKEN`.
 - A build is a check `build` of its commit (pending, success, failure), an event in the feed, and a page in the app with its steps and log. While it runs, the page follows it as Server-Sent Events (the API's `/v1/builds/{unit}/{repo}/{id}/stream`, from the Git server's): each piece of output as the runner sends it, its state and steps as they change, and its end. Nothing on the page is asked for again and again.
 - Two runners: one for `garrison`'s repos (it may build the platform's images), one for every other unit's.
-- The build file is read strictly: an unknown field, such as Docker options a step might ask for, fails the build.
+- The build file is read strictly: an unknown field, such as options a step might ask for its container, fails the build.
 
 ## Its API
 
@@ -64,7 +64,7 @@ Left out: issues, wikis, projects, stars, forks, releases as objects of their ow
 
 ## Install
 
-1. The installer builds the control plane's image on the machine with Docker and hands it to k3s (tag `bootstrap`), so the Git server, its registry and the platform's runner start without a build.
+1. The installer has BuildKit (`garrison/buildkit`, a pod) build the control plane's image and hands it to k3s (tag `bootstrap`), so the Git server, its registry and the platform's runner start without a build.
 2. Bootstrap order: platform, openebs, postgres, traefik, keycloak, sso, then the stack `control-plane`'s bootstrap part (`git`, `registry`, `runner`); `installer/git.sh` makes the unit `garrison` with a repo per system stack and the account the cluster pulls images with.
 3. Pushing `garrison/control-plane` starts its build, which pushes the images and sets their tag; the deployer then takes over.
 

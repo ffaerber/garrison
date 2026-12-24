@@ -1,7 +1,7 @@
 // Package runner runs the builds of the repos (docs/git.md): on a push
-// whose commit has a .garrison/build.yaml for that branch, each of its
-// steps runs as a container of its image, one after another, in a work
-// folder they share, and the Git server records how it went.
+// whose commit has a .garrison/build.yaml for that branch, its steps run as
+// the containers of a pod, one after another, in a work folder they share
+// (Pods), and the Git server records how it went.
 package runner
 
 import (
@@ -9,9 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log"
-	"os/exec"
+	"maps"
 	"path"
 	"strings"
 	"sync"
@@ -122,45 +121,19 @@ func (f *BuildFile) Wants(branch string, files []string) bool {
 	return true
 }
 
-// Docker runs the docker command.
-type Docker interface {
-	Run(ctx context.Context, out io.Writer, args ...string) error
-}
-
-// CLI is the docker command, at Host (DOCKER_HOST; "": its default).
-type CLI struct{ Host string }
-
-func (c CLI) Run(ctx context.Context, out io.Writer, args ...string) error {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	if c.Host != "" {
-		cmd.Env = append(cmd.Environ(), "DOCKER_HOST="+c.Host)
-	}
-	cmd.Stdout, cmd.Stderr = out, out
-	cmd.WaitDelay = 10 * time.Second
-	return cmd.Run()
-}
-
 // Runner takes builds of the units For says.
 type Runner struct {
 	Git    *gitserver.Client
-	Docker Docker
+	Engine Engine
 	// For tells whether this runner builds a unit's repos.
 	For func(unit string) bool
-	// Network the steps' containers join; DNS they look names up with
-	// (the cluster's, where the Git server is git.garrison.svc.cluster.local).
-	Network, DNS string
 	// GitURL is the Git server as the steps reach it.
 	GitURL string
 	// Registry is where they push images; RegistryCA its certificate, if
 	// self-signed.
 	Registry, RegistryCA string
-	// DockerInSteps gives the steps the machine's Docker (the platform's
-	// own builds only).
-	DockerInSteps bool
 	// Timeout of a whole build.
 	Timeout time.Duration
-	// Memory limit of each step's container, e.g. "4g"; "": none.
-	Memory string
 
 	queue chan gitserver.Event
 	once  sync.Once
@@ -323,18 +296,23 @@ func (r *Runner) steps(ctx context.Context, b *gitserver.BuildOut, bf *BuildFile
 		b.Steps = append(b.Steps, gitserver.BuildStep{Name: s.Name, State: gitserver.Pending})
 	}
 	r.Git.EditBuild(ctx, b.ID, gitserver.BuildEdit{State: gitserver.Running, Steps: b.Steps})
-	vol := fmt.Sprintf("garrison-build-%d", b.ID)
-	var out bytes.Buffer
-	if err := r.Docker.Run(ctx, &out, "volume", "create", vol); err != nil {
-		lw.printf("could not make the work folder: %v\n%s", err, out.String())
-		return gitserver.Errored
-	}
-	defer r.Docker.Run(context.WithoutCancel(ctx), io.Discard, "volume", "rm", "-f", vol)
 	env := map[string]string{
 		"GARRISON_GIT": r.GitURL, "GARRISON_USER": b.Account, "GARRISON_TOKEN": b.Token,
 		"REPO": e.Unit + "/" + e.Repo, "SHA": e.After, "BRANCH": e.Branch,
 		"REGISTRY": r.Registry, "REGISTRY_CA": r.RegistryCA,
 		"REGISTRY_USER": b.Account, "REGISTRY_TOKEN": b.Token,
+	}
+	job := Job{Name: fmt.Sprintf("garrison-build-%d", b.ID),
+		Labels: map[string]string{"garrison.build": fmt.Sprint(b.ID), "garrison.unit": e.Unit}}
+	for _, s := range bf.Steps {
+		all := maps.Clone(env)
+		maps.Copy(all, s.Env)
+		job.Steps = append(job.Steps, JobStep{Image: s.Image, Script: s.Run, Env: all})
+	}
+	defer r.Engine.Remove(context.WithoutCancel(ctx), job.Name)
+	if err := r.Engine.Start(ctx, job); err != nil {
+		lw.printf("could not start the build: %v\n", err)
+		return gitserver.Errored
 	}
 	for i, s := range bf.Steps {
 		now := time.Now().UTC()
@@ -345,30 +323,7 @@ func (r *Runner) steps(ctx context.Context, b *gitserver.BuildOut, bf *BuildFile
 			name = fmt.Sprintf("step %d", i+1)
 		}
 		lw.printf("==> %s (%s)\n", name, s.Image)
-		args := []string{"run", "--rm", "--name", fmt.Sprintf("%s-%d", vol, i+1),
-			"--label", "garrison.build=" + fmt.Sprint(b.ID), "--label", "garrison.unit=" + e.Unit,
-			"-v", vol + ":/work", "-w", "/work"}
-		if r.Network != "" {
-			args = append(args, "--network", r.Network)
-		}
-		if r.DNS != "" {
-			args = append(args, "--dns", r.DNS)
-		}
-		if r.Memory != "" {
-			args = append(args, "--memory", r.Memory)
-		}
-		if r.DockerInSteps {
-			args = append(args, "-v", "/var/run/docker.sock:/var/run/docker.sock")
-		}
-		for k, v := range env {
-			args = append(args, "-e", k+"="+v)
-		}
-		for k, v := range s.Env {
-			args = append(args, "-e", k+"="+v)
-		}
-		// The step's script, whatever the image's own entrypoint.
-		args = append(args, "--entrypoint", "sh", s.Image, "-ec", s.Run)
-		err := r.Docker.Run(ctx, lw, args...)
+		err := r.Engine.Step(ctx, job.Name, i, lw)
 		end := time.Now().UTC()
 		b.Steps[i].Finished = &end
 		if err != nil {
