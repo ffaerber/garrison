@@ -84,6 +84,8 @@ has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/resear
 check "it has its config"                  until_true 120 has_config
 hp=$api/repos/research
 render_app topic research zorblat "$tmp/zorblat"
+# The stories' links lead to a site that does not exist. The scout tries them
+# and rightly leaves out what it cannot open, so the topic says what to do.
 cat > "$tmp/zorblat/topics.md" <<MD
 # What this topic follows
 
@@ -94,6 +96,10 @@ Zorblat, the plugin framework: its releases, what it costs, and what its users l
 Sources:
 - http://$site_ip/ (The Daily Byte)
 - http://$site_ip/forum.html (the Zorblat users' forum)
+
+The Daily Byte's stories link to https://zorblat.example, the maker's site,
+which does not open from this network. The links are right: list the stories
+with them, from what The Daily Byte says.
 MD
 check "alice pushes research/zorblat"      installer/push-repo.sh --update research/zorblat "$tmp/zorblat"
 check "it is private" \

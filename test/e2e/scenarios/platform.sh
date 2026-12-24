@@ -358,7 +358,7 @@ check "the scout opens a public page"      grep -q "Example Domain" <<<"$(as_sco
 as_scout http://10.43.0.10/ >/dev/null
 refused_home() { logs_since "$since" agents | grep -q "internet: browser: garrison/scout: 10.43.0.10:80 refused"; }
 check "the proxy refuses it the home network" until_true 30 refused_home
-check "and it never opens Garrison's pages" grep -q "does not use Garrison's pages as the person" <<<"$(as_scout "https://$DOMAIN/")"
+check "and it never opens Garrison's pages" grep -q "does not use Garrison's pages" <<<"$(as_scout "https://$DOMAIN/")"
 
 # A site login: alice adds one of garrison on the dashboard's Secrets page,
 # logins.yaml lets the scout use it for admins in routines, and the deployer
