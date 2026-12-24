@@ -106,6 +106,11 @@ YAML
   mv "$WORK/machine.yaml.new" "$WORK/machine.yaml"
   rm -rf "$WORK/generated" "$WORK/patch.yaml"
 fi
+# One installed before may be starting still: it is waited for, not taken for
+# a new one.
+if [ -s "$KUBECONFIG" ]; then
+  until_true 600 tc version || fail "the machine at $NODE, installed before ($WORK), does not answer"
+fi
 if ! tc version >/dev/null 2>&1; then
   # Talos from the ISO waits for its configuration, and takes it from anyone.
   until_true 120 tc get disks --insecure || fail "no Talos waits for its configuration at $NODE: boot the machine from the ISO ('$0 iso')"

@@ -50,7 +50,8 @@ say "$VM is at $node"
 
 printf 'DOMAIN=%s\nADMIN_EMAIL=admin@%s\nREGISTRY_MIRROR=https://mirror.gcr.io\nSCAN_IMAGES=off\n' "$DOMAIN" "$DOMAIN" > "$WORK/answers.env"
 installer/talos/install.sh --answers "$WORK/answers.env" --node "$node" --name aldershot \
-  --system-disk incus_root --pool-disk incus_pool --work "$WORK/machine" || { echo "FAIL  the install"; exit 1; }
+  --system-disk incus_root --pool-disk incus_pool --work "$WORK/machine" 2>&1 | sed 's/AGE-SECRET-KEY-[A-Z0-9]*/(the recovery key)/'
+[ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL  the install"; exit 1; }
 
 export KUBECONFIG=$WORK/machine/kubeconfig TALOSCONFIG=$WORK/machine/talosconfig PATH=$WORK/machine/bin:$PATH
 tc() { talosctl --nodes "$node" --endpoints "$node" "$@"; }
@@ -63,7 +64,8 @@ host_zfs() { in_zfs nsenter -t 1 -m -- "$@"; }
 all_ready() {
   g get pods --output json | python3 -c '
 import json,sys
-bad=[p["metadata"]["name"] for p in json.load(sys.stdin)["items"] if p["status"]["phase"] != "Succeeded" and not all(c["ready"] for c in p["status"].get("containerStatuses") or [{"ready": False}])]
+# Ended ones are of before a restart: new ones took their place.
+bad=[p["metadata"]["name"] for p in json.load(sys.stdin)["items"] if p["status"]["phase"] in ("Running", "Pending") and not all(c["ready"] for c in p["status"].get("containerStatuses") or [{"ready": False}])]
 print(" ".join(bad)); sys.exit(1 if bad else 0)'
 }
 stands() {
@@ -96,7 +98,7 @@ check "everyone reaches the installation's names" reaches garrison-check a=b git
 
 echo "# what agents and apps need of the machine"
 kubectl --namespace garrison-check delete pod gvisor --ignore-not-found --wait >/dev/null
-kubectl --namespace garrison-check run gvisor --image=busybox:1.38 --restart=Never --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- dmesg >/dev/null
+kubectl --namespace garrison-check run gvisor --image=busybox:1.38 --restart=Never --overrides='{"spec":{"runtimeClassName":"gvisor"}}' -- uname -r >/dev/null
 in_gvisor() { kubectl --namespace garrison-check logs gvisor | grep -qi gvisor; }
 check "a pod runs under gVisor"                until_true 180 in_gvisor
 check "the zfs pod has rsync"                  in_zfs sh -c 'command -v rsync >/dev/null'
