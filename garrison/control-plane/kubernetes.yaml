@@ -171,6 +171,9 @@ spec:
     metadata:
       labels: { app: registry, garrison.io/net: system }
     spec:
+      # Also for an image the machine has: Kubernetes gives a pod only what it
+      # could have pulled itself.
+      imagePullSecrets: [{ name: registry-pull }]
       automountServiceAccountToken: false
       initContainers:
         # The registry pulls nothing itself: this image comes from the

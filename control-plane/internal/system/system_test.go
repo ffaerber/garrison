@@ -249,6 +249,54 @@ func TestTheGitServersImageIsFetchedFirst(t *testing.T) {
 	}
 }
 
+// Every pod that runs one of the platform's own images names the secret they
+// are pulled with, also where the machine has the image already: the kubelet
+// gives a pod only what it could have pulled itself. The registry's named none
+// and could not start again, waiting for itself.
+func TestOwnImagesHaveTheirPullSecret(t *testing.T) {
+	dirs, _ := filepath.Glob("../../../garrison/*/" + Manifest)
+	n := 0
+	for _, m := range dirs {
+		d := filepath.Dir(m)
+		out, err := Render(Stack{Name: filepath.Base(d), Dir: d}, []string{"DOMAIN=example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(out))
+		for {
+			var obj struct {
+				Kind     string
+				Metadata struct{ Name string }
+				Spec     struct {
+					Template struct {
+						Spec struct {
+							ImagePullSecrets []struct{ Name string }  `yaml:"imagePullSecrets"`
+							InitContainers   []struct{ Image string } `yaml:"initContainers"`
+							Containers       []struct{ Image string }
+						}
+					}
+				}
+			}
+			if dec.Decode(&obj) != nil {
+				break
+			}
+			spec := obj.Spec.Template.Spec
+			for _, c := range append(spec.InitContainers, spec.Containers...) {
+				if !strings.HasPrefix(c.Image, "git.example.com/") {
+					continue
+				}
+				n++
+				if len(spec.ImagePullSecrets) != 1 || spec.ImagePullSecrets[0].Name != "registry-pull" {
+					t.Errorf("%s %s runs %s without the pull secret", obj.Kind, obj.Metadata.Name, c.Image)
+				}
+			}
+		}
+	}
+	if n < 8 {
+		t.Errorf("only %d of the platform's images found", n)
+	}
+}
+
 // Strings that YAML 1.1, kubectl's, reads as booleans stay quoted: OpenEBS's
 // CRDs allow only "yes" and "no" for a ZFSVolume's shared.
 func TestYAML11BooleansStayStrings(t *testing.T) {
