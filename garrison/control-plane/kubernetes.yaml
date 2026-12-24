@@ -93,8 +93,8 @@ spec:
             failureThreshold: 6
       volumes:
         # A dataset of its own (install.sh), snapshotted with the system's.
-        - { name: data, hostPath: { path: /garrison/system/git, type: Directory } }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
+        - { name: data, hostPath: { path: "${POOL_ROOT}/system/git", type: Directory } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
         - name: secrets
           projected:
             sources:
@@ -193,7 +193,7 @@ spec:
             tcpSocket: { port: 5000 }
             periodSeconds: 5
       volumes:
-        - { name: data, hostPath: { path: /garrison/system/registry, type: Directory } }
+        - { name: data, hostPath: { path: "${POOL_ROOT}/system/registry", type: Directory } }
         - { name: keys, emptyDir: {} }
         - { name: config, configMap: { name: registry } }
         - name: secrets
@@ -344,12 +344,12 @@ spec:
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
               - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
               - downwardAPI: { items: [{ path: kubernetes.io/serviceaccount/namespace, fieldRef: { fieldPath: metadata.namespace } }] }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
-        - { name: sops, hostPath: { path: /etc/garrison/sops, type: Directory } }
-        - { name: llm-keys, hostPath: { path: /etc/garrison/llm-keys, type: Directory } }
-        - { name: logins, hostPath: { path: /etc/garrison/logins, type: DirectoryOrCreate } }
-        - { name: apikeys, hostPath: { path: /etc/garrison/apikeys, type: DirectoryOrCreate } }
-        - { name: ca, hostPath: { path: /etc/garrison/ca, type: DirectoryOrCreate } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
+        - { name: sops, hostPath: { path: "${HOST_ETC}/sops", type: Directory } }
+        - { name: llm-keys, hostPath: { path: "${HOST_ETC}/llm-keys", type: Directory } }
+        - { name: logins, hostPath: { path: "${HOST_ETC}/logins", type: DirectoryOrCreate } }
+        - { name: apikeys, hostPath: { path: "${HOST_ETC}/apikeys", type: DirectoryOrCreate } }
+        - { name: ca, hostPath: { path: "${HOST_ETC}/ca", type: DirectoryOrCreate } }
         - { name: state, hostPath: { path: /var/lib/garrison/deployer, type: DirectoryOrCreate } }
 ---
 # ---------- the gateway ----------
@@ -450,9 +450,9 @@ spec:
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
               - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
               - downwardAPI: { items: [{ path: kubernetes.io/serviceaccount/namespace, fieldRef: { fieldPath: metadata.namespace } }] }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
         - { name: state, hostPath: { path: /var/lib/garrison/deployer, type: DirectoryOrCreate } }
-        - { name: logins, hostPath: { path: /etc/garrison/logins, type: DirectoryOrCreate } }
+        - { name: logins, hostPath: { path: "${HOST_ETC}/logins", type: DirectoryOrCreate } }
 ---
 # ---------- the agent service ----------
 # The agents, for the app's chats (through the API) and their routines.
@@ -554,10 +554,10 @@ spec:
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
               - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
               - downwardAPI: { items: [{ path: kubernetes.io/serviceaccount/namespace, fieldRef: { fieldPath: metadata.namespace } }] }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
-        - { name: llm-api-key, hostPath: { path: /etc/garrison/llm-api-key, type: File } }
-        - { name: llm-keys, hostPath: { path: /etc/garrison/llm-keys, type: Directory } }
-        - { name: apikeys, hostPath: { path: /etc/garrison/apikeys, type: DirectoryOrCreate } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
+        - { name: llm-api-key, hostPath: { path: "${HOST_ETC}/llm-api-key", type: File } }
+        - { name: llm-keys, hostPath: { path: "${HOST_ETC}/llm-keys", type: Directory } }
+        - { name: apikeys, hostPath: { path: "${HOST_ETC}/apikeys", type: DirectoryOrCreate } }
 ---
 # Keeps the sandbox image on every machine, so a chat's first message does
 # not wait minutes for it to be pulled: the image is large (Chromium,
@@ -658,7 +658,7 @@ spec:
               - { secret: { name: garrison-db-password } }
               # Installations from before the setup have none.
               - { secret: { name: setup-token, optional: true } }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
 ---
 # The setup and the People page's links, without the sign-in in front of
 # them: nobody could sign in yet, or the person has no account (or forgot
@@ -819,7 +819,7 @@ spec:
               # The service account's token and the cluster's CA, for -kube.
               - serviceAccountToken: { path: kubernetes.io/serviceaccount/token }
               - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: kubernetes.io/serviceaccount/ca.crt }] }
-        - { name: install-env, hostPath: { path: /etc/garrison/install.env, type: File } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -73,7 +73,7 @@ spec:
       volumes:
         - name: files
           configMap: { name: prometheus-files, items: [{ key: prometheus.yml, path: prometheus.yml }, { key: alerts.yml, path: alerts.yml }] }
-        - { name: data, hostPath: { path: /garrison/system/prometheus, type: Directory } }
+        - { name: data, hostPath: { path: "${POOL_ROOT}/system/prometheus", type: Directory } }
 ---
 apiVersion: v1
 kind: Service

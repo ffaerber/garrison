@@ -315,7 +315,7 @@ func applyCmd(args []string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := apply.Stack(context.Background(), apply.NodeExec(apply.Exec), s, o); err != nil {
+	if err := apply.Stack(context.Background(), apply.NodeExec(apply.Exec, os.Getenv("GARRISON_HOST")), s, o); err != nil {
 		return err
 	}
 	if err := reg.Save(*state); err != nil {
@@ -401,7 +401,7 @@ func deployCmd(args []string) error {
 		ScanOff:      vars["SCAN_IMAGES"] == "off",
 		Env:          env,
 		// ZFS, rsync and mount on the machine of the data, through its zfs pod.
-		Run: apply.NodeExec(apply.Exec),
+		Run: apply.NodeExec(apply.Exec, vars["GARRISON_HOST"]),
 	}
 	if vars["TLS_MODE"] == "letsencrypt" {
 		c.CertResolver = render.ACMEResolver

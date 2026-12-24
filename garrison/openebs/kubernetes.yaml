@@ -8,8 +8,8 @@
 # which the deployer runs ZFS, rsync and mount on each machine; then, below
 # the line, OpenEBS's own objects, vendored from openebs/zfs-localpv v2.11.2,
 # deploy/zfs-operator.yaml, unchanged but for the image tag (the release's,
-# not the file's prerelease) and the namespace, garrison in place of
-# kube-system. Its CRDs are in crds.kubernetes.yaml.
+# not the file's prerelease), the namespace, garrison in place of
+# kube-system, and the folder of its keys, below /var. Its CRDs are in crds.kubernetes.yaml.
 apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
@@ -20,18 +20,21 @@ reclaimPolicy: Retain
 volumeBindingMode: WaitForFirstConsumer
 allowVolumeExpansion: true
 ---
-# zfs-metrics.sh, which the zfs DaemonSet's second container runs.
+# What the zfs DaemonSet's containers run.
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: zfs-files
   annotations:
-    garrison.io/files: zfs-metrics.sh
+    garrison.io/files: zfs-metrics.sh snapshots.sh tools.sh
 ---
 # The deployer's hands on each machine: it runs `kubectl exec` here, and
 # nsenter into the host's namespaces, for zfs, rsync and mount on the
 # machine that holds an environment's data (apply.NodeExec). Nothing else
-# uses it; the deployer itself runs without privileges.
+# uses it; the deployer itself runs without privileges. On Talos, whose
+# machine has only ZFS's own commands, the pod brings the others and takes
+# the scheduled snapshots, which on Ubuntu Sanoid's timer takes
+# (installer/node.sh): TOOLS_* and SNAPSHOTS of internal/system's settings.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -50,12 +53,24 @@ spec:
       tolerations: [{ operator: Exists }]
       containers:
         - name: zfs
-          image: busybox:1.38
-          command: [sleep, infinity]
+          image: "${TOOLS_IMAGE}"
+          command: [sh, /files/tools.sh, "${TOOLS_PACKAGES}"]
+          readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 5 }
           securityContext: { privileged: true }
           resources:
             requests: { cpu: 1m, memory: 4Mi }
-            limits: { memory: 32Mi }
+            limits: { memory: 256Mi }
+          volumeMounts: [{ name: files, mountPath: /files, readOnly: true }]
+        # Sanoid: hourly, daily and monthly snapshots of the platform's and
+        # the units' data, every 15 minutes the ones that are due.
+        - name: snapshots
+          image: "${TOOLS_IMAGE}"
+          command: [sh, /files/snapshots.sh, "${SNAPSHOTS}"]
+          securityContext: { privileged: true }
+          resources:
+            requests: { cpu: 1m, memory: 4Mi }
+            limits: { memory: 256Mi }
+          volumeMounts: [{ name: files, mountPath: /files, readOnly: true }]
         # The machine's pools and datasets as metrics, every minute, for
         # node-exporter's textfile collector (garrison/prometheus) and the
         # Grafana dashboard Storage.
@@ -432,7 +447,7 @@ spec:
             type: Directory
         - name: encr-keys
           hostPath:
-            path: /home/keys
+            path: /var/lib/garrison/openebs-keys
             type: DirectoryOrCreate
         - name: chroot-zfs
           configMap:

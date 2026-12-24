@@ -36,12 +36,17 @@ func NodeOf(ctx context.Context) string {
 // onHost are the commands that run on the machine of the data.
 var onHost = map[string]bool{"zfs": true, "zpool": true, "rsync": true, "mount": true, "umount": true, "mkdir": true, "sh": true}
 
+// HostTalos is GARRISON_HOST in install.env on Talos (docs/talos.md).
+const HostTalos = "talos"
+
 // NodeExec returns a Runner that runs zfs, zpool, rsync, mount, umount, mkdir
 // and sh (MakePool's script) on
 // the machine the context names (WithNode), or on the main one, in the host's
 // namespaces: `kubectl exec` into the zfs pod there, then nsenter into the
-// host's first process. Everything else runs with run.
-func NodeExec(run Runner) Runner {
+// host's first process. Talos (host: HostTalos) has only ZFS's own commands
+// there: the others run in the zfs pod itself, which has them, and whose
+// mounts are its own. Everything else runs with run.
+func NodeExec(run Runner, host string) Runner {
 	var mu sync.Mutex
 	pods := map[string]string{} // by node, "" the main one
 	pod := func(ctx context.Context, node string) (string, error) {
@@ -82,8 +87,11 @@ func NodeExec(run Runner) Runner {
 			if p, err = pod(ctx, node); err != nil {
 				return nil, err
 			}
-			out, err = run(ctx, env, stdin, "kubectl", append([]string{"exec", "--namespace", "garrison", "-i", p, "--",
-				"nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--", name}, args...)...)
+			at := []string{"exec", "--namespace", "garrison", "-i", p, "--container", "zfs", "--"}
+			if host != HostTalos || name == "zfs" || name == "zpool" {
+				at = append(at, "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--")
+			}
+			out, err = run(ctx, env, stdin, "kubectl", append(append(at, name), args...)...)
 			// A pod replaced meanwhile: find it again, once.
 			if err == nil || !strings.Contains(err.Error(), "NotFound") {
 				break

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -37,10 +38,30 @@ const (
 	// FilesAnnotation on a ConfigMap lists files of the stack's directory,
 	// separated by spaces; each becomes a key of its data, named after it.
 	FilesAnnotation = "garrison.io/files"
-	// PoolRoot is where the ZFS pool is mounted. hostPath volumes below it
-	// are datasets.
-	PoolRoot = "/garrison/"
 )
+
+// defaults are the ${VAR}s that say how the machine differs from Ubuntu
+// with k3s, which these describe; install.env sets others (installer/talos).
+// An installation from before them has none in its install.env.
+//
+// HOST_ETC is where the installation's settings and keys are on the machine;
+// POOL_ROOT where the ZFS pool is mounted, below which hostPath volumes are
+// datasets; MAIN_NODE the value of MainNodeLabel on the main machine. The
+// rest are for the DaemonSet zfs (garrison/openebs): TOOLS_IMAGE and
+// TOOLS_PACKAGES give it the commands the machine lacks, and SNAPSHOTS says who
+// takes the scheduled snapshots, the host or the pod.
+var defaults = map[string]string{"HOST_ETC": "/etc/garrison", "POOL_ROOT": "/garrison", "MAIN_NODE": "true",
+	"TOOLS_IMAGE": "busybox:1.38", "TOOLS_PACKAGES": "", "SNAPSHOTS": "host"}
+
+// setting is NAME in env, or its default.
+func setting(env []string, name string) string {
+	for i := len(env) - 1; i >= 0; i-- {
+		if v, ok := strings.CutPrefix(env[i], name+"="); ok {
+			return v
+		}
+	}
+	return defaults[name]
+}
 
 // Pruned are the kinds `kubectl apply --prune` may delete when a stack no
 // longer has an object of them. Secrets are not among them: the installer
@@ -108,7 +129,7 @@ func Render(s Stack, env []string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	vars := map[string]string{}
+	vars := maps.Clone(defaults)
 	for _, kv := range env {
 		if k, v, ok := strings.Cut(kv, "="); ok {
 			vars[k] = v
@@ -137,7 +158,7 @@ func Render(s Stack, env []string) ([]byte, error) {
 			continue // an empty document
 		}
 		obj := doc.Content[0]
-		if err := label(obj, s.Name); err != nil {
+		if err := label(obj, s.Name, vars["MAIN_NODE"]); err != nil {
 			return nil, fmt.Errorf("%s/%s: %w", s.Name, Manifest, err)
 		}
 		if scalar(obj, "kind") == "ConfigMap" {
@@ -166,7 +187,7 @@ var clusterScoped = map[string]bool{
 
 // label puts StackLabel=name into obj's metadata.labels, and Namespace into
 // its metadata.namespace if it is namespaced and names none.
-func label(obj *yaml.Node, name string) error {
+func label(obj *yaml.Node, name, main string) error {
 	kind := scalar(obj, "kind")
 	if kind == "" {
 		return errors.New("a document without kind")
@@ -182,16 +203,17 @@ func label(obj *yaml.Node, name string) error {
 	if tmpl := field(field(obj, "spec"), "template"); tmpl != nil && tmpl.Kind == yaml.MappingNode {
 		set(child(child(tmpl, "metadata", yaml.MappingNode), "labels", yaml.MappingNode), StackLabel, name)
 		// The platform's Deployments and StatefulSets run on the main
-		// machine, where its data (hostPath under /garrison/system), Docker
-		// and Traefik's address are. DaemonSets run on every machine.
+		// machine, where its data (hostPath below the pool) and Traefik's
+		// address are. DaemonSets run on every machine.
 		if kind == "Deployment" || kind == "StatefulSet" {
-			set(child(child(tmpl, "spec", yaml.MappingNode), "nodeSelector", yaml.MappingNode), MainNodeLabel, "true")
+			set(child(child(tmpl, "spec", yaml.MappingNode), "nodeSelector", yaml.MappingNode), MainNodeLabel, main)
 		}
 	}
 	return nil
 }
 
-// MainNodeLabel is the label k3s gives its server, the main machine.
+// MainNodeLabel is the label Kubernetes gives its control plane, the main
+// machine: k3s with the value true, Talos with none.
 const MainNodeLabel = "node-role.kubernetes.io/control-plane"
 
 // takeFiles fills a ConfigMap's data with the files its annotation names.
@@ -215,9 +237,10 @@ func takeFiles(obj *yaml.Node, dir string) error {
 	return nil
 }
 
-// Datasets lists the hostPath volumes below PoolRoot in rendered manifests.
-// Each is a ZFS dataset that must exist before the stack is applied.
-func Datasets(manifests []byte) ([]string, error) {
+// Datasets lists the hostPath volumes below root, where the pool is mounted,
+// in rendered manifests. Each is a ZFS dataset that must exist before the
+// stack is applied, named here as on Ubuntu: /garrison/system/git.
+func Datasets(manifests []byte, root string) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
 	var walk func(n *yaml.Node)
@@ -226,9 +249,9 @@ func Datasets(manifests []byte) ([]string, error) {
 			for i := 0; i+1 < len(n.Content); i += 2 {
 				if n.Content[i].Value == "hostPath" {
 					p := filepath.Clean(scalar(n.Content[i+1], "path"))
-					if strings.HasPrefix(p+"/", PoolRoot) && p+"/" != PoolRoot && !seen[p] {
+					if below, ok := strings.CutPrefix(p, root+"/"); ok && !seen[p] {
 						seen[p] = true
-						out = append(out, p)
+						out = append(out, defaults["POOL_ROOT"]+"/"+below)
 					}
 				}
 			}
@@ -259,7 +282,7 @@ func Deploy(ctx context.Context, run apply.Runner, s Stack, env []string) error 
 	if err != nil {
 		return err
 	}
-	datasets, err := Datasets(manifests)
+	datasets, err := Datasets(manifests, setting(env, "POOL_ROOT"))
 	if err != nil {
 		return err
 	}
@@ -292,7 +315,7 @@ func Deploy(ctx context.Context, run apply.Runner, s Stack, env []string) error 
 		return err
 	}
 	for _, image := range images {
-		if err := fetch(ctx, run, image); err != nil {
+		if err := fetch(ctx, run, image, setting(env, "MAIN_NODE")); err != nil {
 			return err
 		}
 	}
@@ -352,7 +375,7 @@ func FetchFirst(manifests []byte) ([]string, error) {
 
 // fetch has the main machine pull image, by a pod that runs it for a moment
 // and goes.
-func fetch(ctx context.Context, run apply.Runner, image string) error {
+func fetch(ctx context.Context, run apply.Runner, image, main string) error {
 	sum := sha256.Sum256([]byte(image))
 	name := "fetch-" + hex.EncodeToString(sum[:])[:12]
 	pod, err := json.Marshal(map[string]any{
@@ -362,7 +385,7 @@ func fetch(ctx context.Context, run apply.Runner, image string) error {
 			"containers":    []any{map[string]any{"name": "fetch", "image": image, "command": []string{"true"}}},
 			"restartPolicy": "Never", "automountServiceAccountToken": false,
 			"imagePullSecrets": []any{map[string]string{"name": "registry-pull"}},
-			"nodeSelector":     map[string]string{MainNodeLabel: "true"},
+			"nodeSelector":     map[string]string{MainNodeLabel: main},
 		},
 	})
 	if err != nil {

@@ -26,19 +26,19 @@ func TestNodeExec(t *testing.T) {
 		}
 		return nil, nil
 	}
-	ex := NodeExec(run)
+	ex := NodeExec(run, "")
 	ctx := context.Background()
 
 	if _, err := ex(WithNode(ctx, "node-2"), nil, nil, "zfs", "create", "-p", "garrison/ns/x"); err != nil {
 		t.Fatal(err)
 	}
-	if want := "kubectl exec --namespace garrison -i zfs-b -- nsenter -t 1 -m -u -i -n -- zfs create -p garrison/ns/x"; calls[len(calls)-1] != want {
+	if want := "kubectl exec --namespace garrison -i zfs-b --container zfs -- nsenter -t 1 -m -u -i -n -- zfs create -p garrison/ns/x"; calls[len(calls)-1] != want {
 		t.Errorf("on node-2: %s", calls[len(calls)-1])
 	}
 	if _, err := ex(ctx, nil, nil, "rsync", "-a", "a/", "b/"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(calls[len(calls)-1], "-i zfs-a -- nsenter") {
+	if !strings.Contains(calls[len(calls)-1], "-i zfs-a --container zfs -- nsenter") {
 		t.Errorf("without a machine, not on the main one: %s", calls[len(calls)-1])
 	}
 	n := len(calls)
@@ -56,5 +56,27 @@ func TestNodeExec(t *testing.T) {
 	}
 	if _, err := ex(WithNode(ctx, "node-3"), nil, nil, "zfs", "list"); err == nil || !strings.Contains(err.Error(), "node-3") {
 		t.Errorf("a machine without a zfs pod: %v", err)
+	}
+}
+
+// On Talos, whose machine has ZFS's commands and nothing else, the others
+// run in the zfs pod.
+func TestNodeExecOnTalos(t *testing.T) {
+	var last string
+	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
+		last = name + " " + strings.Join(args, " ")
+		if strings.Contains(last, "get pods") {
+			return []byte("a zfs-a\n"), nil
+		}
+		return []byte("a"), nil
+	}
+	ex := NodeExec(run, HostTalos)
+	for cmd, want := range map[string]string{
+		"zfs":   "kubectl exec --namespace garrison -i zfs-a --container zfs -- nsenter -t 1 -m -u -i -n -- zfs x",
+		"rsync": "kubectl exec --namespace garrison -i zfs-a --container zfs -- rsync x",
+	} {
+		if _, err := ex(context.Background(), nil, nil, cmd, "x"); err != nil || last != want {
+			t.Errorf("%s: %v, %s", cmd, err, last)
+		}
 	}
 }

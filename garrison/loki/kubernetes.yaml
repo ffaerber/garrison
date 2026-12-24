@@ -41,7 +41,7 @@ spec:
             httpGet: { path: /ready, port: 3100 }
             periodSeconds: 10
       volumes:
-        - { name: data, hostPath: { path: /garrison/system/loki, type: Directory } }
+        - { name: data, hostPath: { path: "${POOL_ROOT}/system/loki", type: Directory } }
 ---
 # Alloy reads pods and their logs through the API server.
 apiVersion: v1

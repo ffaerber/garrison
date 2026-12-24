@@ -29,8 +29,13 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || fail "run as root (sudo)"
-. /etc/os-release
-[ "${ID:-}" = ubuntu ] || fail "only Ubuntu is supported"
+# On Talos this runs in a pod (installer/talos/install.sh), the machine set up
+# already.
+HOST=${GARRISON_HOST:-ubuntu}
+if [ "$HOST" = ubuntu ]; then
+  . /etc/os-release
+  [ "${ID:-}" = ubuntu ] || fail "only Ubuntu is supported here; for Talos see installer/talos/install.sh"
+fi
 # Without an answers file, the setup screen asks for them on the console
 # (installer/setup.sh), as Proxmox's installer does.
 if [ -z "$ANSWERS" ]; then
@@ -90,8 +95,13 @@ case $TLS_MODE in
 esac
 
 # ---------- packages ----------
-say "Installing ZFS and gVisor"
+# Where things are on the machine, for the stacks (internal/system).
+HOST_ETC=$ETC POOL_ROOT=/$POOL MAIN_NODE=true TOOLS_IMAGE=busybox:1.38 TOOLS_PACKAGES= SNAPSHOTS=host
 . "$ROOT/installer/node.sh"
+if [ "$HOST" = talos ]; then
+  . "$ROOT/installer/talos/host.sh"
+else
+say "Installing ZFS and gVisor"
 [ -z "$MACHINE_NAME" ] || machine_name "$MACHINE_NAME"
 extra=()
 command -v git     >/dev/null || extra+=(git)
@@ -112,17 +122,22 @@ fi
 # (installer/join.sh).
 export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
 k3s_node server "$DOMAIN" "$ETC/trust.crt"
+fi
 say "Waiting for Kubernetes"
 deadline=$((SECONDS + 300))
 until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --all --timeout=10s >/dev/null 2>&1; do
-  [ $SECONDS -lt $deadline ] || fail "k3s did not become ready within 5 minutes; see journalctl -u k3s"
+  [ $SECONDS -lt $deadline ] || fail "Kubernetes did not become ready within 5 minutes (on Ubuntu: journalctl -u k3s)"
   sleep 3
 done
 kubectl get namespace garrison >/dev/null 2>&1 || kubectl create namespace garrison >/dev/null
 
 # ---------- storage ----------
 say "Setting up the ZFS pool"
-zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
+if [ "$HOST" = talos ]; then
+  talos_pool "$POOL" "$POOL_DISK"
+else
+  zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
+fi
 for ds in system system/postgres system/git system/registry system/traefik; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
@@ -133,7 +148,8 @@ for r in system/postgres:1G system/git:2G; do
   [ "$(zfs get -Hp -o value reservation "$POOL/${r%%:*}")" != 0 ] || zfs set reservation="${r#*:}" "$POOL/${r%%:*}"
 done
 every_headroom
-sanoid_datasets "$POOL/system" "$POOL/ns"
+# On Talos a pod takes the snapshots (garrison/openebs).
+[ "$HOST" = talos ] || sanoid_datasets "$POOL/system" "$POOL/ns"
 
 # ---------- secrets ----------
 say "Generating secrets"
@@ -251,6 +267,13 @@ fi
 # changes, as with another TLS_MODE.
 cat > "$ETC/install.env" <<ENV
 DOMAIN=$DOMAIN
+GARRISON_HOST=$HOST
+HOST_ETC=$HOST_ETC
+POOL_ROOT=$POOL_ROOT
+MAIN_NODE=$MAIN_NODE
+TOOLS_IMAGE=$TOOLS_IMAGE
+TOOLS_PACKAGES=$TOOLS_PACKAGES
+SNAPSHOTS=$SNAPSHOTS
 TLS_MODE=$TLS_MODE
 TRUST_HASH=$(sha256sum "$ETC/trust.crt" | cut -c1-12)
 ACME_SERVER=$ACME_SERVER
@@ -301,6 +324,7 @@ if [ ! -s "$ETC/sops/recovery.pub" ]; then
   age-keygen -y "$ETC/sops/recovery-key.txt" > "$ETC/sops/recovery.pub"
 fi
 
+if [ "$HOST" = ubuntu ]; then
 registry_hosts "$ROOT"
 # Earlier versions repaired Swarm's tasks at boot.
 if [ -e /etc/systemd/system/garrison-repair.service ]; then
@@ -319,6 +343,7 @@ if [ "$TLS_MODE" = letsencrypt ] && [ -n "$ACME_ROOTS" ] && ! cmp -s "$ACME_ROOT
   store=new
 fi
 [ -z "$store" ] || update-ca-certificates >/dev/null 2>&1
+fi
 
 # BuildKit's settings (garrison/buildkit). It pushes to the registry at its
 # public name, through Traefik, and trusts it with the installation's
@@ -341,10 +366,7 @@ fi
   kubectl apply --filename - >/dev/null
 # Inside the cluster, every name of the installation is Traefik's Service,
 # as outside it is this machine: one URL for Keycloak, the Git server and the apps
-# everywhere. k3s's CoreDNS reads *.override files of this ConfigMap, but
-# only when it starts: its reload watches the Corefile alone, and a pod that
-# started before the file reached it never rewrites. So a changed ConfigMap
-# restarts it.
+# everywhere.
 # A single name (git., db.) is never a name outside the cluster: it is
 # what a lookup ends with once its search domains are tried, as Go and musl
 # do for an address the name lacks (IPv6). CoreDNS answers that it does not
@@ -353,34 +375,15 @@ fi
 # passes every other name on: without it, template answers them SERVFAIL,
 # before the cluster's own names are looked up.
 domain_re=$(printf '%s' "$DOMAIN" | sed 's/\./\\./g')
-coredns=$(kubectl apply -f - <<YAML
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: coredns-custom
-  namespace: kube-system
-data:
-  garrison.override: |
-    rewrite stop {
-      name regex ^(.+\.)?$domain_re\.$ traefik.garrison.svc.cluster.local.
-      answer auto
-    }
-    template ANY ANY {
-      match "^[^.]+\.\$"
-      rcode NXDOMAIN
-      fallthrough
-    }
-YAML
-)
-if ! grep -q unchanged <<<"$coredns"; then
-  # k3s deploys CoreDNS on its own, a moment after its API answers.
-  for _ in $(seq 120); do
-    kubectl --namespace kube-system get deployment coredns >/dev/null 2>&1 && break
-    sleep 1
-  done
-  kubectl --namespace kube-system rollout restart deployment coredns >/dev/null
-  kubectl --namespace kube-system rollout status deployment coredns --timeout 300s >/dev/null
-fi
+cluster_dns "rewrite stop {
+  name regex ^(.+\.)?$domain_re\.\$ traefik.garrison.svc.cluster.local.
+  answer auto
+}
+template ANY ANY {
+  match \"^[^.]+\.\$\"
+  rcode NXDOMAIN
+  fallthrough
+}"
 
 # ---------- system stack ----------
 # wait_stack NAME: waits until every Deployment, StatefulSet and DaemonSet
@@ -446,8 +449,8 @@ done
 
 # ---------- the Git server ----------
 # Its image is the control plane's, which it builds itself later: the
-# first one is built here, before there is a registry, and handed to k3s,
-# which then has it without pulling it (tag bootstrap).
+# first one is built here, before there is a registry, and handed to
+# containerd, which then has it without pulling it (tag bootstrap).
 say "Building the control plane's first image"
 tree=$(mktemp -d)
 "$ROOT/installer/control-plane-tree.sh" "$tree"
@@ -458,8 +461,8 @@ tar -C "$tree" -cf - . |
     buildctl build --frontend dockerfile.v0 --local context="$dir" --local dockerfile="$dir/control-plane" \
       --output "type=docker,name=$0" 2>"$dir.log" || { cat "$dir.log" >&2; exit 1; }
     rm -f "$dir.log"' "git.$DOMAIN/garrison/control-plane:bootstrap" |
-  k3s ctr --namespace k8s.io images import - >/dev/null ||
-  fail "the control plane's image was not built, or k3s did not take it"
+  import_image >/dev/null ||
+  fail "the control plane's image was not built, or containerd did not take it"
 rm -rf "$tree"
 say "Deploying the Git server, the registry and the platform's runner"
 garrison system -render "$ROOT/garrison/control-plane" |

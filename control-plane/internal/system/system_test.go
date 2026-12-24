@@ -81,7 +81,7 @@ func TestRenderRefusesFilesOutsideTheStack(t *testing.T) {
 }
 
 func TestDatasets(t *testing.T) {
-	got, err := Datasets(render(t, "01-db"))
+	got, err := Datasets(render(t, "01-db"), "/garrison")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +246,36 @@ func TestTheGitServersImageIsFetchedFirst(t *testing.T) {
 		if (created >= 0) != (c.want != "") || created > applied || applied < 0 {
 			t.Errorf("%s: fetched at %d, applied at %d:\n%s", c.tag, created, applied, strings.Join(calls, "\n"))
 		}
+	}
+}
+
+// The platform's own stacks run on a machine that keeps things elsewhere, as
+// Talos does; without settings they say what they said before there were any.
+func TestTheMachinesPlacesAreSettings(t *testing.T) {
+	d := Stack{Name: "control-plane", Dir: "../../../garrison/control-plane"}
+	ubuntu, err := Render(d, []string{"DOMAIN=example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"path: /garrison/system/git", "path: /etc/garrison/install.env", MainNodeLabel + `: "true"`} {
+		if !strings.Contains(string(ubuntu), want) {
+			t.Errorf("without settings: no %q", want)
+		}
+	}
+	talos, err := Render(d, []string{"DOMAIN=example.com", "HOST_ETC=/var/lib/garrison/etc", "POOL_ROOT=/var/garrison", "MAIN_NODE="})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"path: /var/garrison/system/git", "path: /var/lib/garrison/etc/install.env", MainNodeLabel + `: ""`} {
+		if !strings.Contains(string(talos), want) {
+			t.Errorf("on Talos: no %q", want)
+		}
+	}
+	if strings.Contains(string(talos), "path: /garrison/") || strings.Contains(string(talos), "path: /etc/garrison/") {
+		t.Error("on Talos: a folder Talos cannot have")
+	}
+	if ds, err := Datasets(talos, "/var/garrison"); err != nil || strings.Join(ds, " ") != "/garrison/system/git /garrison/system/registry" {
+		t.Errorf("its datasets: %v, %v", ds, err)
 	}
 }
 

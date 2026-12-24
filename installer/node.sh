@@ -295,3 +295,23 @@ UNIT
     printf '# Written by the Garrison installer: keep its /etc/hosts entry.\nmanage_etc_hosts: false\n' > /etc/cloud/cloud.cfg.d/99-garrison.cfg
   fi
 }
+
+# import_image: gives k3s's containerd the image on stdin.
+import_image() { k3s ctr --namespace k8s.io images import -; }
+
+# cluster_dns RULES: RULES into the settings of k3s's CoreDNS, which reads
+# *.override files of this ConfigMap, but only when it starts: its reload
+# watches the Corefile alone, and a pod that started before the file reached
+# it never rewrites. So a changed ConfigMap restarts it.
+cluster_dns() {
+  local applied
+  applied=$(kubectl --namespace kube-system create configmap coredns-custom --from-literal "garrison.override=$1" --dry-run=client --output yaml | kubectl apply --filename -)
+  ! grep -q unchanged <<<"$applied" || return 0
+  # k3s deploys CoreDNS on its own, a moment after its API answers.
+  for _ in $(seq 120); do
+    kubectl --namespace kube-system get deployment coredns >/dev/null 2>&1 && break
+    sleep 1
+  done
+  kubectl --namespace kube-system rollout restart deployment coredns >/dev/null
+  kubectl --namespace kube-system rollout status deployment coredns --timeout 300s >/dev/null
+}

@@ -173,7 +173,7 @@ spec:
             failureThreshold: 6
       volumes:
         - { name: files, configMap: { name: traefik-files } }
-        - { name: data, hostPath: { path: /garrison/system/traefik, type: DirectoryOrCreate } }
+        - { name: data, hostPath: { path: "${POOL_ROOT}/system/traefik", type: DirectoryOrCreate } }
         - name: secrets
           projected:
             sources:
