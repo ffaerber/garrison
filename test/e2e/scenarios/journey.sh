@@ -141,7 +141,18 @@ check "it proposes it for dev, as alice"   test -n "$cpr"
 changed() { git_api "" "$lab/example/changes/${cpr:-0}/files" | python3 -c 'import json,sys; f={f["path"] for f in json.load(sys.stdin)}; sys.exit(0 if "page.html" in f and all(n == "page.html" or n.endswith("_test.go") for n in f) else 1)'; }
 check "changing page.html alone, and its tests" changed
 check "alice merges it into dev"  test "$(lab_merge example "${cpr:-0}")" = 200
-check "dev-example turns green"            until_true 900 shows dev-example.lab "#2e7d32"
+# A test the agents wrote for the old colour, and did not change with it,
+# fails dev's build. The agent then goes on by itself and proposes the fix,
+# which waits for alice: she merges it, as a person would.
+fix=
+green_on_dev() {
+  shows dev-example.lab "#2e7d32" && return 0
+  [ -n "$fix" ] || ! fix=$(lab_pr example alice dev '[^"]*_test.go') || [ "$(lab_merge example "$fix")" = 200 ] || fix=
+  [ -z "$fix" ] || echo "$fix" > "$tmp/fix-merged"
+  return 1
+}
+check "dev-example turns green"            until_true 900 green_on_dev
+[ ! -s "$tmp/fix-merged" ] || echo "      after the agent's own fix of the app's test, lab/example#$(cat "$tmp/fix-merged"), merged by alice"
 check "example, on main, is still grey"    shows example.lab "#f6f7f9"
 
 echo "# alice proposes dev for main and merges it"
