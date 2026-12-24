@@ -276,6 +276,8 @@ func TestTheMachinesPlacesAreSettings(t *testing.T) {
 	}
 	if ds, err := Datasets(talos, "/var/garrison"); err != nil || strings.Join(ds, " ") != "/garrison/system/git /garrison/system/registry" {
 		t.Errorf("its datasets: %v, %v", ds, err)
+	}
+}
 
 // Every pod that runs one of the platform's own images names the secret they
 // are pulled with, also where the machine has the image already: the kubelet
