@@ -5,7 +5,7 @@
 # only through Talos's API; then a ZFS pool garrison on a second disk, and
 # checks.sh on it. docs/appliance.md, "First: two experiments".
 . "$(dirname "$0")/lib.sh"
-VM=exp-talos
+VM=${EXP_VM:-exp-talos}   # EXP_VM: another VM, for talos-update.sh
 [ "${1:-}" = --remove ] && { remove $VM; exit 0; }
 tools
 work=$BIN/$VM
@@ -109,4 +109,4 @@ spec:
 EOF
 until_true 180 sh -c '[ "$(kubectl -n kube-system get pod zpool -o jsonpath={.status.phase})" = Succeeded ]'
 kubectl -n kube-system logs zpool | sed 's/^/      /'
-exec "$EXP/checks.sh" "$VM"
+[ "${CHECKS:-1}" = 0 ] || exec "$EXP/checks.sh" "$VM"
