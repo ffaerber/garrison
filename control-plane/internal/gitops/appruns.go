@@ -72,8 +72,7 @@ func (c *Config) lookApps(ctx context.Context, apps map[string]App, now time.Tim
 			ev.Title = fmt.Sprintf("%s %s at %.7s, but it does not run", a.Starting.How, key, a.Commit)
 			ev.Detail = broken.String()
 			if broken.ends > 0 {
-				logs, _ := c.Run(ctx, nil, nil, "kubectl", "logs", broken.pod, "--container", broken.container, "--namespace", ns, "--previous", "--tail", "20")
-				if s := strings.TrimSpace(string(logs)); s != "" {
+				if s := c.lastLog(ctx, ns, broken); s != "" {
 					ev.Detail += "\n\nThe end of its log:\n" + textcut.To(s, 3000)
 				}
 			}
@@ -85,6 +84,20 @@ func (c *Config) lookApps(ctx context.Context, apps map[string]App, now time.Tim
 		apps[key] = a
 		c.record(ctx, ev)
 	}
+}
+
+// lastLog is the end of the log of b's last run, or of the one before when
+// it has just begun again; "" when neither is kept. Kubernetes soon drops the
+// one before, and kubectl then says so in the log's place, without an error.
+func (c *Config) lastLog(ctx context.Context, ns string, b brokenContainer) string {
+	args := []string{"logs", b.pod, "--container", b.container, "--namespace", ns, "--tail", "20"}
+	for _, more := range [][]string{nil, {"--previous"}} {
+		out, err := c.Run(ctx, nil, nil, "kubectl", append(slices.Clone(args), more...)...)
+		if s := strings.TrimSpace(string(out)); err == nil && s != "" && !strings.HasPrefix(s, "unable to retrieve container logs") {
+			return s
+		}
+	}
+	return ""
 }
 
 // brokenContainer is what keeps an app from running, the container that

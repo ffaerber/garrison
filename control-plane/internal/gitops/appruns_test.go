@@ -38,6 +38,9 @@ func TestAnAppIsDeployedOnceItRuns(t *testing.T) {
 	pods := ""
 	c.Run = func(_ context.Context, _ []string, _ []byte, _ string, args ...string) ([]byte, error) {
 		if args[0] == "logs" {
+			if args[len(args)-1] != "--previous" {
+				return []byte("unable to retrieve container logs for containerd://0f6e"), nil
+			}
 			return []byte("no password\n"), nil
 		}
 		return []byte(pods), nil
