@@ -4,7 +4,9 @@
 # machine. talos.sh installs OLD; an app with data on ZFS then answers on a
 # port, asked every second. Four things in turn, the data compared after each:
 #   1. the update to NEW: how long the app is away;
-#   2. a version that cannot start: does the machine go back by itself;
+#   2. a version whose kernel finds nothing to start, and one in which Talos
+#      starts and gives up: does the machine go back by itself, after a
+#      reset, or only by the boot menu;
 #   3. a version that starts but lacks ZFS, so Garrison could not run on it:
 #      does Talos keep it, and does its rollback command bring the old back;
 #   4. a power loss, to compare how long that takes.
@@ -21,17 +23,20 @@ ip=$(vm_ip $VM)
 tc() { talosctl --nodes "$ip" --endpoints "$ip" "$@"; }
 k() { kubectl --request-timeout=10s "$@"; }
 
-# schematic EXTENSIONS [KERNEL-ARG]: the Image Factory's ID for an image.
+# schematic EXTENSIONS [KERNEL-ARG...]: the Image Factory's ID for an image;
+# an argument "-name" takes that one away.
 schematic() {
+  local exts=$1; shift
   { echo 'customization:'
-    [ -z "${2:-}" ] || printf '  extraKernelArgs:\n    - %s\n' "$2"
+    [ $# = 0 ] || { echo '  extraKernelArgs:'; printf '    - "%s"\n' "$@"; }
     echo '  systemExtensions:'; echo '    officialExtensions:'
-    printf '      - siderolabs/%s\n' $1
+    printf '      - siderolabs/%s\n' $exts
   } | curl -fsS -X POST --data-binary @- https://factory.talos.dev/schematics | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'
 }
 all="zfs gvisor util-linux-tools"
 good=$(schematic "$all") && dead=$(schematic "$all" rdinit=/not-there) && nozfs=$(schematic "gvisor util-linux-tools") || exit 1
-image() { echo "factory.talos.dev/metal-installer/$1:$NEW"; }
+gives_up=$(schematic "$all" -talos.platform talos.platform=nowhere) || exit 1
+image() { echo "factory.talos.dev/metal-installer/$1:${2:-$NEW}"; }
 
 echo "# an app with data on ZFS"
 kubectl apply --server-side -f "https://raw.githubusercontent.com/openebs/zfs-localpv/$ZFS_LOCALPV_VERSION/deploy/zfs-operator.yaml" >/dev/null 2>&1
@@ -108,25 +113,69 @@ check "its data are the same" same
 state "after the update" "$t"
 k get nodes -o wide | sed 's/^/      /'
 
-echo "# 2. a version that cannot start"
-t=$(date +%s) boot=$(booted)
-tc upgrade --image "$(image "$dead")" --timeout 5m 2>&1 | tail -3 | sed 's/^/      /'
 back() { local b; b=$(booted) && [ -n "$b" ] && [ "$b" != "$boot" ]; }
-if until_true 900 back; then
-  echo "ok    the machine went back by itself"
-else
-  # It hangs: a person, or a watchdog, resets it.
-  echo "FAIL  the machine went back by itself (not within 15 minutes)"; failed=$((failed + 1))
-  ic console $VM --show-log 2>/dev/null </dev/null | tail -15 | cut -c1-160 | sed 's/^/      /'
-  t2=$(date +%s)
+good_again() { back && is "$NEW" && zfs_up; }
+console() { ic console $VM --show-log 2>/dev/null | sed 's/\x1b\[[0-9;=?]*[a-zA-Z]/ /g' | tr -s ' ' | tail -c "${1:-900}" | fold -w 150 | sed 's/^/      /'; echo; }
+# menu N: resets the machine and chooses the Nth entry of its boot menu
+# (systemd-boot's, five seconds long), as a person at its keyboard would.
+menu() {
   ic restart --force $VM
-  check "it does after a reset" until_true 600 back
-  echo "      $(($(date +%s) - t2)) s after the reset"
-fi
-tc read /proc/cmdline 2>/dev/null | grep -o 'rdinit=[^ ]*' | sed 's/^/      still booted with /'
-check "the app answers again" until_true 600 runs
-check "its data are the same" same
-state "after the dead version" "$t"
+  python3 - "$VM" "$1" <<'PY'
+import os, pty, select, subprocess, sys, time
+vm, n = sys.argv[1], int(sys.argv[2])
+m, s = pty.openpty()
+p = subprocess.Popen(["sudo", "-n", "incus", "console", vm], stdin=s, stdout=s, stderr=s, close_fds=True)
+seen, end, done = b"", time.time() + 60, False
+while time.time() < end and not done:
+    if select.select([m], [], [], 1)[0]:
+        seen += os.read(m, 65536)
+        if b"Boot in" in seen or b"Reboot Into" in seen:
+            os.write(m, b"\x1b[H"); time.sleep(0.4)      # the first entry
+            for _ in range(n - 1):
+                os.write(m, b"\x1b[B"); time.sleep(0.4)
+            os.write(m, b"\r"); done = True; time.sleep(2)
+p.kill()
+sys.exit(0 if done else 1)
+PY
+}
+# broken WHAT SCHEMATIC: updates to an image that does not come up, under a
+# version's name of its own ($OLD), and looks for the way back.
+broken() {
+  local how="" t t2 n
+  echo "# 2. $1"
+  t=$(date +%s) boot=$(booted)
+  tc upgrade --image "$(image "$2" "$OLD")" --timeout 4m 2>&1 | tail -3 | sed 's/^/      /'
+  if until_true 420 good_again; then how="by itself"
+  else
+    console
+    t2=$(date +%s); ic restart --force $VM
+    if until_true 240 good_again; then how="after a reset"
+    else
+      for n in 1 2; do
+        t2=$(date +%s)
+        menu $n || { echo "      no boot menu seen"; continue; }
+        until_true 240 good_again && { how="by the boot menu, entry $n, $(($(date +%s) - t2)) s after the reset"; break; }
+      done
+    fi
+  fi
+  check "the machine is back on $NEW: ${how:-no way found}" test -n "$how"
+  [ -n "$how" ] || { console 3000; exit 1; }
+  check "the app answers again" until_true 600 runs
+  check "its data are the same" same
+  state "after it" "$t"
+  # Is the way back kept, or does the next reset boot the bad one again?
+  boot=$(booted); ic restart --force $VM
+  if until_true 240 good_again; then echo "      the next reset boots $NEW"
+  else
+    echo "      the next reset boots the bad version again; from the menu, talosctl rollback makes the good one the default"
+    menu "$n"; until_true 240 good_again
+    boot=$(booted); tc rollback 2>&1 | tail -2 | sed 's/^/      /'
+    check "after talosctl rollback $NEW boots by itself" until_true 300 good_again
+  fi
+  until_true 600 runs
+}
+broken "a version whose kernel finds nothing to start" "$dead"
+broken "a version in which Talos starts and gives up" "$gives_up"
 
 echo "# 3. a version that starts, without ZFS"
 t=$(date +%s) boot=$(booted)
