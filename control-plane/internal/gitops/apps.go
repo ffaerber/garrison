@@ -53,6 +53,8 @@ type App struct {
 	// are of mixed times; it is not deployed, which would start it, until
 	// a restore of it is done. Why, for the feed.
 	Held string `json:"held,omitempty"`
+	// Starting: its last deploy is not known to run yet (appruns.go).
+	Starting *Starting `json:"starting,omitempty"`
 }
 
 func appKey(ns, repo, env string) string { return ns + "/" + repo + "@" + env }
@@ -575,7 +577,6 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				delete(c.jobFailed, key)
 				delete(c.redo, key)
 				delete(c.snapped, key)
-				next[key] = app
 				log.Printf("apps: deployed %s at %.12s as %s", key, commit, app.Stack)
 				how := "deployed"
 				if old, ok := prev[key]; ok {
@@ -584,9 +585,9 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 						how += " with a changed stack file or secret"
 					}
 				}
-				c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Unit: ns, Repo: s.Source, Commit: commit,
-					Title: fmt.Sprintf("%s %s at %.7s as %s", how, key, commit, app.Stack), Link: "https://" + app.Stack + "." + c.Domain,
-					Key: "deploy:" + key + "@" + commit + ":" + spec})
+				// The feed hears of it once it runs, or does not (lookApps).
+				app.Starting = &Starting{Since: time.Now().UTC(), How: how}
+				next[key] = app
 			}
 			parsed[name] = s
 		}
@@ -628,6 +629,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 	if err := reg.Save(c.claimsFile()); err != nil {
 		errs = append(errs, err)
 	}
+	c.lookApps(ctx, next, time.Now())
 	return next, errs
 }
 

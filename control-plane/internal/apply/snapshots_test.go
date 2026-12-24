@@ -91,6 +91,7 @@ services:
   web: { image: "todo:1", port: 8080 }
   db:
     image: postgres:19-alpine
+    env: { POSTGRES_PASSWORD_FILE: /run/secrets/db }
     volumes: { data: { dataset: todo-db, size: 2Gi, path: /var/lib/postgresql } }
 environments:
   main: {}
@@ -288,6 +289,7 @@ services:
     volumes: { files: { dataset: todo-files, size: 1Gi, path: /files } }
   db:
     image: postgres:19-alpine
+    env: { POSTGRES_PASSWORD_FILE: /run/secrets/db }
     volumes: { data: { dataset: todo-db, size: 2Gi, path: /var/lib/postgresql } }
 environments:
   main: {}

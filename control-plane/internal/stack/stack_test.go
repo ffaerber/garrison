@@ -119,6 +119,10 @@ func TestParseRejects(t *testing.T) {
 			strings.Replace(minimal, "environments:", "  db:\n    image: d:1\n    replicas: 2\n    volumes:\n      a: { dataset: a, size: 1Gi }\nenvironments:", 1),
 			"held by one copy at a time",
 		},
+		"Postgres without its password": {
+			strings.Replace(minimal, "environments:", "  db: { image: postgres:19-alpine, env: { DATABASE_PASSWORD_FILE: /run/secrets/db } }\nenvironments:", 1),
+			"POSTGRES_PASSWORD_FILE",
+		},
 		"no replicas": {
 			strings.Replace(minimal, "environments:", "  w: { image: a:1, replicas: 0 }\nenvironments:", 1),
 			"schema",

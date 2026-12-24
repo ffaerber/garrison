@@ -325,6 +325,14 @@ func parse(data []byte) (*Stack, error) {
 	return &s, nil
 }
 
+// The official Postgres image, or one made from it under its name, does not
+// start on empty data without one of these. An app's own names for them
+// (DATABASE_PASSWORD_FILE) are easily put on the database too.
+var (
+	postgresImage     = regexp.MustCompile(`(^|/)postgres(:|@|$)`)
+	postgresPasswords = []string{"POSTGRES_PASSWORD_FILE", "POSTGRES_PASSWORD", "POSTGRES_HOST_AUTH_METHOD"}
+)
+
 func (s *Stack) check() error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -376,6 +384,9 @@ func (s *Stack) check() error {
 		}
 		if svc.VM != nil {
 			s.checkVM(name, svc, fail)
+		}
+		if postgresImage.MatchString(svc.Image) && !slices.ContainsFunc(postgresPasswords, func(k string) bool { return svc.Env[k] != "" }) {
+			fail("service %q runs Postgres, which ends at once unless its env sets the password: POSTGRES_PASSWORD_FILE: /run/secrets/<secret>, with that secret in its secrets", name)
 		}
 		paths := map[string]string{}
 		for _, vol := range sortedKeys(svc.Volumes) {

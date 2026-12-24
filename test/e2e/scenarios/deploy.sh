@@ -243,7 +243,7 @@ check "the dashboard is behind the sign-in" until_true 120 apex
 check "alice opens it"                     until_true 120 home_login alice
 check "it shows the push of the fix"       in_feed_soon alice ns=todo 60 "e['kind'] == 'push' and e['commit'] == '$fixed' and e['actor'] == 'alice'"
 check "its pipeline"                       in_feed_soon alice ns=todo 60 "e['kind'] == 'pipeline' and e['commit'] == '$fixed' and e['status'] == 'ok'"
-check "and its deploy"                     in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed' and e['status'] == 'ok'"
+check "and its deploy, once it runs"       in_feed_soon alice ns=todo 90 "e['kind'] == 'deploy' and e['commit'] == '$fixed' and e['status'] == 'ok'"
 deploy_id=$(in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed'")
 deploy_thread() { thread_has alice "$deploy_id" "e['kind'] == 'push'" && thread_has alice "$deploy_id" "e['kind'] == 'pipeline'"; }
 check "the deploy's thread holds its push and pipeline" deploy_thread
@@ -291,12 +291,15 @@ check "and deletes the secret"             deleted
 echo "# alerts"
 health() { kubectl --namespace garrison exec -i deployment/prometheus -- wget -qO- "http://deployer:8090/metrics"; }
 check "the deployer tells Prometheus how each service does" grep -q 'garrison_service_replicas_running{unit="todo",app="todo",environment="main",stack="todo.todo",service="todo.todo_web"} 1' <<<"$(health)"
-# Postgres without a password exits at once: a service that keeps failing.
-printf 'entrypoint: db\nservices:\n  db: { image: postgres:19-alpine, port: 5432 }\nenvironments:\n  main: {}\n' > "$tmp/crash.yaml"
+# Postgres without the file of its password exits at once: a service that
+# keeps failing.
+printf 'entrypoint: db\nservices:\n  db: { image: postgres:19-alpine, port: 5432, env: { POSTGRES_PASSWORD_FILE: /run/secrets/not-there } }\nenvironments:\n  main: {}\n' > "$tmp/crash.yaml"
 check "alice adds an app that cannot start" set_stack todo crash "$tmp/crash.yaml"
 crash_alert() { kubectl --namespace garrison exec -i deployment/alertmanager -- wget -qO- http://localhost:9093/api/v2/alerts | python3 -c '
 import json,sys
 sys.exit(0 if any(a["labels"].get("alertname") == "ServiceFailing" and a["labels"].get("service") == "crash.todo_db" for a in json.load(sys.stdin)) else 1)'; }
+check "the feed says it does not run, with its log" in_feed_soon alice ns=todo 600 "e['kind'] == 'deploy' and e['status'] == 'failed' and 'todo/crash@main' in e['title'] and 'does not run' in e['title'] and 'not-there' in e['detail']"
+check "and never that it is deployed"      not_in_feed alice ns=todo "e['kind'] == 'deploy' and e['status'] == 'ok' and 'todo/crash@main' in e['title']"
 check "it raises an alert"                 until_true 400 crash_alert
 alerted="e['kind'] == 'alert' and e['status'] == 'failed' and 'crash.todo_db' in e['title'] and e['source'] == 'alerts'"
 check "in the feed, for todo's people"     in_feed_soon alice ns=todo 120 "$alerted"

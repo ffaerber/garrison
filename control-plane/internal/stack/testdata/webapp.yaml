@@ -30,6 +30,7 @@ services:
     image: postgres:17
     port: 5432
     secrets: [db-password]
+    env: { POSTGRES_PASSWORD_FILE: /run/secrets/db-password }
     volumes:
       data: { dataset: db, size: 5Gi, path: /var/lib/postgresql/data }
 jobs:

@@ -237,7 +237,7 @@ entrypoint: web
 services:
   web: { image: "todo:1", port: 8080, env: { MODE: "x" } }
   api: { image: "todo:1", port: 8081, public: api }
-  db: { image: "postgres:19-alpine" }
+  db: { image: "postgres:19-alpine", env: { POSTGRES_PASSWORD_FILE: /run/secrets/db } }
 environments:
   main: { private: true }
   dev: {}

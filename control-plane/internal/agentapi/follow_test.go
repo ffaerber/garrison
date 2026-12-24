@@ -84,3 +84,43 @@ func TestAChangeIsFollowedUntilItRuns(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	woken(2, "ServiceFailing")
 }
+
+// A stack file's change is followed too: the app it deploys names its
+// code's commit, so it is known by its name; an older failure is not its.
+func TestAStackFilesChangeIsFollowed(t *testing.T) {
+	a, w := followEvery, wakeEvery
+	followEvery, wakeEvery = 20*time.Millisecond, 20*time.Millisecond
+	t.Cleanup(func() { followEvery, wakeEvery = a, w })
+	s, _, _ := setup(t)
+	withTeam(s)
+	withSandboxes(t, s)
+	env, g := unitGit(t, "todo", []string{"alice"}, nil, "config")
+	s.Git = g
+	chats, feed := &events.MemoryChats{}, &events.Memory{}
+	s.Chats, s.Feed, s.Poster = chats, feed, &AppPoster{Chats: chats, Domain: "example.com"}
+	ctx := context.Background()
+	id, _ := chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
+	c := sandbox.Caller{Agent: "homepage/tester", Person: "alice", Note: "tok-alice", Chat: AppChannel(id), Run: sandbox.Run{StartedBy: "person"}}
+	fail := func(app string, at time.Time) {
+		feed.Record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusFailed, Unit: "todo", Repo: "code", Commit: "0123456789abcdef", At: at,
+			Title: "deployed todo/" + app + "@main at 0123456, but it does not run", Detail: "db does not stay up"})
+	}
+	fail("web", time.Now().Add(-time.Hour))
+	ch := env.Change("alice", "todo", "config", "change/alice-1", "Web", "", map[string]string{"stacks/web.yaml": "entrypoint: web\nservices:\n  web: { image: \"nginx:1.29\", port: 80 }\nenvironments:\n  main: {}\n"})
+	s.followed(c, fmt.Sprintf("Change todo/config#%d now holds the patch, on branch change/alice-1.", ch.Number))
+	if _, err := env.Git.Merge(ctx, "todo", "config", ch.Number, gitserver.MergeIn{}); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(1100 * time.Millisecond)
+	fail("other", time.Now())
+	fail("web", time.Now())
+	fail("web", time.Now())
+	var ms []events.ChatMessage
+	for end := time.Now().Add(5 * time.Second); len(ms) < 1 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		ms, _ = chats.ChatMessages(ctx, id)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if ms, _ = chats.ChatMessages(ctx, id); len(ms) != 1 || !strings.Contains(ms[0].Text, "It is merged, but deploying it failed: deployed todo/web@main") {
+		t.Fatalf("woken: %+v", ms)
+	}
+}

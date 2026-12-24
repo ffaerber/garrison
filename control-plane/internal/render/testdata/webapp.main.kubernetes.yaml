@@ -175,7 +175,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       containers:
-        - image: postgres:17
+        - env:
+            - name: POSTGRES_PASSWORD_FILE
+              value: /run/secrets/db-password
+          image: postgres:17
           name: db
           ports:
             - containerPort: 5432

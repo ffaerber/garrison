@@ -46,7 +46,7 @@ func (s *Server) followed(c sandbox.Caller, answer string) {
 	if m == nil {
 		m = mergedNote.FindStringSubmatch(answer)
 	}
-	if m == nil || m[2] == gateway.ConfigRepo || s.Git == nil || s.Feed == nil || !s.wakes(c) {
+	if m == nil || s.Git == nil || s.Feed == nil || !s.wakes(c) {
 		return
 	}
 	n, _ := strconv.ParseInt(m[3], 10, 64)
@@ -73,7 +73,9 @@ func (s *Server) knows(answer string, failed bool) {
 	}
 }
 
-// follow watches the feed for what fails of change n of unit/repo.
+// follow watches the feed for what fails of change n of unit/repo. Of a
+// change to a unit's config that is the deploy of the apps whose stack
+// files it writes.
 func (s *Server) follow(ctx context.Context, key, unit, repo string, n int64) {
 	var after int64
 	if es, err := s.Feed.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Limit: 1}); err == nil && len(es) > 0 {
@@ -81,6 +83,7 @@ func (s *Server) follow(ctx context.Context, key, unit, repo string, n int64) {
 	}
 	var stacks []string // <app> <environment>, where it was deployed
 	var last time.Time  // when it was deployed
+	var files []string  // of a config: the apps whose stack files it changes
 	for {
 		select {
 		case <-ctx.Done():
@@ -100,6 +103,20 @@ func (s *Server) follow(ctx context.Context, key, unit, repo string, n int64) {
 		if ch.Merged != nil {
 			commits = []string{ch.Merged.Commit}
 		}
+		if repo == gateway.ConfigRepo {
+			// An app's deploy names its code's commit, not the config's.
+			if ch.Merged == nil {
+				continue
+			}
+			if files == nil {
+				if files, err = s.stacksOf(ctx, unit, n); err != nil {
+					continue
+				}
+				if len(files) == 0 {
+					return // nothing to deploy
+				}
+			}
+		}
 		es, err := s.Feed.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Unit: unit, After: after,
 			Kinds: []string{events.KindPipeline, events.KindDeploy, events.KindAlert}, Limit: 200})
 		if err != nil {
@@ -109,7 +126,13 @@ func (s *Server) follow(ctx context.Context, key, unit, repo string, n int64) {
 		for _, e := range es {
 			after = max(after, e.ID)
 			ours := e.Repo == repo && e.Commit != "" && slices.Contains(commits, e.Commit)
+			if repo == gateway.ConfigRepo {
+				ours = e.Kind == events.KindDeploy && e.At.After(ch.Merged.At) && slices.ContainsFunc(files, func(app string) bool { return strings.Contains(e.Title, " "+unit+"/"+app+"@") })
+			}
 			switch {
+			case ours && e.Kind == events.KindDeploy && e.Status == events.StatusOK && repo == gateway.ConfigRepo:
+				last = time.Now()
+				continue
 			case ours && e.Kind == events.KindDeploy && e.Status == events.StatusOK:
 				if m := deployedNote.FindStringSubmatch(e.Title); m != nil {
 					stacks, last = append(stacks, m[2]+" "+m[3]), time.Now()
@@ -133,6 +156,21 @@ func (s *Server) follow(ctx context.Context, key, unit, repo string, n int64) {
 	}
 }
 
+// stacksOf are the apps whose stack files change n of unit's config writes.
+func (s *Server) stacksOf(ctx context.Context, unit string, n int64) ([]string, error) {
+	fs, err := s.Git.Git.ChangeFiles(ctx, unit, gateway.ConfigRepo, n)
+	if err != nil {
+		return nil, err
+	}
+	apps := []string{}
+	for _, f := range fs {
+		if app, ok := strings.CutPrefix(f.Path, "stacks/"); ok && strings.HasSuffix(app, ".yaml") {
+			apps = append(apps, strings.TrimSuffix(app, ".yaml"))
+		}
+	}
+	return apps, nil
+}
+
 // alertOf tells whether an alert's labels name the app's environment.
 func alertOf(detail, app, env string) bool {
 	has := func(k, v string) bool {
@@ -145,6 +183,9 @@ func alertOf(detail, app, env string) bool {
 // nothing more is to be followed.
 func (s *Server) failedChange(ctx context.Context, key, unit, repo string, n int64, ch *gitserver.ChangeOut, e events.Event) bool {
 	short := e.Commit[:min(12, len(e.Commit))]
+	if repo == gateway.ConfigRepo {
+		short = e.Key + e.Title // the same commit may fail again with another stack file
+	}
 	if e.Kind != events.KindAlert {
 		if _, known := s.told.LoadOrStore(short, true); known {
 			return true
