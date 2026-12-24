@@ -19,6 +19,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 - The kubelet runs in a container of its own and sees nothing of the machine it is not given: `extraMounts`, which only the form of its settings from before 1.14 has (`machine.kubelet`).
 - Flannel enforces NetworkPolicies only when told to (`kubeNetworkPoliciesEnabled`). Without it every rule of `garrison/platform` would be there and do nothing.
 - There is no command on the machine but its own (`zfs`, `zpool`): the `zfs` pod brings rsync and Sanoid.
+- Nothing mounts ZFS's hidden `.zfs/snapshot/...` for whoever opens it, as the kernel calls a program of the machine's for that: it looks empty, without an error. Snapshots are mounted by themselves (`apply/snapshots.go`).
 - The installation's CA is made before the machine is: Talos must trust the registry it signs.
 - The CA's key, the cluster's and Talos's are in the folder `--work` on the computer that installed it, and nowhere else but on the machine.
 
