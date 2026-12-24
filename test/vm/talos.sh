@@ -50,7 +50,7 @@ say "$VM is at $node"
 
 printf 'DOMAIN=%s\nADMIN_EMAIL=admin@%s\nREGISTRY_MIRROR=https://mirror.gcr.io\nSCAN_IMAGES=off\n' "$DOMAIN" "$DOMAIN" > "$WORK/answers.env"
 installer/talos/install.sh --answers "$WORK/answers.env" --node "$node" --name aldershot \
-  --system-disk incus_root --pool-disk incus_pool --work "$WORK/machine" 2>&1 | sed 's/AGE-SECRET-KEY-[A-Z0-9]*/(the recovery key)/'
+  --system-disk incus_root --pool-disk incus_pool --work "$WORK/machine" 2>&1 | sed -u 's/AGE-SECRET-KEY-[A-Z0-9]*/(the recovery key)/'
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "FAIL  the install"; exit 1; }
 
 export KUBECONFIG=$WORK/machine/kubeconfig TALOSCONFIG=$WORK/machine/talosconfig PATH=$WORK/machine/bin:$PATH
@@ -76,6 +76,8 @@ stands() {
   check "the app wants a sign-in"              bash -c '[[ $1 =~ ^(302|401)$ ]]' _ "$(at app.$DOMAIN / -o /dev/null -w '%{http_code}')"
 }
 echo "# the platform on Talos"
+no_pod() { ! kubectl get namespace garrison-installer >/dev/null 2>&1; }
+check "the installer's pod, which may do anything, is gone" until_true 120 no_pod
 stands
 applied() { [ "$(g exec deployment/deployer -- garrison applied | wc -l)" -ge 13 ]; }
 check "the deployer has applied every stack"   until_true 600 applied

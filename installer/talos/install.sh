@@ -141,6 +141,8 @@ kubectl get storageclass local-path >/dev/null 2>&1 || {
 # tools Ubuntu would have. Its settings and keys are below /var, the only
 # place of Talos that keeps anything.
 say "The installer's pod"
+# One of an earlier run may be going still.
+until_true 120 bash -c '[ "$(kubectl get namespace garrison-installer --output "jsonpath={.status.phase}" 2>/dev/null)" != Terminating ]' || true
 kubectl get namespace garrison-installer >/dev/null 2>&1 || kubectl create namespace garrison-installer >/dev/null
 kubectl create clusterrolebinding garrison-installer --clusterrole cluster-admin --serviceaccount garrison-installer:default \
   --dry-run=client --output yaml | kubectl apply -f - >/dev/null
@@ -179,6 +181,15 @@ tar -C "$ROOT" --exclude=.git --exclude='.env*' --exclude=node_modules --exclude
 pod sh -ec 'umask 077; mkdir -p /etc/garrison/ca; [ -s /etc/garrison/ca/ca.key ] || cat > /etc/garrison/ca/ca.key' < "$WORK/ca/ca.key"
 pod sh -ec '[ -s /etc/garrison/ca/ca.crt ] || cat > /etc/garrison/ca/ca.crt' < "$WORK/ca/ca.crt"
 pod sh -ec 'umask 077; cat > /root/answers.env' < "$ANSWERS"
+# It has every right on the machine and in the cluster: it goes, however this
+# ends (KEEP_POD=1, for the tests: test/vm/talos-scenarios.sh).
+gone() {
+  [ "${KEEP_POD:-}" = 1 ] && return 0
+  kubectl delete namespace garrison-installer --wait=false >/dev/null 2>&1
+  kubectl delete clusterrolebinding garrison-installer >/dev/null 2>&1
+  return 0
+}
+trap gone EXIT
 pod env GARRISON_HOST=talos POOL_DISK="$POOL_DISK" /root/garrison/install.sh --answers /root/answers.env --name "$NAME"
 pod rm -f /root/answers.env
 say "Garrison runs on $NAME ($NODE). Keep $WORK: it holds the machine's keys."
