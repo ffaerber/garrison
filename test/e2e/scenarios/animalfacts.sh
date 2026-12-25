@@ -181,7 +181,7 @@ check "bob, not in animalfacts, sees none of it" bash -c '! grep -q "generate_" 
 
 # Each short: 9:16, 25 to 35 seconds, with a sound track.
 af_probe() {
-  image_pod "af-probe-$RANDOM" -v "$lib/shorts:/d" -- sh -c '
+  image_pod "af-probe-$RANDOM" -a designer -v "$lib/shorts:/d" -- sh -c '
     for f in $(find /d/shorts -name "*.mp4" -size +0); do
       v=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 "$f")
       a=$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_type -of csv=p=0 "$f")
@@ -229,7 +229,7 @@ check "one voice in all of them, the project's" af_alike voice
 # Moving pictures, not stills: no stretch over 2 seconds without motion;
 # and sound at YouTube's loudness, 48 kHz stereo.
 af_motion() {
-  image_pod "af-motion-$RANDOM" -v "$lib/shorts:/d" -- sh -c '
+  image_pod "af-motion-$RANDOM" -a designer -v "$lib/shorts:/d" -- sh -c '
     for f in $(find /d/shorts -name "*.mp4" -size +0); do
       frozen=$(ffmpeg -nostats -i "$f" -vf "freezedetect=n=0.003:d=2" -an -f null - 2>&1 | grep -c freeze_start)
       lufs=$(ffmpeg -nostats -i "$f" -vn -af ebur128 -f null - 2>&1 | sed -n "s/^ *I: *\(-*[0-9.]*\) LUFS/\1/p" | tail -n1)
@@ -429,19 +429,32 @@ sb_none_merged() {
   done
 }
 check "they wait for a person: not merged by the chain" sb_none_merged
-sb_first=$(ls "$tmp/sb" | sort | head -n1); sb_first=${sb_first%.md}
-# sb_merge_all: alice merges each; the next one may be updated to the new
-# main first.
+# sb_merge_all: alice merges them, the next one maybe only once it is updated
+# to the new main. Agents asked twice may have written the same story in two
+# changes: one that conflicts with main by then is closed, as a person would.
+sb_merge() { [ "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$sb/changes/$1/merge")" = 200 ]; }
 sb_merge_all() {
-  local n
+  local n merged=0
   for n in $sb_open; do
-    until_true 120 test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$sb/changes/$n/merge")" = 200 || return 1
+    if until_true 120 sb_merge "$n"; then merged=$((merged + 1)); continue; fi
+    [ $merged -gt 0 ] || return 1
+    git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$sb/changes/$n"
   done
+  [ $merged -gt 0 ]
 }
 check "alice reviews and merges them"      sb_merge_all
-sb_short() { [ -s "$lib/shorts/shorts/$sb_first.mp4" ] && grep -q "storyboards/stories/$sb_first.md" "$lib/shorts/shorts/$sb_first.mp4.json"; }
+# sb_short: a story on main has its short; the routine takes the first by
+# name that main had when it started.
+sb_short() {
+  local f
+  for f in $(git_api "" "$sb/tree?ref=main" | grep -oE '"stories/[^"/]+\.md"' | sort -u); do
+    f=${f#\"stories/} f=${f%.md\"}
+    [ -s "$lib/shorts/shorts/$f.mp4" ] && grep -q "storyboards/stories/$f.md" "$lib/shorts/shorts/$f.mp4.json" && { echo "$f" > "$tmp/sb-short"; return 0; }
+  done
+  return 1
+}
 check "the routine has @designer make the first story's short" until_true 2800 sb_short
-sb_on_site() { req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" | grep -q "/video/shorts/$sb_first.mp4"; }
+sb_on_site() { [ -s "$tmp/sb-short" ] && req "$site.animalfacts" "https://$site.animalfacts.$DOMAIN/" | grep -q "/video/shorts/$(cat "$tmp/sb-short").mp4"; }
 check "and the website shows it by itself" until_true 120 sb_on_site
 for f in "$tmp/sb"/*.md; do cp "$f" "$lib/shorts/story-${f##*/}" 2>/dev/null || true; done
 
