@@ -459,11 +459,18 @@ share=/var/lib/garrison/buildkit/bootstrap
 rm -rf "$share"
 mkdir -p "$share"
 "$ROOT/installer/control-plane-tree.sh" "$share/tree"
-kubectl --namespace garrison exec deployment/garrison-buildkit -- sh -ec '
-  cd /var/lib/buildkit/bootstrap
-  buildctl build --frontend dockerfile.v0 --local context=tree --local dockerfile=tree/control-plane \
-    --output "type=docker,name=$0,dest=image.tar" >build.log 2>&1 || { tail -n 30 build.log >&2; exit 1; }' \
-  "git.$DOMAIN/garrison/control-plane:bootstrap" || fail "the control plane's image was not built"
+# Tried three times: it fetches packages, and one address not looked up in
+# time is no reason to give up an installation. What was built stays.
+for try in 1 2 3; do
+  kubectl --namespace garrison exec deployment/garrison-buildkit -- sh -ec '
+    cd /var/lib/buildkit/bootstrap
+    buildctl build --frontend dockerfile.v0 --local context=tree --local dockerfile=tree/control-plane \
+      --output "type=docker,name=$0,dest=image.tar" >build.log 2>&1 || { tail -n 30 build.log >&2; exit 1; }' \
+    "git.$DOMAIN/garrison/control-plane:bootstrap" && break
+  [ "$try" -lt 3 ] || fail "the control plane's image was not built"
+  say "It was not built; trying again in 20 seconds"
+  sleep 20
+done
 import_image < "$share/image.tar" >/dev/null || fail "containerd did not take the control plane's image"
 rm -rf "$share"
 say "Deploying the Git server, the registry and the platform's runner"
