@@ -69,7 +69,9 @@ spec:
 YAML
 kubectl --namespace "$ns" rollout status deployment/site --timeout 300s >/dev/null 2>&1
 site_ip=$(kubectl --namespace "$ns" get service site --output jsonpath='{.spec.clusterIP}')
-check "the fake site answers"              bash -c "kubectl --namespace garrison exec -i deployment/agents -- wget -qO- http://$site_ip/ | grep -q 'Zorblat 2.0'"
+# Tried again: a connection made in the moment the Service gets its first pod
+# may lead nowhere, and hung for two minutes until wget gave up.
+check "the fake site answers"              until_true 90 bash -c "kubectl --namespace garrison exec -i deployment/agents -- wget -T 5 -qO- http://$site_ip/ </dev/null | grep -q 'Zorblat 2.0'"
 # The agents' proxy lets agents reach only public addresses; for this test,
 # also the fake site's.
 sed -i '/^INTERNET_ALLOW=/d' "$ETC/install.env" && echo "INTERNET_ALLOW=$site_ip/32" >> "$ETC/install.env"
