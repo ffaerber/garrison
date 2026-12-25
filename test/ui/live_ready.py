@@ -1,7 +1,8 @@
 """What only a browser sees of todo's shared lists, looked at while the
 agents can still mend it (shared_ready in live.sh): the page's own script,
 which no request of curl's runs. alice shares a list with bob and adds a
-todo; both open pages show each at once. Prints a line `MISS what` for each
+todo; both open pages show each at once; carol joins by the invite link, and
+alice's open page shows her. Prints a line `MISS what` for each
 thing not so, for the agents to read, and `looked` at the end. The whole
 scenario is live.py."""
 
@@ -10,7 +11,7 @@ from lib import Person, browser, until, url
 APP = url("todo.todo").rstrip("/")
 TITLE = "main form input[name=title]"
 b = browser()
-alice, bob = Person(b, "alice"), Person(b, "bob")
+alice, bob, carol = Person(b, "alice"), Person(b, "bob"), Person(b, "carol")
 
 
 def open_todo(who: Person):
@@ -64,6 +65,18 @@ def steps():
         look(f"alice adds a todo to the shared list by the page's form: {who.name}'s open page does not show it in "
              "#todos within 10 s (does the page's script find and replace #todos?)",
              lambda who=who: who.page.locator("#todos li", has_text="Seen").count() == 1)
+    yield "the owner's list page has no invite link in <code data-invite>"
+    link = a.locator("[data-invite]").inner_text().strip()
+    yield "carol cannot open the invite link /join/CODE and see the list"
+    c = carol.page
+    c.set_default_timeout(15_000)
+    c.goto(link)
+    if c.locator("#username").count():
+        carol.keycloak()
+    c.locator("#todos li", has_text="Seen").wait_for()
+    look("carol joins by the invite link: alice's open page does not show her in #people within 10 s (does joining by "
+         "/join/CODE tell everyone on the list, event: change with {\"lists\": true}, as sharing by name does?)",
+         lambda: a.locator("#people [data-member=carol]").count() == 1)
 
 
 at = "the page does not open in a browser"
