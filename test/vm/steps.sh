@@ -8,16 +8,19 @@
 # reruns only the fixtures and scenarios it affects, a failure in one does not
 # stop the others, and up to JOBS VMs run at once.
 #
-#   test/vm/steps.sh               the quick tier (QUICK, below): the platform
-#                                  without agents, about 35 minutes
-#   test/vm/steps.sh --full        the evals and every scenario that is not
-#                                  green yet (for main), but those of BY_NAME
-#   test/vm/steps.sh --boot        the boot tier (BOOT, below): the system as
-#                                  installed, no unit, and an agent at work
-#                                  in a VM of its own; about 20 minutes
-#   test/vm/steps.sh --dev         the dev tier (DEV, below), for the branch dev:
-#                                  the agents' evals (test/evals.sh, a minute,
-#                                  no VM) and the quick tier
+# The scenarios of one fixture run one after another in one clone, their lane:
+# Garrison is started there once and snapshotted with its memory, and each
+# scenario begins by jumping back to that moment (vm_jump), which takes half a
+# minute where a clone's boot takes five. Each still has a machine nothing
+# else has touched.
+#
+#   test/vm/steps.sh               the modules (test/vm/modules.sh) that what
+#                                  changed since dev touches; on dev itself,
+#                                  since main
+#   test/vm/steps.sh --since REF   those touched since REF
+#   test/vm/steps.sh --module people,agents  these modules
+#   test/vm/steps.sh --all         the evals and every module (for main)
+#   test/vm/steps.sh --plan ...    only says what would run, and for how long
 #   test/vm/steps.sh routines media  only these, and the fixtures they start from
 #   test/vm/steps.sh --ui chats    also looks at the app's pages where a
 #                                  scenario says what it should show (see in
@@ -67,7 +70,7 @@
 #
 # The scenarios that talk to a real LLM (agents, media, animalfacts, journey,
 # research, ui, people, deploy, as the agents write its app, and what grows
-# from it) use the providers of PROVIDERS. The quick tier's deploy does too.
+# from it) use the providers of PROVIDERS. So does the fixture deploy.
 #
 # A fixture's snapshot, or a scenario's green mark (bin/green/<step>), is
 # valid while the files its step depends on, and those of every step on its
@@ -164,23 +167,12 @@ declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]
   [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [live]=5.18 [updates]=5.19 [cve]=5.20 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
-# The quick tier: the platform, from install to an app of a unit's own
-# deployed (the fixture deploy, with its checks: its agents write the app,
-# so it talks to the LLM), for a change that needs a quick answer. Every other scenario is in the full tier only.
-QUICK=" platform crud deploy "
-# The dev tier (--dev), for the branch dev: the agents' evals, which check
-# what they decide in a minute (test/evals.sh), and the quick tier, which
-# checks the platform; every scenario with the agents is the full tier's,
-# on main.
-DEV=" platform crud deploy "
-# The boot tier (--boot): the trunk alone, install (with its own checks:
-# the Git server, Keycloak, the deployer, the agent service), login and models, no
-# unit and no app, and on it vmwork, the operator starting a VM, working in
-# it and throwing it away. No evals. For a change to the base of the system.
-BOOT=" vmwork "
-# Only by name, in no tier: animalfacts makes five narrated shorts on a real
-# GPU, three hours in which hardly anything else runs beside it.
-BY_NAME=" animalfacts "
+# Scenarios with a VM of their own instead of their fixture's lane: iso is
+# installed from an image, reboot resets the machine, nodes has two.
+OWN=" iso reboot nodes "
+# Which part of Garrison each tests, and which parts a change touches.
+# shellcheck source=test/vm/modules.sh
+. "$ROOT/test/vm/modules.sh"
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -710,8 +702,9 @@ stamp() {
 valid() { local have; have=$(snapshot_of "$1"); [ -n "$have" ] && [ "$have" = "$(stamp "$1")" ]; }
 
 # Snapshots are taken of a stopped VM, its disks consistent.
-# save STEP [STAMP]: the snapshot of STEP, recording STAMP (taken when the
-# step started; stamp now without one).
+# save STEP [STAMP [off]]: the snapshot of STEP, recording STAMP (taken when
+# the step started; stamp now without one); the VM is booted again, or with
+# off stays stopped.
 save() {
   local step=$1 fp=${2:-}
   [ -n "$fp" ] || fp=$(stamp "$step")
@@ -745,7 +738,7 @@ save() {
       break
     fi
   done
-  vm_start "$VM"
+  [ "${3:-}" = off ] || vm_start "$VM"
   if [ -z "$done" ]; then
     say "Incus took no snapshot ${NUMBER[$step]} $step"
     return 1
@@ -864,15 +857,19 @@ growing_gb() {
 
 # heavy STEP: whether STEP is one of HEAVY.
 heavy() { [[ $HEAVY == *" $1 "* ]]; }
+# step_in VM: the step that runs in VM: a lane's is written down (start_vm),
+# any other VM is named after its own.
+step_in() { cat "$ROOT/bin/slots/in-$1" 2>/dev/null || echo "${1#"$BASE_VM-"}"; }
 # heavy_running: the VMs of ours of HEAVY scenarios that run now.
 heavy_running() {
   local v
   for v in $(vm_list | awk -F, -v p="$BASE_VM" 'index($1, p "-") == 1 && $2 !~ /^(stopped|deleted|suspended)$/ { print $1 }'); do
-    heavy "${v#"$BASE_VM-"}" && echo "$v"
+    heavy "$(step_in "$v")" && echo "$v"
   done
 }
 
-# start_vm NAME: boots the VM once fewer than JOBS of ours run and the host
+# start_vm NAME [STEP [jump]]: boots the VM for STEP (NAME's own without one),
+# or with jump takes the lane back to its start, once fewer than JOBS of ours run and the host
 # has FREE_GB available besides what those may still take, one boot at a
 # time; a HEAVY scenario's only when none of ours runs, and none while one
 # does. A VM just booted holds little of its memory: counting free memory
@@ -881,10 +878,10 @@ heavy_running() {
 start_vm() {
   (
     flock 9
-    local said= free grow
+    local said= free grow step=${2:-${1#"$BASE_VM-"}}
     while :; do
       free=$(free_gb) grow=$(growing_gb)
-      if [ "$(running_vms)" -ge 1 ] && { heavy "${1#"$BASE_VM-"}" || [ -n "$(heavy_running)" ]; }; then
+      if [ "$(running_vms)" -ge 1 ] && { heavy "$step" || [ -n "$(heavy_running)" ]; }; then
         [ -n "$said" ] || { say "Waiting to boot $1: a heavy scenario runs alone (HEAVY)"; said=1; }
         sleep 10; continue
       fi
@@ -892,7 +889,8 @@ start_vm() {
       [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now ${free}G, of which the running VMs may still take ${grow}G)"; said=1; }
       sleep 10
     done
-    vm_start "$1" >/dev/null
+    [ -z "${2:-}" ] || echo "$2" > "$ROOT/bin/slots/in-$1"
+    if [ "${3:-}" = jump ]; then vm_jump "$1" ready; else vm_start "$1" >/dev/null; fi
   ) 9>"$ROOT/bin/lock-memory"
 }
 
@@ -909,6 +907,8 @@ stop_leftovers() {
     say "Stopping $v, left running by an earlier run"
     vm_stop "$v" >/dev/null 2>&1 || vm_stop "$v" --force >/dev/null 2>&1 || true
   done
+  # A lane is one run's.
+  for v in $(vm_list | cut -d, -f1 | grep "^$BASE_VM-lane-"); do vm_delete "$v"; done
 }
 
 # fit_jobs: at most as many jobs as the available memory holds VMs of 8G
@@ -939,6 +939,36 @@ fresh() {
   local t0=$SECONDS
   settle || return 1
   say "Restarted the clone's services in $((SECONDS - t0))s"
+}
+
+# lane_of STEP: the lane of the scenarios of STEP's fixture.
+lane_of() { echo "$BASE_VM-lane-${PARENT[$1]}"; }
+# in_lane STEP: STEP runs in its fixture's lane, not in a VM of its own.
+in_lane() { [[ $OWN != *" $1 "* ]]; }
+
+# fresh_in_lane STEP: $VM, the lane, is as its fixture left it, with Garrison
+# running: made and started the first time, which takes five minutes, then
+# only taken back to that moment.
+fresh_in_lane() {
+  local t0=$SECONDS
+  if [ -n "$(vm_state "$VM")" ]; then
+    start_vm "$VM" "$1" jump || return 1
+  else
+    say "Making the lane $VM from ${NUMBER[${PARENT[$1]}]} ${PARENT[$1]}"
+    clone_from "${PARENT[$1]}" "$VM" && vm_memory "$VM" "${SCENARIO_GB}G" && vm_freezable "$VM" || return 1
+    start_vm "$VM" "$1" || return 1
+    readdress && settle && vm_freeze "$VM" ready || return 1
+  fi
+  # The clock went on by the time since; what watches it (Kubernetes's leases)
+  # looks again within seconds.
+  in_vm sudo bash -c '
+    for i in $(seq 60); do
+      kubectl get nodes --no-headers | grep -qw Ready && ! kubectl get nodes --no-headers | grep -qw NotReady &&
+        kubectl --namespace garrison get deployments --no-headers | awk "{ split(\$2, n, \"/\"); if (n[1] != n[2]) exit 1 }" && exit 0
+      sleep 1
+    done
+    echo "Garrison is not ready in the lane" >&2; kubectl --namespace garrison get pods >&2; exit 1' || return 1
+  say "The lane is ready in $((SECONDS - t0))s"
 }
 
 # run_step STEP: the step in $VM, timed. Not called after || or &&: bash
@@ -1001,15 +1031,19 @@ trunk() {
   done
 }
 
-# grow FIXTURE: its fixtures and scenarios that are needed, each in a job of
-# its own; waits for them all.
+# grow FIXTURE: its fixtures and scenarios that are needed: each fixture and
+# each scenario of OWN in a job of its own, the others in one, their lane;
+# waits for them all.
 grow() {
-  local c pids=() rc=0 p
+  local c pids=() rc=0 p lane=()
   for c in $(children "$1"); do
     needed "$c" || continue
-    if is_fixture "$c"; then fixture_job "$c" & else scenario_job "$c" & fi
+    if is_fixture "$c"; then fixture_job "$c" &
+    elif in_lane "$c"; then lane+=("$c"); continue
+    else scenario_job "$c" & fi
     pids+=($!)
   done
+  [ ${#lane[@]} = 0 ] || { lane_job "${lane[@]}" & pids+=($!); }
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
   return $rc
 }
@@ -1030,7 +1064,7 @@ fixture_job() {
       fp=$(stamp "$s")
       fresh "$s"; rc=$?
       if [ $rc = 0 ]; then run_step "$s"; rc=$?; fi
-      if [ $rc = 0 ]; then save "$s" "$fp"; rc=$?; fi
+      if [ $rc = 0 ]; then save "$s" "$fp" off; rc=$?; fi
       vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1
     } > "$log" 2>&1
     release
@@ -1045,13 +1079,24 @@ fixture_job() {
   grow "$s"
 }
 
-# scenario_job STEP: a scenario, unless green already, in a new clone of its
-# fixture; the clone is deleted when it passes (KEEP=1 keeps it, stopped)
-# and kept, stopped, when it fails. Logs to bin/steps-STEP.log.
+# lane_job STEP...: the scenarios of one fixture, one after another in its
+# lane, which is gone after the last.
+lane_job() {
+  local s rc=0
+  for s in "$@"; do scenario_job "$s" || rc=1; done
+  VM=$(lane_of "$1")
+  ! exists || vm_delete "$VM"
+  return $rc
+}
+
+# scenario_job STEP: a scenario, unless green already, in its fixture's lane
+# or, one of OWN, in a new clone of the fixture. When it fails (or with
+# KEEP=1), its VM is kept, stopped, as garrison-k3s-STEP: the lane's too, and
+# the next scenario makes the lane anew. Logs to bin/steps-STEP.log.
 scenario_job() {
   set +e
-  local s=$1 log=$ROOT/bin/steps-$1.log fp rc=0
-  VM=$(vm_of "$s")
+  local s=$1 log=$ROOT/bin/steps-$1.log fp rc=0 made
+  if in_lane "$s"; then VM=$(lane_of "$s") made=fresh_in_lane; else VM=$(vm_of "$s") made=fresh; fi
   fp=$(stamp "$s")
   if [ "$(green_of "$s")" = "$fp" ]; then
     status "$s" "green already"
@@ -1061,19 +1106,30 @@ scenario_job() {
   acquire
   status "$s" "running (log: ${log#"$ROOT/"})"
   {
-    fresh "$s"; rc=$?
+    "$made" "$s"; rc=$?
     if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
-    [ $rc = 0 ] || service_logs "$s"
-    vm_stop "$VM" >/dev/null 2>&1 || vm_stop "$VM" --force >/dev/null 2>&1
+    # Turned off, not shut down, which takes a machine full of pods a minute
+    # and a half: what is kept to look at has its disk written first.
+    if [ $rc != 0 ] || [ "${KEEP:-}" = 1 ]; then
+      [ $rc = 0 ] || service_logs "$s"
+      in_vm sudo timeout 60 sync
+      vm_stop "$VM" --force
+      if [ "$VM" != "$(vm_of "$s")" ]; then
+        [ -z "$(vm_state "$(vm_of "$s")")" ] || vm_delete "$(vm_of "$s")"
+        vm_unsnapshot "$VM" ready
+        vm_rename "$VM" "$(vm_of "$s")"
+      fi
+    elif in_lane "$s"; then vm_stop "$VM" --force
+    else vm_delete "$VM"; fi
+    rm -f "$ROOT/bin/slots/in-$VM"
   } > "$log" 2>&1
   release
   if [ $rc != 0 ]; then
-    status "$s" "failed (its VM $VM is kept)"
+    status "$s" "failed (its VM $(vm_of "$s") is kept)"
     report "$log"
     return 1
   fi
   echo "$fp" > "$ROOT/bin/green/$s"
-  [ "${KEEP:-}" = 1 ] || vm_delete "$VM"
   status "$s" "green, $(minutes "$(cat "$ROOT/bin/times/$s")")"
 }
 
@@ -1135,6 +1191,32 @@ list() {
   done
 }
 
+# plan_of: what a run of NEEDED would do now: what is stale, by module, with
+# the minutes it took last, and what is green already.
+plan_of() {
+  local s m have sum=0 n=0 green=() line took
+  for s in "${STEPS[@]}"; do
+    needed "$s" && is_fixture "$s" || continue
+    have=$(VM=$(vm_of "$s") snapshot_of "$s")
+    [ -z "$have" ] || [ "$have" != "$(stamp "$s")" ] || { green+=("$s"); continue; }
+    took=$(cat "$ROOT/bin/times/$s" 2>/dev/null || echo 0)
+    line+=" $s($(minutes "$took"))"; sum=$((sum + took + 300))
+  done
+  [ -z "${line:-}" ] || echo "fixtures  $line"
+  for m in "${MODULES[@]}"; do
+    line=
+    for s in ${MODULE[$m]}; do
+      needed "$s" || continue
+      if [ "$(green_of "$s")" = "$(stamp "$s")" ]; then green+=("$s"); continue; fi
+      took=$(cat "$ROOT/bin/times/$s" 2>/dev/null || echo 300)
+      line+=" $s($(minutes "$took"))"; n=$((n + 1)) sum=$((sum + took + 45))
+    done
+    [ -z "$line" ] || printf '%-9s %s\n' "$m" "$line"
+  done
+  [ ${#green[@]} = 0 ] || echo "green already: ${green[*]}"
+  echo "$n scenarios, at most $((sum / 3600))h$((sum % 3600 / 60))m one after another${evals:+, and the evals}"
+}
+
 # ---------- playing: one fixture, yours in the browser ----------
 
 # playing: the fixture someone plays on now (bin/play), if any.
@@ -1163,7 +1245,7 @@ play() {
 # ---------- main ----------
 
 mkdir -p "$ROOT/bin/green" "$ROOT/bin/state" "$ROOT/bin/times"
-targets=() from= full= play_on=
+targets=() from= full= play_on= since= plan= named=
 while [ $# -gt 0 ]; do
   case $1 in
     --list)   list; exit 0 ;;
@@ -1174,10 +1256,12 @@ while [ $# -gt 0 ]; do
     --from)   from=${2:?--from needs a step}; shift 2 ;;
     --play)   play_on=models; shift
               case ${1:-} in models|deploy|team) play_on=$1; shift ;; off) play_on=off; shift ;; esac ;;
-    --full)   full=1; shift ;;
-    --dev)    full=dev; shift ;;
-    --boot)   full=boot; shift ;;
-    --quick)  full=; shift ;;
+    --all|--full) full=1; shift ;;
+    --since)  since=${2:?--since needs a branch or commit}; shift 2 ;;
+    --module) named=1
+              # shellcheck disable=SC2046
+              targets+=($(scenarios_of $(tr ',' ' ' <<<"${2:?--module needs names: ${MODULES[*]}}"))) || exit 2; shift 2 ;;
+    --plan)   plan=1; shift ;;
     --ui)     UI=1; shift ;;
     -*)       echo "unknown option: $1" >&2; exit 2 ;;
     *)        targets+=("$1"); shift ;;
@@ -1195,16 +1279,23 @@ if [ -n "$play_on" ]; then
   rm -f "$ROOT/bin/play"
   targets+=("$play_on")
 fi
-if [ ${#targets[@]} = 0 ]; then
-  for s in "${STEPS[@]}"; do
-    case $full in
-      1)   is_fixture "$s" || [[ $BY_NAME == *" $s "* ]] || targets+=("$s") ;;
-      dev) [[ $DEV == *" $s "* ]] && targets+=("$s") ;;
-      boot) [[ $BOOT == *" $s "* ]] && targets+=("$s") ;;
-      *)   [[ $QUICK == *" $s "* ]] && targets+=("$s") ;;
-    esac
-  done
+if [ -n "$full" ]; then
+  # shellcheck disable=SC2207
+  targets=($(scenarios_of "${MODULES[@]}"))
+elif [ ${#targets[@]} = 0 ] && [ -z "$from" ]; then
+  if [ -z "$since" ]; then
+    since=origin/dev
+    git merge-base --is-ancestor HEAD origin/dev 2>/dev/null && since=origin/main
+  fi
+  base=$(git merge-base "$since" HEAD) || exit 2
+  echo "Touched since $since (${base:0:12}):"
+  # shellcheck disable=SC2207
+  targets=($(changed_since "$base" | choose))
+  [ ${#targets[@]} -gt 0 ] || { echo "  nothing a test on a VM sees"; exit 0; }
 fi
+# The evals too, with every module or when what the agents decide changed.
+evals=$full
+if [ -z "$evals" ] && [ -n "$since" ] && changed_since "${base:-$since}" | grep -qE '^(templates/garrison-config/|control-plane/internal/(evals|agents)/)'; then evals=1; fi
 for s in "${targets[@]}" $from; do
   [ -n "${NUMBER[$s]:-}" ] || { echo "unknown step: $s (steps: ${STEPS[*]})" >&2; exit 2; }
 done
@@ -1212,6 +1303,7 @@ NEEDED=" "
 for t in "${targets[@]}"; do
   for s in $(path "$t"); do needed "$s" || NEEDED+="$s "; done
 done
+if [ -n "$plan" ]; then plan_of; exit 0; fi
 # One run at a time: it may then stop whatever VM of ours is still running.
 # Opened without emptying it: a run refused here keeps the running one's ID.
 # Someone plays on a fixture: what would reset its VM waits until they stop.
@@ -1237,10 +1329,10 @@ fi
 rm -rf "$ROOT/bin/slots" "$ROOT/bin/slots.log" && mkdir -p "$ROOT/bin/slots"
 rm -f "$ROOT/bin/state/"*
 
-# The agents' evals, with the dev and the full tier, before any VM: what
+# The agents' evals, before any VM: what
 # they decide, on the real LLM, in sandboxes on this machine's Docker.
 evals_rc=0
-if [ "$full" = 1 ] || [ "$full" = dev ]; then
+if [ -n "$evals" ]; then
   say "Evals: running (log: bin/steps-evals.log)"
   set +e
   ENV_FILE="$ROOT/.env" "$ROOT/test/evals.sh" -runs 10 -out "$ROOT/bin/evals" > "$ROOT/bin/steps-evals.log" 2>&1
@@ -1284,7 +1376,7 @@ if [[ " ${targets[*]} " == *" soak "* ]] && grep -q '^soak' "$ROOT/bin/steps-soa
   say "Soak, the last runs (bin/soak.tsv):"
   tail -n 5 "$ROOT/bin/soak.tsv" | cut -f2- | column -t -s $'\t'
 fi
-# After the full tier: which of the evals' tool answers the gateway no
+# After a run of everything: which of the evals' tool answers the gateway no
 # longer gives, by the turns the scenarios recorded (bin/traces). It only
 # reports; a case that differs is its author's to look at.
 if [ "$full" = 1 ] && compgen -G "$ROOT/bin/traces/*.jsonl" >/dev/null; then
@@ -1296,7 +1388,7 @@ for s in "${STEPS[@]}"; do
   case $(cat "$ROOT/bin/state/$s" 2>/dev/null) in failed*|skipped*) failed+=("${NUMBER[$s]} $s") ;; esac
 done
 [ $evals_rc = 0 ] || failed+=("evals")
-# What the agents' turns lost time on (test/vm/waste.py), of a full run.
+# What the agents' turns lost time on (test/vm/waste.py), of a run of everything.
 if [ "$full" = 1 ] && compgen -G "$ROOT/bin/traces/*.jsonl" >/dev/null; then
   python3 "$ROOT/test/vm/waste.py" "$ROOT"/bin/traces/*.jsonl > "$ROOT/bin/steps-waste.log" 2>&1 || true
   say "What the agents lost time on: bin/steps-waste.log"
@@ -1306,7 +1398,7 @@ if [ ${#failed[@]} -gt 0 ]; then
   exit 1
 fi
 say "Green: ${targets[*]}"
-# A green full run of main publishes what it showed: the walkthrough's
+# A green run of everything on main publishes what it showed: the walkthrough's
 # pictures and the installer's output, and the website (test/vm/publish.sh).
 if [ "$full" = 1 ] && [ "${PUBLISH:-1}" != 0 ]; then
   "$ROOT/test/vm/publish.sh" || say "Publish: failed (test/vm/publish.sh)"

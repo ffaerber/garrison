@@ -25,7 +25,13 @@ pods() {
   kubectl --namespace garrison get pods --output json 2>/dev/null | NODES=$nodes python3 -c '
 import json, os, sys, time
 from datetime import datetime
-boot = time.time() - float(open("/proc/uptime").read().split()[0])
+# A test VM taken back to a snapshot with its memory has its clock set on, and
+# would seem to have booted just now: when it did is in the file (vm_freeze),
+# which a real boot empties /run of.
+try:
+    boot = float(open("/run/garrison-booted").read())
+except OSError:
+    boot = time.time() - float(open("/proc/uptime").read().split()[0])
 def at(t):
     return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
 ips = {n["metadata"]["name"]: {a["address"] for a in n["status"].get("addresses", []) if a["type"] == "InternalIP"}

@@ -27,6 +27,9 @@ for s in $(sed -n 's/^STEPS=(\(.*\))$/\1/p' test/vm/steps.sh); do
   grep -q "^section_$s()" "$f" || fail "$f defines no section_$s"
 done
 
+echo "# every scenario has its module, and changes choose theirs"
+bash test/vm/modules_test.sh || fail "test/vm/modules_test.sh"
+
 echo "# the setup screen, on a fake machine"
 bash test/setup_test.sh || fail "test/setup_test.sh"
 
