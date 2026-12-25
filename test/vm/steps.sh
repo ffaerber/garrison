@@ -675,8 +675,9 @@ fingerprint() {
       files=$(inputs "$s")
       # Without paths, git ls-files would list the whole repo.
       if [ -n "$files" ]; then
+        # Garrison's own unit tests are no part of what is installed.
         # shellcheck disable=SC2086
-        git ls-files -co --exclude-standard -- $files | sort | while read -r f; do
+        git ls-files -co --exclude-standard -- $files | grep -vE '_test\.go$|/testdata/|^ui/test/' | sort | while read -r f; do
           [ -f "$f" ] && { echo "$f"; cat "$f"; }
         done
       fi
