@@ -157,7 +157,14 @@ PY
   # itself did not run, that is not the agents' to mend.
   if [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]; then
     OUT=/var/tmp/garrison-ready test/ui/run.sh live_ready > "$tmp/ready-ui" 2>"$tmp/ready-ui.err" || true
-    if grep -q '^looked' "$tmp/ready-ui"; then
+    # A site the browser cannot reach (net::ERR_CONNECTION_REFUSED: Traefik
+    # away) is not the agents' to mend either: they looked for it in the app
+    # for an hour. It is looked at again at the next try.
+    if grep -q '^MISS.*net::ERR_' "$tmp/ready-ui"; then
+      echo "note  the browser cannot reach the app: $(grep -o 'net::ERR_.*' "$tmp/ready-ui" | head -n 1)" >&2
+      rm -f "$tmp/ready-probe"
+      echo "the app's address does not answer yet"; return 1
+    elif grep -q '^looked' "$tmp/ready-ui"; then
       sed -n 's/^MISS //p' "$tmp/ready-ui" >> "$tmp/ready-probe"
     else
       echo "note  the browser's look did not run: $(tail -n 1 "$tmp/ready-ui.err")" >&2

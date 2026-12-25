@@ -43,8 +43,8 @@
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10),
 #                                  besides what the running VMs may still take
-#   SCENARIO_GB=6 test/vm/steps.sh a scenario's VM's memory (default 8, as
-#                                  a fixture's)
+#   SCENARIO_GB=10 test/vm/steps.sh a scenario's VM's memory (default 8, as
+#                                  a fixture's; 6 is too little for the agents)
 #
 # This computer's own settings come from .env (git ignores it; see
 # .env.example), or the environment:
@@ -1160,6 +1160,14 @@ scenario_job() {
   status "$s" "green, $(minutes "$(cat "$ROOT/bin/times/$s")")"
 }
 
+# out_of_memory: says so if the kernel of the job's VM killed programs for
+# want of memory: what failed then is the VM's size, not what the checks say.
+out_of_memory() {
+  local n
+  n=$(in_vm sudo sh -c 'journalctl -k -b | grep -c "Out of memory: Killed process"' 2>/dev/null </dev/null)
+  [ "${n:-0}" -eq 0 ] || echo "==> THE VM RAN OUT OF MEMORY: its kernel killed $n programs (SCENARIO_GB=$SCENARIO_GB); see journalctl -k in it"
+}
+
 # service_logs STEP: the logs of every workload of the platform in the job's
 # VM, to bin/logs/STEP/<workload>.log, kept from before the VM stops: a pod
 # starts afresh when the VM boots again, without its old logs.
@@ -1170,6 +1178,7 @@ service_logs() {
     in_vm sudo timeout 60 kubectl --namespace garrison logs "$w" --all-containers --timestamps --tail 5000 > "$dir/${w#*/}.log" 2>&1
   done
   echo "==> the services' logs are in ${dir#"$ROOT/"}/"
+  out_of_memory
 }
 
 # agent_traces STEP: the agents' turns in the job's VM (agent_traces: what
