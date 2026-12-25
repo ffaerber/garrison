@@ -11,7 +11,7 @@
 #   test/vm/steps.sh               the quick tier (QUICK, below): the platform
 #                                  without agents, about 35 minutes
 #   test/vm/steps.sh --full        the evals and every scenario that is not
-#                                  green yet (for main)
+#                                  green yet (for main), but those of BY_NAME
 #   test/vm/steps.sh --boot        the boot tier (BOOT, below): the system as
 #                                  installed, no unit, and an agent at work
 #                                  in a VM of its own; about 20 minutes
@@ -178,6 +178,9 @@ DEV=" platform crud deploy "
 # unit and no app, and on it vmwork, the operator starting a VM, working in
 # it and throwing it away. No evals. For a change to the base of the system.
 BOOT=" vmwork "
+# Only by name, in no tier: animalfacts makes five narrated shorts on a real
+# GPU, three hours in which hardly anything else runs beside it.
+BY_NAME=" animalfacts "
 TRUNK=" base install login "
 
 # server_setting NAME: NAME from the environment, else from this checkout's
@@ -1195,7 +1198,7 @@ fi
 if [ ${#targets[@]} = 0 ]; then
   for s in "${STEPS[@]}"; do
     case $full in
-      1)   is_fixture "$s" || targets+=("$s") ;;
+      1)   is_fixture "$s" || [[ $BY_NAME == *" $s "* ]] || targets+=("$s") ;;
       dev) [[ $DEV == *" $s "* ]] && targets+=("$s") ;;
       boot) [[ $BOOT == *" $s "* ]] && targets+=("$s") ;;
       *)   [[ $QUICK == *" $s "* ]] && targets+=("$s") ;;

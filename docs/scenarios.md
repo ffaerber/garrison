@@ -114,7 +114,7 @@ Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 mi
 | Use cases: an incident from the alert to the merged fix (`incident`), a leaked token taken out and replaced (`rotation`), a small business's prices (`smallbiz`), a club's members and calendar (`club`) | `incident`, `rotation`, `smallbiz`, `club` | full |
 | Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | full |
 | The pattern web-app: an API and a front end of their own repos as one stack, their tests as its jobs | `webapp` | full |
-| Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full |
+| Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full; `animalfacts` only by name |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
 
 **Not tested end to end** (each with the reason, or a Go test only):
@@ -389,7 +389,7 @@ Bob, on todo's page, to the coder: *Which files are in the repo todo/app?* It na
 
 ## A channel of animal shorts
 
-`animalfacts` (`test/e2e/scenarios/animalfacts.sh`), on the real ComfyUI and text-to-speech service (Kokoro) of the computer running the VM:
+`animalfacts` (`test/e2e/scenarios/animalfacts.sh`), only run by name (it takes three hours), on the real ComfyUI and text-to-speech service (Kokoro) of the computer running the VM:
 
 1. Alice creates the unit animalfacts with its file browser, and the project `animalfacts/shorts` with only a README: a YouTube channel of 30-second animal facts, one look, a calm narrator.
 2. She asks `@designer` to set the project up without giving it a workflow. It proposes one pull request: a picture style for key pictures and a video style that starts from a picture (Wan 2.2 image to video), with workflows that name only models ComfyUI has and copy the examples `media_models` gives, and `narration.yaml` with a voice. She merges it.
