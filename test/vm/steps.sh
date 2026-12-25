@@ -969,7 +969,33 @@ fresh_in_lane() {
       sleep 1
     done
     echo "Garrison is not ready in the lane" >&2; kubectl --namespace garrison get pods >&2; exit 1' || return 1
+  fresh_tokens || return 1
   say "The lane is ready in $((SECONDS - t0))s"
+}
+
+# fresh_tokens: waits until no pod in $VM holds an expired token for the
+# Kubernetes API. A token lives an hour, so a lane taken back to a moment
+# longer ago has only expired ones, and the agents' first sandbox failed on
+# "the server has asked for the client to provide credentials". The kubelet
+# makes new ones when it next looks at a pod, within a minute and a half; a
+# changed annotation makes it look now.
+fresh_tokens() {
+  in_vm sudo bash -c '
+    old() { python3 - <<"PY"
+import base64, glob, json, time
+for f in glob.glob("/var/lib/kubelet/pods/*/volumes/kubernetes.io~projected/**/token", recursive=True):
+    try:
+        body = open(f).read().split(".")[1]
+        if json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["exp"] < time.time() + 60:
+            print(f.split("/")[5])
+    except (OSError, IndexError, ValueError, KeyError):
+        pass  # the pod is going, or it is a token of another kind
+PY
+    }
+    [ -n "$(old)" ] || exit 0
+    kubectl annotate pods --all --all-namespaces --overwrite "garrison.io/looked-at=$(date +%s)" >/dev/null
+    for i in $(seq 150); do [ -n "$(old)" ] || exit 0; sleep 1; done
+    echo "pods in the lane still hold expired tokens: $(old | sort -u | tr "\n" " ")" >&2; exit 1'
 }
 
 # run_step STEP: the step in $VM, timed. Not called after || or &&: bash
