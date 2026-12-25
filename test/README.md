@@ -5,6 +5,7 @@ End-to-end tests on throwaway Incus VMs, in modules, the agents' evals, and the 
 | Run | Takes | Covers |
 | --- | --- | --- |
 | `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
+| in `make check`: `control-plane/internal/together` | seconds | the services with each other: the real Git server, the gateway and the sync of rights, over HTTP. The test calls the tools in the model's place, so what a person may not do through an agent is refused whatever a model tries. What needs no machine belongs here first, and on a VM only to see it with real agents |
 | `make evals` | a few minutes | what the agents decide: each case of `agents/<name>/evals.yaml` (in `templates/garrison-config`) several times on the real LLM, in the agent's real sandbox, with a fake answering every tool (`test/evals.sh`, see below). No VM |
 | `test/vm/steps.sh` | half an hour to a few hours | the modules what you changed touches, and the core: install with its setup, sign-in, every kind of thing a unit holds (`crud`), an app its agents write, built and deployed (`deploy`) |
 | `test/vm/steps.sh --all` | a night | the evals and every module; for `main` |
