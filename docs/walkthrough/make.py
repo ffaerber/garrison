@@ -13,7 +13,7 @@ setup link's token and the recovery key.
     python3 docs/walkthrough/make.py [SHOTS [INSTALL_LOG]]
 
 SHOTS is bin/ui-shots/ui, INSTALL_LOG bin/steps-install.log. A full run on
-main (test/vm/steps.sh --full) runs it, and commits what changed
+main (test/vm/steps.sh --all) runs it, and commits what changed
 (test/vm/publish.sh). Needs Pillow. A screenshot it cannot find is named,
 and nothing is written.
 """

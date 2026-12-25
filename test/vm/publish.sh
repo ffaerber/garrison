@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# publish.sh: after a green full run (test/vm/steps.sh --full) of main, what
+# publish.sh: after a green run of everything (test/vm/steps.sh --all) of main, what
 # the run showed becomes the walkthrough and the website: the pictures from
 # the browser test (bin/ui-shots/ui), the installer's output
 # (bin/steps-install.log), and on the website's footer when and how much was

@@ -64,58 +64,58 @@ The people who use Garrison do not know how it works inside, and should not need
 
 ## Coverage: which scenario tests which feature
 
-Two tiers (`test/README.md`): **quick** (`test/vm/steps.sh`, no LLM, about 35 minutes) and **full** (`--full`, every scenario). `make check` runs what needs no VM.
+The modules are those of `test/vm/modules.sh`: a change runs the ones it touches, `--all` every one (`test/README.md`); `core` is what every run has. `make check` runs what needs no VM.
 
-| Feature (`docs/status.md`) | Scenario | Tier |
+| Feature (`docs/status.md`) | Scenario | Module |
 | --- | --- | --- |
-| Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | quick |
-| Sign-in, roles in the Git server, Grafana, the agents in the app | `login` | quick |
-| System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments and their sign-in session refreshed in the browser, hostname claims, unit certificates | `platform`, `system` | quick |
-| Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | quick |
-| The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | quick |
-| The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | quick, full |
-| Volumes on pools: a second pool asked for in `pools.yaml` (one refused by the check, one on a missing disk refused by the deployer), a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | full |
-| Where data is: the Storage page's pools with their disks, todo's database on its pool, not shown to bob | `platform`, `deploy` | quick |
-| Units, members, repos, `main` alone and with others (human in the loop off, then on), a broken file refused by `garrison/files`, agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | quick |
-| An app its agents write as asked (`test/apps/todo.md`), from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed), a running build followed live as its page does (its output as it comes, its state, its end) | `deploy` | quick |
-| The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, their turns counted in Prometheus, the scout's browser | `agents` | full |
-| Getting to know someone new: what they live in and have, set up as a unit with its role, situation and inventory, and research on what they are curious about, all in their words | `onboarding` | full |
-| Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | full |
-| Changes through agents, Git, dev, previews, packages | `change` | full |
-| Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | full |
-| Routines on push, asking their person, on another unit's release | `routines` | full |
-| The commander, handing over, asking where something new belongs, next steps as buttons | `commander` | full |
-| The operator: why an app fails (`on_alert`), a new app from nothing, a restore | `operator` | full |
-| Leaving, the desk, private repos and agents, read-only agents | `leaving` | full |
-| An app from nothing to main, through the operator | `journey` | full |
-| Joining and leaving in the browser, invites | `people`, `invites` | full |
-| Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | full |
-| The daily scan of the running images for known vulnerabilities: an old image in todo is told to its people | `cve` | full |
-| A new version of Grafana that does not run: the deployer goes back to the one before; one of SearXNG, whose updates a person merges, stays | `rollback` | full |
-| A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | full |
-| Grafana updated by the agents: a release at least two weeks old, proposed, merged and deployed without a person, and still showing Prometheus' data | `sysupdate` | full |
-| Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | full |
-| An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | full |
-| An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | full |
-| Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | full |
-| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen and serial console through the API, stopped and started from the app and kept stopped across a deploy; gone with its stack, its disks kept | `vms` | full |
-| A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | full |
-| News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | full |
-| A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | full |
-| The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | full |
-| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | full |
-| Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | full |
-| Faults partway through a chat or a hand-off: the LLM provider failing, down, cut off or slow, the sandbox, Postgres and the agent service gone mid-turn; a person always gets an answer or a plain error, no turn stays running, no chat stays busy, the next question works | `faults` | full |
-| Many turns in a row, measured: how often the agents answer right, how fast, how often a turn fails or the LLM is asked again, run after run (`bin/soak.tsv`) | `soak` | full |
-| Many at once: people, agents, routines and changes to one repo at the same time, nothing mixed up between them | `crowd` | full |
-| Late answers: an asked agent's answer after its asker stopped waiting reaches the person, and a restart meanwhile is said, never silence | `late` | full |
-| Rights through hand-offs and prompt injection: a member's escalation through the commander, a secret asked for, hidden orders in a README | `rights` | full |
-| Long chats and conflicts: memory over 40 turns and a model change, opposite changes asked at once | `longchat` | full |
-| Use cases: an incident from the alert to the merged fix (`incident`), a leaked token taken out and replaced (`rotation`), a small business's prices (`smallbiz`), a club's members and calendar (`club`) | `incident`, `rotation`, `smallbiz`, `club` | full |
-| Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | full |
-| The pattern web-app: an API and a front end of their own repos as one stack, their tests as its jobs | `webapp` | full |
-| Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | full; `animalfacts` only by name |
-| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | full |
+| Install, setup in the browser, AI providers tested | `install` (`setup`, `system`) | core |
+| Sign-in, roles in the Git server, Grafana, the agents in the app | `login` | core |
+| System stacks, NetworkPolicies, monitoring, dashboards from Git, CLI deploys, private environments and their sign-in session refreshed in the browser, hostname claims, unit certificates | `platform`, `system` | system, core |
+| Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | system |
+| The API at `api.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | system |
+| The front end at `app.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | system, people |
+| Volumes on pools: a second pool asked for in `pools.yaml` (one refused by the check, one on a missing disk refused by the deployer), a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | machines |
+| Where data is: the Storage page's pools with their disks, todo's database on its pool, not shown to bob | `platform`, `deploy` | system, core |
+| Units, members, repos, `main` alone and with others (human in the loop off, then on), a broken file refused by `garrison/files`, agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | core |
+| An app its agents write as asked (`test/apps/todo.md`), from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed), a running build followed live as its page does (its output as it comes, its state, its end) | `deploy` | core |
+| The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, their turns counted in Prometheus, the scout's browser | `agents` | agents |
+| Getting to know someone new: what they live in and have, set up as a unit with its role, situation and inventory, and research on what they are curious about, all in their words | `onboarding` | agents |
+| Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | people |
+| Changes through agents, Git, dev, previews, packages | `change` | agents |
+| Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | agents |
+| Routines on push, asking their person, on another unit's release | `routines` | agents |
+| The commander, handing over, asking where something new belongs, next steps as buttons | `commander` | agents |
+| The operator: why an app fails (`on_alert`), a new app from nothing, a restore | `operator` | agents |
+| Leaving, the desk, private repos and agents, read-only agents | `leaving` | people |
+| An app from nothing to main, through the operator | `journey` | journeys |
+| Joining and leaving in the browser, invites | `people`, `invites` | people |
+| Vague requests, threads, the whole app in the browser | `guided`, `threads`, `ui` | agents, app |
+| The daily scan of the running images for known vulnerabilities: an old image in todo is told to its people | `cve` | system |
+| A new version of Grafana that does not run: the deployer goes back to the one before; one of SearXNG, whose updates a person merges, stays | `rollback` | system |
+| A repo's dependency updates, turned on in its `.garrison/upkeep.yaml`: pull requests to releases at least two weeks old, merged by themselves once their pipeline passed | `updates` | apps |
+| Grafana updated by the agents: a release at least two weeks old, proposed, merged and deployed without a person, and still showing Prometheus' data | `sysupdate` | system |
+| Chains keeping a research topic current (news, notes with sources, the plan), merging by themselves or asking first; its routines from the template's `upkeep.yaml`, and the deployer watching its freshness; a chain's runs tied together turn by turn, and the commander's review of them (`chain_runs`), its proposal of a better chain (`propose_chain`) and the next run leaving out a step whose `when:` does not hold | `research` | journeys |
+| An app moving to another unit: its repo, data, routines and secrets, approved by both units | `transfer` | apps |
+| An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | agents |
+| Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | system |
+| A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen and serial console through the API, stopped and started from the app and kept stopped across a deploy; gone with its stack, its disks kept | `vms` | apps |
+| A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | machines |
+| News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | app |
+| A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | people |
+| The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | agents |
+| Chats in the app: a unit's agents without the commander and operator, the answer streamed and kept for the person alone, the commander's answer for their units, its hand-over starting their own chat with the agent; a turn made an eval, and todo's own evals (garrison/evals on todo/config) | `chats` | agents |
+| Talking aloud in the chats: the API offers voice only with both services, reads markdown aloud as plain text, writes a recording down and refuses another site's page; in the browser the microphone sends what was said when the person pauses and the answer is read aloud | `voice` | media |
+| Faults partway through a chat or a hand-off: the LLM provider failing, down, cut off or slow, the sandbox, Postgres and the agent service gone mid-turn; a person always gets an answer or a plain error, no turn stays running, no chat stays busy, the next question works | `faults` | agents |
+| Many turns in a row, measured: how often the agents answer right, how fast, how often a turn fails or the LLM is asked again, run after run (`bin/soak.tsv`) | `soak` | agents |
+| Many at once: people, agents, routines and changes to one repo at the same time, nothing mixed up between them | `crowd` | agents |
+| Late answers: an asked agent's answer after its asker stopped waiting reaches the person, and a restart meanwhile is said, never silence | `late` | agents |
+| Rights through hand-offs and prompt injection: a member's escalation through the commander, a secret asked for, hidden orders in a README | `rights` | people |
+| Long chats and conflicts: memory over 40 turns and a model change, opposite changes asked at once | `longchat` | agents |
+| Use cases: an incident from the alert to the merged fix (`incident`), a leaked token taken out and replaced (`rotation`), a small business's prices (`smallbiz`), a club's members and calendar (`club`) | `incident`, `rotation`, `smallbiz`, `club` | journeys, people |
+| Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | apps |
+| The pattern web-app: an API and a front end of their own repos as one stack, their tests as its jobs | `webapp` | apps |
+| Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | media; `animalfacts` only by name |
+| More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | machines |
 
 **Not tested end to end** (each with the reason, or a Go test only):
 

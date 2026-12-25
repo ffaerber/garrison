@@ -53,7 +53,7 @@ make golden   # regenerate render's golden files
 ```
 
 The end-to-end tests run on throwaway Incus VMs (set up once with `test/vm/setup-incus.sh`); see [test/README.md](test/README.md).
-- `test/vm/steps.sh` runs the quick tier (install to a deployed app, no LLM, about 35 minutes); `--full` runs every scenario but `animalfacts` (three hours, only by name). Both are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each in a fresh clone of its fixture, up to `JOBS` (2) at once, those of `HEAVY` alone.
+- `test/vm/steps.sh` runs the modules (`test/vm/modules.sh`) that the changes since `dev` touch; `--plan` says which and why, `--module people` names some, `--all` runs every one. They are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each on its fixture as it was saved (they share a VM, their lane, and jump back to its snapshot with memory between them), up to `JOBS` (2) at once, those of `HEAVY` alone.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
 - Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of the app's pages; what people do with git goes to the Git server's API as them.
 - The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (changes, authors, approvals, deploys), not at wording, and retry once with a plainer request.
@@ -63,7 +63,7 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 
 **To add a scenario:**
 1. Write `test/e2e/scenarios/<name>.sh` defining `section_<name>`. Use `talk_setup || return 0` first if it talks to the agents of todo.
-2. Add it to `STEPS`, `PARENT` and `NUMBER` in `test/vm/steps.sh`, with a `step_<name>`.
+2. Add it to `STEPS`, `PARENT` and `NUMBER` in `test/vm/steps.sh`, with a `step_<name>`, and to its module in `test/vm/modules.sh`.
 3. Describe it in `docs/scenarios.md`.
 
 ## Conventions

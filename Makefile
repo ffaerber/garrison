@@ -22,7 +22,7 @@ test: cache
 	$(GO) test ./...
 
 # check: what needs no VM, in a minute (test/check.sh). The test on
-# machines is test/vm/steps.sh: its quick tier, or --full.
+# machines is test/vm/steps.sh: the modules a change touches, or --all.
 check: cache
 	@test/check.sh
 

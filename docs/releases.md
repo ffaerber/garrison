@@ -5,18 +5,18 @@ How a new version of Garrison reaches a machine where Garrison is installed, and
 ## Two places to change Garrison
 
 - **On an installed machine.** Every system stack is a repo of the unit `garrison` in that machine's Git server (`garrison/grafana`, `garrison/control-plane`, ...), and the deployer makes the machine match each repo's `main`. A root admin changes a Grafana dashboard, an alert or the front end there, by pull request like any other change; an agent may propose it. Merged, it is deployed: a stack's manifests at once, the control plane's code after its build (`.garrison/build.yaml`). Such a change stays on that machine.
-- **In this repository.** What every installation should get is changed here, tested (`test/vm/steps.sh --full`), merged into `main` and released.
+- **In this repository.** What every installation should get is changed here, tested (`test/vm/steps.sh --all`), merged into `main` and released.
 
 A dashboard edited in Grafana's own editor is not in Git: the deployer puts the dashboard back as Git has it. Export its JSON into `garrison/grafana` to keep it.
 
 ## A release
 
-A release is a version tag on `main` (`v0.14.0`) after the full tier passed, with two files attached:
+A release is a version tag on `main` (`v0.14.0`) after every module passed (`--all`), with two files attached:
 
 - `repos.tar.gz`: the contents of every `garrison/*` repo, one directory each, assembled as the installer assembles them (`installer/release.sh`; the control plane's by `installer/control-plane-tree.sh`).
 - `release.json`: `{"version": "v0.14.0", "sha256": "<of repos.tar.gz>"}`.
 
-The green full tier of main that comes before tagging has made the walkthrough's pictures again and published the website by itself (`test/vm/publish.sh`), so the pages on GitHub show the version released (docs/walkthrough/README.md). Then:
+The green run of everything on main that comes before tagging has made the walkthrough's pictures again and published the website by itself (`test/vm/publish.sh`), so the pages on GitHub show the version released (docs/walkthrough/README.md). Then:
 
 ```
 make release VERSION=v0.14.0     # bin/release/v0.14.0/: repos.tar.gz, release.json

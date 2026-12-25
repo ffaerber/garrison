@@ -1,17 +1,15 @@
 # Tests
 
-End-to-end tests on throwaway Incus VMs, in tiers, the agents' evals, and the checks that need no VM.
+End-to-end tests on throwaway Incus VMs, in modules, the agents' evals, and the checks that need no VM.
 
 | Run | Takes | Covers |
 | --- | --- | --- |
 | `make check` | a minute | gofmt, go vet, the Go tests, every shell script and Python test parses, every step of the tree has its scenario (`test/check.sh`) |
-| `test/vm/steps.sh` | about 35 minutes | the **quick** tier: install with its setup, sign-in, the platform (`platform`), every kind of thing a unit holds (`crud`), an app built and deployed with its dev environment, snapshots, restore, secrets and alerts (`deploy`). No LLM: the same answer every time |
-| `test/vm/steps.sh --boot` | about 20 minutes | the **boot** tier: the system as installed, with no unit (install with its checks, sign-in, the models), and an agent starting a VM of its own, working in it and throwing it away (`vmwork`). For a change to the base of the system |
 | `make evals` | a few minutes | what the agents decide: each case of `agents/<name>/evals.yaml` (in `templates/garrison-config`) several times on the real LLM, in the agent's real sandbox, with a fake answering every tool (`test/evals.sh`, see below). No VM |
-| `test/vm/steps.sh --dev` | about 40 minutes | the **dev** tier, for the branch `dev`: the evals and the quick tier |
-| `test/vm/steps.sh --full` | 3 to 4 hours | the evals and every scenario: the agents on the real LLM, the browser, more machines, media; for `main` |
+| `test/vm/steps.sh` | half an hour to a few hours | the modules what you changed touches, and the core: install with its setup, sign-in, every kind of thing a unit holds (`crud`), an app its agents write, built and deployed (`deploy`) |
+| `test/vm/steps.sh --all` | a night | the evals and every module; for `main` |
 
-Branches: work goes on `feature/<name>` branches from `dev`, checked with `make check`; a feature passing it is merged into `dev` once `dev`'s last run is green, and `dev` runs the dev tier; `dev` green is merged into `main`, which runs the full tier. VM runs go from a worktree of their own (`git worktree add ../garrison-ci dev`, with `.env` and `bin/green`, `bin/times` copied), never from a checkout being edited: bash reads `steps.sh` while it runs it, and only one run may use the VMs at a time (each checkout has its own `bin/lock-run`).
+Branches: work goes on `feature/<name>` branches from `dev`, checked with `make check`; then `test/vm/steps.sh` runs the modules it touches, and green it is merged into `dev`; `dev` runs every module at night (`--all`), which also finds what a change broke in a part nobody thought it touches, and green it is merged into `main`. VM runs go from a worktree of their own (`git worktree add ../garrison-ci dev`, with `.env` and `bin/green`, `bin/times` copied), never from a checkout being edited: bash reads `steps.sh` while it runs it, and only one run may use the VMs at a time (each checkout has its own `bin/lock-run`).
 
 What each scenario plays, and which feature it covers, is in `docs/scenarios.md` (Coverage).
 
@@ -19,10 +17,11 @@ What each scenario plays, and which feature it covers, is in `docs/scenarios.md`
 make check                       # without a VM: Go, scripts, the tree's files
 make evals                       # the agents' evals, 5 runs of each case
 make evals AGENT=commander CASE='which app' RUNS=10   # some of them, more often
-test/vm/steps.sh                 # the quick tier, what of it is not green yet
-test/vm/steps.sh --dev           # the dev tier, what of it is not green yet
-test/vm/steps.sh --boot          # the base alone, and an agent in a VM of its own
-test/vm/steps.sh --full          # every scenario that is not green yet, up to JOBS (2) VMs at once
+test/vm/steps.sh                 # the modules touched since dev (on dev: since main), what of them is not green yet
+test/vm/steps.sh --plan          # only says which, why, and how long they take; with any of the options below too
+test/vm/steps.sh --since HEAD~3  # those touched since that commit
+test/vm/steps.sh --module people,apps   # these modules
+test/vm/steps.sh --all           # every module, up to JOBS (2) VMs at once
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it
 test/vm/steps.sh --list          # the tree: each step's kind, state and minutes
@@ -34,7 +33,7 @@ SCENARIO_GB=6 test/vm/steps.sh   # a scenario's VM's memory (default 8, as a fix
 test/vm/watch.py                 # the run, live, in the browser: http://localhost:8099
 test/vm/agents-live.py garrison-k3s-animalfacts   # the agents in a VM, live: thinking, tool calls, results
 COMFYUI_URL= test/vm/steps.sh media  # media with the fake ComfyUI, though .env names a real one
-test/vm/steps.sh animalfacts     # three hours, so not in --full: five narrated shorts on the real ComfyUI and Kokoro (COMFYUI_URL, TTS_URL in .env); watch them in bin/animalfacts/
+test/vm/steps.sh animalfacts     # three hours, so only by name: five narrated shorts on the real ComfyUI and Kokoro (COMFYUI_URL, TTS_URL in .env); watch them in bin/animalfacts/
 LOCAL_MODEL=nemotron-3.5-lightning:latest test/vm/steps.sh   # another model of the local Ollama, without PROVIDERS
 test/e2e/smoke.sh roles          # in a VM: one scenario, test/e2e/scenarios/roles.sh
 test/e2e/smoke.sh newsdemo       # in a VM: one to run by hand, test/e2e/manual/newsdemo.sh
@@ -43,15 +42,32 @@ test/vm/ask-bank.sh garrison-k3s-commander   # ask the agents the questions of t
 
 This computer's settings come from this checkout's `.env`, which git ignores, so addresses on your network and keys stay out of the repo; `.env.example` lists them all. `PROVIDERS` are the AI providers the setup adds after the install, `name=url` each (OpenAI-style APIs; `GATEWAY` in a URL is this computer as a VM reaches it), with their keys as `<NAME>_API_KEY` (`OLLAMA_CLOUD_API_KEY` for `ollama-cloud`), which go into the VM as files; `DEFAULT_MODEL` is the default model, and `AGENT_MODELS` puts agents on models of their own. Without `PROVIDERS`, the agents run on Ollama on this computer (`LOCAL_MODEL`, default `qwen3.8-64k`), which must listen on more than localhost (`OLLAMA_HOST=0.0.0.0`). `COMFYUI_URL` and `TTS_URL` are the real ComfyUI and text-to-speech service for `media` and `animalfacts`, and `TTS_URL` with `STT_URL` (a Whisper ASR web service) the speech services for `voice`; without them, the ones on this computer when they answer. The providers are set in the setup, at install, so changing them reruns everything from install.
 
+## Modules, and what a change runs
+
+Every scenario belongs to one module, the part of Garrison it tests:
+
+| Module | Tests | Scenarios |
+| --- | --- | --- |
+| `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate`, `letsencrypt`, `iso` |
+| `apps` | a unit's apps: built, deployed, their jobs, updates and moves | `webapp`, `jobs`, `updates`, `transfer`, `vms` |
+| `people` | people, units and what each may do | `roles`, `invites`, `people`, `leaving`, `rights`, `signup`, `autonomy`, `club`, `rotation` |
+| `agents` | the agents: talking, working, handing over, and what breaks partway | `agents`, `onboarding`, `vmwork`, `change`, `marketing`, `routines`, `commander`, `operator`, `guided`, `threads`, `crew`, `chats`, `faults`, `late`, `longchat`, `crowd`, `soak` |
+| `app` | the app's pages, in the browser | `ui`, `stories` |
+| `media` | the designer and the voice | `media`, `voice`, `animalfacts` |
+| `machines` | the machine and more of them | `nodes`, `pools`, `rename`, `reboot` |
+| `journeys` | from nothing to something people use, over many parts | `journey`, `research`, `live`, `incident`, `smallbiz` |
+
+`touched_by` in `test/vm/modules.sh` says which modules a file touches: the Git server's code those of people and apps, a scenario's file that scenario alone, documentation none, and a file it does not know all of them. `--plan` prints what was chosen and why. It is a choice, not a proof: what a change breaks elsewhere is found by the nightly run of everything, and then its rule belongs in the table. A new folder of code gets a line there; `test/vm/modules_test.sh` (in `make check`) checks that every scenario has its module.
+
 ## The agents' evals
 
 An eval is a case next to an agent, in `templates/garrison-config/agents/<name>/evals.yaml`: what a person says (`say`, and the chat before in `history`), what the agent is told of the unit (`unit_md`), what its tools answer (`tools`, by name, a text or a list with `when:` patterns on the arguments), and what must hold of the turn (`expect`: `calls` in order, tools it must `not` call, `args` as `tool.argument` patterns, the `answer` and the `next` steps it offers). `garrison eval` (`control-plane/internal/evals`) runs each case several times: the agent service's real path of an app chat, the agent's real prompt in its real sandbox image on this machine's Docker, the LLM of `.env` (`DEFAULT_MODEL`, or `EVAL_LLM` and `EVAL_MODEL`), and a fake answering every tool and recording the calls, so nothing real exists or changes. A case passes when at least 80% of its runs did (`-min`); the runs, with their calls and answers, are in `bin/evals/`.
 
 A case's tool answers should be real ones, not invented: every scenario's VM leaves its agents' turns in `bin/traces/<step>.jsonl` (`agent_traces`: what each agent was told, every tool call with its arguments and its real answer). `test/evals.sh -record bin/traces/people.jsonl` lists them, and `-record … -turn N` prints turn N as a case: what the person said, the chat before, what the agent was told of its units, each tool's recorded answers (one per unit, repo, path or the like it was called with), and as its expectations the calls that changed something or handed work over. Write what must hold under `expect`, then add it to the agent's `evals.yaml`. A run that calls a tool the case has no answer for is told the tool is not available here, and the result notes it (`note: 2× called list_repos, which the case has no answer for`): the agent went where the recording did not, so the case may need that answer.
 
-The gateway's wording changes, and a case's answers then describe a world that is gone. After the full tier, `test/evals.sh -answers bin/traces` compares every answer of every case with the real answers of its tool in the run's turns (of the calls its `when` matches, else any call of the tool), and lists those of which more than a third of the words appear in no real answer, with the closest real one to copy: `bin/steps-answers.log`, and its last line in the run's output. It only reports.
+The gateway's wording changes, and a case's answers then describe a world that is gone. After a run of everything, `test/evals.sh -answers bin/traces` compares every answer of every case with the real answers of its tool in the run's turns (of the calls its `when` matches, else any call of the tool), and lists those of which more than a third of the words appear in no real answer, with the closest real one to copy: `bin/steps-answers.log`, and its last line in the run's output. It only reports.
 
-What the agents lost time on in a full run is in `bin/steps-waste.log` (`test/vm/waste.py bin/traces/*.jsonl`): the minutes and calls of each agent, the turns that did not end well, the errors its tools gave most and the longest calls. A green scenario can hide all of these.
+What the agents lost time on in a run of everything is in `bin/steps-waste.log` (`test/vm/waste.py bin/traces/*.jsonl`): the minutes and calls of each agent, the turns that did not end well, the errors its tools gave most and the longest calls. A green scenario can hide all of these.
 
 A harness bug (the answer, its steps or links made wrong of what the model did) needs no LLM to test: each turn keeps Pi's events, and `test/evals.sh -replay bin/traces/<step>.jsonl -turn N` shows what the agent service makes of them now. `-save control-plane/internal/agentapi/testdata/replay/<name>.json` writes the turn as a Go test (`TestReplay`, in `make check`) expecting that; edit its `expect` to what it should be, fix the harness, and it stays fixed.
 
@@ -69,7 +85,9 @@ A scenario waits for what the platform does (a merge, a deploy, an agent's run) 
 
 ## The tree
 
-A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it runs in a fresh clone of its fixture's VM, which is deleted when it passes and kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (2 by default; each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), but the scenarios of `HEAVY` (the agents' sandboxes and browsers) run alone, one after another, fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it starts from its fixture as it was saved, and its VM is kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (2 by default; each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), but the scenarios of `HEAVY` (the agents' sandboxes and browsers) run alone, one after another, fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+
+The scenarios of one fixture run one after another in one VM, their **lane** (`garrison-k3s-lane-<fixture>`): a clone of the fixture, started once and, with Garrison running, snapshotted together with its memory. Each scenario begins by jumping back to that moment (`vm_jump`), which takes half a minute; a clone of its own took five to boot and shut down, longer than most scenarios. Nothing of the scenario before is left. After the jump the VM's clock is set to now, as if Garrison had stood still for a while. `iso`, `reboot` and `nodes` have VMs of their own (`OWN`): an install image, a hard reset, two machines.
 
 `test/vm/watch.py` serves a page that follows a run as it goes: the tree with each step's state and time, the memory and the running VMs, and the log of the step you pick, growing as it is written. It only reads `bin/`, so it can start before, during or after a run.
 
@@ -100,15 +118,15 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `base` | fixture | Fresh Ubuntu VM with Docker, ZFS, git and the other base packages, and this repo at `~/garrison`; one virtual NVMe drive, `/dev/loop40` (test/vm/nvme.sh: a loop device on a sparse file, attached at boot before ZFS, as Multipass, used before, attached no disks), on which the install makes Garrison's pool (`POOL_DEVICE`) |
 | `install` | fixture | The installer: Traefik, Keycloak, the Git server, its runners, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
 | `login` | fixture | Signs in through Keycloak as admin, alice and bob, to Grafana and the app, and checks what each may do in the Git server and elsewhere (the agents they may talk to too) |
-| `platform` | scenario, quick | The deployer deploying from the Git server, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.<domain>`, where the bare domain sends each page |
-| `crud` | scenario, quick | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
+| `platform` | scenario | The deployer deploying from the Git server, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.<domain>`, where the bare domain sends each page |
+| `crud` | scenario | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
 | `ui` | scenario | In the browser, as alice, bob and the admin: the unit `todo` and its app, built as `deploy` builds it, a dev branch, a screenshot, a second person, routines and a scheduled job. `docs/walkthrough/make.py` takes the walkthrough's pictures from its screenshots |
 | `models` | fixture | With `AGENT_MODELS` (e.g. `coder=ollama-cloud/glm-5.3`, from the environment or `.env`), alice puts those agents on those models on the Models page, one pull request that the install's admin approves (`scenarios/models.sh`); without it, nothing to do. No checks of the agents: those are scenarios, so one flaky answer stops no other |
 | `agents` | scenario | Bob and alice ask garrison's operator in the app: logs, metrics, proposals with each one's rights, an LLM provider through the chat, the scout's browser under gVisor |
 | `media` | scenario | A unit's media library and file browser, `@designer` with the real ComfyUI of this computer when it answers on port 8188 with a GPU (else a fake one), a short, and the chain `software-updates`, which must propose both a semantic-version update and Chrome's next major |
 | `animalfacts` | scenario, only by name | A YouTube channel as a unit: `@designer` sets up its project with no workflow given (only models ComfyUI has), then makes five narrated 30-second shorts that must look and sound alike, and `@operator` puts them on a public website (template `channel`). Needs the real ComfyUI on this computer and a text-to-speech service such as Kokoro (`TTS_URL` in `.env`, or one on port 8880 here), else skipped; the shorts land in `bin/animalfacts/` |
 | `voice` | scenario | bob talks with the commander: his question, which Kokoro speaks into a WAV that Chromium plays as its microphone, is written down by the speech-to-text service and sent when he pauses, and the answer is read aloud. Needs a text-to-speech and a speech-to-text service (`TTS_URL`, `STT_URL` in `.env`, or ones on ports 8880 and 9000 here), else skipped |
-| `deploy` | fixture, quick | The unit `todo`, alice its only person: `todo/app` and `todo/quotes` pushed, the app built on the user runner and deployed as `todo.todo` and `dev-todo.todo` (`https://todo.todo.<domain>`), with the deployer's refusals, snapshots and a restore, secrets and alerts |
+| `deploy` | fixture | The unit `todo`, alice its only person: `todo/app` and `todo/quotes` pushed, the app built on the user runner and deployed as `todo.todo` and `dev-todo.todo` (`https://todo.todo.<domain>`), with the deployer's refusals, snapshots and a restore, secrets and alerts |
 | `journey` | scenario | Scenario 10: an app from nothing to main, through the operator |
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol may then talk to todo's agents in the app; after bob leaves, he may no longer |
 | `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot; moves, data on two machines refused, migrations, shares between units, copies between the machines, off-site with restic, mirrors (`docs/nodes.md`, `docs/storage.md`) |
@@ -161,7 +179,7 @@ test/vm/steps.sh --play off      # done: runs may use it again
 
 It builds the fixture if it is stale, resets its VM (`garrison-k3s-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
 
-A green full run (`--full`) of main's own commit publishes what it showed (`test/vm/publish.sh`; `PUBLISH=0` skips it): `docs/walkthrough/make.py` makes the walkthrough's pictures from the browser test's screenshots and puts the installer's output into its first page, the website's footer says when it was tested and how many steps were green, and the commit goes onto main, from where `.github/workflows/pages.yml` publishes the website. A run of anything but main's current commit publishes nothing.
+A green run of everything (`--all`) of main's own commit publishes what it showed (`test/vm/publish.sh`; `PUBLISH=0` skips it): `docs/walkthrough/make.py` makes the walkthrough's pictures from the browser test's screenshots and puts the installer's output into its first page, the website's footer says when it was tested and how many steps were green, and the commit goes onto main, from where `.github/workflows/pages.yml` publishes the website. A run of anything but main's current commit publishes nothing.
 
 Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (`OPEN=0` skips that). By hand:
 
