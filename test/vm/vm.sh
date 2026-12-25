@@ -188,6 +188,36 @@ vm_copied_from() {
   origin=${origin##*@}
   echo "${origin#snapshot-} $steps"
 }
+# vm_freezable NAME: the stopped VM may be snapshotted with its memory
+# (vm_freeze): room for it beside its disk, and only devices QEMU can save.
+vm_freezable() {
+  ic config set "$1" migration.stateful=true </dev/null &&
+    ic config device set "$1" root size.state="$((VM_MEMORY + 2))GiB" </dev/null
+}
+# vm_freeze NAME SNAP: a snapshot SNAP of the running VM, its memory in it.
+# Paused first: Incus copies the memory of a VM that runs over and over until
+# it holds still, which a machine with Kubernetes on it never does. What the
+# guest caches is dropped, as it would be written too. When it booted is
+# written down for test/e2e/ready.sh, as its clock will be set on (vm_clock).
+vm_freeze() {
+  local rc=0
+  vm_exec "$1" -- sudo sh -c 'echo $(($(date +%s) - $(cut -d. -f1 /proc/uptime))) > /run/garrison-booted
+    sync; echo 3 > /proc/sys/vm/drop_caches' </dev/null
+  ic pause "$1" </dev/null || return 1
+  ic snapshot create "$1" "$2" --stateful </dev/null || rc=1
+  ic resume "$1" </dev/null >/dev/null 2>&1 || true
+  vm_clock "$1"
+  return $rc
+}
+# vm_jump NAME SNAP: the VM, running or stopped, as it was at the snapshot
+# SNAP of vm_freeze: running, its programs in the middle of what they did. It
+# takes half a minute, most of it reading the memory.
+vm_jump() { ic snapshot restore "$1" "$2" --stateful </dev/null && vm_agent "$1" && vm_clock "$1"; }
+# vm_clock NAME: the VM's clock is this computer's: one that was paused, or
+# jumped back, goes on from the time it had.
+vm_clock() { vm_exec "$1" -- sudo date -s "@$(date +%s)" </dev/null >/dev/null; }
+# vm_rename NAME NEW: the stopped VM is called NEW.
+vm_rename() { ic rename "$1" "$2" </dev/null; }
 # vm_pool_free: the space free in the VMs' storage pool, in GB.
 vm_pool_free() { echo $(($(sudo -n zfs get -Hp -o value available default) >> 30)); }
 # vm_clone NAME SNAP DEST: DEST, stopped, a new VM as NAME was at its

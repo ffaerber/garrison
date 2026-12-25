@@ -29,4 +29,9 @@ is "$(chosen test/e2e/scenarios/roles.sh)" "deploy crud roles " "a scenario's fi
 [[ " $(chosen some/new/file) " == *" nodes "* ]] || fail "an unknown file chooses everything"
 [[ " $(chosen some/new/file) " != *" animalfacts "* ]] || fail "animalfacts runs only by name"
 is "$(chosen test/e2e/scenarios/animalfacts.sh)" "" "its own file does not choose it either"
+# What steps.sh calls of vm.sh is there: a shell script says so only when it
+# gets to the line.
+for f in $(grep -ohE '\bvm_[a-z_]+\b' test/vm/steps.sh test/vm/vm.sh | sort -u); do
+  grep -qE "^$f\(\)" test/vm/vm.sh test/vm/steps.sh || fail "$f is called in test/vm and defined nowhere"
+done
 exit $failed
