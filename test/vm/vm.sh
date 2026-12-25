@@ -163,6 +163,14 @@ vm_restore() {
     from=$(vm_copied_from "$v" "$1") || continue
     [[ $kept == *" $from "* ]] || vm_delete "$v" >&2
   done
+  # Snapshots Incus made for a copy (copy-*) stay when the copy is gone, and
+  # it refuses to go back past them: those nothing was copied from go. ZFS
+  # itself refuses to destroy one that something was.
+  local snap
+  for snap in $(sudo -n zfs list -H -t snapshot -o name -r "default/virtual-machines/$1" "default/virtual-machines/$1.block" 2>/dev/null | grep '@copy-'); do
+    if sudo -n zfs destroy "$snap" </dev/null; then echo "a copy's leftover snapshot is gone: $snap" >&2
+    else echo "a copy's snapshot is still in use: $snap, by $(sudo -n zfs get -H -o value clones "$snap")" >&2; fi
+  done
   ic snapshot restore "$1" "$2" </dev/null
 }
 # vm_copied_from VM NAME: the snapshot of NAME that VM was copied from, as
