@@ -892,10 +892,12 @@ check_namespace() {
 }
 # image_pod NAME [-g] [-d] [-a AGENT] [-v HOST:PATH] -- COMMAND...: runs COMMAND
 # in a pod of the sandbox image in garrison-check, or with -a of AGENT's own,
-# under gVisor with -g, with the host folder HOST read-only at PATH with -v. It prints the output and is gone
+# under gVisor with -g, with the folder HOST read-only at PATH with -v. It prints the output and is gone
 # after, or with -d is left running in the background.
+# On Talos the pod gets a copy of HOST: a mount made here, as the scenarios'
+# of a library, is in the box alone, and the pod found an empty folder.
 image_pod() {
-  local name=$1 runtime= detach= vol= image= overrides; shift
+  local name=$1 runtime= detach= vol= image= overrides copy=; shift
   while [ "$1" != -- ]; do
     case $1 in -g) runtime=gvisor ;; -d) detach=1 ;; -v) vol=$2; shift ;; -a) image=$(agent_image "$2"); shift ;; esac
     shift
@@ -903,6 +905,11 @@ image_pod() {
   shift
   [ -n "$image" ] || image=$(sandbox_image)
   check_namespace
+  if [ -n "$vol" ] && [ "${GARRISON_HOST:-}" = talos ]; then
+    copy=/var/tmp/pod-$name
+    rm -rf "$copy" && cp -r "${vol%%:*}" "$copy" || return 1
+    vol=/var/lib/garrison-tests/tmp/pod-$name:${vol#*:}
+  fi
   overrides=$(python3 - "$name" "$image" "$runtime" "$vol" "$@" <<'PY'
 import json, sys
 name, image, runtime, vol, cmd = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
@@ -934,6 +941,7 @@ PY
     done
     kubectl --namespace garrison-check logs "pod/$name" 2>&1
     kubectl --namespace garrison-check delete pod "$name" --wait=false >/dev/null 2>&1
+    [ -z "$copy" ] || rm -rf "$copy"
     return $rc
   fi
 }

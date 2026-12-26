@@ -40,7 +40,7 @@ else
   python3 test/e2e/media/comfy.py 8188 "$tmp/comfy" & comfy_pid=$!
   comfy=http://$(ip route get 1.1.1.1 | awk '{for (i=1;i<NF;i++) if ($i=="src") print $(i+1)}'):8188
 fi
-trap '[ -z "$comfy_pid" ] || kill $comfy_pid 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[ -z "$comfy_pid" ] || kill $comfy_pid 2>/dev/null; umount "$lib" 2>/dev/null; rm -rf "$tmp"' EXIT
 sed -i '/^COMFYUI_URL=/d' $ETC/install.env && echo "COMFYUI_URL=$comfy" >> $ETC/install.env
 kubectl --namespace garrison rollout restart deployment/agents >/dev/null && kubectl --namespace garrison rollout status deployment/agents --timeout 300s >/dev/null 2>&1
 agents_say() { kubectl --namespace garrison logs "deployment/agents" --since=3m 2>&1 | grep -qF "generate_media uses ComfyUI at $comfy"; }
