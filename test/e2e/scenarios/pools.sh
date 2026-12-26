@@ -21,7 +21,8 @@ pool_made() { in_feed alice "" "e['kind'] == 'pool' and e['status'] == 'ok' and 
 check "the feed says so, once it is done" until_true 60 pool_made
 # After the feed, as hdd/ns comes a moment before the rest.
 check "and its headroom"                   zfs list hdd/reserved
-check "Sanoid snapshots it"                grep -qF '[hdd/ns]' /etc/sanoid/sanoid.conf
+sanoid_has() { kubectl --namespace garrison exec daemonset/zfs --container snapshots -- grep -qF "[$1]" /etc/sanoid/sanoid.conf; }
+check "Sanoid snapshots it"                until_true 120 sanoid_has hdd/ns
 
 echo "# a pool on a disk the machine does not have"
 printf '  - machine: %s\n    name: ssd-gone\n    disks: [ata-Not_There_123]\n' "$main" >> "$tmp/pools.yaml"

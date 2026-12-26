@@ -7,7 +7,7 @@
 #
 # A small DNS server in the VM answers for the domain, and systemd-resolved on
 # this computer is told to ask it for that domain only. The setting lasts until
-# the next reboot or until the VM is recreated; run the script again then.
+# the next reboot of either; run the script again then.
 set -euo pipefail
 
 VM=${VM:-garrison-test}
@@ -28,45 +28,14 @@ if [ "${1:-}" = --off ]; then
   exit 0
 fi
 
-# Passed as an argument, not on stdin: `multipass exec`, used before, did not
-# forward stdin reliably.
-vm_script=$(cat <<'VMSCRIPT'
-set -euo pipefail
-domain=$1 ip=$2
-# dnsmasq-base is the bare program; this script supplies its own service.
-command -v dnsmasq >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq dnsmasq-base >/dev/null
-rm -f /etc/dnsmasq.d/garrison-test.conf
-cat > /etc/garrison-test-dns.conf <<CONF
-# Answers only for the test domain, only on the VM's own address.
-listen-address=$ip
-bind-interfaces
-no-resolv
-no-hosts
-address=/$domain/$ip
-CONF
-cat > /etc/systemd/system/garrison-test-dns.service <<UNIT
-[Unit]
-Description=Wildcard DNS for the Garrison test domain
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/garrison-test-dns.conf
-Restart=on-failure
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-systemctl daemon-reload
-systemctl enable garrison-test-dns >/dev/null 2>&1
-# A clone of a VM this ran on starts the service with the other VM's
-# address, which fails until systemd stops trying ("start request
-# repeated too quickly"): that is cleared before it starts again.
-systemctl reset-failed garrison-test-dns 2>/dev/null || true
-systemctl restart garrison-test-dns
-VMSCRIPT
-)
-vm_exec "$VM" -- sudo bash -c "$vm_script" setup "$DOMAIN" "$ip"
+# dnsmasq in the VM's box (test/vm/box.yaml has it), which answers only for
+# the test domain and only on the VM's own address. One from before is
+# replaced; it ends with the box, so also when the VM restarts.
+# shellcheck disable=SC2016
+vm_exec "$VM" -- bash -c '
+  pkill -x dnsmasq; sleep 1
+  exec dnsmasq --conf-file=/dev/null --listen-address="$2" --bind-interfaces --no-resolv --no-hosts --address="/$1/$2" \
+    --pid-file=/run/garrison-test-dns.pid' dns "$DOMAIN" "$ip" </dev/null
 
 sudo resolvectl dns "$link" "$ip"
 sudo resolvectl domain "$link" "~$DOMAIN"

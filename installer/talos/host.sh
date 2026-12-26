@@ -11,7 +11,7 @@ MAIN_NODE=
 # The zfs pod brings what else the deployer runs on data, and takes the
 # scheduled snapshots (garrison/openebs).
 TOOLS_IMAGE=alpine:3.25
-TOOLS_PACKAGES=rsync,smartmontools
+TOOLS_PACKAGES=rsync,smartmontools,lsblk,blkid,wipefs
 SNAPSHOTS=pod
 
 # zfs, zpool: the machine's own, of Talos's extension, whose version is that of

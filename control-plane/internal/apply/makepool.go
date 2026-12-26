@@ -15,8 +15,9 @@ import (
 var ErrPoolRefused = errors.New("refused")
 
 // MakePool makes the pool p on its machine, unless one of its name is
-// there: made is false then. The script runs on the machine, in the host's
-// namespaces (NodeExec). It checks every disk first and changes nothing
+// there: made is false then. The script runs on the machine: in the host's
+// namespaces, or on Talos in the zfs pod, which has the commands and the
+// machine's /dev (NodeExec, garrison/openebs). It checks every disk first and changes nothing
 // unless all pass; then it makes the pool, its dataset ns for apps'
 // data, its headroom (<pool>/reserved, a tenth, as the installer's
 // headroom) and its Sanoid entry (docs/storage.md, "Pools by kind of disk").
@@ -53,17 +54,31 @@ func MakePool(ctx context.Context, run Runner, p stack.PoolSpec) (made bool, err
 // ERASE:DISK... (ERASE 1 where the disk may be erased). It exits 3, saying
 // why on its last line, when a disk does not pass.
 //
-// BYID and SYSBLOCK, for tests, stand for /dev/disk/by-id and /sys/block.
+// What is mounted, and the files, are the machine's own, by its first process:
+// lsblk in a pod sees only the pod's mounts, and a disk in use would look free.
+//
+// BYID, SYSBLOCK, HOSTROOT and MOUNTS, for tests, stand for /dev/disk/by-id,
+// /sys/block, the machine's / and its mounts.
 const poolScript = `set -eu
 pool=$1 class=$2 layout=$3; shift 3
 byid=${BYID:-/dev/disk/by-id} sys=${SYSBLOCK:-/sys/block}
+host=${HOSTROOT-/proc/1/root} mounts=${MOUNTS:-/proc/1/mountinfo}
+[ -r "$mounts" ] || { echo "cannot read what is mounted on this machine"; exit 1; }
 refuse() { echo "$*"; exit 3; }
+# mounted BASE: the disk BASE or a partition of it is mounted on the machine.
+mounted() {
+  for f in "$sys/$1/dev" "$sys/$1"/*/dev; do
+    [ -r "$f" ] || continue
+    if awk -v d="$(cat "$f")" '$3 == d { found = 1 } END { exit !found }' "$mounts"; then return 0; fi
+  done
+  return 1
+}
 rank() { case $1 in nvme) echo 3;; ssd) echo 2;; hdd) echo 1;; *) echo 9;; esac; }
 devs= slowest=
 for a in "$@"; do
   erase=${a%%:*} d=${a#*:}
   case $d in
-    /*) [ -f "$d" ] || refuse "$d: no such file on this machine"
+    /*) [ -f "$host$d" ] || refuse "$d: no such file on this machine"
         devs="$devs $d"; continue ;;
   esac
   dev=$byid/$d
@@ -75,7 +90,7 @@ for a in "$@"; do
     *) if [ "$(cat "$sys/$base/queue/rotational")" = 1 ]; then kind=hdd; else kind=ssd; fi ;;
   esac
   if [ -z "$slowest" ] || [ "$(rank "$kind")" -lt "$(rank "$slowest")" ]; then slowest=$kind; fi
-  if lsblk -nro MOUNTPOINT "$real" | grep -q .; then refuse "$d ($base) is in use: mounted, or swap"; fi
+  if mounted "$base" || lsblk -nro MOUNTPOINT "$real" | grep -q .; then refuse "$d ($base) is in use: mounted, or swap"; fi
   if [ -n "$(lsblk -nro NAME "$real" | sed 1d)" ] || [ -n "$(blkid -p -o value -s TYPE "$real" 2>/dev/null || true)" ]; then
     [ "$erase" = 1 ] || refuse "$d ($base) holds data: partitions, a filesystem or an old pool. To erase it, list it under erase: too"
   fi

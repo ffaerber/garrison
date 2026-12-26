@@ -10,7 +10,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 | 2. Settings and keys (not begun) | Files below `/etc/garrison`, mounted from the host: `install.env`, the certificate, the SOPS key, the LLM keys, logins. On Talos below `/var/lib/garrison/etc`, which works as well | Secrets and ConfigMaps in the namespace `garrison`; the installer moves existing files over |
 | 3. Data and snapshots (built) | `/garrison/system/...` as host paths; Sanoid from a package, by a systemd timer | The pool's place is a setting; on Talos Sanoid and rsync are in the `zfs` pod (`garrison/openebs`), on Ubuntu the machine's as before |
 | 4. The installer (built) | A shell script on the machine, which also does the platform's part: secrets, stacks, the Git server, the first repos | The machine's part is apart (`installer/node.sh`, `installer/talos/`); the platform's, `install.sh`, is the same on either, and runs in a pod on Talos, which goes when it is done |
-| 5. Talos (one machine: built) | - | `installer/talos/install.sh`, from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, renaming one, a pool made in the app, Let's Encrypt, an NVIDIA GPU, an image to install from without another computer |
+| 5. Talos (one machine: built) | - | `installer/talos/install.sh`, from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, renaming one, Let's Encrypt, an NVIDIA GPU, an image to install from without another computer |
 | 6. The system's updates (built) | Ubuntu's own | The app offers a root admin the versions of Talos that are out; the machine takes one on trial and goes back by itself if it is no good (below, "Updating Talos") |
 
 **What Talos differs in**, found by installing on it (`installer/talos/`, tried by `test/vm/talos.sh`):
@@ -19,7 +19,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 - The kubelet runs in a container of its own and sees nothing of the machine it is not given: `extraMounts`, which only the form of its settings from before 1.14 has (`machine.kubelet`).
 - Flannel enforces NetworkPolicies only when told to (`kubeNetworkPoliciesEnabled`). Without it every rule of `garrison/platform` would be there and do nothing.
 - `/var` is XFS. A file written anew and renamed over the old one may be empty after a power loss, which ext4 prevents by itself: what must survive one is written with `internal/durable`. A deployer whose files were emptied all the same deploys everything once more, and makes a broken checkout anew.
-- There is no command on the machine but its own (`zfs`, `zpool`): the `zfs` pod brings rsync and Sanoid.
+- There is no command on the machine but its own (`zfs`, `zpool`): the `zfs` pod brings rsync and Sanoid. So the script that makes a pool runs in that pod too, and asks the machine's first process what is mounted: `lsblk` there shows only the pod's own mounts, and the disk the system is on would look free.
 - Nothing mounts ZFS's hidden `.zfs/snapshot/...` for whoever opens it, as the kernel calls a program of the machine's for that: it looks empty, without an error. Snapshots are mounted by themselves (`apply/snapshots.go`).
 - The installation's CA is made before the machine is: Talos must trust the registry it signs.
 - The CA's key, the cluster's and Talos's are in the folder `--work` on the computer that installed it, and nowhere else but on the machine.

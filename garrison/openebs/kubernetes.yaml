@@ -60,7 +60,11 @@ spec:
           resources:
             requests: { cpu: 1m, memory: 4Mi }
             limits: { memory: 256Mi }
-          volumeMounts: [{ name: files, mountPath: /files, readOnly: true }]
+          volumeMounts:
+            - { name: files, mountPath: /files, readOnly: true }
+            # The machine's disks, for the script that makes a pool, which
+            # runs here on Talos (apply.MakePool).
+            - { name: dev, mountPath: /dev }
         # Sanoid: hourly, daily and monthly snapshots of the platform's and
         # the units' data, every 15 minutes the ones that are due.
         - name: snapshots

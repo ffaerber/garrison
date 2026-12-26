@@ -12,10 +12,13 @@ for c in zfs zpool; do
 done
 export PATH=/usr/local/bin:$PATH
 mkdir -p /etc/sanoid
+# units: the dataset for apps' data of each pool.
+units() { zfs list -H -o name -t filesystem -d 1 2>/dev/null | grep -E '^[^/]+/ns$'; }
 [ -e /etc/sanoid/sanoid.defaults.conf ] || cp "$(find / -xdev -name sanoid.defaults.conf 2>/dev/null | head -n 1)" /etc/sanoid/
 while :; do
+  now=$(units)
   {
-    for ds in garrison/system $(zfs list -H -o name -t filesystem -d 1 2>/dev/null | grep -E '^[^/]+/ns$'); do
+    for ds in garrison/system $now; do
       printf '[%s]\n  use_template = garrison\n  recursive = yes\n\n' "$ds"
     done
     cat <<'SANOID'
@@ -31,5 +34,9 @@ SANOID
   } > /etc/sanoid/sanoid.conf
   sanoid --take-snapshots --force-update --verbose
   sanoid --prune-snapshots
-  sleep 900
+  # A pool made meanwhile (apply.MakePool) has its snapshots within a minute.
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    sleep 60
+    [ "$(units)" = "$now" ] || break
+  done
 done
