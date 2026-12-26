@@ -90,7 +90,8 @@
           "description": "How many copies run (1 unless set); requests are spread over the ready ones. Not with volumes of the stack's own, which one copy holds at a time."
         },
         "health": {
-          "$ref": "#/$defs/path",
+          "type": "string",
+          "pattern": "^/[^\\s]*$",
           "description": "A path on the service's port that answers 2xx while it can take requests, e.g. /healthz. Requests and rollouts wait for it; a copy that stops answering gets none until it answers again."
         },
         "vm": {

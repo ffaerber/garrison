@@ -11,10 +11,7 @@ check "the approval check passes"          until_true 90 approval_is "$opr" succ
 check "alice merges it"                    test "$(merge config alice "$opr")" = 200
 # Its source, todo/quotes, was pushed by the deploy step: todo has several
 # people now, so nobody pushes to main of its repos any more.
-# The stack schema refuses `health: /`, which it should not; any other path
-# does here, as the app never answers. Until the schema is mended.
-sed 's|health: /$|health: /quotes|' test/e2e/apps/stacks/quotes.yaml > "$tmp/quotes.yaml"
-check "alice adds its stack, carol approves" set_stack todo quotes "$tmp/quotes.yaml" carol
+check "alice adds its stack, carol approves" set_stack todo quotes test/e2e/apps/stacks/quotes.yaml carol
 quotes_deployed() { garrison applied | grep -q "^app todo/quotes@main quotes.todo "; }
 check "its pipeline builds it and the deployer deploys it" until_true 900 quotes_deployed
 quotes_crashes() { app_crashes quotes.todo web; }

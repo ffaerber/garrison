@@ -412,3 +412,19 @@ func TestTheTemplatesStacksHaveHealthChecks(t *testing.T) {
 		t.Errorf("without health: %v, %v", s.WithoutHealth(), err)
 	}
 }
+
+// The apps the scenarios add are stacks people could write: one the schema
+// refuses fails here in a second, not in a VM after an hour.
+func TestScenariosStacksParse(t *testing.T) {
+	data, err := os.ReadFile("../../../test/e2e/apps/stacks/quotes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := ParseIn(data, "todo", "quotes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Services["web"].Health; got != "/" {
+		t.Errorf("health = %q, want /", got)
+	}
+}
