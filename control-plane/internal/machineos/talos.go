@@ -149,6 +149,19 @@ func (t *Talos) RestartsAfterPanic() (bool, error) {
 	return restartsAfterPanic(string(data)), err
 }
 
+// Lacks looks for ZFS, which holds everybody's data: an image without that
+// extension starts well, and nothing of Garrison runs on it.
+func (t *Talos) Lacks() error {
+	data, err := os.ReadFile("/proc/filesystems")
+	if err != nil {
+		return nil // not known
+	}
+	if !slices.Contains(strings.Fields(string(data)), "zfs") {
+		return errors.New("it has no ZFS, which holds all data")
+	}
+	return nil
+}
+
 func restartsAfterPanic(cmdline string) bool {
 	ok := false
 	for _, a := range strings.Fields(cmdline) {

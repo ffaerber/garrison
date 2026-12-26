@@ -15,7 +15,7 @@ type fake struct {
 	booted, def, once string
 	boot              int
 	down              bool // restarted: whoever ran on it is gone
-	bad, sick         bool // of the new version
+	bad, sick, noZFS  bool // of the new version
 	halts             bool
 	installErr        error
 	cutAfterInstall   bool // the power goes before the entries are set
@@ -73,11 +73,17 @@ func (f *fake) Restart(context.Context) error {
 	}
 	return errGone
 }
+func (f *fake) Lacks() error {
+	if f.noZFS && same(f.booted, newEntry) {
+		return errors.New("it has no ZFS")
+	}
+	return nil
+}
 func (f *fake) Healthy(_ context.Context, ran []string) error {
 	if len(ran) != 1 {
 		return errors.New("what ran is forgotten")
 	}
-	if f.sick && same(f.booted, newEntry) {
+	if (f.sick || f.noZFS) && same(f.booted, newEntry) {
 		return errors.New("garrison/Deployment/git does not run")
 	}
 	return nil
@@ -119,6 +125,7 @@ func TestUpdate(t *testing.T) {
 		{"a good version stays", fake{}, Done, newEntry, ""},
 		{"one that does not start goes back", fake{bad: true}, Failed, old, "did not start"},
 		{"one on which not all runs goes back", fake{sick: true}, Failed, old, "git does not run"},
+		{"one without ZFS goes back at once", fake{noZFS: true}, Failed, old, "no ZFS"},
 		{"one that cannot be installed changes nothing", fake{installErr: errors.New("no such image")}, Failed, old, "no such image"},
 		{"the power goes after the installation", fake{cutAfterInstall: true}, Done, newEntry, ""},
 		{"and the version is no good", fake{cutAfterInstall: true, sick: true}, Failed, old, "git does not run"},

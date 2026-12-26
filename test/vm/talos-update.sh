@@ -3,20 +3,23 @@
 # (docs/talos.md, "Updating Talos"), in the VM garrison-talos. It installs
 # Garrison on OLD (test/vm/talos.sh) and then asks for other versions the way
 # a merged change does, by machines/system.yaml in garrison/config:
-#   1. NEW, which is good: it stays, also after a restart;
+#   1. the newest version offered, which is good: it stays, also after a
+#      restart. alice asks for it in the app, in a browser (test/ui/machine.py);
 #   2. one whose kernel finds nothing to start;
 #   3. one in which Talos starts and gives up;
 #   4. one that starts, but has no ZFS, so Garrison does not run on it.
 # After each of 2 to 4 the machine must be back on NEW with nobody's help,
-# its data the same. About an hour and a half; 4 alone takes half of one, as
-# the updater waits before it gives up. --go-on takes the machine as it is.
+# its data the same. About an hour, half of it the install. --go-on takes the machine as it is.
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-OLD=${OLD:-v1.14.9} NEW=${NEW:-v1.15.0}
+OLD=${OLD:-v1.14.9}
 VM=garrison-talos WORK=$PWD/bin/talos DOMAIN=garrison.test
 case ${1:-} in
   --go-on) ;;
-  "") TALOS_VERSION=$OLD test/vm/talos.sh --fresh || exit 1 ;;
+  "") export TALOS_VERSION=$OLD
+      test/vm/talos.sh --fresh || exit 1
+      # The first root admin and the test people.
+      test/vm/talos-scenarios.sh setup || exit 1 ;;
   *) echo "unknown argument: $1" >&2; exit 2 ;;
 esac
 export KUBECONFIG=$WORK/machine/kubeconfig TALOSCONFIG=$WORK/machine/talosconfig PATH=$WORK/machine/bin:$PATH
@@ -89,20 +92,38 @@ restart() {
   until_true 300 bash -c '[ "$(talosctl -n "$0" -e "$0" read /proc/sys/kernel/random/boot_id 2>/dev/null || echo "$1")" != "$1" ]' "$node" "$boot"
 }
 
-if ! runs "$NEW"; then
-  echo "# 1. the update, $OLD to $NEW"
-  offered() { [[ $(field '" ".join(o["version"] for o in d["offers"])') == *"${NEW%.*}."* ]]; }
-  check "the app offers a version of ${NEW%.*}" until_true 300 offered
-  t=$(date +%s)
-  check "it is asked for" ask "$NEW"
-  check "the update ends" until_true 2400 ended
+# in_browser [PART]: test/ui/machine.py here, against the VM.
+in_browser() {
+  docker build -q -t garrison-ui test/ui >/dev/null || return 1
+  mkdir -p "$WORK/shots"
+  # owner's is made by the scenario setup, for the tests alone.
+  OWNER_PASSWORD=$(talosctl -n "$node" -e "$node" read /var/lib/garrison/etc/test-owner-password) \
+  ADMIN_PASSWORD=$(k --namespace garrison get secret admin-password --output 'jsonpath={.data.admin-password}' | base64 -d) \
+    docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/test/ui:/ui:ro" -v "$WORK/shots:/out" -w /ui -e PYTHONDONTWRITEBYTECODE=1 \
+      -e OUT=/out -e DOMAIN=$DOMAIN -e GARRISON_IP="$node" -e ADMIN_USER=admin -e ADMIN_PASSWORD -e OWNER_PASSWORD -e MACHINE_TO="$NEW" -e UI_PART="${1:-}" \
+      garrison-ui python3 -u machine.py
+}
+if runs "$OLD"; then
+  echo "# 1. the update from $OLD, asked for in the app"
+  newest() { NEW=$(field 'd["offers"][-1]["version"]'); [ -n "$NEW" ]; }
+  offers() { [ -n "$(field 'd["offers"][-1]["version"]')" ]; }
+  check "a newer version is offered" until_true 300 offers
+  newest || exit 1
+  before=$(field 'd["update"]["commit"]') t=$(date +%s)
+  in_browser || failed=$((failed + 1))
+  begun() { [ "$(field 'd["update"]["commit"]')" != "$before" ]; }
+  until_true 300 begun || { echo "FAIL  the update was not asked for"; exit 1; }
+  check "the update to $NEW ends" until_true 2400 ended
   check "it is done" test "$(field 'd["update"]["phase"]')" = done
   echo "      $(field 'd["update"].get("why")')"
   after "$NEW" ok
   echo "      the Git server was away for $(away "$t") s"
+  until_true 600 answers && in_browser after || failed=$((failed + 1))
   restart
   check "a restart starts $NEW again" until_true 300 runs "$NEW"
   until_true 900 answers
+else
+  NEW=$(k get nodes --output 'jsonpath={.items[0].status.nodeInfo.osImage}' | tr -d '()' | cut -d' ' -f2)
 fi
 
 bad() { # WHAT SCHEMATIC WORDS
@@ -120,7 +141,7 @@ bad() { # WHAT SCHEMATIC WORDS
 }
 bad "2. a version whose kernel finds nothing to start" "$dead" "did not start"
 bad "3. a version in which Talos starts and gives up" "$gives_up" "did not start"
-bad "4. a version without ZFS" "$nozfs" "not everything ran"
+bad "4. a version without ZFS" "$nozfs" "no ZFS"
 restart
 check "a restart starts $NEW, not one of the bad ones" until_true 300 runs "$NEW"
 check "and Garrison on it" until_true 900 answers

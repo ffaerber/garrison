@@ -14,19 +14,28 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, body) {
-  let r;
+// A read whose answer never comes is asked for once more, then given up:
+// one that got lost left its page at "Loading…" until someone reloaded it.
+const readLimit = 30000;
+
+async function call(method, path, body, again = method === 'GET') {
+  let r, text;
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   try {
     r = await fetch(base + path, { method, credentials: 'include', cache: 'no-store', headers,
+      signal: method === 'GET' ? AbortSignal.timeout(readLimit) : undefined,
       body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch {
+    text = await r.text();
+  } catch (e) {
+    if (e.name === 'TimeoutError') {
+      if (again) return call(method, path, body, false);
+      throw new ApiError(0, 'Garrison takes too long to answer. Reload the page to try again.');
+    }
     // The sign-in in front answers a lapsed session with a redirect the
     // browser may not follow across sites: sign in again from here.
     throw new ApiError(0, 'Garrison cannot be reached, or your sign-in lapsed. Reload the page.');
   }
-  const text = await r.text();
   let answer;
   try { answer = text ? JSON.parse(text) : null; } catch { answer = null; }
   if (!r.ok) throw new ApiError(r.status, answer?.error || text.trim() || `the API answered ${r.status}`, answer);

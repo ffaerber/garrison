@@ -42,6 +42,17 @@ Things worth building later, written down so they are not lost. Not planned yet;
 
 Basic auth in front of such apps was considered: SSO covers the same need, without passwords to hand around.
 
+## A unit for monitoring
+
+**Problem:** Grafana, Prometheus, Loki and Alertmanager are repos of the unit `garrison`, though they watch every unit's apps. In the feed and in their addresses they look like parts of Garrison itself.
+
+**Idea:** a second unit of the platform's, `monitoring`, with these four and what collects for them: its own feed, agents, routines and updates, and addresses that say what something is (`grafana.monitoring.<domain>`). What moves is decided by one question: does Garrison still work without it? Without monitoring it does, with no charts, no alerts and no figures on the Storage page. Traefik, Keycloak and the sign-in, Postgres, the Git server, the builds and the storage stay in `garrison`: without any of them nothing works, and none has people of its own to look after it, so a unit `ingress` would hold one service and gain nothing.
+
+**To watch:**
+- It tidies up, it does not make anything safer. These services read every unit's logs and figures, and system stacks are applied with every right over the cluster, so changes there stay with root admins.
+- The deployer takes system stacks (`kubernetes.yaml`) only from `garrison`. It must take a second unit only where a root admin has approved that in `garrison/config`: else any unit could give itself every right.
+- The Storage page, the placing of new volumes and the alerts ask Prometheus by its name in the cluster, and the installer, the releases and the tests know the repos by their unit.
+
 ## Metrics and logs by unit and repo
 
 **Problem:** Prometheus (through cAdvisor) and Loki have every container's metrics and logs, but know them only by Swarm stack and service, e.g. `pr-7-todo` and `pr-7-todo_web`. Which unit, repo and branch a stack belongs to only the deployer knows: the services it renders carry Traefik labels and nothing more.

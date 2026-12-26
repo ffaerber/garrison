@@ -545,7 +545,7 @@ func machineUpdateCmd(args []string) error {
 	if err := t.Mount(); err != nil {
 		return err
 	}
-	u := &machineos.Updater{File: *file, Machine: t, Settles: 3 * time.Minute, GivesUp: 20 * time.Minute, Every: 10 * time.Second}
+	u := &machineos.Updater{File: *file, Machine: t, Settles: 3 * time.Minute, GivesUp: 20 * time.Minute, Loads: 2 * time.Minute, Every: 10 * time.Second}
 	return u.Run(ctx)
 }
 

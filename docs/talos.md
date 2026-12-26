@@ -18,6 +18,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 - Only `/var` keeps anything. The pool is mounted at `/var/garrison`, the settings and keys are in `/var/lib/garrison/etc`; the stacks name both by `${POOL_ROOT}` and `${HOST_ETC}` (`internal/system`), whose defaults are Ubuntu's.
 - The kubelet runs in a container of its own and sees nothing of the machine it is not given: `extraMounts`, which only the form of its settings from before 1.14 has (`machine.kubelet`).
 - Flannel enforces NetworkPolicies only when told to (`kubeNetworkPoliciesEnabled`). Without it every rule of `garrison/platform` would be there and do nothing.
+- `/var` is XFS. A file written anew and renamed over the old one may be empty after a power loss, which ext4 prevents by itself: what must survive one is written with `internal/durable`. A deployer whose files were emptied all the same deploys everything once more, and makes a broken checkout anew.
 - There is no command on the machine but its own (`zfs`, `zpool`): the `zfs` pod brings rsync and Sanoid.
 - Nothing mounts ZFS's hidden `.zfs/snapshot/...` for whoever opens it, as the kernel calls a program of the machine's for that: it looks empty, without an error. Snapshots are mounted by themselves (`apply/snapshots.go`).
 - The installation's CA is made before the machine is: Talos must trust the registry it signs.
@@ -38,7 +39,7 @@ at: 2027-01-02T03:00:00Z      # the earliest moment; at once without it
 1. It begins only if all of the platform runs, and notes what runs.
 2. Talos's own installer puts the new version on the disk. The version before is made the default again, and the new one is entered as what systemd-boot starts **one time** (`LoaderEntryOneShot`).
 3. The machine restarts through its firmware. If the new version's kernel dies, it restarts itself (`panic=10` in the image), and any other end leads back too: a power loss, the reset button.
-4. On the new version, everything that ran before must run for 3 minutes without a break, and gVisor must start a pod. Then the new version becomes the default. If that has not happened after 20 minutes, the machine restarts, into the version before.
+4. On the new version, everything that ran before must run for 3 minutes without a break, and gVisor must start a pod. Then the new version becomes the default. If that has not happened after 20 minutes, or it has no ZFS after 2, the machine restarts, into the version before.
 
 The feed says how it went, and why. One that went back is tried again only when it is asked for again.
 

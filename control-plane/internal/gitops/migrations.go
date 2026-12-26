@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/stack"
 )
@@ -206,7 +207,11 @@ func (c *Config) ranSteps() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	return ran, json.Unmarshal(data, &ran)
+	// A broken one is not begun anew: steps that ran would run again.
+	if err := json.Unmarshal(data, &ran); err != nil {
+		return nil, fmt.Errorf("which migrations ran cannot be read (%s): %w", filepath.Join(c.WorkDir, "ran.json"), err)
+	}
+	return ran, nil
 }
 
 func (c *Config) writeRan(ran map[string]string) error {
@@ -214,11 +219,7 @@ func (c *Config) writeRan(ran map[string]string) error {
 	if err != nil {
 		return err
 	}
-	file := filepath.Join(c.WorkDir, "ran.json")
-	if err := os.WriteFile(file+".tmp", append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return durable.Write(filepath.Join(c.WorkDir, "ran.json"), append(data, '\n'), 0o644)
 }
 
 // migrationMove is a migration's move: the environment's own data to m.To,

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/stack"
 )
@@ -180,7 +181,7 @@ func (c *Config) copyOne(ctx context.Context, key, from string, cp stack.Copy) {
 	if err == nil {
 		st.last[key] = started
 		if b, err := json.Marshal(st.last); err == nil {
-			os.WriteFile(filepath.Join(c.WorkDir, copiesState), b, 0o600)
+			durable.Write(filepath.Join(c.WorkDir, copiesState), b, 0o600)
 		}
 	}
 }

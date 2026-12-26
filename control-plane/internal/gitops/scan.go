@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/system"
@@ -137,11 +138,7 @@ func (c *Config) writeScan(s Scan) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(c.WorkDir, ScanFile+".tmp")
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(c.WorkDir, ScanFile))
+	return durable.Write(filepath.Join(c.WorkDir, ScanFile), data, 0o644)
 }
 
 type scanState struct {

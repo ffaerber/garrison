@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/stack"
@@ -111,10 +112,7 @@ func (c *Config) listSnapshots(ctx context.Context) error {
 		return err
 	}
 	file := filepath.Join(c.WorkDir, "snapshots.json")
-	if err := os.WriteFile(file+".tmp", append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(file+".tmp", file); err != nil {
+	if err := durable.Write(file, append(data, '\n'), 0o644); err != nil {
 		return err
 	}
 	c.snapsChanged, c.snapsListed = false, time.Now()

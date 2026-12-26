@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/stack"
 )
 
@@ -98,6 +99,11 @@ func (r *Registry) Load(file string) error {
 		return err
 	}
 	var claims []Claim
+	if len(data) == 0 {
+		// A power loss emptied it (internal/durable). The stacks claim
+		// their names again as they are read, first come, first served.
+		return nil
+	}
 	if err := json.Unmarshal(data, &claims); err != nil {
 		return fmt.Errorf("%s: %w", file, err)
 	}
@@ -121,9 +127,5 @@ func (r *Registry) Save(file string) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	tmp := file + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, file)
+	return durable.Write(file, append(data, '\n'), 0o644)
 }

@@ -20,6 +20,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"garrison/control-plane/internal/durable"
 )
 
 // The phases of an update.
@@ -59,6 +61,15 @@ type Update struct {
 // Over tells whether nothing more happens to it.
 func (u Update) Over() bool { return u.Phase == Done || u.Phase == Failed }
 
+// Names are the two versions in words, told apart where only the image is
+// another.
+func (u Update) Names() (from, to string) {
+	if u.From == u.To {
+		return "the image of " + u.From + " it had", "the other image of " + u.To
+	}
+	return u.From, u.To
+}
+
 // Read reads the last update from file; one without a Phase if there was
 // none.
 func Read(file string) (Update, error) {
@@ -79,20 +90,7 @@ func Write(file string, u Update) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(file+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
-	if err != nil {
-		return err
-	}
-	if _, err = f.Write(data); err == nil {
-		err = f.Sync()
-	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return durable.Write(file, data, 0o644)
 }
 
 // Machine is what the updater does to the machine (talos.go).
@@ -121,6 +119,9 @@ type Machine interface {
 	// Healthy is nil when the node is ready, all of ran runs and gVisor
 	// starts a pod.
 	Healthy(ctx context.Context, ran []string) error
+	// Lacks is an error naming what Garrison cannot do without and this
+	// version of the system does not have, which no waiting brings.
+	Lacks() error
 }
 
 // Updater carries an update out. It is started again after each restart of
@@ -131,6 +132,8 @@ type Updater struct {
 	// Settles is how long everything must run on the new version, without a
 	// break, GivesUp how long it may take until it does.
 	Settles, GivesUp, Every time.Duration
+	// Loads is how long the system may take to load what Lacks asks for.
+	Loads time.Duration
 }
 
 const maxTries = 4
@@ -179,7 +182,8 @@ func (u *Updater) Run(ctx context.Context) error {
 		} else if boot == s.Boot {
 			return u.once(ctx, s) // the restart did not happen yet
 		}
-		return u.fail(s, fmt.Sprintf("%s did not start, or did not stay up: the machine went back to %s by itself", s.To, s.From))
+		from, to := s.Names()
+		return u.fail(s, fmt.Sprintf("%s did not start, or did not stay up: the machine went back to %s by itself", to, from))
 	case Back:
 		if same(booted, s.New) {
 			return u.restart(ctx, s)
@@ -290,7 +294,8 @@ func (u *Updater) try(ctx context.Context, s Update) error {
 	log.Printf("%s runs, on trial: it stays once everything has run for %s", s.To, u.Settles)
 	var well time.Time
 	last := errors.New("it was not looked at")
-	end := time.Now().Add(u.GivesUp)
+	began := time.Now()
+	from, to := s.Names()
 	for s.Tries <= maxTries {
 		now := time.Now()
 		if err := u.Machine.Healthy(ctx, s.Ran); err != nil {
@@ -303,7 +308,10 @@ func (u *Updater) try(ctx context.Context, s Update) error {
 				return u.keep(s)
 			}
 		}
-		if now.After(end) {
+		if err := u.Machine.Lacks(); err != nil && now.Sub(began) > u.Loads {
+			return u.back(ctx, s, fmt.Sprintf("%s started, but %v. The machine went back to %s", to, err, from))
+		}
+		if now.Sub(began) > u.GivesUp {
 			break
 		}
 		select {
@@ -315,8 +323,13 @@ func (u *Updater) try(ctx context.Context, s Update) error {
 	if last == nil {
 		last = errors.New("what ran did not stay up")
 	}
-	s.Phase, s.Tries = Back, 0
-	s.Why = fmt.Sprintf("%s started, but not everything ran on it %s later: %v. The machine went back to %s", s.To, u.GivesUp, last, s.From)
+	return u.back(ctx, s, fmt.Sprintf("%s started, but not everything ran on it within %d minutes: %v. The machine went back to %s", to, int(u.GivesUp.Minutes()), last, from))
+}
+
+// back leaves the version on trial, as the one before is still the default.
+func (u *Updater) back(ctx context.Context, s Update, why string) error {
+	log.Printf("%s", why)
+	s.Phase, s.Tries, s.Why = Back, 0, why
 	return u.restart(ctx, s)
 }
 

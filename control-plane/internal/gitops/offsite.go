@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/stack"
 )
@@ -159,7 +160,7 @@ func (c *Config) backUpOne(ctx context.Context, key string, b stack.Backup, env 
 	if err == nil {
 		st.last[key] = started
 		if js, err := json.Marshal(st.last); err == nil {
-			os.WriteFile(filepath.Join(c.WorkDir, offsiteState), js, 0o600)
+			durable.Write(filepath.Join(c.WorkDir, offsiteState), js, 0o600)
 		}
 	}
 }

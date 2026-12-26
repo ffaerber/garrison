@@ -118,6 +118,19 @@ stands
 kept() { [ "$(g exec -i deployment/postgres -- psql -U postgres -d garrison -tAc 'SELECT v FROM talos_check')" = 42 ]; }
 check "the database has its data"              until_true 120 kept
 check "on the pool, not in an empty folder"    bash -c '[ "$(grep -cE "^garrison/system/(postgres|git|registry|traefik)[[:space:]]+yes" <<<"$1")" = 4 ]' _ "$(host_zfs zfs list -H -o name,mounted)"
+echo "# a power loss that leaves the deployer's files empty, as XFS may"
+g scale deployment deployer --replicas 0 >/dev/null
+no_deployer() { [ -z "$(g get pods --selector app=deployer --field-selector status.phase=Running --output name)" ]; }
+check "the deployer is stopped"                until_true 120 no_deployer
+in_zfs sh -ec 'cd /proc/1/root/var/lib/garrison/deployer; for f in applied.json claims.json repos/grafana/.git/index; do [ -s "$f" ] && : > "$f"; done; sync'
+check "its files are empty"                    [ $? = 0 ]
+ic restart --force $VM
+check "the machine is back"                    until_true 300 kubectl --request-timeout=5s get --raw /readyz
+until_true 120 g scale deployment deployer --replicas 1
+check "the deployer deploys everything again"  until_true 600 applied
+lost() { [ -n "$(g exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT 1 FROM events WHERE title LIKE '%lost its state%'")" ]; }
+check "and the feed says why"                  until_true 120 lost
+stands
 kubectl delete namespace garrison-check --wait=false >/dev/null 2>&1
 echo
 [ $failed = 0 ] && echo "all checks passed" || echo "$failed check(s) failed"

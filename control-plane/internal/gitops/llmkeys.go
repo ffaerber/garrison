@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/secrets"
@@ -106,7 +107,7 @@ func syncLLMKeys(ctx context.Context, keys Decrypter, cfgDir, dir, stateFile str
 	}
 	if changed {
 		data, _ := json.MarshalIndent(written, "", "  ")
-		if err := os.WriteFile(stateFile, append(data, '\n'), 0o600); err != nil {
+		if err := durable.Write(stateFile, append(data, '\n'), 0o600); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -115,23 +116,7 @@ func syncLLMKeys(ctx context.Context, keys Decrypter, cfgDir, dir, stateFile str
 
 // writeKey writes a key file root only, in one step.
 func writeKey(path, value string) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".key-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(0o600); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.WriteString(value); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return durable.Write(path, []byte(value), 0o600)
 }
 
 func hash(s string) string {

@@ -37,7 +37,7 @@ BY_NAME=" animalfacts "
 touched_by() {
   local s
   case $1 in
-    docs/*|experiments/*|installer/talos/*|test/vm/talos*|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
+    docs/*|experiments/*|installer/talos/*|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
     test/e2e/scenarios/*.sh|test/ui/*.py)
       s=$(basename "${1%.*}")
       case $s in setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;

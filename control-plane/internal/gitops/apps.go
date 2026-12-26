@@ -245,28 +245,52 @@ func (c *Config) heads(ctx context.Context, org, repo string) (map[string]string
 }
 
 // checkout brings a branch of a repo to its tip in dir and returns the commit.
+// A checkout that cannot be brought there is made anew: a power loss leaves
+// some of its files empty, which git does not mend.
 func (c *Config) checkout(ctx context.Context, org, repo, branch, dir string) (string, error) {
 	remote := fmt.Sprintf("%s/%s/%s.git", c.gitURL(), org, repo)
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		if err := os.RemoveAll(dir); err != nil {
-			return "", err
-		}
-		if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
-			return "", err
-		}
-		if _, err := c.git(ctx, "clone", "-q", "--branch", branch, remote, dir); err != nil {
-			return "", err
-		}
-	} else {
+	var broken error
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		var commit string
 		for _, args := range [][]string{
 			{"-C", dir, "fetch", "-q", remote, branch},
 			{"-C", dir, "reset", "-q", "--hard", "FETCH_HEAD"},
 			{"-C", dir, "clean", "-qfdx"},
+			{"-C", dir, "rev-parse", "HEAD"},
 		} {
-			if _, err := c.git(ctx, args...); err != nil {
-				return "", err
+			if commit, broken = c.git(ctx, args...); broken != nil {
+				break
 			}
 		}
+		if broken == nil {
+			return commit, nil
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+		return "", err
+	}
+	// The old one is kept aside, as the Git server may only be away.
+	aside := dir + ".broken"
+	if err := os.RemoveAll(aside); err != nil {
+		return "", err
+	}
+	if broken != nil {
+		if err := os.Rename(dir, aside); err != nil {
+			return "", err
+		}
+	} else if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	if _, err := c.git(ctx, "clone", "-q", "--branch", branch, remote, dir); err != nil {
+		if broken == nil {
+			return "", err
+		}
+		os.RemoveAll(dir)
+		return "", errors.Join(broken, os.Rename(aside, dir))
+	}
+	if broken != nil {
+		log.Printf("%s/%s: its checkout was made anew: %v", org, repo, broken)
+		os.RemoveAll(aside)
 	}
 	return c.git(ctx, "-C", dir, "rev-parse", "HEAD")
 }

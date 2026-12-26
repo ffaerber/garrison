@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/machineos"
 	"garrison/control-plane/internal/render"
@@ -175,18 +176,19 @@ func (c *Config) machineStep(ctx context.Context, cfgDir string, now time.Time) 
 
 func (c *Config) tellUpdate(ctx context.Context, u machineos.Update) {
 	ev := events.Event{Kind: events.KindMachine, Unit: c.Org, Commit: u.Commit, Key: "machine:" + u.Commit}
+	from, to := u.Names()
 	switch u.Phase {
 	case machineos.Done:
 		ev.Status = events.StatusOK
-		ev.Title = fmt.Sprintf("%s runs Talos %s now", u.Machine, u.To)
-		ev.Detail = fmt.Sprintf("It ran %s before. Everything that ran then has run on the new version for a while, so it stays.", u.From)
+		ev.Title = fmt.Sprintf("%s runs Talos now: %s", u.Machine, to)
+		ev.Detail = fmt.Sprintf("Before, it ran %s. Everything that ran then has run on the new version for a while, so it stays.", from)
 	case machineos.Failed:
 		ev.Status = events.StatusFailed
-		ev.Title = fmt.Sprintf("%s was not updated to Talos %s: it runs %s", u.Machine, u.To, u.From)
+		ev.Title = fmt.Sprintf("the update of %s's Talos was not taken: it runs %s", u.Machine, from)
 		ev.Detail = u.Why + "\n\nIt is tried again only when it is asked for again."
 	default:
 		ev.Status = events.StatusRunning
-		ev.Title = fmt.Sprintf("updating %s from Talos %s to %s: everything stops for a minute or two while it restarts", u.Machine, u.From, u.To)
+		ev.Title = fmt.Sprintf("updating the Talos of %s, from %s to %s: everything stops for a minute or two while it restarts", u.Machine, from, to)
 	}
 	log.Printf("machine: %s", ev.Title)
 	c.record(ctx, ev)
@@ -335,7 +337,7 @@ func (c *Config) lookForOffers(ctx context.Context) error {
 	if err := os.MkdirAll(filepath.Join(c.WorkDir, machineDir), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(c.machineFile(offersFile), data, 0o644); err != nil {
+	if err := durable.Write(c.machineFile(offersFile), data, 0o644); err != nil {
 		return err
 	}
 	for _, r := range machineos.Offers(n.Talos, all) {

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/apply"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/hooks"
 	"garrison/control-plane/internal/secrets"
@@ -175,10 +176,7 @@ func (c *Config) writeState(s State) error {
 		return err
 	}
 	file := filepath.Join(c.WorkDir, "applied.json")
-	if err := os.WriteFile(file+".tmp", append(data, '\n'), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(file+".tmp", file)
+	return durable.Write(file, append(data, '\n'), 0o644)
 }
 
 func (c *Config) gitURL() string {
@@ -350,27 +348,7 @@ func (c *Config) git(ctx context.Context, args ...string) (string, error) {
 // fetch brings a repo's checkout to the tip of its default branch and
 // returns the commit.
 func (c *Config) fetch(ctx context.Context, r repo) (string, error) {
-	dir := filepath.Join(c.WorkDir, "repos", r.Name)
-	remote := fmt.Sprintf("%s/%s/%s.git", c.gitURL(), c.Org, r.Name)
-	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
-		if err := os.RemoveAll(dir); err != nil {
-			return "", err
-		}
-		if _, err := c.git(ctx, "clone", "-q", "--branch", r.DefaultBranch, remote, dir); err != nil {
-			return "", err
-		}
-	} else {
-		for _, args := range [][]string{
-			{"-C", dir, "fetch", "-q", remote, r.DefaultBranch},
-			{"-C", dir, "reset", "-q", "--hard", "FETCH_HEAD"},
-			{"-C", dir, "clean", "-qfdx"},
-		} {
-			if _, err := c.git(ctx, args...); err != nil {
-				return "", err
-			}
-		}
-	}
-	return c.git(ctx, "-C", dir, "rev-parse", "HEAD")
+	return c.checkout(ctx, c.Org, r.Name, r.DefaultBranch, filepath.Join(c.WorkDir, "repos", r.Name))
 }
 
 // Sync deploys every stack whose repo moved since it was last applied, or
@@ -402,6 +380,15 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	}
 	defer unlock()
 	prev, err := ReadState(c.WorkDir)
+	var syntax *json.SyntaxError
+	if errors.As(err, &syntax) {
+		// A power loss broke it (internal/durable). It only says what is
+		// deployed already: without it everything is deployed once more.
+		log.Printf("the state in %s cannot be read, so everything is deployed again: %v", c.WorkDir, err)
+		c.record(ctx, events.Event{Kind: events.KindDeploy, Status: events.StatusOK, Unit: c.Org,
+			Title: "the deployer lost its state, as after a power loss: everything is deployed again", Detail: err.Error(), Key: "state-lost:" + time.Now().UTC().Format(time.RFC3339)})
+		prev, err = State{Stacks: map[string]string{}, Apps: map[string]App{}}, nil
+	}
 	if err != nil {
 		return prev, false, err
 	}

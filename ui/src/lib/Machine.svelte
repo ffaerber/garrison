@@ -67,7 +67,7 @@
             <select bind:value={version} data-testid="machine-version">
               {#each m.offers as o (o.version)}<option value={o.version}>Talos {o.version}, of {o.published}</option>{/each}
             </select></label>
-          <label>from <input type="datetime-local" bind:value={at} data-testid="machine-at"></label>
+          <label>not before <input type="datetime-local" bind:value={at} data-testid="machine-at"></label>
           <button class="primary" disabled={busy || !version} data-testid="machine-ask">Propose the update</button>
           <a href={m.offers.find((o) => o.version === version)?.notes} target="_blank" rel="noopener">What is new</a>
         </form>

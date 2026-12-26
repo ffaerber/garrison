@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/certs"
+	"garrison/control-plane/internal/durable"
 	"garrison/control-plane/internal/render"
 )
 
@@ -52,7 +53,7 @@ func (c *Config) unitCert(unit string) *render.Cert {
 	chainFile, keyFile := filepath.Join(dir, unit+".crt"), filepath.Join(dir, unit+".key")
 	chain, err1 := os.ReadFile(chainFile)
 	key, err2 := os.ReadFile(keyFile)
-	if err1 != nil || err2 != nil || !certs.Fresh(chain, names, now) {
+	if err1 != nil || err2 != nil || len(key) == 0 || !certs.Fresh(chain, names, now) {
 		var err error
 		if chain, key, err = uc.ca.Unit(unit, c.Domain, now); err != nil {
 			log.Printf("certs: %s: %v", unit, err)
@@ -62,7 +63,7 @@ func (c *Config) unitCert(unit string) *render.Cert {
 		if err := writeKey(keyFile, string(key)); err != nil {
 			log.Printf("certs: %s: %v", unit, err)
 		}
-		if err := os.WriteFile(chainFile, chain, 0o644); err != nil {
+		if err := durable.Write(chainFile, chain, 0o644); err != nil {
 			log.Printf("certs: %s: %v", unit, err)
 		}
 		log.Printf("certs: signed the certificate of *.%s.%s", unit, c.Domain)

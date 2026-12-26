@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"garrison/control-plane/internal/durable"
 )
 
 // The image registry (distribution, registry:3, at git.<domain>/v2/)
@@ -73,10 +75,10 @@ func RegistryKeys(serviceKey, dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, "jwks.json"), jwks, 0o644); err != nil {
+	if err := durable.Write(filepath.Join(dir, "jwks.json"), jwks, 0o644); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "root.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
+	return durable.Write(filepath.Join(dir, "root.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0o644)
 }
 
 // signJWT signs claims for the registry.
