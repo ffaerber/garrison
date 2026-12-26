@@ -114,7 +114,7 @@ check "bob's turns with it ran in its sandbox" test -n "$sb"
 check "the sandbox holds no LLM key and no token" \
   bash -c 'k=$(cat "$1"); p() { kubectl --namespace garrison-sandboxes "$@"; }; { [ ${#k} -lt 16 ] || ! p get pod "$0" -o yaml | grep -qF -- "$k"; } && [ "$(p exec "$0" -- env | grep "^GARRISON_" | cut -d= -f1 | sort | tr "\n" " ")" = "GARRISON_API GARRISON_CONTEXT GARRISON_MAX_TOKENS GARRISON_MODEL GARRISON_PROMPT GARRISON_TOKEN " ] && ! p exec "$0" -- ls /etc/garrison 2>/dev/null && ! p exec "$0" -- ls /var/run/secrets/kubernetes.io 2>/dev/null' "$sb" "$ETC/llm-api-key"
 check "it runs under gVisor"               test "$(kubectl --namespace garrison-sandboxes get pod "$sb" -o jsonpath='{.spec.runtimeClassName}')" = gvisor
-check "as root, in gVisor's own kernel"    bash -c "$(declare -f in_sandbox); [ \"\$(in_sandbox $sb id -u)\" = 0 ] && in_sandbox $sb dmesg | grep -q gVisor"
+check "as root, in gVisor's own kernel"    bash -c "$(declare -f in_sandbox); [ \"\$(in_sandbox $sb id -u)\" = 0 ] && in_sandbox $sb uname -r | grep -q gvisor"
 check "it cannot reach the internet"       bash -c "$(declare -f in_sandbox); ! in_sandbox $sb curl -sS -m 5 -o /dev/null https://example.org"
 check "not even past the proxy"            bash -c "$(declare -f in_sandbox); ! in_sandbox $sb curl -sS -m 5 -o /dev/null --noproxy '*' https://1.1.1.1"
 # Through the proxy, which refuses them, and around it; -f: a refusal is an
