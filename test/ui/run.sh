@@ -36,6 +36,13 @@ for _ in $(seq 120); do
   case $(phase) in Running|Succeeded|Failed) break ;; esac
   sleep 1
 done
+case $(phase) in
+  Running|Succeeded|Failed) ;;
+  *)
+    echo "FAIL the browser's pod did not start within two minutes"
+    k get events --field-selector "involvedObject.name=$pod" --output 'jsonpath={range .items[*]}{.reason}: {.message}{"\n"}{end}' | tail -5
+    exit 1 ;;
+esac
 # Its log, until it ends; one that is cut short before is followed on.
 seen=0
 while :; do

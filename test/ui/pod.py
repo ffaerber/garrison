@@ -9,7 +9,9 @@ for n in ("GARRISON_IP", "DOMAIN", "TIMEZONE", "ADMIN_USER", "ADMIN_PASSWORD", "
     if e.get(n):
         env[n] = e[n]
 dirs = {"ui": ("/ui", e["UI_DIR"], True), "apps": ("/apps", e["APPS_DIR"], True), "out": ("/out", e["OUT_DIR"], False)}
-volumes = [{"name": n, "hostPath": {"path": path, "type": "Directory"}} for n, (_, path, _) in dirs.items()]
+# Without a type: with one the kubelet looks for the directory itself, and on
+# Talos it is in a container that does not see these.
+volumes = [{"name": n, "hostPath": {"path": path}} for n, (_, path, _) in dirs.items()]
 mounts = [{"name": n, "mountPath": at, "readOnly": ro} for n, (at, _, ro) in dirs.items()]
 # Chromium's shared memory: a container's 64 MB is too little for some pages.
 volumes.append({"name": "shm", "emptyDir": {"medium": "Memory"}})
