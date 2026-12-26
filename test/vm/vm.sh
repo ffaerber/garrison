@@ -54,10 +54,13 @@ for p in json.load(sys.stdin)["items"]:
         print(p["metadata"]["name"]); break
 else: sys.exit(1)' 2>/dev/null
 }
-# vm_agent NAME: waits up to 5 minutes until the VM's box takes commands.
+# vm_agent NAME: waits up to 5 minutes until the VM's box takes commands. Not
+# for a VM that is off: a scenario whose VM never started waited an hour for
+# each command that was to collect its logs.
 vm_agent() {
-  local i box
-  for i in $(seq 150); do
+  local box end=$((SECONDS + 300))
+  while [ $SECONDS -lt $end ]; do
+    [ "$(vm_state "$1")" != stopped ] || { echo "the VM $1 is off" >&2; return 1; }
     box=$(vm_box) && vk --request-timeout=10s --namespace garrison-tests exec "$box" -- true >/dev/null 2>&1 && return 0
     sleep 2
   done
@@ -76,11 +79,24 @@ for i in json.load(sys.stdin):
     if [ "$(vm_state "$v")" != stopped ]; then
       echo "$v runs, and has the address $1 needs: only one test VM runs at a time" >&2; return 1
     fi
-    ic config device remove "$v" eth0 </dev/null >/dev/null || return 1
+    vm_unclaim "$v" || return 1
   done
   [ -n "$1" ] || return 0
   ic config device show "$1" </dev/null | grep -q '^eth0:' ||
     ic config device override "$1" eth0 hwaddr="$VM_MAC" ipv4.address="$VM_IP" </dev/null >/dev/null
+}
+
+# vm_unclaim NAME: the stopped VM no longer has the address. One that is being
+# deleted, as the last lane is while the next one starts, refuses to be
+# changed: tried again for a minute, and fine once it is gone.
+vm_unclaim() {
+  local i
+  for i in $(seq 30); do
+    ic config device remove "$1" eth0 </dev/null >/dev/null 2>&1 && return 0
+    vm_exists "$1" || return 0
+    sleep 2
+  done
+  ic config device remove "$1" eth0 </dev/null >/dev/null
 }
 
 # vm_list: each VM, NAME,STATE, the state one of running, stopped or
