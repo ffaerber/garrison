@@ -4,11 +4,14 @@
 # the modules touched since the branch left dev; --all runs every module.
 # Tested without a VM by test/vm/modules_test.sh (make check).
 
-# The modules. Every scenario of steps.sh is in exactly one.
+# The modules. Every scenario of steps.sh is in exactly one. Not in the tree,
+# as Garrison cannot do it on Talos yet (docs/talos.md): a second machine
+# (nodes), renaming one (rename), Let's Encrypt (letsencrypt), an install
+# image of its own (iso).
 MODULES=(system apps people agents app media machines journeys)
 declare -A MODULE=(
   # Garrison itself: the platform, the installer, its updates.
-  [system]="platform crud releases rollback cve sysupdate letsencrypt iso"
+  [system]="platform crud releases rollback cve sysupdate"
   # A unit's apps: built, deployed, their jobs, updates and moves.
   [apps]="webapp jobs updates transfer vms"
   # People, units and what each may do.
@@ -20,7 +23,7 @@ declare -A MODULE=(
   # The designer and the voice.
   [media]="media voice animalfacts"
   # The machine and more of them.
-  [machines]="nodes pools rename reboot"
+  [machines]="pools reboot"
   # From nothing to something people use, over many parts.
   [journeys]="journey research live incident smallbiz"
 )
@@ -37,16 +40,16 @@ BY_NAME=" animalfacts "
 touched_by() {
   local s
   case $1 in
-    docs/*|experiments/*|installer/talos/*|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
+    docs/*|experiments/*|installer/iso/*|installer/join.sh|installer/node.sh|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
     test/e2e/scenarios/*.sh|test/ui/*.py)
       s=$(basename "${1%.*}")
-      case $s in setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;
+      case $s in nodes|rename|letsencrypt|iso) ;; setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;
     test/ui/*) echo app ;;
     test/e2e/media/*) echo media ;;
     test/e2e/faultllm.py|test/e2e/flaky.sh) echo =faults =late =longchat ;;
     test/e2e/stacks/*) echo =platform ;;
     # What every scenario runs on: a few that use the most of it.
-    test/e2e/lib.sh|test/e2e/smoke.sh|test/e2e/ready.sh|test/vm/steps.sh|test/vm/vm.sh|test/vm/modules.sh|test/vm/nvme.sh) echo =platform =roles =change ;;
+    test/e2e/lib.sh|test/e2e/smoke.sh|test/e2e/ready.sh|test/vm/steps.sh|test/vm/vm.sh|test/vm/box.yaml|test/vm/modules.sh) echo =platform =roles =change ;;
     test/e2e/apps/*) echo =operator =change ;;
     test/e2e/console_check.py|test/e2e/vnc_check.py) echo =vms ;;
     test/e2e/add-test-users.sh|test/answers/*) echo system ;;

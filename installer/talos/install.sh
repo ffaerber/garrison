@@ -6,12 +6,14 @@
 # in a pod on it.
 #
 #   installer/talos/install.sh --answers FILE --node ADDRESS \
-#       --system-disk ID --pool-disk ID [--name NAME] [--work DIR]
+#       --system-disk ID [--pool-disk ID | --system-size 60GiB] [--name NAME] [--work DIR]
 #   installer/talos/install.sh iso          prints the address of the ISO to boot
 #
 # ADDRESS is the machine's, which Talos's console shows once it booted from
 # that ISO. ID is a disk's name in /dev/disk/by-id, or its end; what the disks
-# hold is lost. DIR (./garrison-<NAME>) gets the machine's keys: whoever has
+# hold is lost. Without --pool-disk the pool goes on the system's disk, on what
+# --system-size leaves of it: one disk is enough, but installing Talos anew
+# then takes the data with it. DIR (./garrison-<NAME>) gets the machine's keys: whoever has
 # them commands it, so keep them safe, and keep them, as nothing else does.
 #
 # Safe to run again: every step looks at what is there.
@@ -43,11 +45,11 @@ if [ "${1:-}" = iso ]; then
   exit 0
 fi
 
-ANSWERS= NODE= SYSTEM_DISK= POOL_DISK= NAME= WORK=
+ANSWERS= NODE= SYSTEM_DISK= POOL_DISK= SYSTEM_SIZE=60GiB NAME= WORK=
 while [ $# -gt 0 ]; do
   case $1 in
     --answers) ANSWERS=${2:-} ;; --node) NODE=${2:-} ;; --name) NAME=${2:-} ;; --work) WORK=${2:-} ;;
-    --system-disk) SYSTEM_DISK=${2:-} ;; --pool-disk) POOL_DISK=${2:-} ;;
+    --system-disk) SYSTEM_DISK=${2:-} ;; --pool-disk) POOL_DISK=${2:-} ;; --system-size) SYSTEM_SIZE=${2:-} ;;
     *) fail "unknown argument: $1" ;;
   esac
   shift 2
@@ -55,8 +57,9 @@ done
 [ -r "$ANSWERS" ] || fail "--answers FILE: the answers, as install.sh takes them (test/answers)"
 [ -n "$NODE" ] || fail "--node ADDRESS: the machine's address, which its console shows"
 [[ $SYSTEM_DISK =~ ^[A-Za-z0-9._:-]+$ ]] || fail "--system-disk ID: the disk Talos is installed on, by its name in /dev/disk/by-id"
-[[ $POOL_DISK =~ ^[A-Za-z0-9._:-]+$ ]] || fail "--pool-disk ID: the disk for the ZFS pool, by its name in /dev/disk/by-id"
-[ "$SYSTEM_DISK" != "$POOL_DISK" ] || fail "the system and the pool need a disk each"
+[[ $POOL_DISK =~ ^[A-Za-z0-9._:-]*$ ]] || fail "--pool-disk ID: the disk for the ZFS pool, by its name in /dev/disk/by-id"
+[ "$SYSTEM_DISK" != "$POOL_DISK" ] || fail "--pool-disk is the system's disk: leave it out, and the pool gets the rest of that"
+[[ $SYSTEM_SIZE =~ ^[0-9]+GiB$ ]] || fail "--system-size 60GiB: how much of its disk Talos may take, if the pool is on it too"
 # shellcheck disable=SC1090
 answer() { (set +u; . "$ANSWERS"; printf '%s' "${!1:-}"); }
 DOMAIN=$(answer DOMAIN)
@@ -105,7 +108,7 @@ YAML
   talosctl gen config "$NAME" "https://$NODE:6443" --install-image "factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION" \
     --config-patch @"$WORK/patch.yaml" --output "$WORK/generated" --force >/dev/null
   cp "$WORK/generated/talosconfig" "$TALOSCONFIG"
-  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" > "$WORK/machine.yaml.new"
+  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
   mv "$WORK/machine.yaml.new" "$WORK/machine.yaml"
   rm -rf "$WORK/generated" "$WORK/patch.yaml"
 fi
@@ -138,6 +141,9 @@ kubectl get storageclass local-path >/dev/null 2>&1 || {
     sed 's#/opt/local-path-provisioner#/var/lib/garrison/local-path#' | kubectl apply -f - >/dev/null
   kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class=true >/dev/null
 }
+
+# For the tests, whose machine is kept as it is here (test/vm/vm.sh).
+[ "${MACHINE_ONLY:-}" != 1 ] || { say "Talos and Kubernetes run on $NAME ($NODE)"; exit 0; }
 
 # ---------- Garrison ----------
 # The installer's pod: install.sh in the machine's namespaces, with the

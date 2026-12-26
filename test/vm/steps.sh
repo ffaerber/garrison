@@ -5,8 +5,8 @@
 # app deployed): green, it is saved as a VM snapshot. A scenario is a test
 # that starts from its fixture: it runs in a clone of the fixture's VM, which
 # is thrown away when it passes and kept, stopped, when it fails. So a change
-# reruns only the fixtures and scenarios it affects, a failure in one does not
-# stop the others, and up to JOBS VMs run at once.
+# reruns only the fixtures and scenarios it affects, and a failure in one does
+# not stop the others. The VMs run Talos, one at a time.
 #
 # The scenarios of one fixture run one after another in one clone, their lane:
 # Garrison is started there once and snapshotted with its memory, and each
@@ -38,11 +38,9 @@
 #                                  reset it until you stop playing
 #   test/vm/steps.sh --play off    stop playing: its VM stops, and runs may
 #                                  use it again
-#   JOBS=4 test/vm/steps.sh        at most 4 VMs at once (default 2, fewer
-#                                  when memory is short, see FREE_GB)
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
 #                                  much memory available (default 10),
-#                                  besides what the running VMs may still take
+#                                  
 #   SCENARIO_GB=10 test/vm/steps.sh a scenario's VM's memory (default 8, as
 #                                  a fixture's; 6 is too little for the agents)
 #
@@ -81,11 +79,11 @@
 # (test/vm/dns.sh) and Keycloak opens in the browser. OPEN=0 skips that.
 set -euo pipefail
 
-VM=${VM:-garrison-k3s}
+VM=${VM:-garrison-test}
 BASE_VM=$VM   # VM changes to the VM of each job; names come from this
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 ANSWERS=${ANSWERS:-test/answers/selfsigned.env}
-JOBS=${JOBS:-2}
+JOBS=1   # they share the machine's address (vm.sh)
 FREE_GB=${FREE_GB:-10}   # memory a VM waits for before it boots: its 8G and a margin
 SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # until KubeVirt and CDI came, which take 0.9 GiB more doing nothing; in 6G
@@ -94,7 +92,7 @@ SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # HEAVY scenarios run alone, one after another: no other VM of ours runs
 # beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
 # designer's videos, an agent's VM; two at once ran short on the host.
-HEAVY=" agents ui live updates sysupdate iso stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork faults soak crowd late rights longchat incident rotation smallbiz club "
+HEAVY=" agents ui live updates sysupdate stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork faults soak crowd late rights longchat incident rotation smallbiz club "
 # Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
 # The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
 # and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
@@ -107,7 +105,6 @@ cd "$ROOT"
 #                                             +- 4.2 crud
 #                                             +- 4.3 ui
 #                                             +- 4.6 releases
-#                                             +- 4.7 iso
 #                                             +- 4.8 webapp
 #                                             +- 4.9 rollback
 #                                             +- 4.4 models [F] -+- 5.1 media
@@ -116,12 +113,9 @@ cd "$ROOT"
 #                                                                +- 5.21 sysupdate
 #                                                                +- 4.5 deploy [F] -+- 5.2 journey
 #                                                                                   +- 5.3 people
-#                                                                                   +- 5.5 nodes
 #                                                                                   +- 5.6 research
 #                                                                                   +- 5.9 transfer
 #                                                                                   +- 5.14 pools
-#                                                                                   +- 5.15 rename
-#                                                                                   +- 5.16 letsencrypt
 #                                                                                   +- 5.17 signup
 #                                                                                   +- 5.18 live
 #                                                                                   +- 5.19 updates
@@ -159,17 +153,17 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases iso webapp rollback models media animalfacts agents onboarding vmwork sysupdate deploy cve pools rename letsencrypt signup live updates journey people nodes research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
-declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [iso]=login [webapp]=login [rollback]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [nodes]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [rename]=deploy [letsencrypt]=deploy [signup]=deploy [live]=deploy [updates]=deploy [cve]=deploy [team]=deploy [reboot]=deploy
+STEPS=(base install login platform crud ui releases webapp rollback models media animalfacts agents onboarding vmwork sysupdate deploy cve pools signup live updates journey people research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
+declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [webapp]=login [rollback]=login
+  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [signup]=deploy [live]=deploy [updates]=deploy [cve]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team [faults]=team [soak]=team [crowd]=team [late]=team [rights]=team [longchat]=team [incident]=team [rotation]=team [smallbiz]=team [club]=team [jobs]=team)
-declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [iso]=4.7 [webapp]=4.8 [rollback]=4.9
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [nodes]=5.5 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [rename]=5.15 [letsencrypt]=5.16 [signup]=5.17 [live]=5.18 [updates]=5.19 [cve]=5.20 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
+declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [webapp]=4.8 [rollback]=4.9
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [signup]=5.17 [live]=5.18 [updates]=5.19 [cve]=5.20 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
-# Scenarios with a VM of their own instead of their fixture's lane: iso is
-# installed from an image, reboot resets the machine, nodes has two.
-OWN=" iso reboot nodes "
+# Scenarios with a VM of their own instead of their fixture's lane: reboot
+# resets the machine.
+OWN=" reboot "
 # Which part of Garrison each tests, and which parts a change touches.
 # shellcheck source=test/vm/modules.sh
 . "$ROOT/test/vm/modules.sh"
@@ -229,20 +223,18 @@ STT_URL=$(server_setting STT_URL)
 inputs() {
   local shared="test/e2e/smoke.sh test/e2e/lib.sh test/e2e/ready.sh test/e2e/scenarios/$1.sh"
   case $1 in
-    base)     echo test/vm/nvme.sh ;;
-    iso)      echo "$shared" install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host test/answers/iso.env ;;
+    base)     echo installer/talos test/vm/vm.sh test/vm/box.yaml test/ui/Dockerfile "$ANSWERS" ;;
     install)  echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host "$ANSWERS" test/e2e/add-test-users.sh test/e2e/scenarios/setup.sh test/e2e/lib.sh ;;
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     webapp)   echo "$shared" templates/app installer/push-repo.sh ;;
     deploy)   echo "$shared" templates/app test/apps/todo.md test/e2e/apps/quotes installer/push-repo.sh ;;
-    live)     echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/lib.py test/ui/live.py test/ui/live_ready.py ;;
-    ui)       echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
+    live)     echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/pod.py test/ui/lib.py test/ui/live.py test/ui/live_ready.py ;;
+    ui)       echo "$shared" test/apps test/ui/Dockerfile test/ui/run.sh test/ui/pod.py test/ui/lib.py "test/ui/$1.py" ;;
     people|guided|threads|invites|stories|autonomy|voice)
-              echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/lib.py "test/ui/$1.py" ;;
+              echo "$shared" test/ui/Dockerfile test/ui/run.sh test/ui/pod.py test/ui/lib.py "test/ui/$1.py" ;;
     media|animalfacts)
               echo "$shared" test/e2e/media templates/unit-config/README.md ;;
-    nodes)    echo "$shared" installer/join.sh installer/node.sh host/hosts.sh ;;
     research) echo "$shared" templates/app/topic templates/garrison-config/chains ;;
     updates)  echo "$shared" templates/app/web templates/garrison-config/chains ;;
     sysupdate) echo "$shared" templates/garrison-config/chains garrison/grafana ;;
@@ -263,27 +255,21 @@ exists() { vm_exists "$VM"; }
 
 # ---------- the steps ----------
 
-# A fresh Ubuntu VM with Docker, ZFS and the other base packages, the repo,
-# and one virtual NVMe drive (test/vm/nvme.sh) for Garrison's pool.
+# A new machine with Talos and Kubernetes, and the box the tests run in.
 step_base() {
   exists && vm_delete "$VM"
   vm_launch "$VM"
-  in_vm sudo bash -c 'export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq
-    apt-get install -y -qq docker.io zfsutils-linux git curl openssl dnsmasq-base python3-yaml >/dev/null
-    systemctl enable --now docker >/dev/null'
   sync_repo
-  in_vm sudo garrison/test/vm/nvme.sh 20G
 }
 
-# The installer, then its setup in the browser as a person does it (the
-# first root admin, the AI providers, the default model), then the test
-# people.
+# The installer, from this computer, then its setup in the browser as a person
+# does it (the first root admin, the AI providers, the default model), then
+# the test people.
 step_install() {
   sync_repo
   put_llm_key
   put_provider_keys
-  in_vm sudo garrison/install.sh --answers "garrison/$ANSWERS" --name "$BASE_VM"
+  vm_install "$BASE_VM"
   in_vm sudo bash -c "cd garrison && UI='${UI:-}' SETUP_PROVIDERS='$PROVIDERS' SETUP_DEFAULT='$DEFAULT_MODEL' WAIT_READY=600 test/e2e/smoke.sh setup"
   in_vm sudo bash -c 'cd garrison && test/e2e/add-test-users.sh'
   smoke system
@@ -357,42 +343,6 @@ step_invites()   { browser_scenario invites; }
 # Two people on one list of todo's app, live, in two browsers.
 step_live()      { browser_scenario live; }
 
-# The install image (installer/iso), as on a machine from a USB stick: $VM
-# is made from it, not cloned (fresh_iso). Ubuntu's installer installs by
-# itself on the VM's disk, the VM starts from it, and the first boot runs
-# Garrison's installer with test/answers/iso.env; then scenario iso.
-fresh_iso() {
-  local iso=$ROOT/bin/garrison-iso.iso i
-  say "Building the install image"
-  installer/iso/build.sh --answers test/answers/iso.env --disk largest --test \
-    --login "ubuntu:$(openssl passwd -6 "$(openssl rand -hex 12)")" --out "${iso#"$ROOT/"}" || return 1
-  say "Booting it in $VM, an empty VM"
-  vm_launch_iso "$VM" "$iso" 60 || return 1
-  # Ubuntu's installer, then the boot from the disk: up to 40 minutes.
-  # Incus's agent answers in the installer already, so the sign is
-  # Garrison's copy at /opt/garrison, which only the installed system has
-  # there (the installer writes it under /target).
-  for i in $(seq 240); do
-    ic exec "$VM" -- test -x /opt/garrison/install.sh >/dev/null 2>&1 && { say "Ubuntu is installed, in $((i * 10 / 60)) minutes"; return 0; }
-    sleep 10
-  done
-  say "Ubuntu's installer did not finish within 40 minutes"
-  return 1
-}
-step_iso() {
-  local i
-  # The first boot's installer: up to 40 minutes.
-  for i in $(seq 240); do
-    # /etc/garrison is root's alone.
-    in_vm sudo test -e /etc/garrison/installed && break
-    in_vm systemctl is-failed --quiet garrison-firstboot && break
-    sleep 10
-  done
-  in_vm sudo tail -n 40 /var/log/garrison-install.log || true
-  in_vm sudo test -e /etc/garrison/installed || { echo "Garrison's first boot did not install it" >&2; return 1; }
-  sync_repo
-  smoke iso
-}
 step_stories()   { browser_scenario stories; }
 step_autonomy()  { browser_scenario autonomy; }
 step_change()    { scenario change; }
@@ -456,16 +406,6 @@ step_pools() {
   smoke pools
 }
 
-step_rename() {
-  sync_repo
-  smoke rename
-}
-
-step_letsencrypt() {
-  sync_repo
-  smoke letsencrypt
-}
-
 step_signup() {
   sync_repo
   smoke signup
@@ -510,35 +450,6 @@ browser_scenario() {
   rm -f "$ROOT/bin/ui-shots-$1.tar"
   return $rc
 }
-# A second machine, $VM-node2, a clone of base, joins deploy's with
-# `install.sh --join` and a larger drive, so new data goes there; scenario
-# nodes then checks what runs where, and an app's data there. The machine is
-# deleted when the scenario passes and kept, stopped, when it fails.
-step_nodes() {
-  sync_repo
-  local main=$VM node=$VM-node2 join rc=0
-  vm_exists "$node" && vm_delete "$node"
-  say "Cloning ${NUMBER[base]} base into $node"
-  clone_from base "$node"
-  # Apps only: less than the main machine needs.
-  vm_memory "$node" 3G
-  vm_start "$node" >/dev/null
-  trap 'vm_stop "$node" >/dev/null 2>&1 || true' EXIT
-  VM=$node sync_repo
-  # Its drive (from base) grown, so its pool has the most free space.
-  VM=$node in_vm sudo garrison/test/vm/nvme.sh 40G
-  join=$(in_vm sudo bash -c 'cd garrison && ./install.sh --join-command')
-  VM=$node in_vm sudo bash -c "cd garrison && ${join#sudo } --pool-device /dev/loop40 --name node2" || rc=$?
-  [ $rc != 0 ] || VM=$main smoke nodes || rc=$?
-  trap - EXIT
-  if [ $rc = 0 ] && [ "${KEEP:-}" != 1 ]; then
-    vm_delete "$node"
-  else
-    vm_stop "$node" >/dev/null 2>&1 || true
-  fi
-  return $rc
-}
-
 step_ui()     { browser_scenario ui; }
 step_people() { browser_scenario people; }
 step_guided() { browser_scenario guided; }
@@ -639,6 +550,7 @@ sync_repo() {
   in_vm mkdir garrison
   in_vm tar -x -f garrison.tar -C garrison
   in_vm rm garrison.tar
+  in_vm install -m 755 garrison/bin/garrison /usr/local/bin/garrison
 }
 
 # path STEP: the steps from base to STEP.
@@ -733,6 +645,7 @@ save() {
       vm_stop "$VM" --force >/dev/null 2>&1
     done
     stopped "$VM" || continue
+    [ "$step" != base ] || vm_eject "$VM"
     [ -n "$(snapshot_of "$step")" ] && vm_unsnapshot "$VM" "$step"
     if vm_snapshot "$VM" "$step" "$fp" >/dev/null; then
       done=1
@@ -748,16 +661,14 @@ save() {
 }
 
 
-# readdress: a clone has a new IP address (and hostname). k3s takes the new
-# address when it starts, keeping its node name (install.sh); this waits
-# until the API answers and the node is Ready again.
+# readdress: waits until the clone's API answers and its node is Ready again.
 readdress() {
   in_vm sudo bash -c '
     for i in $(seq 90); do
       kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --all --timeout=5s >/dev/null 2>&1 && exit 0
       sleep 2
     done
-    echo "k3s is not ready on the clone" >&2; kubectl get nodes >&2; exit 1'
+    echo "Kubernetes is not ready on the clone" >&2; kubectl get nodes >&2; exit 1'
 }
 
 # settle: after the clone boots, every workload of the platform rolls out
@@ -983,11 +894,11 @@ fresh_tokens() {
   in_vm sudo bash -c '
     old() { python3 - <<"PY"
 import base64, glob, json, time
-for f in glob.glob("/var/lib/kubelet/pods/*/volumes/kubernetes.io~projected/**/token", recursive=True):
+for f in glob.glob("/proc/1/root/var/lib/kubelet/pods/*/volumes/kubernetes.io~projected/**/token", recursive=True):
     try:
         body = open(f).read().split(".")[1]
         if json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["exp"] < time.time() + 60:
-            print(f.split("/")[5])
+            print(f.split("/")[8])
     except (OSError, IndexError, ValueError, KeyError):
         pass  # the pod is going, or it is a token of another kind
 PY
@@ -1118,7 +1029,7 @@ lane_job() {
 
 # scenario_job STEP: a scenario, unless green already, in its fixture's lane
 # or, one of OWN, in a new clone of the fixture. When it fails (or with
-# KEEP=1), its VM is kept, stopped, as garrison-k3s-STEP: the lane's too, and
+# KEEP=1), its VM is kept, stopped, as garrison-test-STEP: the lane's too, and
 # the next scenario makes the lane anew. Logs to bin/steps-STEP.log.
 scenario_job() {
   set +e
@@ -1164,8 +1075,8 @@ scenario_job() {
 # want of memory: what failed then is the VM's size, not what the checks say.
 out_of_memory() {
   local n
-  n=$(in_vm sudo sh -c 'journalctl -k -b | grep -c "Out of memory: Killed process"' 2>/dev/null </dev/null)
-  [ "${n:-0}" -eq 0 ] || echo "==> THE VM RAN OUT OF MEMORY: its kernel killed $n programs (SCENARIO_GB=$SCENARIO_GB); see journalctl -k in it"
+  n=$(in_vm sudo sh -c 'dmesg | grep -c "Out of memory: Killed process"' 2>/dev/null </dev/null)
+  [ "${n:-0}" -eq 0 ] || echo "==> THE VM RAN OUT OF MEMORY: its kernel killed $n programs (SCENARIO_GB=$SCENARIO_GB); see dmesg in it"
 }
 
 # service_logs STEP: the logs of every workload of the platform in the job's

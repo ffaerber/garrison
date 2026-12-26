@@ -3,7 +3,7 @@
 # test/e2e/questions.tsv (or QUESTIONS), each in a fresh private chat, and
 # fetches the answers to bin/ask-bank/<time>.jsonl, to read: how the agents
 # answer what people really ask. VM is one from the fixture team or after it,
-# e.g. garrison-k3s-commander (KEEP=1 test/vm/steps.sh commander).
+# e.g. garrison-test-commander (KEEP=1 test/vm/steps.sh commander).
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 VM=${1:?usage: test/vm/ask-bank.sh VM [QUESTIONS]}

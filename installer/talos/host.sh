@@ -24,16 +24,23 @@ done
 machine_name() { :; }    # Talos has it from its configuration
 
 # talos_pool POOL ID: makes the pool POOL on the disk whose name in
-# /dev/disk/by-id ends with ID, mounted below /var.
+# /dev/disk/by-id ends with ID, or without one on the partition of the
+# system's disk that is the pool's (config.py), mounted below /var.
 talos_pool() {
   local pool=$1 id=$2 disk
   if ! zpool list "$pool" >/dev/null 2>&1; then
     # Made before, on a machine whose system was installed anew: its data stay.
     zpool import -f -o cachefile=none "$pool" >/dev/null 2>&1 || {
       # The machine's own /dev: this pod's has no names by id.
-      disk=$(ls /proc/1/root/dev/disk/by-id/ | grep -- "$id\$" | head -n1 || true)
-      [ -n "$disk" ] || fail "no disk in /dev/disk/by-id ends with $id"
-      zpool create -f -o ashift=12 -O compression=lz4 -O atime=off -m "$POOL_ROOT" "$pool" "/dev/disk/by-id/$disk"
+      if [ -n "$id" ]; then
+        disk=$(ls /proc/1/root/dev/disk/by-id/ | grep -- "$id\$" | head -n1 || true)
+        [ -n "$disk" ] || fail "no disk in /dev/disk/by-id ends with $id"
+        disk=by-id/$disk
+      else
+        disk=by-partlabel/r-pool
+        [ -e "/proc/1/root/dev/disk/$disk" ] || fail "the system's disk has no partition for the pool (r-pool)"
+      fi
+      zpool create -f -o ashift=12 -O compression=lz4 -O atime=off -m "$POOL_ROOT" "$pool" "/dev/disk/$disk"
     }
   fi
   zfs list "$pool/ns" >/dev/null 2>&1 || zfs create "$pool/ns"

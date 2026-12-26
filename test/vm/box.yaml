@@ -1,0 +1,86 @@
+# The box: where the tests run commands on a test VM (test/vm/vm.sh), as Talos
+# has no shell. A pod in the machine's namespaces, on its network, with zfs
+# and what else the scenarios use, and stand-ins for a few commands of
+# Ubuntu's. It may do anything on the machine: only test VMs have one.
+# What it keeps, the checkout and the files between steps, is on the machine's
+# disk, so that a restart leaves it.
+apiVersion: v1
+kind: Namespace
+metadata: { name: garrison-tests }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: garrison-tests }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin }
+subjects: [{ kind: ServiceAccount, name: default, namespace: garrison-tests }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: box, namespace: garrison-tests }
+data:
+  start.sh: |
+    set -e
+    until apk add --no-cache bash coreutils findutils grep sed gawk tar curl git openssl python3 py3-yaml jq age rsync kubectl \
+      util-linux-misc iproute2 procps busybox-extras netcat-openbsd dnsmasq tzdata >/dev/null; do sleep 5; done
+    id ubuntu >/dev/null 2>&1 || adduser -D -h /home/ubuntu ubuntu
+    bin() { cat > "/usr/local/bin/$1"; chmod 755 "/usr/local/bin/$1"; }
+    # The machine's own, whose version is that of its kernel module.
+    for c in zfs zpool; do printf '#!/bin/sh\nexec nsenter -t 1 -m -- %s "$@"\n' "$c" | bin "$c"; done
+    # Root already.
+    printf '#!/bin/sh\nexec "$@"\n' | bin sudo
+    # Sanoid's timer is a container of the zfs pod; no other unit is there.
+    bin systemctl <<'SH'
+    #!/bin/sh
+    s="kubectl --namespace garrison exec daemonset/zfs --container snapshots --"
+    case "$*" in
+      "is-active sanoid.timer") $s pgrep -f snapshots.sh >/dev/null ;;
+      "start sanoid.service") $s env PATH=/usr/local/bin:/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin sanoid --take-snapshots --force-update ;;
+      *) exit 1 ;;
+    esac
+    SH
+    # hostname -I: the machine's addresses, not those of its pods' network.
+    bin hostname <<'SH'
+    #!/bin/sh
+    [ "${1:-}" = -I ] || exec /bin/hostname "$@"
+    ip -4 -o addr show scope global | awk '{ split($4, a, "/"); if ($2 !~ /^(cni|flannel|veth)/) printf "%s ", a[1] } END { print "" }'
+    SH
+    [ ! -x /home/ubuntu/garrison/bin/garrison ] || install -m 755 /home/ubuntu/garrison/bin/garrison /usr/local/bin/garrison
+    # Where Ubuntu has the pool.
+    mkdir -p /garrison && ln -sfn /proc/1/root/var/garrison /garrison/pool
+    touch /ready
+    exec sleep infinity
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: box, namespace: garrison-tests }
+spec:
+  selector: { matchLabels: { app: box } }
+  template:
+    metadata: { labels: { app: box } }
+    spec:
+      hostNetwork: true
+      hostPID: true
+      dnsPolicy: ClusterFirstWithHostNet
+      terminationGracePeriodSeconds: 1
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: box
+          image: alpine:3.25
+          command: [sh, /box/start.sh]
+          env: [{ name: GARRISON_HOST, value: talos }]
+          readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 2 }
+          securityContext: { privileged: true }
+          volumeMounts:
+            - { name: box, mountPath: /box }
+            - { name: home, mountPath: /home/ubuntu }
+            - { name: tmp, mountPath: /var/tmp }
+            - { name: garrison, mountPath: /var/lib/garrison }
+            - { name: etc, mountPath: /etc/garrison }
+            - { name: containerd, mountPath: /run/containerd }
+      volumes:
+        - { name: box, configMap: { name: box } }
+        - { name: home, hostPath: { path: /var/lib/garrison-tests/home, type: DirectoryOrCreate } }
+        - { name: tmp, hostPath: { path: /var/lib/garrison-tests/tmp, type: DirectoryOrCreate } }
+        - { name: garrison, hostPath: { path: /var/lib/garrison, type: DirectoryOrCreate } }
+        - { name: etc, hostPath: { path: /var/lib/garrison/etc, type: DirectoryOrCreate } }
+        - { name: containerd, hostPath: { path: /run/containerd } }

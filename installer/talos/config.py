@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""config.py GENERATED NAME ADDRESS REGISTRY SYSTEM-DISK CA-FILE: Talos's
+"""config.py GENERATED NAME ADDRESS REGISTRY SYSTEM-DISK CA-FILE [SIZE]: Talos's
 machine configuration for Garrison, on stdout, from what `talosctl gen config`
 wrote for a control plane. It is a file of several documents, whose settings
 Talos does not let a patch reach (1.14 and later), so they are changed as text;
-one that is not there as expected stops this, as after a change in Talos."""
+one that is not there as expected stops this, as after a change in Talos.
+With SIZE, Talos takes that much of its disk, and the pool gets the rest."""
 import re
 import sys
 
-path, name, address, registry, disk, ca_file = sys.argv[1:]
+path, name, address, registry, disk, ca_file = sys.argv[1:7]
+size = sys.argv[7] if len(sys.argv) > 7 else ""
 docs = re.split(r"(?m)^---\n", open(path).read())
 
 
@@ -96,5 +98,19 @@ kind: StaticHostConfig
 name: {address}
 hostnames:
     - {registry}
+""")
+if size:
+    # The pool's partition, whose label is r-pool (host.sh, talos_pool).
+    mine = [i for i, d in enumerate(docs) if re.search(r"(?m)^kind: VolumeConfig$", d) and re.search(r"(?m)^name: EPHEMERAL\b", d)]
+    if len(mine) != 1 or re.search(r"(?m)^provisioning:", docs[mine[0]]):
+        sys.exit("config.py: Talos's configuration has no VolumeConfig EPHEMERAL to limit")
+    docs[mine[0]] = docs[mine[0]].rstrip("\n") + f"\nprovisioning:\n    maxSize: {size}\n"
+    docs.append("""apiVersion: v1alpha1
+kind: RawVolumeConfig
+name: pool
+provisioning:
+    diskSelector:
+        match: system_disk
+    minSize: 10GiB
 """)
 sys.stdout.write("---\n".join(d if d.endswith("\n") else d + "\n" for d in docs))

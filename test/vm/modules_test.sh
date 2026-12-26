@@ -26,7 +26,7 @@ is "$(chosen docs/spec.md README.md)" "" "docs choose nothing"
 is "$(chosen test/e2e/scenarios/roles.sh)" "deploy crud roles " "a scenario's file chooses it"
 [[ " $(chosen control-plane/internal/gitserver/api.go) " == *" roles "* ]] || fail "the Git server chooses people"
 [[ " $(chosen control-plane/internal/gitserver/api.go) " != *" media "* ]] || fail "the Git server chooses no media"
-[[ " $(chosen some/new/file) " == *" nodes "* ]] || fail "an unknown file chooses everything"
+[[ " $(chosen some/new/file) " == *" reboot "* ]] || fail "an unknown file chooses everything"
 [[ " $(chosen some/new/file) " != *" animalfacts "* ]] || fail "animalfacts runs only by name"
 is "$(chosen test/e2e/scenarios/animalfacts.sh)" "" "its own file does not choose it either"
 # What steps.sh calls of vm.sh is there: a shell script says so only when it

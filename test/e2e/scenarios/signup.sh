@@ -7,12 +7,12 @@ section_signup() {
 echo "# outgoing mail, through Mailpit"
 local ip shop="shop.todo" action signup jar=$tmp/stranger.jar who=stranger@example.org pw=Strang3r-pass-$RANDOM
 ip=$(hostname -I | awk '{print $1}')
-docker rm -f mailpit >/dev/null 2>&1 || true
-docker run -d --name mailpit --network host axllent/mailpit:v1.34.1 >/dev/null
+kubectl --namespace garrison-tests delete pod mailpit --ignore-not-found >/dev/null
+kubectl --namespace garrison-tests run mailpit --image axllent/mailpit:v1.34.1 --overrides '{"spec":{"hostNetwork":true}}' >/dev/null
 mailpit_up() { curl -sf -o /dev/null http://127.0.0.1:8025/api/v1/messages; }
 check "Mailpit answers"                    until_true 60 mailpit_up
 # What install.sh does with SMTP_* in its answers, without the rest of it.
-check "Keycloak is told of it"             env DOMAIN="$DOMAIN" ADMIN_USER="$ADMIN_USER" ADMIN_EMAIL="$ADMIN_EMAIL" ETC="$ETC" KUBECONFIG=/etc/rancher/k3s/k3s.yaml \
+check "Keycloak is told of it"             env DOMAIN="$DOMAIN" ADMIN_USER="$ADMIN_USER" ADMIN_EMAIL="$ADMIN_EMAIL" ETC="$ETC" \
   SMTP_HOST="$ip" SMTP_PORT=1025 SMTP_TLS=none SMTP_FROM="garrison@$DOMAIN" garrison/keycloak/configure.sh
 realm() { req keycloak "https://keycloak.$DOMAIN/realms/public/.well-known/openid-configuration" | grep -q '"issuer"'; }
 check "the realm public answers"           realm
@@ -74,5 +74,5 @@ limited() {
 }
 check "many sign-ups from one address are slowed" limited
 check "anyone may delete their account"   bash -c "kubectl --namespace garrison exec deployment/keycloak -- /opt/keycloak/bin/kcadm.sh get authentication/required-actions/delete_account -r public --config /tmp/kcadm.config | grep -q '\"enabled\" : true'"
-docker rm -f mailpit >/dev/null 2>&1 || true
+kubectl --namespace garrison-tests delete pod mailpit --ignore-not-found --wait=false >/dev/null
 }

@@ -2,8 +2,8 @@
 """agents-live.py [VM]: the agents at work in a test VM, live: each sandbox's
 thinking, what it says, its tool calls and their results, as they happen.
 
-    test/vm/agents-live.py                       # garrison-k3s
-    test/vm/agents-live.py garrison-k3s-media    # a scenario's VM
+    test/vm/agents-live.py                       # garrison-test
+    test/vm/agents-live.py garrison-test-media    # a scenario's VM
     test/vm/agents-live.py VM --all              # also what ran before now
 
 It reads the sandbox pods' logs (Pi's JSON events) through
@@ -19,7 +19,7 @@ import threading
 import time
 
 VM_SH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vm.sh")
-VM = next((a for a in sys.argv[1:] if not a.startswith("-")), "garrison-k3s")
+VM = next((a for a in sys.argv[1:] if not a.startswith("-")), "garrison-test")
 SINCE = [] if "--all" in sys.argv else ["--since=1s"]
 NS = "garrison-sandboxes"
 COLOURS = ["36", "35", "33", "32", "34", "31"]

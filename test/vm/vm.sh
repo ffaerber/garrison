@@ -1,10 +1,19 @@
 #!/usr/bin/env bash
-# test/vm/vm.sh: the test VMs, Incus VMs (QEMU on KVM). steps.sh, dns.sh and
+# test/vm/vm.sh: the test VMs, Incus VMs (QEMU on KVM) that run Talos Linux,
+# as a machine of Garrison's does (docs/talos.md). steps.sh, dns.sh and
 # ask-bank.sh source it; the Python tools and people run it as a command:
 #
-#   test/vm/vm.sh exec VM -- COMMAND...   COMMAND in VM, as ubuntu in its home
+#   test/vm/vm.sh exec VM -- COMMAND...   COMMAND in VM, in /home/ubuntu
 #   test/vm/vm.sh list                    each VM and its state: NAME,STATE
 #   test/vm/vm.sh ip VM                   its address
+#
+# Talos has no shell. Commands run in a pod of the machine's, `box`
+# (test/vm/box.yaml), which is in its namespaces and has zfs, kubectl and what
+# else the scenarios use. What it keeps is in /var/lib/garrison-tests.
+#
+# Every VM is a copy of one machine: they share its keys (bin/vm) and its
+# address, VM_IP, which Talos's certificates and etcd know it by. So one runs
+# at a time; the one that starts takes the address (vm_claim).
 #
 # Incus is set up once with test/vm/setup-incus.sh: a storage pool that
 # copies by reference (ZFS), so a VM made from a snapshot takes no time and
@@ -12,9 +21,10 @@
 # `incus` when the user may (the group incus-admin), else `sudo -n incus`.
 
 VM_ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
-# The image and the size of every VM.
-VM_IMAGE=images:ubuntu/26.04/cloud
-VM_CPUS=4 VM_MEMORY=8 VM_DISK=40   # GB
+# The size of every VM. The pool is on its one disk, on what Talos leaves.
+VM_CPUS=4 VM_MEMORY=8 VM_DISK=90 VM_SYSTEM=55   # GB
+VM_IP=${VM_IP:-10.98.0.10} VM_MAC=${VM_MAC:-10:66:6a:aa:00:10}
+VM_KEYS=$VM_ROOT/bin/vm   # the machine's keys and Talos's tools (--work)
 
 # ic ARGS...: incus, as this user when it may, else through sudo.
 ic() {
@@ -30,25 +40,47 @@ ic() {
   fi
   $VM_INCUS "$@"
 }
-# A clone keeps its fixture's /etc/machine-id, and so the DHCP client ID
-# made of it: two clones got the same address. Each VM asks for its address
-# by its MAC instead, which Incus makes anew for every copy; cloud-init
-# writes this again in a copy, as a copy is a new instance to it.
-VM_NETWORK='version: 2
-ethernets:
-  default:
-    match: {name: "en*"}
-    dhcp4: true
-    dhcp-identifier: mac'
-# vm_agent NAME: waits up to 3 minutes until Incus's agent in the VM answers.
+# vk ARGS...: kubectl on the VM that runs.
+vk() { KUBECONFIG=$VM_KEYS/kubeconfig "$VM_KEYS/bin/kubectl" "$@"; }
+# vt ARGS...: talosctl on it.
+vt() { TALOSCONFIG=$VM_KEYS/talosconfig "$VM_KEYS/bin/talosctl" --nodes "$VM_IP" --endpoints "$VM_IP" "$@"; }
+# vm_box: the box's pod, once it runs.
+vm_box() {
+  vk --request-timeout=5s --namespace garrison-tests get pods --selector app=box --output json 2>/dev/null | python3 -c '
+import json, sys
+for p in json.load(sys.stdin)["items"]:
+    s = p["status"]
+    if not p["metadata"].get("deletionTimestamp") and s["phase"] == "Running" and all(c["ready"] for c in s.get("containerStatuses") or [{"ready": False}]):
+        print(p["metadata"]["name"]); break
+else: sys.exit(1)' 2>/dev/null
+}
+# vm_agent NAME: waits up to 5 minutes until the VM's box takes commands.
 vm_agent() {
-  local i
-  for i in $(seq 90); do
-    ic exec "$1" -- true >/dev/null 2>&1 && return 0
+  local i box
+  for i in $(seq 150); do
+    box=$(vm_box) && vk --request-timeout=10s --namespace garrison-tests exec "$box" -- true >/dev/null 2>&1 && return 0
     sleep 2
   done
-  echo "the VM $1 does not answer (Incus's agent)" >&2
+  echo "the VM $1 takes no commands (its pod garrison-tests/box)" >&2
   return 1
+}
+
+# vm_claim NAME: NAME has the address, and no other VM: Incus refuses two
+# with one, even if they are stopped.
+vm_claim() {
+  local v
+  for v in $(ic list --format json </dev/null | python3 -c '
+import json, sys
+for i in json.load(sys.stdin):
+    if (i.get("devices") or {}).get("eth0", {}).get("ipv4.address") == sys.argv[1] and i["name"] != sys.argv[2]: print(i["name"])' "$VM_IP" "$1"); do
+    if [ "$(vm_state "$v")" != stopped ]; then
+      echo "$v runs, and has the address $1 needs: only one test VM runs at a time" >&2; return 1
+    fi
+    ic config device remove "$v" eth0 </dev/null >/dev/null || return 1
+  done
+  [ -n "$1" ] || return 0
+  ic config device show "$1" </dev/null | grep -q '^eth0:' ||
+    ic config device override "$1" eth0 hwaddr="$VM_MAC" ipv4.address="$VM_IP" </dev/null >/dev/null
 }
 
 # vm_list: each VM, NAME,STATE, the state one of running, stopped or
@@ -59,56 +91,96 @@ vm_exists() { vm_list | cut -d, -f1 | grep -qx "$1"; }
 # vm_state NAME: its state, as vm_list says it; nothing when there is none.
 vm_state() { vm_list | awk -F, -v n="$1" '$1 == n { print $2 }'; }
 
-# vm_launch NAME: a new Ubuntu 26.04 VM, booted and set up by cloud-init.
+# vm_launch NAME VERSION: a new VM with Talos and Kubernetes, and the box; new
+# keys, as it is a new machine.
 vm_launch() {
-  ic launch "$VM_IMAGE" "$1" --vm --config limits.cpu=$VM_CPUS \
-    --config limits.memory=${VM_MEMORY}GiB --device root,size=${VM_DISK}GiB \
-    --config cloud-init.network-config="$VM_NETWORK" || return 1
-  # cloud-init's status 2 is done with warnings.
-  vm_agent "$1" && { ic exec "$1" -- cloud-init status --wait >/dev/null || [ $? = 2 ]; }
+  local url iso answers=$VM_KEYS/answers.env
+  rm -rf "$VM_KEYS"; mkdir -p "$VM_KEYS" "$VM_ROOT/bin/iso-talos"
+  url=$("$VM_ROOT/installer/talos/install.sh" iso) || return 1
+  iso=$VM_ROOT/bin/iso-talos/$(cut -d/ -f5,6 <<<"$url" | tr / -).iso
+  [ -s "$iso" ] || { curl -fsSL -o "$iso.new" "$url" && mv "$iso.new" "$iso"; } || return 1
+  ic init "$1" --empty --vm --config limits.cpu=$VM_CPUS --config limits.memory=${VM_MEMORY}GiB --config security.secureboot=false \
+    --device root,size=${VM_DISK}GiB </dev/null >/dev/null || return 1
+  # The disk first: empty, it is passed over for the ISO; then it boots.
+  ic config device set "$1" root boot.priority=20 </dev/null || return 1
+  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1
+  ic storage volume import default "$iso" "$1-iso" --type=iso </dev/null >/dev/null &&
+    ic config device add "$1" iso disk pool=default source="$1-iso" boot.priority=10 </dev/null >/dev/null || return 1
+  vm_claim "$1" && ic start "$1" </dev/null || return 1
+  vm_answers > "$answers"
+  MACHINE_ONLY=1 vm_install "$1" || return 1
+  vm_images
+  vk apply -f "$VM_ROOT/test/vm/box.yaml" >/dev/null && vm_agent "$1"
+}
+# vm_answers: the installer's answers (ANSWERS), without what is Ubuntu's.
+vm_answers() { grep -vE '^(#|POOL_DEVICE=|$)' "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}"; }
+# vm_install NAME: Garrison's installer for Talos, from here onto the VM; with
+# MACHINE_ONLY=1 only the machine and Kubernetes.
+vm_install() {
+  "$VM_ROOT/installer/talos/install.sh" --answers "$VM_KEYS/answers.env" --node "$VM_IP" --name "$1" \
+    --system-disk incus_root --system-size ${VM_SYSTEM}GiB --work "$VM_KEYS" 2>&1 | sed -u 's/AGE-SECRET-KEY-[A-Z0-9]*/(the recovery key)/'
+  return "${PIPESTATUS[0]}"
+}
+# vm_images: the browser's image, over a gigabyte, into the VM that runs: the
+# browser scenarios run it as a pod (test/ui/run.sh). Through a pod, as Talos
+# takes no images from outside; pinned, so that the kubelet keeps it.
+vm_images() {
+  docker build -q -t garrison-ui:test "$VM_ROOT/test/ui" >/dev/null || return 1
+  vk apply -f - >/dev/null <<'YAML'
+apiVersion: v1
+kind: Pod
+metadata: { name: images, namespace: kube-system }
+spec:
+  restartPolicy: Never
+  containers:
+    - name: images
+      image: alpine:3.25
+      command: [sh, -ec, "until apk add --no-cache containerd-ctr >/dev/null; do sleep 5; done; touch /ready; exec sleep 3600"]
+      readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 2 }
+      securityContext: { privileged: true }
+      volumeMounts: [{ name: containerd, mountPath: /run/containerd }]
+  volumes: [{ name: containerd, hostPath: { path: /run/containerd } }]
+YAML
+  vk --namespace kube-system wait --for=condition=Ready pod/images --timeout 300s >/dev/null || return 1
+  docker save garrison-ui:test | vk --namespace kube-system exec -i images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images import - >/dev/null &&
+    vk --namespace kube-system exec images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images label docker.io/library/garrison-ui:test io.cri-containerd.pinned=pinned >/dev/null
+  local rc=$?
+  vk --namespace kube-system delete pod images --grace-period 1 >/dev/null
+  return $rc
 }
 
-# vm_launch_iso NAME ISO [DISK_GB]: a new VM with an empty disk, booting
-# ISO, an install image (installer/iso): the disk comes first, so the
-# firmware goes on to the ISO while the disk is empty, and boots the disk
-# once something is installed on it.
-vm_launch_iso() {
-  ic init "$1" --empty --vm --config limits.cpu=$VM_CPUS --config limits.memory=${VM_MEMORY}GiB \
-    --device root,size=${3:-$VM_DISK}GiB --device root,boot.priority=10 >/dev/null || return 1
-  ic config device add "$1" install disk source="$(realpath "$2")" boot.priority=5 >/dev/null || return 1
-  ic start "$1"
-}
-
-# vm_exec NAME COMMAND...: COMMAND in the VM as ubuntu, in its home, with
-# this stdin.
+# vm_exec NAME COMMAND...: COMMAND in the VM's box, in /home/ubuntu, as root,
+# with this stdin.
 vm_exec() {
-  local name=$1; shift
+  local name=$1 box; shift
   [ "${1:-}" != -- ] || shift
-  ic exec "$name" --cwd /home/ubuntu -- sudo -u ubuntu -H -- "$@"
+  box=$(vm_box) || { vm_agent "$name" && box=$(vm_box); } || return 1
+  # shellcheck disable=SC2016
+  vk --namespace garrison-tests exec -i "$box" -- sh -c 'cd /home/ubuntu && exec "$@"' sh "$@"
 }
 
-# vm_push FILE NAME PATH: FILE to PATH in the VM, relative to ubuntu's home,
-# owned by ubuntu.
-vm_push() {
-  local to=$3; [[ $to == /* ]] || to=/home/ubuntu/$to
-  ic file push --quiet "$1" "$2$to" && ic exec "$2" -- chown ubuntu: "$to"
-}
-# vm_pull NAME PATH FILE: PATH in the VM (relative to ubuntu's home) to FILE.
-vm_pull() {
-  local from=$2; [[ $from == /* ]] || from=/home/ubuntu/$from
-  ic file pull --quiet "$1$from" "$3"
-}
+# vm_push FILE NAME PATH: FILE to PATH in the VM, relative to /home/ubuntu.
+vm_push() { vm_exec "$2" -- sh -c 'cat > "$1"' sh "$3" < "$1"; }
+# vm_pull NAME PATH FILE: PATH in the VM (relative to /home/ubuntu) to FILE.
+vm_pull() { vm_exec "$1" -- cat "$2" > "$3" </dev/null; }
 
-# vm_start NAME: boots it and waits for its agent; nothing for a VM that runs.
+# vm_start NAME: boots it and waits for its box; nothing for a VM that runs.
 vm_start() {
-  [ "$(vm_state "$1")" = running ] || ic start "$1" || return 1
+  [ "$(vm_state "$1")" = running ] || { vm_claim "$1" && ic start "$1" </dev/null; } || return 1
   vm_agent "$1"
 }
 # vm_stop NAME [--force]: shuts it down (within five minutes), or turns it
 # off; nothing for a VM that is stopped.
 vm_stop() {
+  local i
   [ "$(vm_state "$1")" != stopped ] || return 0
-  if [ "${2:-}" = --force ]; then ic stop "$1" --force; else ic stop "$1" --timeout 300; fi
+  if [ "${2:-}" = --force ]; then ic stop "$1" --force </dev/null; return; fi
+  vt shutdown --wait=false --force >/dev/null 2>&1 || return 1
+  for i in $(seq 100); do
+    [ "$(vm_state "$1")" != stopped ] || return 0
+    sleep 3
+  done
+  return 1
 }
 # vm_delete NAME: the VM and its snapshots are gone. A VM busy with an
 # operation (a start, as the scenario reboot leaves one) refuses to be
@@ -134,10 +206,8 @@ vm_memory_left() {
     python3 -c 'import json, sys; m = json.load(sys.stdin)["memory"]; print(max(0, m["total"] - m["usage"]) >> 30)' 2>/dev/null ||
     echo 0
 }
-# vm_ip NAME: the VM's address on the network of this computer.
-vm_ip() {
-  ic list "^$1\$" --format csv --columns 4 | grep -oE '[0-9.]+ \(en[a-z0-9]+\)' | head -n1 | cut -d' ' -f1
-}
+# vm_ip NAME: the address of the VM that runs.
+vm_ip() { [ "$(vm_state "$1")" != running ] || echo "$VM_IP"; }
 
 # vm_snapshot NAME SNAP STAMP: a snapshot SNAP of the stopped VM, recording
 # STAMP, as the config the VM has when it is taken.
@@ -167,7 +237,7 @@ vm_restore() {
   done < <(for v in $(ic list -f csv -c n </dev/null | grep "^$1-"); do
     from=$(vm_copied_from "$v" "$1") && echo "${from#* } $v ${from% *}"
   done | sort -rn)
-  ic snapshot restore "$1" "$2" </dev/null
+  vm_claim "$1" && ic snapshot restore "$1" "$2" </dev/null
 }
 # vm_copied_from VM NAME: the snapshot of NAME that VM was copied from, as
 # ZFS knows it (its disk's origin), and by how many steps: also by way of
@@ -189,7 +259,8 @@ vm_copied_from() {
   echo "${origin#snapshot-} $steps"
 }
 # vm_freezable NAME: the stopped VM may be snapshotted with its memory
-# (vm_freeze): room for it beside its disk, and only devices QEMU can save.
+# (vm_freeze): room for it beside its disk, and only devices QEMU can save (the
+# install image is gone since vm_eject).
 vm_freezable() {
   ic config set "$1" migration.stateful=true </dev/null &&
     ic config device set "$1" root size.state="$((VM_MEMORY + 2))GiB" </dev/null
@@ -212,10 +283,16 @@ vm_freeze() {
 # vm_jump NAME SNAP: the VM, running or stopped, as it was at the snapshot
 # SNAP of vm_freeze: running, its programs in the middle of what they did. It
 # takes half a minute, most of it reading the memory.
-vm_jump() { ic snapshot restore "$1" "$2" --stateful </dev/null && vm_agent "$1" && vm_clock "$1"; }
+vm_jump() { vm_claim "$1" && ic snapshot restore "$1" "$2" --stateful </dev/null && vm_agent "$1" && vm_clock "$1"; }
 # vm_clock NAME: the VM's clock is this computer's: one that was paused, or
 # jumped back, goes on from the time it had.
 vm_clock() { vm_exec "$1" -- sudo date -s "@$(date +%s)" </dev/null >/dev/null; }
+# vm_eject NAME: the stopped VM no longer has the image it was installed from.
+vm_eject() {
+  ic config device remove "$1" iso </dev/null >/dev/null 2>&1
+  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1
+  return 0
+}
 # vm_rename NAME NEW: the stopped VM is called NEW.
 vm_rename() { ic rename "$1" "$2" </dev/null; }
 # vm_pool_free: the space free in the VMs' storage pool, in GB.
@@ -228,13 +305,14 @@ vm_clone() { ic copy "$1/$2" "$3"; }
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   set -euo pipefail
   case ${1:-} in
-    # Incus's client in place of this shell: what runs it under timeout
+    # kubectl in place of this shell: what runs it under timeout
     # stops the command itself.
     exec)
       name=${2:?usage: test/vm/vm.sh exec VM -- COMMAND...}; shift 2
       [ "${1:-}" != -- ] || shift
-      ic version >/dev/null   # chooses VM_INCUS
-      exec $VM_INCUS exec "$name" --cwd /home/ubuntu -- sudo -u ubuntu -H -- "$@" ;;
+      box=$(vm_box) || { echo "$name does not run, or takes no commands" >&2; exit 1; }
+      # shellcheck disable=SC2016
+      KUBECONFIG=$VM_KEYS/kubeconfig exec "$VM_KEYS/bin/kubectl" --namespace garrison-tests exec -i "$box" -- sh -c 'cd /home/ubuntu && exec "$@"' sh "$@" ;;
     list|ip|state) cmd=$1; shift; "vm_$cmd" "$@" ;;
     *) echo "usage: test/vm/vm.sh exec VM -- COMMAND... | list | ip VM | state VM" >&2; exit 2 ;;
   esac
