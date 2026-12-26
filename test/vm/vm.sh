@@ -103,7 +103,7 @@ vm_launch() {
     --device root,size=${VM_DISK}GiB </dev/null >/dev/null || return 1
   # The disk first: empty, it is passed over for the ISO; then it boots.
   ic config device set "$1" root boot.priority=20 </dev/null || return 1
-  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1
+  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1 || true
   ic storage volume import default "$iso" "$1-iso" --type=iso </dev/null >/dev/null &&
     ic config device add "$1" iso disk pool=default source="$1-iso" boot.priority=10 </dev/null >/dev/null || return 1
   vm_claim "$1" && ic start "$1" </dev/null || return 1
@@ -142,13 +142,21 @@ spec:
   volumes: [{ name: containerd, hostPath: { path: /run/containerd } }]
 YAML
   vk --namespace kube-system wait --for=condition=Ready pod/images --timeout 300s >/dev/null || return 1
-  docker save garrison-ui:test | vk --namespace kube-system exec -i images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images import - >/dev/null &&
-    vk --namespace kube-system exec images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images label docker.io/library/garrison-ui:test io.cri-containerd.pinned=pinned >/dev/null
-  local rc=$?
+  local i rc=1
+  for i in 1 2 3; do
+    ! docker save garrison-ui:test | vk --namespace kube-system exec -i images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images import - >/dev/null || { rc=0; break; }
+    sleep 5
+  done
+  [ $rc = 0 ] && vk --namespace kube-system exec images -- ctr --address /run/containerd/containerd.sock --namespace k8s.io images label docker.io/library/garrison-ui:test io.cri-containerd.pinned=pinned >/dev/null || rc=1
   vk --namespace kube-system delete pod images --grace-period 1 >/dev/null
   return $rc
 }
 
+# VM_SHELL: what runs a command in the box. The shell stays in front of it: the
+# connection ends once a program closes its own output, as `cat > FILE` does,
+# and what was still to come in is lost (Kubernetes 1.38, containerd 2.3.9).
+# shellcheck disable=SC2016
+VM_SHELL='cd /home/ubuntu || exit 1; "$@"; exit $?'
 # vm_exec NAME COMMAND...: COMMAND in the VM's box, in /home/ubuntu, as root,
 # with this stdin.
 vm_exec() {
@@ -156,11 +164,24 @@ vm_exec() {
   [ "${1:-}" != -- ] || shift
   box=$(vm_box) || { vm_agent "$name" && box=$(vm_box); } || return 1
   # shellcheck disable=SC2016
-  vk --namespace garrison-tests exec -i "$box" -- sh -c 'cd /home/ubuntu && exec "$@"' sh "$@"
+  vk --namespace garrison-tests exec -i "$box" -- sh -c "$VM_SHELL" sh "$@"
 }
 
 # vm_push FILE NAME PATH: FILE to PATH in the VM, relative to /home/ubuntu.
-vm_push() { vm_exec "$2" -- sh -c 'cat > "$1"' sh "$3" < "$1"; }
+# Checked by its size, and tried again: a connection that is cut, as while
+# Kubernetes settles, ends the copy short without an error.
+vm_push() {
+  local i want have
+  want=$(stat -c %s "$1") || return 1
+  for i in 1 2 3 4 5; do
+    vm_exec "$2" -- sh -c 'cat > "$1"' sh "$3" < "$1" || true
+    have=$(vm_exec "$2" -- stat -c %s "$3" </dev/null) || have=
+    [ "$have" != "$want" ] || return 0
+    echo "copying $1 to $2: ${have:-nothing} of $want bytes arrived; again" >&2
+    sleep 5
+  done
+  return 1
+}
 # vm_pull NAME PATH FILE: PATH in the VM (relative to /home/ubuntu) to FILE.
 vm_pull() { vm_exec "$1" -- cat "$2" > "$3" </dev/null; }
 
@@ -196,7 +217,7 @@ vm_delete() {
   ic delete "$1" --force
 }
 # vm_memory NAME SIZE: its memory, e.g. 3G, from its next boot.
-vm_memory() { ic config set "$1" limits.memory="${2%G}GiB"; }
+vm_memory() { ic config set "$1" limits.memory="${2%G}GiB" </dev/null; }
 # vm_memory_left NAME: how many GB more of this computer's memory the
 # running VM may still take, up to its limit. QEMU takes memory as the guest
 # first touches it, its cache too, and does not give it back: a VM just
@@ -211,11 +232,13 @@ vm_ip() { [ "$(vm_state "$1")" != running ] || echo "$VM_IP"; }
 
 # vm_snapshot NAME SNAP STAMP: a snapshot SNAP of the stopped VM, recording
 # STAMP, as the config the VM has when it is taken.
-vm_snapshot() { ic config set "$1" user.stamp="$3" && ic snapshot create "$1" "$2"; }
+# Without input: `incus snapshot create` reads a configuration from it, and
+# waits forever where it stays open, as in the background.
+vm_snapshot() { ic config set "$1" user.stamp="$3" </dev/null && ic snapshot create "$1" "$2" </dev/null; }
 # vm_stamp NAME SNAP: the STAMP that snapshot recorded; nothing without one.
 vm_stamp() { ic config get "$1/$2" user.stamp 2>/dev/null || true; }
 # vm_unsnapshot NAME SNAP: that snapshot is gone.
-vm_unsnapshot() { ic snapshot delete "$1" "$2"; }
+vm_unsnapshot() { ic snapshot delete "$1" "$2" </dev/null; }
 # vm_restore NAME SNAP: the stopped VM as it was at the snapshot, in place:
 # its later snapshots are dropped (zfs.remove_snapshots), and so are NAME's
 # own copies made from them (NAME-*: the fixtures below the trunk, stale
@@ -289,8 +312,8 @@ vm_jump() { vm_claim "$1" && ic snapshot restore "$1" "$2" --stateful </dev/null
 vm_clock() { vm_exec "$1" -- sudo date -s "@$(date +%s)" </dev/null >/dev/null; }
 # vm_eject NAME: the stopped VM no longer has the image it was installed from.
 vm_eject() {
-  ic config device remove "$1" iso </dev/null >/dev/null 2>&1
-  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1
+  ic config device remove "$1" iso </dev/null >/dev/null 2>&1 || true
+  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1 || true
   return 0
 }
 # vm_rename NAME NEW: the stopped VM is called NEW.
@@ -299,7 +322,7 @@ vm_rename() { ic rename "$1" "$2" </dev/null; }
 vm_pool_free() { echo $(($(sudo -n zfs get -Hp -o value available default) >> 30)); }
 # vm_clone NAME SNAP DEST: DEST, stopped, a new VM as NAME was at its
 # snapshot SNAP; NAME stays as it is.
-vm_clone() { ic copy "$1/$2" "$3"; }
+vm_clone() { ic copy "$1/$2" "$3" </dev/null; }
 
 # Run as a command.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
@@ -312,7 +335,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       [ "${1:-}" != -- ] || shift
       box=$(vm_box) || { echo "$name does not run, or takes no commands" >&2; exit 1; }
       # shellcheck disable=SC2016
-      KUBECONFIG=$VM_KEYS/kubeconfig exec "$VM_KEYS/bin/kubectl" --namespace garrison-tests exec -i "$box" -- sh -c 'cd /home/ubuntu && exec "$@"' sh "$@" ;;
+      KUBECONFIG=$VM_KEYS/kubeconfig exec "$VM_KEYS/bin/kubectl" --namespace garrison-tests exec -i "$box" -- sh -c "$VM_SHELL" sh "$@" ;;
     list|ip|state) cmd=$1; shift; "vm_$cmd" "$@" ;;
     *) echo "usage: test/vm/vm.sh exec VM -- COMMAND... | list | ip VM | state VM" >&2; exit 2 ;;
   esac

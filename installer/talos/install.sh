@@ -187,9 +187,11 @@ pod() { kubectl --namespace garrison-installer exec -i installer -- "$@"; }
 tar -C "$ROOT" --exclude=.git --exclude='.env*' --exclude=node_modules --exclude='bin/*.log' --exclude=bin/iso --exclude=bin/traces --exclude=bin/ui-shots -cf - \
     install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host bin/garrison |
   pod sh -ec 'rm -rf /root/garrison; mkdir -p /root/garrison; tar -C /root/garrison -xf -'
-pod sh -ec 'umask 077; mkdir -p /etc/garrison/ca; [ -s /etc/garrison/ca/ca.key ] || cat > /etc/garrison/ca/ca.key' < "$WORK/ca/ca.key"
-pod sh -ec '[ -s /etc/garrison/ca/ca.crt ] || cat > /etc/garrison/ca/ca.crt' < "$WORK/ca/ca.crt"
-pod sh -ec 'umask 077; cat > /root/answers.env' < "$ANSWERS"
+# The `:` keeps the shell there: Kubernetes ends the connection once a program
+# closes its own output, as `cat > FILE` does, and the file may be empty.
+pod sh -ec 'umask 077; mkdir -p /etc/garrison/ca; [ -s /etc/garrison/ca/ca.key ] || cat > /etc/garrison/ca/ca.key; :' < "$WORK/ca/ca.key"
+pod sh -ec '[ -s /etc/garrison/ca/ca.crt ] || cat > /etc/garrison/ca/ca.crt; :' < "$WORK/ca/ca.crt"
+pod sh -ec 'umask 077; cat > /root/answers.env; :' < "$ANSWERS"
 # It has every right on the machine and in the cluster: it goes, however this
 # ends (KEEP_POD=1, for the tests: test/vm/talos-scenarios.sh).
 gone() {
