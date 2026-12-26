@@ -4,6 +4,8 @@
   // pool ("what is on the drive without DRAM?").
   import { get } from '../lib/api.js';
   import { bytes, drives } from '../lib/garrison.js';
+  import Machine from '../lib/Machine.svelte';
+  let { root = false, go } = $props();
   let data = $state(null);
   let error = $state('');
   let pool = $state('');
@@ -25,6 +27,7 @@
 </script>
 
 <h1>Storage</h1>
+{#if root}<Machine {go} />{/if}
 {#if error}<p class="error" data-testid="error">{error}</p>{/if}
 {#if data}
   <h2>Pools</h2>

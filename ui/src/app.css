@@ -240,6 +240,10 @@ button.ask.on { background: var(--chip); }
 .pool { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .pool-head { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
 .pool-name { font-size: 16px; overflow-wrap: anywhere; }
+.machine-system p { margin: 10px 0 0; }
+.machine-system .machine { margin-left: auto; font-size: 13px; }
+.machine-system { padding: 14px 16px; }
+.machine-ask { padding: 0; }
 .pool .machine { margin-left: auto; font-size: 13px; }
 .use { height: 6px; background: var(--chip); border-radius: 0; overflow: hidden; }
 .use i { display: block; height: 100%; background: var(--accent); }

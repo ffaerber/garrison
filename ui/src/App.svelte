@@ -143,7 +143,7 @@
   {:else if where.page === 'apps'}
     <Apps />
   {:else if where.page === 'storage'}
-    <Storage />
+    <Storage root={me?.root} {go} />
   {:else if where.page === 'console'}
     <!-- xterm.js only where a console is opened. -->
     {#await import('./pages/Console.svelte') then { default: Console }}

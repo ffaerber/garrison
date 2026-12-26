@@ -21,7 +21,10 @@ TALOS_VERSION=${TALOS_VERSION:-v1.15.0}
 LOCAL_PATH_VERSION=v0.0.39   # rancher/local-path-provisioner, as k3s brings one along
 # What the machine's image has besides Talos: the pool, the agents' sandboxes,
 # and tools for disks. The Image Factory builds it and names it by its content.
+# panic=10: a kernel that dies restarts the machine, which leads back from an
+# update that does not start (docs/talos.md, "Updating Talos").
 SCHEMATIC='customization:
+  extraKernelArgs: [panic=10]
   systemExtensions:
     officialExtensions:
       - siderolabs/zfs

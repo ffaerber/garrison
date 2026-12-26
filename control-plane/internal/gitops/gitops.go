@@ -72,6 +72,11 @@ type Config struct {
 	ScanOff bool
 	scan    scanState
 
+	// Host is the machine's system, GARRISON_HOST in install.env; on
+	// apply.HostTalos the deployer updates it (machine.go).
+	Host    string
+	machine machineState
+
 	password string
 	home     string            // HOME for git, holding the .netrc
 	waiting  map[string]string // app environment -> commit whose image is awaited, to log it once
@@ -574,6 +579,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	if c.Apps && checkouts["config"] != "" {
 		c.renameMachines(ctx, checkouts["config"])
 		c.makePools(ctx, checkouts["config"])
+		c.updateMachine(ctx, checkouts["config"], time.Now())
 		c.copyMachines(ctx, checkouts["config"])
 		c.backUpOffsite(ctx, checkouts["config"])
 	}
@@ -632,6 +638,7 @@ func (c *Config) Serve(ctx context.Context, interval time.Duration) error {
 		c.upkeepDue(ctx, time.Now())
 		c.releasesDue(ctx, time.Now())
 		c.scanDue(ctx, time.Now())
+		c.offersDue(ctx, time.Now())
 		if !hooks.Sleep(ctx, interval, c.Wake) {
 			return nil
 		}

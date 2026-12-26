@@ -746,7 +746,7 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			return err
 		}
 		if ns == PlatformUnit {
-			for _, check := range []func(context.Context, string) (string, error){g.copiesProblem, g.poolsProblem, g.renamesProblem, g.offsiteProblem} {
+			for _, check := range []func(context.Context, string) (string, error){g.copiesProblem, g.poolsProblem, g.renamesProblem, g.machineProblem, g.offsiteProblem} {
 				if why, err := check(ctx, pr.HeadSHA); err != nil {
 					return err
 				} else if why != "" {

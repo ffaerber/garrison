@@ -57,6 +57,8 @@ type Server struct {
 	// Storage, if set, backs the Storage page: each machine's pools with
 	// their drives, and where each volume is (internal/storage).
 	Storage func(ctx context.Context) (storage.Report, error)
+	// Machine, if set, shows and updates the machine's own system.
+	Machine Machine
 	// Apps, if set, backs the Apps page and /api/apps: every address of
 	// Garrison and its units' apps, as each person may see them.
 	Apps Apps

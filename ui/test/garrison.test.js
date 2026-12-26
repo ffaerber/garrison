@@ -132,3 +132,13 @@ test('a load answered after a newer one began is dropped', () => {
   loads.end();
   assert.equal(loads.current(b), false);
 });
+
+test('machineState tells how an update of the machine went', async () => {
+  const { machineState } = await import('../src/lib/garrison.js');
+  assert.equal(machineState(undefined), null);
+  const u = { from: 'v1.15.0', to: 'v1.15.1' };
+  assert.deepEqual(['asked', 'installing', 'trying', 'back', 'done', 'failed'].map((phase) => machineState({ ...u, phase }).over),
+    [false, false, false, false, true, true]);
+  assert.match(machineState({ ...u, phase: 'failed', why: 'it did not start' }).text, /v1\.15\.1 was not taken: it did not start/);
+  assert.equal(machineState({ ...u, phase: 'done' }).status, 'ok');
+});

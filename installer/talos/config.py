@@ -81,6 +81,16 @@ name: {registry}
 ca: |-
     {ca}
 """)
+# The deployer updates Talos itself: from a job in this namespace, which holds
+# nothing else and is there only meanwhile (control-plane/internal/gitops/
+# machine.go).
+docs.append("""apiVersion: v1alpha1
+kind: KubeTalosAPIAccessConfig
+allowedRoles:
+    - os:admin
+allowedKubernetesNamespaces:
+    - garrison-machine
+""")
 docs.append(f"""apiVersion: v1alpha1
 kind: StaticHostConfig
 name: {address}

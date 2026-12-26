@@ -239,3 +239,16 @@ export function latest() {
   let n = 0;
   return { start: () => ++n, now: () => n, current: (k) => k === n, end: () => { n = -1; } };
 }
+
+// machineState says how the last update of the machine's system went, or
+// how far it is: its class (statusClass's words) and a sentence.
+export function machineState(u) {
+  if (!u) return null;
+  switch (u.phase) {
+    case 'done': return { over: true, status: 'ok', text: `Talos ${u.to} was installed in place of ${u.from}, and stays.` };
+    case 'failed': return { over: true, status: 'failed', text: `Talos ${u.to} was not taken: ${u.why || 'no reason is known'}` };
+    case 'trying': return { over: false, status: 'running', text: `Talos ${u.to} is on trial: it stays once everything has run on it for a while, else ${u.from} comes back by itself.` };
+    case 'back': return { over: false, status: 'running', text: `Talos ${u.to} was no good; ${u.from} is being started again.` };
+    default: return { over: false, status: 'running', text: `Talos ${u.to} is being installed. The machine restarts after that: everything is away for a minute or two.` };
+  }
+}

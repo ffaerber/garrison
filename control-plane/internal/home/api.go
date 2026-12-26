@@ -71,6 +71,7 @@ func (s *Server) apiRoutes() []apiRoute {
 	hasTokens := func(s *Server) bool { return s.Tokens != nil }
 	hasBuilds := func(s *Server) bool { return s.Builds != nil }
 	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
+	hasMachine := func(s *Server) bool { return s.Machine != nil }
 	hasChats := func(s *Server) bool { return s.Chats != nil && s.ChatAgents != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
@@ -115,6 +116,11 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiVMAction, on: func(s *Server) bool { return s.Screens != nil && s.Apps != nil }},
 		{Method: "GET", Path: "/v1/storage", Tag: "storage", Summary: "Where data is: each machine's ZFS pools with their drives (model, kind nvme, ssd, hdd or file, an NVMe's PCIe link), use and health, and the volumes and shares of the person's units (every unit's for a root admin), each with its machine and pool", Returns: "",
 			handler: s.apiStorage, on: func(s *Server) bool { return s.Storage != nil }},
+		{Method: "GET", Path: "/v1/machine", Tag: "storage", Summary: "The main machine's own system, for root admins: what it runs and, where that is Talos, the versions it may go to, the one asked for later and the last update with how it went", Returns: "",
+			handler: s.apiMachine, on: hasMachine},
+		{Method: "POST", Path: "/v1/machine/update", Tag: "storage", Summary: "Propose an update of the machine's Talos as a change (its number in garrison/config) for a root admin to merge", Returns: "",
+			Body:    []apiParam{{"version", "body", "string", "one of the offered versions, e.g. v1.15.1"}, {"at", "body", "string", "the earliest moment, as 2027-01-02T03:00:00Z; at once if empty"}},
+			handler: s.apiUpdateMachine, on: hasMachine},
 		{Method: "GET", Path: "/v1/units", Tag: "units", Summary: "The person's units, as unit.md lists them (markdown, and html with every text escaped)", Returns: "Unit",
 			handler: s.apiUnit, on: hasUnits},
 		{Method: "GET", Path: "/v1/units/{unit}", Tag: "units", Summary: "A unit as it is now (its unit.md, as the person may see it), and who decides on its changes: agents or people", Returns: "Unit",

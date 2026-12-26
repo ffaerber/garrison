@@ -32,6 +32,7 @@ const (
 	KindSnapshot      = "snapshot"      // a snapshot someone asked for
 	KindMove          = "move"          // an environment moved to another machine
 	KindRename        = "rename"        // a machine renamed
+	KindMachine       = "machine"       // a machine's own system updated, or a new version of it is out
 	KindMigration     = "migration"     // a migration's steps, in order
 	KindJob           = "job"           // a stack's job at a deploy, or a migration's run step
 	KindCopy          = "copy"          // a machine's data copied to another

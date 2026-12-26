@@ -49,6 +49,7 @@ import (
 	"garrison/control-plane/internal/hooks"
 	"garrison/control-plane/internal/hostnames"
 	"garrison/control-plane/internal/kube"
+	"garrison/control-plane/internal/machineos"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/runner"
@@ -70,6 +71,7 @@ const usage = `usage:
   garrison deploy [-once] [-interval DURATION] [-config FILE] [-work DIR]
                    [-git URL] [-registry URL] [-password-file FILE]
   garrison applied [-work DIR]
+  garrison machine-update -file FILE -node NAME -address IP -image IMAGE   (the job that updates Talos, internal/machineos)
   garrison system [-render] [-wait DURATION] DIR...   (a system stack, kubernetes.yaml; ${VAR} from the environment)
   garrison gateway [-listen ADDR] [-git URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-git URL] [-gateway URL] ...
@@ -102,6 +104,8 @@ func main() {
 		err = applyCmd(args)
 	case "deploy":
 		err = deployCmd(args)
+	case "machine-update":
+		err = machineUpdateCmd(args)
 	case "applied":
 		err = appliedCmd(args)
 	case "system":
@@ -399,6 +403,7 @@ func deployCmd(args []string) error {
 		WorkDir:      *work,
 		Scanner:      *scanner,
 		ScanOff:      vars["SCAN_IMAGES"] == "off",
+		Host:         vars["GARRISON_HOST"],
 		Env:          env,
 		// ZFS, rsync and mount on the machine of the data, through its zfs pod.
 		Run: apply.NodeExec(apply.Exec, vars["GARRISON_HOST"]),
@@ -469,6 +474,8 @@ func deployCmd(args []string) error {
 		mux.Handle("GET /apps", cluster.AppsHandler())
 		// The gateway asks for a snapshot here, for a person of the unit.
 		mux.Handle("POST /snapshots/{unit}/{stack}", c.SnapshotHandler(gateway.ServiceKey(strings.TrimSpace(string(pw))), gateway.ServiceHeader))
+		// The machine's system, and the versions it may go to (Storage page).
+		mux.Handle("GET /machine", c.MachineHandler())
 		// A scan of the running images now, not at its time.
 		mux.Handle("POST /scan", c.ScanHandler(ctx, gateway.ServiceKey(strings.TrimSpace(string(pw))), gateway.ServiceHeader))
 		if keys != nil {
@@ -517,6 +524,29 @@ func systemCmd(args []string) error {
 		}
 	}
 	return nil
+}
+
+// machineUpdateCmd carries out the update of the machine's system that the
+// deployer wrote into -file, in a privileged pod on that machine.
+func machineUpdateCmd(args []string) error {
+	fs := flag.NewFlagSet("machine-update", flag.ExitOnError)
+	file := fs.String("file", "", "the update, which it goes on with")
+	node := fs.String("node", "", "the node's name")
+	address := fs.String("address", "", "the node's address")
+	image := fs.String("image", "", "an image gVisor starts, to see that it does")
+	talosctl := fs.String("talosctl", "/talosctl/talosctl", "Talos's command")
+	fs.Parse(args)
+	if *file == "" || *node == "" || *address == "" || *image == "" {
+		return fmt.Errorf("machine-update: -file, -node, -address and -image are needed")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	t := &machineos.Talos{Run: apply.Exec, Talosctl: *talosctl, Node: *node, Address: *address, Image: *image, Vars: "/run/efivars"}
+	if err := t.Mount(); err != nil {
+		return err
+	}
+	u := &machineos.Updater{File: *file, Machine: t, Settles: 3 * time.Minute, GivesUp: 20 * time.Minute, Every: 10 * time.Second}
+	return u.Run(ctx)
 }
 
 func appliedCmd(args []string) error {
@@ -1275,6 +1305,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 		s.Secrets = &secrets.Store{Git: g, Recipients: secrets.Remote(*deployer), Run: secrets.Runner(apply.Exec), Domain: vars["DOMAIN"]}
 		s.Providers = homeProviders{g}
 		s.Apps = home.RemoteApps(*deployer)
+		s.Machine = homeMachine{g, *deployer}
 		s.Snapshots = home.RemoteSnapshots(*deployer, gateway.ServiceKey(adminPassword))
 	}
 	if *kubeDir != "" && s.Apps != nil {
@@ -1332,6 +1363,21 @@ func zone(name string) *time.Location {
 		return time.UTC
 	}
 	return loc
+}
+
+// homeMachine is the deployer's report of the machine, and the change that
+// asks for another version of its system.
+type homeMachine struct {
+	g        *gateway.Git
+	deployer string
+}
+
+func (h homeMachine) Report(ctx context.Context) (gitops.MachineReport, error) {
+	return home.RemoteMachine(ctx, h.deployer)
+}
+
+func (h homeMachine) Propose(ctx context.Context, person, version string, at time.Time) (int, error) {
+	return h.g.ProposeMachineSystem(ctx, person, version, at)
 }
 
 // homePeople is Keycloak and the Git server for the People page and its links.

@@ -80,7 +80,7 @@ func stackWith(ctx context.Context, run Runner, s *stack.Stack, o render.Options
 	if _, err := run(ctx, nil, namespace, "kubectl", "apply", "--filename", "-"); err != nil {
 		return err
 	}
-	if err := copyPullSecret(ctx, run, ns); err != nil {
+	if err := CopyPullSecret(ctx, run, ns); err != nil {
 		return err
 	}
 	if o.TLS != nil {
@@ -204,9 +204,9 @@ func Remove(ctx context.Context, run Runner, stackName string) error {
 	return err
 }
 
-// copyPullSecret puts the platform's pull secret (render.PullSecret, in
+// CopyPullSecret puts the platform's pull secret (render.PullSecret, in
 // garrison) into ns, for the installation's images.
-func copyPullSecret(ctx context.Context, run Runner, ns string) error {
+func CopyPullSecret(ctx context.Context, run Runner, ns string) error {
 	out, err := run(ctx, nil, nil, "kubectl", "get", "secret", render.PullSecret, "--namespace", "garrison", "--output", "json")
 	if err != nil {
 		return err
