@@ -81,10 +81,16 @@ environments:
 	}
 	stop := slices.Index(m.calls, "kubectl scale deployment --all --replicas 0 --namespace app-homepage-todo")
 	rename := slices.Index(m.calls, "node2: zfs rename "+env+" "+there)
+	// The pods a restart left over hold the claim until they are deleted.
+	ended := slices.Index(m.calls, "kubectl delete pods --field-selector status.phase=Failed --namespace app-homepage-todo --ignore-not-found --wait --timeout 120s")
+	claim := slices.IndexFunc(m.calls, func(c string) bool { return strings.HasPrefix(c, "kubectl delete persistentvolumeclaim ") })
+	if ended < stop || claim < ended {
+		t.Errorf("the ended pods go before the claim:\n%s", strings.Join(m.calls, "\n"))
+	}
 	if stop < 0 || rename < stop {
 		t.Errorf("order:\n%s", strings.Join(m.calls, "\n"))
 	}
-	for _, c := range []string{"kubectl delete persistentvolumeclaim data-todo-db --namespace app-homepage-todo --ignore-not-found --wait",
+	for _, c := range []string{"kubectl delete persistentvolumeclaim data-todo-db --namespace app-homepage-todo --ignore-not-found --wait --timeout 120s",
 		`kubectl patch zfsvolumes.zfs.openebs.io todo.homepage.todo-db --namespace garrison --type merge --patch {"metadata":{"finalizers":null}}`} {
 		if !slices.Contains(m.calls, c) {
 			t.Errorf("not called: %s", c)

@@ -111,8 +111,8 @@ func TestMoveEnv(t *testing.T) {
 	if !m.ds["node2"][env+"/todo.homepage.todo-db"] || m.owner != "node2" {
 		t.Errorf("on node2: %v, owner %s", m.ds["node2"], m.owner)
 	}
-	for _, c := range []string{"kubectl delete persistentvolumeclaim data-todo-db --namespace app-homepage-todo --ignore-not-found --wait",
-		"kubectl delete persistentvolume todo.homepage.todo-db --ignore-not-found --wait"} {
+	for _, c := range []string{"kubectl delete persistentvolumeclaim data-todo-db --namespace app-homepage-todo --ignore-not-found --wait --timeout 120s",
+		"kubectl delete persistentvolume todo.homepage.todo-db --ignore-not-found --wait --timeout 120s"} {
 		if !slices.Contains(m.calls, c) {
 			t.Errorf("not called: %s", c)
 		}

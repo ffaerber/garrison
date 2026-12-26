@@ -102,17 +102,17 @@ func transferData(ctx context.Context, run Runner, root string, from, to *stack.
 	labels := map[string]string{render.LabelUnit: to.Unit, render.LabelApp: to.Name, render.LabelEnvironment: env, render.LabelStack: newName}
 	for _, d := range names {
 		vol := render.VolumeName(from, env, d)
-		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolumeclaim", render.DataClaim(d), "--namespace", oldNS, "--ignore-not-found", "--wait"); err != nil {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolumeclaim", render.DataClaim(d), "--namespace", oldNS, "--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
 			return err
 		}
-		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolume", vol, "--ignore-not-found", "--wait"); err != nil {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolume", vol, "--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
 			return err
 		}
 		if _, err := run(ctx, nil, nil, "kubectl", "patch", "zfsvolumes.zfs.openebs.io", vol, "--namespace", ZFSVolumes,
 			"--type", "merge", "--patch", `{"metadata":{"finalizers":null}}`); err != nil && !strings.Contains(err.Error(), "NotFound") {
 			return err
 		}
-		if _, err := run(ctx, nil, nil, "kubectl", "delete", "zfsvolumes.zfs.openebs.io", vol, "--namespace", ZFSVolumes, "--ignore-not-found", "--wait"); err != nil {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "zfsvolumes.zfs.openebs.io", vol, "--namespace", ZFSVolumes, "--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
 			return err
 		}
 		parent := parentOf[d]

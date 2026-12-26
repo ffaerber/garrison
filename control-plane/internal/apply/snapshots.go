@@ -352,9 +352,11 @@ func copyBack(ctx context.Context, run Runner, ds, snapshot string) (err error) 
 
 // stopStack scales an environment's Deployments to nothing and waits until
 // their pods are gone. Applying the stack again brings them back. A pod that
-// is over but not being deleted is no hindrance: Talos ends the pods of a
+// is over but not being deleted is not waited for: Talos ends the pods of a
 // machine that restarts, and Kubernetes keeps them listed beside the ones
-// that took their place, whatever the number of replicas.
+// that took their place, whatever the number of replicas. They are deleted
+// then, as each still holds the claims it names: a claim deleted after
+// (TransferEnv, MoveEnv) would wait for them for ever.
 func stopStack(ctx context.Context, run Runner, name string) error {
 	ns := render.NamespaceOf(name)
 	if _, err := run(ctx, nil, nil, "kubectl", "scale", "deployment", "--all", "--replicas", "0", "--namespace", ns); err != nil {
@@ -365,7 +367,7 @@ func stopStack(ctx context.Context, run Runner, name string) error {
 		out, err := run(ctx, nil, nil, "kubectl", "get", "pods", "--namespace", ns,
 			"--output", `jsonpath={range .items[*]}{.status.phase} {.metadata.deletionTimestamp}{"\n"}{end}`)
 		if err == nil && !podsLeft(string(out)) {
-			return nil
+			break
 		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("the pods of %s did not stop within %s", name, StopTimeout)
@@ -376,6 +378,13 @@ func stopStack(ctx context.Context, run Runner, name string) error {
 		case <-time.After(2 * time.Second):
 		}
 	}
+	for _, phase := range []string{"Failed", "Succeeded"} {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "pods", "--field-selector", "status.phase="+phase, "--namespace", ns,
+			"--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // podsLeft tells whether one of list, a line "PHASE DELETED-AT" per pod, still

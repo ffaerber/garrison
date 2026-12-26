@@ -190,11 +190,11 @@ func MoveEnv(ctx context.Context, run Runner, pipe Pipe, root string, s *stack.S
 	var errs []error
 	for _, d := range names {
 		vol := render.VolumeName(s, env, d)
-		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolumeclaim", render.DataClaim(d), "--namespace", ns, "--ignore-not-found", "--wait"); err != nil {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolumeclaim", render.DataClaim(d), "--namespace", ns, "--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
 			errs = append(errs, err)
 			continue
 		}
-		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolume", vol, "--ignore-not-found", "--wait"); err != nil {
+		if _, err := run(ctx, nil, nil, "kubectl", "delete", "persistentvolume", vol, "--ignore-not-found", "--wait", "--timeout", "120s"); err != nil {
 			errs = append(errs, err)
 			continue
 		}
