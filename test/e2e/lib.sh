@@ -546,6 +546,8 @@ app_crashes() {
   kubectl --namespace "$(app_ns "$1")" get pods --selector "garrison.io/service=$2" --output json 2>/dev/null | python3 -c '
 import json, sys
 for p in json.load(sys.stdin)["items"]:
+    if p["status"].get("reason") == "Terminated":
+        continue  # ended as the machine restarted
     for c in p["status"].get("containerStatuses") or []:
         for t in ((c.get("lastState") or {}).get("terminated"), (c.get("state") or {}).get("terminated")):
             if t and t.get("exitCode", 0) != 0:

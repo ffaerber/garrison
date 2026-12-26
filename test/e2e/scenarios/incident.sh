@@ -89,7 +89,7 @@ fi
 echo "# the app runs again"
 # running_again: web is rolled out, and its pods ready and not restarting
 # now (one that stopped once while its database restarted still counts).
-web_restarts() { kubectl --namespace app-todo-todo get pods --selector garrison.io/service=web --output jsonpath='{range .items[*]}{.status.containerStatuses[0].ready}{" "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
+web_restarts() { kubectl --namespace app-todo-todo get pods --selector garrison.io/service=web --field-selector status.phase!=Failed --output jsonpath='{range .items[*]}{.status.containerStatuses[0].ready}{" "}{.status.containerStatuses[0].restartCount}{"\n"}{end}'; }
 running_again() {
   local a b
   kubectl --namespace app-todo-todo rollout status deployment/web --timeout 10s >/dev/null 2>&1 || return 1

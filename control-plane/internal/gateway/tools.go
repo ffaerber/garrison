@@ -1294,6 +1294,10 @@ func (t *Tools) podStatus(ctx context.Context, namespace, stack string) (string,
 	}
 	var b strings.Builder
 	for _, p := range list.Items {
+		// Ended as the machine restarted, and replaced since.
+		if p.Status.Phase == "Failed" && p.Status.Reason == "Terminated" {
+			continue
+		}
 		fmt.Fprintf(&b, "%s\t%s", p.Metadata.Name, p.Status.Phase)
 		if p.Status.Reason != "" {
 			fmt.Fprintf(&b, "\t%s: %s", p.Status.Reason, p.Status.Message)

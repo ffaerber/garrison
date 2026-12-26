@@ -107,6 +107,7 @@ type object struct {
 		DesiredNumberScheduled int `json:"desiredNumberScheduled"`
 		// Of a pod:
 		Phase             string `json:"phase"`
+		Reason            string `json:"reason"`
 		ContainerStatuses []struct {
 			Name         string `json:"name"`
 			Ready        bool   `json:"ready"`
@@ -292,6 +293,11 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 		}
 		for _, p := range pods {
 			if p.Metadata.Namespace != w.Metadata.Namespace || !selects(w.Spec.Selector.MatchLabels, p.Metadata.Labels) {
+				continue
+			}
+			// Ended as its machine restarted (Talos) and replaced since; it
+			// stays listed, and is no failure.
+			if p.Status.Phase == "Failed" && p.Status.Reason == "Terminated" {
 				continue
 			}
 			h.Pods = append(h.Pods, p.Metadata.Name)

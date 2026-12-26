@@ -79,8 +79,10 @@ func (f *zfsFake) run(_ context.Context, _ []string, _ []byte, name string, args
 	case strings.HasPrefix(call, "kubectl get pods"):
 		if f.running > 0 {
 			f.running--
-			return []byte("pod/todo-db-1\n"), nil
+			return []byte("Failed \nRunning 2026-12-26T16:56:11Z\n"), nil
 		}
+		// What a restart of the machine left, beside no pod of today.
+		return []byte("Failed \nSucceeded \n"), nil
 	}
 	return nil, nil
 }

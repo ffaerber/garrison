@@ -179,8 +179,10 @@ func appRuns(list []byte, now time.Time) (bool, brokenContainer, error) {
 			runs = runs && i.Status.ObservedGeneration >= i.Metadata.Generation && i.Status.Updated >= want && i.Status.Available >= want && i.Status.Replicas <= want
 			continue
 		}
-		// A job's pods end, and the ones an update replaces go.
-		if i.Metadata.Deletion != nil || i.Status.Phase == "Succeeded" || slices.ContainsFunc(i.Metadata.OwnerReferences, func(o struct {
+		// A job's pods end, and the ones an update replaces go. One that failed
+		// is over for good, such as those of before the machine restarted: its
+		// Deployment makes another, and counts it above.
+		if i.Metadata.Deletion != nil || i.Status.Phase == "Succeeded" || i.Status.Phase == "Failed" || slices.ContainsFunc(i.Metadata.OwnerReferences, func(o struct {
 			Kind string `json:"kind"`
 		}) bool {
 			return o.Kind == "Job"

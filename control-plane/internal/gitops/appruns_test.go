@@ -76,3 +76,16 @@ func TestAnAppIsDeployedOnceItRuns(t *testing.T) {
 		t.Errorf("no image: %+v", e)
 	}
 }
+
+// The pods a restart of the machine ended stay listed on Talos beside those
+// that took their place; they say nothing of the app.
+func TestAnAppRunsBesideThePodsOfBeforeARestart(t *testing.T) {
+	now := time.Now()
+	list := appPods(1, upSince(now.Add(-time.Minute)))
+	dead := `{"kind": "Pod", "metadata": {"name": "web-old", "ownerReferences": [{"kind": "ReplicaSet"}]}, "status": {"phase": "Failed", "reason": "Terminated",
+		"containerStatuses": [{"name": "web", "ready": false, "state": {"terminated": {"exitCode": 137, "reason": "Error"}}}]}}`
+	i := strings.LastIndex(list, "]")
+	if runs, broken, err := appRuns([]byte(list[:i]+", "+dead+list[i:]), now); err != nil || !runs {
+		t.Errorf("runs=%t, broken=%+v, %v", runs, broken, err)
+	}
+}

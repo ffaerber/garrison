@@ -29,6 +29,8 @@ func TestMetrics(t *testing.T) {
  {"metadata":{"name":"web-3","namespace":"app-quotes","labels":{"app":"web"}},"status":{"phase":"Running","containerStatuses":[
    {"ready":false,"lastState":{"terminated":{"exitCode":1,"finishedAt":"2026-11-14T11:00:00Z"}}}]}},
  {"metadata":{"name":"keycloak-x","namespace":"garrison","labels":{"app":"keycloak"}},"status":{"phase":"Running","containerStatuses":[{"ready":true}]}},
+ {"metadata":{"name":"web-before-the-restart","namespace":"app-quotes","labels":{"app":"web"}},"status":{"phase":"Failed","reason":"Terminated","containerStatuses":[
+   {"name":"web","ready":false,"state":{"terminated":{"exitCode":137,"reason":"Error","finishedAt":"2026-11-14T11:59:40Z"}}}]}},
  {"metadata":{"name":"web-elsewhere","namespace":"garrison","labels":{"app":"web"}},"status":{"phase":"Running","containerStatuses":[{"ready":true}]}},
  {"metadata":{"name":"garrison-agent-1","namespace":"garrison-sandboxes","labels":{"garrison.sandbox":"true","garrison.agent":"todo_developer"},
    "annotations":{"garrison.unit":"todo","garrison.agent":"todo/developer","garrison.person":"bob","garrison.chat":"channel:abc"}},"status":{"phase":"Running"}}
