@@ -93,10 +93,11 @@ SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
 # designer's videos, an agent's VM; two at once ran short on the host.
 HEAVY=" agents ui live updates sysupdate stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork faults soak crowd late rights longchat incident rotation smallbiz club "
-# Scenarios that need more than SCENARIO_GB, by name in GB: none at 8.
-# The largest: animalfacts' designer cuts videos in a sandbox of 4 GiB,
-# and vmwork's agent starts a VM of 2 GiB beside the platform's pods.
-declare -A SCENARIO_MEM=()
+# Scenarios that need more than SCENARIO_GB, by name in GB; each has a
+# VM of its own (OWN), as a lane keeps its size. vmwork's agent starts a VM
+# of 2 GiB beside the platform's pods, whose requests, with those of Talos's
+# own Kubernetes (0.9 GiB, which k3s did not reserve), are 5.3 of 7 GiB at 8.
+declare -A SCENARIO_MEM=([vmwork]=10)
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
@@ -162,8 +163,8 @@ declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
 # Scenarios with a VM of their own instead of their fixture's lane: reboot
-# resets the machine.
-OWN=" reboot "
+# resets the machine, vmwork needs a larger one (SCENARIO_MEM).
+OWN=" reboot vmwork "
 # Which part of Garrison each tests, and which parts a change touches.
 # shellcheck source=test/vm/modules.sh
 . "$ROOT/test/vm/modules.sh"
@@ -790,15 +791,17 @@ heavy_running() {
 start_vm() {
   (
     flock 9
-    local said= free grow step=${2:-${1#"$BASE_VM-"}}
+    local said= free grow step=${2:-${1#"$BASE_VM-"}} need
+    # A larger VM (SCENARIO_MEM) waits for as much more.
+    need=$((FREE_GB + ${SCENARIO_MEM[$step]:-$SCENARIO_GB} - SCENARIO_GB))
     while :; do
       free=$(free_gb) grow=$(growing_gb)
       if [ "$(running_vms)" -ge 1 ] && { heavy "$step" || [ -n "$(heavy_running)" ]; }; then
         [ -n "$said" ] || { say "Waiting to boot $1: a heavy scenario runs alone (HEAVY)"; said=1; }
         sleep 10; continue
       fi
-      [ "$(running_vms)" -ge "$JOBS" ] || [ $((free - grow)) -lt "$FREE_GB" ] || break
-      [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${FREE_GB}G of free memory needed (now ${free}G, of which the running VMs may still take ${grow}G)"; said=1; }
+      [ "$(running_vms)" -ge "$JOBS" ] || [ $((free - grow)) -lt "$need" ] || break
+      [ -n "$said" ] || { say "Waiting to boot $1: $(running_vms) VM(s) of ours run (at most $JOBS), ${need}G of free memory needed (now ${free}G, of which the running VMs may still take ${grow}G)"; said=1; }
       sleep 10
     done
     [ -z "${2:-}" ] || echo "$2" > "$ROOT/bin/slots/in-$1"
