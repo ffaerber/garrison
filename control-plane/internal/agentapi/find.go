@@ -129,6 +129,17 @@ func (s *Server) appRepos(ctx context.Context, person, ns string) (apps []string
 	return apps, true
 }
 
+// whichUnit is ask_agent's answer when an agent working in garrison, the
+// commander above all, asks one by its bare name, which then works in
+// garrison too, without the rights and notes of the unit the work is for:
+// once a turn, that the unit belongs in the name. "" otherwise.
+func (s *Server) whichUnit(c sandbox.Caller, home, named string) string {
+	if c.Run.Unattended || home != agents.PlatformUnit || strings.Contains(named, "/") || !strings.HasPrefix(c.Chat, AppChatPrefix) || c.Run.Asks.See("") {
+		return ""
+	}
+	return fmt.Sprintf("not handed over yet: say in which unit %s is to work. For work on a unit, call ask_agent again with <unit>/%s, so that it has that unit's rights and notes; with %s/%s only for Garrison itself, or for what belongs to no unit yet.", named, named, agents.PlatformUnit, named)
+}
+
 // whichApp is ask_agent's answer when an agent hands a person's request to
 // one working in another unit, ns, that has several apps, and has not
 // looked at them this turn (find_agents): which there are, once a turn, so

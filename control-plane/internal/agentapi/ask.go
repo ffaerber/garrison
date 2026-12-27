@@ -259,6 +259,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		log.Printf("agents: %s: %s may not ask %s: %s", who, c.Agent, target.ID(), why)
 		return "not allowed: " + why, true
 	}
+	if which := s.whichUnit(c, asker.Unit, in.Agent); which != "" {
+		return which, true
+	}
 	if which := s.whichApp(ctx, c, asker.Unit, target.Unit); which != "" {
 		return which, true
 	}

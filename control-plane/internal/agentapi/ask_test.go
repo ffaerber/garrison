@@ -752,6 +752,27 @@ func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 	}
 }
 
+// An agent of garrison asking one by its bare name hears once a turn that
+// the unit belongs in the name.
+func TestAHandOverNamesTheUnit(t *testing.T) {
+	s := &Server{}
+	c := sandbox.Caller{Agent: "garrison/commander", Chat: AppChatPrefix + "1", Person: "bob", Run: sandbox.Run{Asks: &sandbox.Asks{}}}
+	for _, named := range []string{"todo/coder", "garrison/coder"} {
+		if got := s.whichUnit(c, "garrison", named); got != "" {
+			t.Errorf("%s: %q", named, got)
+		}
+	}
+	if got := s.whichUnit(c, "todo", "coder"); got != "" {
+		t.Errorf("a unit's own agent: %q", got)
+	}
+	if got := s.whichUnit(c, "garrison", "coder"); !strings.Contains(got, "<unit>/coder") {
+		t.Errorf("a bare name: %q", got)
+	}
+	if got := s.whichUnit(c, "garrison", "coder"); got != "" {
+		t.Errorf("told twice in a turn: %q", got)
+	}
+}
+
 // An asked agent ends with its status; the asker hears whether it may ask
 // again, sharper, and after MaxAsks it may not, in the same turn.
 func TestAskingAgainWhenStuck(t *testing.T) {
