@@ -41,6 +41,19 @@ var Classes = []string{"nvme", "ssd", "hdd"}
 // layouts: how many disks each layout needs at least.
 var layouts = map[string]int{"": 1, "mirror": 2, "raidz1": 3, "raidz2": 4}
 
+// LayoutMeans says in plain words what a layout does when a disk fails.
+func LayoutMeans(layout string) string {
+	switch layout {
+	case "mirror":
+		return "Every disk holds the same data: it stays as long as one of them works."
+	case "raidz1":
+		return "One disk may fail without data lost."
+	case "raidz2":
+		return "Two disks may fail without data lost."
+	}
+	return "If this one disk fails, what is on it is gone, unless there is a copy elsewhere."
+}
+
 // diskID is a disk's name in /dev/disk/by-id; a file under
 // /var/lib/garrison/disks/ stands for a disk in trials and tests.
 var diskID = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._:+-]{0,200}|/var/lib/garrison/disks/[a-z0-9][a-z0-9._-]{0,60})$`)
@@ -117,4 +130,54 @@ func ParsePools(data []byte) (*Pools, error) {
 		}
 	}
 	return &ps, errors.Join(why...)
+}
+
+// AddPool is pools.yaml, raw, with the pool p added at its end; what is
+// there stays as it is, comments too. raw is empty where there is no file.
+func AddPool(raw []byte, p PoolSpec) ([]byte, error) {
+	if _, err := ParsePools(raw); err != nil {
+		return nil, fmt.Errorf("%s cannot be read, so nothing was changed: %w", PoolsFile, err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return nil, err
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		if strings.TrimSpace(string(raw)) == "" {
+			raw = []byte("# The machines' ZFS pools, besides the installer's (docs/storage.md).\n")
+		}
+		if err := yaml.Unmarshal(append(bytes.TrimRight(raw, "\n"), "\npools: []\n"...), &doc); err != nil {
+			return nil, err
+		}
+	}
+	top := doc.Content[0]
+	var pools *yaml.Node
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		if top.Content[i].Value == "pools" {
+			pools = top.Content[i+1]
+		}
+	}
+	if pools == nil {
+		pools = &yaml.Node{}
+		top.Content = append(top.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: "pools"}, pools)
+	}
+	if pools.Kind != yaml.SequenceNode { // "pools:" with nothing in it
+		*pools = yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", HeadComment: pools.HeadComment, LineComment: pools.LineComment}
+	}
+	pools.Style = 0
+	var entry yaml.Node
+	if err := entry.Encode(p); err != nil {
+		return nil, err
+	}
+	pools.Content = append(pools.Content, &entry)
+	var b bytes.Buffer
+	enc := yaml.NewEncoder(&b)
+	enc.SetIndent(2)
+	if err := enc.Encode(&doc); err != nil {
+		return nil, err
+	}
+	if _, err := ParsePools(b.Bytes()); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }

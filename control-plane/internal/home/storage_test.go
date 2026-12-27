@@ -3,6 +3,8 @@ package home
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"strings"
 	"testing"
 
 	"garrison/control-plane/internal/storage"
@@ -38,5 +40,38 @@ func TestStorage(t *testing.T) {
 		if who == "dave" && got.Volumes[0].Unit != "todo" {
 			t.Errorf("dave sees %+v", got.Volumes)
 		}
+	}
+}
+
+// A pool is asked for by root admins only, of what the machines report.
+func TestNewPool(t *testing.T) {
+	s := traceServer()
+	s.Storage = func(context.Context) (storage.Report, error) {
+		return storage.Report{Spares: []storage.Spare{{Machine: "catterick", Disk: "sda", ID: "ata-WDC_A", Kind: "hdd"}}}, nil
+	}
+	var got storage.PoolAsk
+	s.NewPool = func(_ context.Context, person string, rep storage.Report, ask storage.PoolAsk) (int, error) {
+		if got = ask; person != "alice" || len(rep.Spares) != 1 {
+			t.Errorf("%s asks, of %+v", person, rep)
+		}
+		if ask.Machine == "" {
+			return 0, storage.ErrRefused
+		}
+		return 9, nil
+	}
+	h := s.APIHandler("https://app.garrison.home.test")
+	for who, want := range map[string]bool{"alice": true, "dave": false} {
+		if seen := strings.Contains(apiGet(h, who, "/v1/storage").Body.String(), "ata-WDC_A"); seen != want {
+			t.Errorf("%s sees the unused disk: %v", who, seen)
+		}
+	}
+	if w := apiSend(h, "POST", "dave", "/v1/storage/pools", `{"machine":"catterick","disks":["ata-WDC_A"]}`); w.Code != http.StatusForbidden || got.Machine != "" {
+		t.Errorf("dave: %d", w.Code)
+	}
+	if w := apiSend(h, "POST", "alice", "/v1/storage/pools", `{"machine":"catterick","disks":["ata-WDC_A"]}`); w.Code != 200 || !strings.Contains(w.Body.String(), "9") || got.Disks[0] != "ata-WDC_A" {
+		t.Errorf("alice: %d %s", w.Code, w.Body)
+	}
+	if w := apiSend(h, "POST", "alice", "/v1/storage/pools", `{}`); w.Code != http.StatusBadRequest {
+		t.Errorf("refused: %d", w.Code)
 	}
 }

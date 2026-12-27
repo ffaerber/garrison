@@ -5,6 +5,7 @@
   import { get } from '../lib/api.js';
   import { bytes, drives } from '../lib/garrison.js';
   import Machine from '../lib/Machine.svelte';
+  import Spares from '../lib/Spares.svelte';
   let { root = false, go } = $props();
   let data = $state(null);
   let error = $state('');
@@ -64,6 +65,8 @@
   {:else}
     <div class="panel"><p class="empty">No pools known yet: each machine reports them every minute.</p></div>
   {/if}
+
+  {#if data.spares?.length}<Spares spares={data.spares} {go} />{/if}
 
   <h2>Where is what</h2>
   <div class="filters">

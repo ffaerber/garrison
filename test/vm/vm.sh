@@ -334,6 +334,18 @@ vm_jump() { vm_claim "$1" && ic snapshot restore "$1" "$2" --stateful </dev/null
 # vm_clock NAME: the VM's clock is this computer's: one that was paused, or
 # jumped back, goes on from the time it had.
 vm_clock() { vm_exec "$1" -- sudo date -s "@$(date +%s)" </dev/null >/dev/null; }
+# vm_plug NAME SIZE: a second disk of SIZE is plugged into the running VM.
+# Garrison finds it by itself. One left by a run before goes first.
+vm_plug() {
+  vm_unplug "$1"
+  ic storage volume create default "$1-spare" --type=block size="$2" </dev/null >/dev/null &&
+    ic config device add "$1" spare disk pool=default source="$1-spare" </dev/null >/dev/null
+}
+# vm_unplug NAME: that disk is gone, with what is on it.
+vm_unplug() {
+  ic config device remove "$1" spare </dev/null >/dev/null 2>&1 || true
+  ic storage volume delete default "$1-spare" </dev/null >/dev/null 2>&1 || true
+}
 # vm_eject NAME: the stopped VM no longer has the image it was installed from.
 vm_eject() {
   ic config device remove "$1" iso </dev/null >/dev/null 2>&1 || true

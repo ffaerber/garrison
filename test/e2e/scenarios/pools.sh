@@ -66,4 +66,31 @@ printf 'stack: gallery\nenvironment: main\nsnapshot: %s\n' "$snap" > "$tmp/resto
 check "she restores it, a root admin approves" set_config todo restores/gallery.yaml "$tmp/restore.yaml"
 cat_back() { in_app gallery.todo web cat /photos/cat.txt 2>/dev/null | grep -qx 'a cat'; }
 check "the photo is back"                  until_true 300 cat_back
+
+echo "# a disk plugged in while the machine runs (vm_plug, test/vm/vm.sh)"
+# spare FIELD: a field of the unused disk, as alice's Storage page has it.
+spare() { api_as alice /v1/storage | python3 -c 'import json,sys
+d=[s for s in json.load(sys.stdin)["spares"] or [] if s["id"]]
+print(d[0][sys.argv[1]]) if len(d) == 1 else sys.exit(1)' "$1"; }
+check "alice's Storage page shows it as unused" until_true 240 spare id
+local id pool kind; id=$(spare id); kind=$(spare kind)
+check "and as empty"                       test -z "$(spare holds)"
+check "bob, no root admin, is not shown it" bash -c '! grep -q "$1" <<< "$2"' _ "$id" "$(api_as bob /v1/storage)"
+told() { in_feed alice "" "e['kind'] == 'disk' and e['title'].startswith('$main has an unused disk: ')"; }
+check "the feed tells alice of it"         until_true 180 told
+tells() { feed alice "/api/events?limit=500&" | python3 -c 'import json,sys; print(sum(e["kind"] == "disk" for e in json.load(sys.stdin)))'; }
+sleep 130 # two more rounds of the report
+check "once"                               test "$(tells)" = 1
+ask_pool() { api_send "$1" POST /v1/storage/pools "{\"machine\":\"$main\",\"layout\":\"\",\"disks\":[\"$id\"]}"; }
+check "bob cannot ask for a pool on it"    test "$(ask_pool bob)" = 403
+check "alice asks for one, from the page"  test "$(ask_pool alice)" = 200
+pr=$(api_answer alice change)
+check "another root admin approves; she merges" lands "$pr"
+new_pool() { pool=$(zpool list -H -o name | grep "^$kind" | grep -vx hdd | head -n 1); [ -n "$pool" ] && zfs list "$pool/ns" >/dev/null 2>&1; }
+check "the deployer makes it, named after the disk" until_true 180 new_pool
+has_disk() { zpool status -P "$pool" | grep -q /dev/; }
+check "on that disk"                       has_disk
+used_now() { ! spare id && api_as alice /v1/storage | python3 -c 'import json,sys
+sys.exit(0 if any(p["name"] == sys.argv[1] for p in json.load(sys.stdin)["pools"]) else 1)' "$pool"; }
+check "the Storage page shows the pool, and no unused disk" until_true 180 used_now
 }

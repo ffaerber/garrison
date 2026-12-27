@@ -85,6 +85,7 @@ type Volume struct {
 type Report struct {
 	Pools   []Pool   `json:"pools"`
 	Volumes []Volume `json:"volumes"`
+	Spares  []Spare  `json:"spares"` // disks nothing uses, for root admins
 }
 
 // sample is one series of an instant query.
@@ -217,6 +218,10 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 			})
 		}
 	}
+	for _, s := range get("garrison_disk_spare_bytes") {
+		l := s.Labels
+		r.Spares = append(r.Spares, Spare{Machine: l["machine"], Disk: l["disk"], ID: l["id"], Model: l["model"], Kind: l["kind"], Size: int64(s.Value), Holds: l["holds"]})
+	}
 	of := func(metric string) map[string]int64 {
 		m := map[string]int64{}
 		for _, s := range get(metric + `{kind=~"app|share"}`) {
@@ -262,6 +267,7 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 		r.Pools = append(r.Pools, *p)
 	}
 	slices.SortFunc(r.Pools, func(a, b Pool) int { return strings.Compare(a.Machine+"/"+a.Name, b.Machine+"/"+b.Name) })
+	slices.SortFunc(r.Spares, func(a, b Spare) int { return strings.Compare(a.Machine+"/"+a.Disk, b.Machine+"/"+b.Disk) })
 	slices.SortFunc(r.Volumes, func(a, b Volume) int {
 		return strings.Compare(a.Unit+"/"+a.App+"/"+a.Name, b.Unit+"/"+b.App+"/"+b.Name)
 	})
@@ -295,8 +301,8 @@ func volume(l map[string]string) (Volume, bool) {
 	return v, true
 }
 
-// ForUnits keeps the volumes of the units named, none for nil; every pool
-// stays, as what a machine has is the installation's, not a unit's.
+// ForUnits keeps the volumes of the units named, none for nil, and leaves
+// out the unused disks, which are the root admins'; every pool stays, as what a machine has is the installation's, not a unit's.
 func (r Report) ForUnits(units map[string]bool) Report {
 	out := Report{Pools: r.Pools}
 	for _, v := range r.Volumes {
@@ -460,6 +466,7 @@ func (r Report) Text() string {
 			}
 		}
 	}
+	b.WriteString(r.spareText())
 	b.WriteString("Volumes (unit, app or share, volume: machine/pool, its data of its size, and its snapshots apart):\n")
 	if len(r.Volumes) == 0 {
 		b.WriteString("  none\n")

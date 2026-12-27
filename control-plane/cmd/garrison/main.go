@@ -1317,6 +1317,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	}
 	if *prometheus != "" {
 		s.Storage = func(ctx context.Context) (storage.Report, error) { return storage.Read(ctx, nil, *prometheus) }
+		s.NewPool = g.ProposePool
 	}
 	if *agentsURL != "" {
 		s.Running = home.RemoteRunning(*agentsURL, gateway.ServiceKey(adminPassword))

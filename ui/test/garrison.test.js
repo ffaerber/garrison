@@ -142,3 +142,13 @@ test('machineState tells how an update of the machine went', async () => {
   assert.match(machineState({ ...u, phase: 'failed', why: 'it did not start' }).text, /v1\.15\.1 was not taken: it did not start/);
   assert.equal(machineState({ ...u, phase: 'done' }).status, 'ok');
 });
+
+test('poolLayouts suggests what survives a failed disk, with the room left', async () => {
+  const { poolLayouts } = await import('../src/lib/garrison.js');
+  const of = (...sizes) => poolLayouts(sizes.map((size) => ({ size }))).map((l) => [l.layout, l.room]);
+  assert.deepEqual(of(), []);
+  assert.deepEqual(of(4), [['', 4]]);
+  assert.deepEqual(of(4, 3), [['mirror', 3]]);
+  assert.deepEqual(of(4, 4, 4), [['raidz1', 8], ['mirror', 4]]);
+  assert.deepEqual(of(4, 4, 4, 4).map((l) => l[0]), ['raidz2', 'raidz1', 'mirror']);
+});

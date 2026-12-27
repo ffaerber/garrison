@@ -74,7 +74,7 @@ The modules are those of `test/vm/modules.sh`: a change runs the ones it touches
 | Model sync, Models page, provider keys, `propose_skill`, web search, site logins, API keys reaching the agent service | `platform` | system |
 | The API at `api.garrison.<domain>`: who is signed in, the feed as JSON, its OpenAPI description, Swagger UI, the sign-in in front, CORS for the front end only; a change in the inbox, approved and merged through it, and refused from another site's page | `platform` | system |
 | The front end at `app.garrison.<domain>`: served after signing in, every address the app, its code; in the browser, a change approved and merged in it while another person's app shows it live, in the feed and on the change they have open | `platform`, `autonomy` | system, people |
-| Volumes on pools: a second pool asked for in `pools.yaml` (one refused by the check, one on a missing disk refused by the deployer), a volume naming it, its snapshot and restore in both pools, the Storage page showing each | `pools` | machines |
+| Volumes on pools: a second pool asked for in `pools.yaml` (one refused by the check, one on a missing disk refused by the deployer), a volume naming it, its snapshot and restore in both pools, the Storage page showing each; a disk plugged in, told once, and made a pool from the Storage page | `pools` | machines |
 | Where data is: the Storage page's pools with their disks, todo's database on its pool, not shown to bob | `platform`, `deploy` | system, core |
 | Units, members, repos, `main` alone and with others (human in the loop off, then on), a broken file refused by `garrison/files`, agents' files, apps with data, conflicting changes repaired, the unit removed and made again | `crud` | core |
 | An app its agents write as asked (`test/apps/todo.md`), from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed), a running build followed live as its page does (its output as it comes, its state, its end) | `deploy` | core |
@@ -482,6 +482,7 @@ Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, wi
 3. **The app:** alice adds `gallery`, whose `html` volume names no pool and whose `photos` volume names `hdd`. The deployer puts `html` on the installer's pool and `photos` on `hdd`, with its size as refquota; a file written in the app lands there.
 4. **Where it is:** the Storage page lists `photos` on `hdd` and `html` on `garrison`.
 5. **Snapshots and restore:** alice's snapshot is taken in both pools; the photo deleted comes back with a restore.
+6. **A disk plugged in while the machine runs:** the Storage page shows it to alice as unused and empty, not to bob, and the feed tells her of it, once. She asks for a pool on it from the page (bob may not); another root admin approves, she merges. The deployer makes the pool, named after the disk, and the page lists the disk under it.
 
 ## A machine renamed
 

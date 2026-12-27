@@ -401,8 +401,10 @@ step_releases() {
   smoke releases
 }
 
+# The disk is plugged in while the VM runs, as a person would a USB drive.
 step_pools() {
   sync_repo
+  vm_plug "$VM" 3GiB
   smoke pools
 }
 

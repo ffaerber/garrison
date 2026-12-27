@@ -761,6 +761,7 @@ func (c *Config) poolKinds(ctx context.Context) (kinds, trouble map[string]strin
 		log.Printf("pool kinds: %v", err)
 		return c.kinds, c.trouble
 	}
+	c.tellSpares(ctx, r.Spares)
 	kinds, trouble = map[string]string{}, map[string]string{}
 	for _, p := range r.Pools {
 		if p.Class != "" {

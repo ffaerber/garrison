@@ -11,6 +11,7 @@ import (
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/models"
 	"garrison/control-plane/internal/secrets"
+	"garrison/control-plane/internal/storage"
 )
 
 // refusal is an action refused, in the person's words, with the HTTP
@@ -32,7 +33,7 @@ func statusOf(err error) int {
 		return r.status
 	case errors.Is(err, secrets.ErrForbidden), errors.Is(err, changes.ErrForbidden):
 		return http.StatusForbidden
-	case errors.Is(err, secrets.ErrInvalid), errors.Is(err, models.ErrInvalidProvider):
+	case errors.Is(err, secrets.ErrInvalid), errors.Is(err, models.ErrInvalidProvider), errors.Is(err, storage.ErrRefused):
 		return http.StatusBadRequest
 	}
 	return http.StatusServiceUnavailable

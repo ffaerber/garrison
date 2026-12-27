@@ -252,3 +252,18 @@ export function machineState(u) {
     default: return { over: false, status: 'running', text: `Talos ${u.to} is being installed. The machine restarts after that: everything is away for a minute or two.` };
   }
 }
+
+// poolLayouts are the ways to make one pool of the disks chosen, the one to
+// suggest first, each with what it means and the room it leaves: the
+// smallest disk counts for all.
+export function poolLayouts(disks) {
+  const n = disks.length;
+  if (!n) return [];
+  const least = Math.min(...disks.map((d) => d.size));
+  if (n === 1) return [{ layout: '', room: least, text: 'One disk: if it fails, what is on it is gone.' }];
+  const mirror = { layout: 'mirror', room: least, text: n === 2 ? 'Mirror: both hold the same, so either may fail.' : `Mirror: all ${n} hold the same, so all but one may fail.` };
+  const one = { layout: 'raidz1', room: least * (n - 1), text: 'RAID-Z1: any one disk may fail.' };
+  const two = { layout: 'raidz2', room: least * (n - 2), text: 'RAID-Z2: any two disks may fail.' };
+  if (n === 2) return [mirror];
+  return n === 3 ? [one, mirror] : [two, one, mirror];
+}

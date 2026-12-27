@@ -57,6 +57,9 @@ type Server struct {
 	// Storage, if set, backs the Storage page: each machine's pools with
 	// their drives, and where each volume is (internal/storage).
 	Storage func(ctx context.Context) (storage.Report, error)
+	// NewPool, if set, proposes a pool on unused disks of the report, as a
+	// root admin; it answers the change's number in garrison/config.
+	NewPool func(ctx context.Context, person string, rep storage.Report, ask storage.PoolAsk) (int, error)
 	// Machine, if set, shows and updates the machine's own system.
 	Machine Machine
 	// Apps, if set, backs the Apps page and /api/apps: every address of

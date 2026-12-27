@@ -38,6 +38,10 @@
 #       Percentage Used or a SATA SSD's Wear_Leveling_Count; media errors
 #       NVMe's Media and Data Integrity Errors or a disk's reallocated,
 #       pending and uncorrectable sectors
+#   garrison_disk_spare_bytes{machine,disk,id,model,kind,holds}   the size of a
+#       whole disk that nothing uses: in no pool, not mounted, no swap, not a
+#       stick or card that comes and goes. holds says what is on it ("2
+#       partitions: ntfs, ext4"), empty for an empty one
 #   garrison_zfs_metrics_updated_seconds{machine}
 #
 # It also keeps the snapshots of each volume (a dataset under <pool>/ns
@@ -59,7 +63,7 @@ else
     chmod 755 "/usr/local/bin/$c"
   done
   export PATH=/usr/local/bin:$PATH
-  command -v smartctl >/dev/null || until apk add --no-cache smartmontools >/dev/null; do sleep 10; done
+  command -v smartctl >/dev/null || until apk add --no-cache smartmontools blkid >/dev/null; do sleep 10; done
   host_sh() { sh -c "$1"; }
 fi
 
@@ -148,6 +152,62 @@ disks() {
     done'
 }
 
+# spares: "disk<TAB>id<TAB>model<TAB>kind<TAB>bytes<TAB>holds" per whole disk
+# that nothing uses. What is mounted, and swapped to, is asked of the
+# machine's first process, as a pod sees only its own mounts. A disk that
+# something else holds (LUKS, LVM, RAID) is in use too. A disk is read only when
+# it is new or its partitions changed, as reading would wake a sleeping one
+# every minute: what it held is kept in SEEN. SYSBLOCK, BYID, DEV and
+# PROC, for tests, stand for /sys/block, /dev/disk/by-id, /dev and /proc.
+spares() {
+  host_sh "pooled='$(printf '%s\n' "$DISKS" | awk -F'\t' 'NF >= 5 { printf " %s ", $2 }')' sys='${SYSBLOCK:-/sys/block}' byid='${BYID:-/dev/disk/by-id}' devs='${DEV:-/dev}' proc='${PROC:-/proc}' seen='${SEEN:-/run/garrison-spares}'"'
+    [ -r "$proc/1/mountinfo" ] || exit 0
+    mkdir -p "$seen"
+    for s in "$sys"/*; do
+      disk=${s##*/}
+      case $disk in nvme*n[0-9]*|sd*|vd*|hd*|xvd*) ;; *) continue ;; esac
+      case $pooled in *" $disk "*) continue ;; esac
+      [ "$(cat "$s/removable" 2>/dev/null)" = 1 ] && continue
+      [ "$(cat "$s/ro" 2>/dev/null)" = 1 ] && continue
+      size=$(cat "$s/size" 2>/dev/null)
+      [ "${size:-0}" -gt 0 ] || continue
+      used= n=0 types= parts=
+      for d in "$s" "$s/$disk"*; do
+        [ -r "$d/dev" ] || continue
+        name=${d##*/}
+        awk -v d="$(cat "$d/dev")" "\$3 == d { f = 1 } END { exit !f }" "$proc/1/mountinfo" && used=1
+        grep -q "^/dev/$name " "$proc/swaps" 2>/dev/null && used=1
+        for h in "$d"/holders/*; do [ -e "$h" ] && used=1; done
+        [ "$name" = "$disk" ] || n=$((n + 1))
+        parts="$parts $name:$(cat "$d/dev"):$(cat "$d/size" 2>/dev/null)"
+      done
+      [ -z "$used" ] || { rm -f "$seen/$disk"; continue; }
+      id=
+      for l in "$byid"/*; do
+        case $l in *-part[0-9]*|*/wwn-*|*/nvme-eui.*|*/nvme-nvme.*|*_[0-9]) continue ;; esac
+        [ "$(readlink -f "$l")" = "$(readlink -f "$devs/$disk")" ] && { id=${l##*/}; break; }
+      done
+      if [ "$(head -n 1 "$seen/$disk" 2>/dev/null)" = "$id$parts" ]; then
+        types=$(sed 1d "$seen/$disk")
+      else
+        for d in $parts; do
+          t=$(blkid -p -o value -s TYPE "$devs/${d%%:*}" 2>/dev/null)
+          [ -n "$t" ] && types="$types${types:+, }$t"
+        done
+        printf "%s\n%s\n" "$id$parts" "$types" > "$seen/$disk"
+      fi
+      holds=$types
+      [ "$n" = 1 ] && holds="1 partition${types:+: $types}"
+      [ "$n" -gt 1 ] && holds="$n partitions${types:+: $types}"
+      model=$(cat "$s/device/model" 2>/dev/null | sed "s/  *$//")
+      case $disk in
+        nvme*) kind=nvme ;;
+        *) [ "$(cat "$s/queue/rotational" 2>/dev/null)" = 1 ] && kind=hdd || kind=ssd ;;
+      esac
+      printf "%s\t%s\t%s\t%s\t%s\t%s\n" "$disk" "$id" "$model" "$kind" "$((size * 512))" "$holds"
+    done'
+}
+
 # kernel_errors DISK...: "disk<TAB>count" per disk, of the kernel's log
 # since boot: I/O errors on the disk or its partitions, and an NVMe
 # controller's timeouts, resets, aborts and failures (nvme0 for nvme0n1);
@@ -222,12 +282,17 @@ prune() {
 # esc: a label value with its backslashes and quotes escaped.
 esc() { sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
+# For a test: only what the script defines.
+[ -z "${ZFS_METRICS_LIB:-}" ] || return 0
+
 mkdir -p "$OUT"
+host_sh 'rm -rf /run/garrison-spares'
 ROUND=0
 while :; do
   POOLS=$(host zpool list -Hp -o name,size,alloc,free,frag,health 2>/dev/null)
   DATASETS=$(host zfs list -Hp -t filesystem -o name,used,avail,usedbysnapshots,quota,refquota,usedbydataset,reservation,refreservation 2>/dev/null)
   DISKS=$(disks)
+  SPARES=$(spares)
   [ -z "$DATASETS" ] || prune
   DEVS=$(printf '%s\n' "$DISKS" | awk -F'\t' '$5 != "file" && NF >= 5 { print $2 }' | sort -u)
   # shellcheck disable=SC2086
@@ -256,6 +321,9 @@ while :; do
           l = "{machine=\"" m "\",pool=\"" $1 "\",disk=\"" $2 "\",type="
           print l "\"read\"} " $8; print l "\"write\"} " $9; print l "\"checksum\"} " $10 }' |
         family garrison_zfs_pool_disk_errors "ZFS's read, write and checksum errors of a pool's disk."
+      printf '%s\n' "$SPARES" | esc | awk -F'\t' -v m="$NODE_NAME" 'NF >= 5 {
+          print "{machine=\"" m "\",disk=\"" $1 "\",id=\"" $2 "\",model=\"" $3 "\",kind=\"" $4 "\",holds=\"" $6 "\"} " $5 }' |
+        family garrison_disk_spare_bytes "The size of a whole disk that nothing uses; what it holds in the label."
       printf '%s\n' "$KERNEL" | awk -F'\t' -v m="$NODE_NAME" 'NF == 2 { print "{machine=\"" m "\",disk=\"" $1 "\"} " $2 }' |
         family garrison_disk_kernel_errors "The kernel's I/O errors and NVMe timeouts, resets and failures of a disk since boot."
       smart_metric() {

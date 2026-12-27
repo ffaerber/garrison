@@ -36,6 +36,9 @@ bash test/setup_test.sh || fail "test/setup_test.sh"
 echo "# the install image's part of Talos's configuration"
 bash test/image_test.sh || fail "test/image_test.sh"
 
+echo "# which disks a machine reports as unused"
+bash test/spares_test.sh || fail "test/spares_test.sh"
+
 echo "# the front end's tests (ui/)"
 if command -v node >/dev/null; then node --test ui/test/*.test.js >/dev/null 2>&1 || fail "ui: node --test ui/test (npm run check in ui/)"
 else docker run --rm -v "$PWD/ui:/ui:ro" -w /ui node:26-alpine node --test test/*.test.js >/dev/null 2>&1 || fail "ui: npm run check in ui/"; fi

@@ -37,6 +37,7 @@ const (
 	KindJob           = "job"           // a stack's job at a deploy, or a migration's run step
 	KindCopy          = "copy"          // a machine's data copied to another
 	KindPool          = "pool"          // a pool made on a machine's disks, or refused
+	KindDisk          = "disk"          // a disk found that nothing uses
 	KindMirror        = "mirror"        // a repo's copy elsewhere, e.g. on GitHub
 	KindOffsite       = "offsite"       // every machine's data backed up off-site
 	KindVulnerability = "vulnerability" // what runs has a known vulnerability that is urgent
