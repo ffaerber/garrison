@@ -21,6 +21,7 @@ type cluster struct {
 	created []map[string]any
 	pods    []map[string]any // on every node, with spec.nodeName
 	deleted []string         // pods, namespace/name
+	lost    []string         // volumes whose data went with their claim
 }
 
 func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -64,9 +65,16 @@ func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, 
 		}
 		return nil, nil
 	case strings.HasPrefix(line, "kubectl delete persistentvolumeclaim "):
+		if pvc := c.pvcs[args[4]+"/"+args[2]]; pvc != nil {
+			if pv := c.pvs[str(pvc, "spec", "volumeName")]; pv != nil && str(pv, "spec", "persistentVolumeReclaimPolicy") != "Retain" {
+				c.lost = append(c.lost, str(pvc, "spec", "volumeName"))
+			}
+		}
 		delete(c.pvcs, args[4]+"/"+args[2])
 	case strings.HasPrefix(line, "kubectl delete persistentvolume "):
 		delete(c.pvs, args[2])
+	case strings.HasPrefix(line, "kubectl patch persistentvolume "):
+		c.pvs[args[2]]["spec"].(map[string]any)["persistentVolumeReclaimPolicy"] = "Retain"
 	case strings.HasPrefix(line, "kubectl patch zfsvolumes.zfs.openebs.io "):
 		c.zfsOwn[args[2]] = strings.TrimSuffix(strings.TrimPrefix(args[len(args)-1], `{"spec":{"ownerNodeID":"`), `"}}`)
 	case strings.HasPrefix(line, "kubectl create --filename -"):
@@ -150,7 +158,7 @@ func TestRenameMachine(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 
-	step, err := RenameMachine(ctx, c.run, "node2", "catterick", now)
+	step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now)
 	if err != nil || step != RenameStarted || len(c.scripts) != 1 {
 		t.Fatalf("first: %s %v %d", step, err, len(c.scripts))
 	}
@@ -164,12 +172,12 @@ func TestRenameMachine(t *testing.T) {
 	}
 
 	// The machine restarts: not told again while it may still come back.
-	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.scripts) != 1 {
+	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.scripts) != 1 {
 		t.Fatalf("waiting: %s %v %d", step, err, len(c.scripts))
 	}
 	// Back under its new name, not ready yet.
 	c.nodes["catterick"] = node{}
-	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
+	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
 		t.Fatalf("not ready: %s %v", step, err)
 	}
 	c.nodes["catterick"] = node{ready: true}
@@ -181,7 +189,7 @@ func TestRenameMachine(t *testing.T) {
 		podOn("garrison", "traefik-host", "catterick", "192.168.1.5", true),
 		podOn("garrison", "elsewhere", "garrison-k3s", "10.42.0.7", false),
 	}
-	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
+	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("done: %s %v\n%s", step, err, strings.Join(c.ran, "\n"))
 	}
 	if _, ok := c.nodes["node2"]; ok {
@@ -221,7 +229,7 @@ func TestRenameMachine(t *testing.T) {
 
 	// Again, as after a deployer restart: nothing more to do.
 	c.ran = nil
-	if step, err := RenameMachine(ctx, c.run, "node2", "catterick", now.Add(4*time.Minute)); err != nil || step != RenameDone {
+	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(4*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("again: %s %v", step, err)
 	}
 	if strings.Contains(strings.Join(c.ran, "\n"), "create") {
@@ -234,15 +242,37 @@ func TestRenameMachine(t *testing.T) {
 func TestRenameRefusals(t *testing.T) {
 	ctx := context.Background()
 	c := &cluster{nodes: map[string]node{"a": {ready: true}, "b": {ready: true}}, pvs: map[string]map[string]any{}, pvcs: map[string]map[string]any{}, zfsOwn: map[string]string{}}
-	if _, err := RenameMachine(ctx, c.run, "a", "b", time.Now()); err == nil || !strings.Contains(err.Error(), "called b already") {
+	if _, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "b", time.Now()); err == nil || !strings.Contains(err.Error(), "called b already") {
 		t.Errorf("taken name: %v", err)
 	}
-	if _, err := RenameMachine(ctx, c.run, "x", "y", time.Now()); err == nil || !strings.Contains(err.Error(), "no machine x") {
+	if _, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "x", "y", time.Now()); err == nil || !strings.Contains(err.Error(), "no machine x") {
 		t.Errorf("no machine: %v", err)
 	}
 	now := time.Now()
-	RenameMachine(ctx, c.run, "a", "c", now)
-	if step, _ := RenameMachine(ctx, c.run, "a", "c", now.Add(RenameWait+time.Second)); step != RenameStarted || len(c.scripts) != 2 {
+	RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "c", now)
+	if step, _ := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "c", now.Add(RenameWait+time.Second)); step != RenameStarted || len(c.scripts) != 2 {
 		t.Errorf("told again: %s %d", step, len(c.scripts))
+	}
+}
+
+// A chat's workspace, which goes with its claim, outlives the rename, and
+// goes with its claim afterwards as before.
+func TestRenameKeepsWorkspaces(t *testing.T) {
+	pv := pvOn("pvc-chat", "a", "garrison-sandboxes", "chat-1")
+	pv["spec"].(map[string]any)["persistentVolumeReclaimPolicy"] = "Delete"
+	c := &cluster{pvs: map[string]map[string]any{"pvc-chat": pv}, zfsOwn: map[string]string{},
+		pvcs: map[string]map[string]any{"garrison-sandboxes/chat-1": {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+			"metadata": map[string]any{"name": "chat-1", "namespace": "garrison-sandboxes"}, "spec": map[string]any{"volumeName": "pvc-chat"}}}}
+	if n, err := RepointVolumes(context.Background(), c.run, "a", "b"); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	if len(c.lost) != 0 {
+		t.Errorf("lost: %v", c.lost)
+	}
+	if got := c.pvs["pvc-chat"]; !pinnedTo(got, "b") || str(got, "spec", "persistentVolumeReclaimPolicy") != "Delete" {
+		t.Errorf("made again: %v", got)
+	}
+	if c.pvcs["garrison-sandboxes/chat-1"] == nil {
+		t.Error("its claim is gone")
 	}
 }

@@ -54,7 +54,7 @@ Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev),
 
 [The walkthrough](docs/walkthrough/01-installation.md) shows each page, and how to keep the data on a disk of its own.
 
-The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, and renaming one. It is no longer tested.
+The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines. It is no longer tested.
 
 The page ends with a link to Garrison's own setup. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 

@@ -8,7 +8,7 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 ## Works, tested end to end
 
-Since December 2026 on a fresh VM with Talos Linux; before, on Ubuntu 26.04. What only Ubuntu has (more machines, renaming one) was last tested there and is not tested any more.
+Since December 2026 on a fresh VM with Talos Linux; before, on Ubuntu 26.04. What only Ubuntu has (more machines) was last tested there and is not tested any more.
 
 `test/vm/steps.sh` runs the end-to-end test as a tree on Incus VMs (`test/vm/vm.sh`, ZFS clones of snapshots): fixtures (base, install, login, models, deploy, team), saved as snapshots, and scenarios, each on its fixture as it was saved, one VM at a time; see `test/README.md`.
 

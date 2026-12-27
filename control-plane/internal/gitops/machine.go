@@ -120,6 +120,10 @@ func (c *Config) updateMachine(ctx context.Context, cfgDir string, now time.Time
 }
 
 func (c *Config) machineStep(ctx context.Context, cfgDir string, now time.Time) error {
+	// Both use one namespace, and restart the machine.
+	if renaming, err := c.renaming(ctx); err != nil || renaming {
+		return err
+	}
 	u, err := machineos.Read(c.machineFile(updateFile))
 	if err != nil {
 		return err
@@ -221,47 +225,64 @@ func (c *Config) followUpdate(ctx context.Context, u machineos.Update) error {
 // startUpdate writes u for its job and makes that: a privileged pod, in a
 // namespace of its own, which alone gets rights over the machine from Talos.
 func (c *Config) startUpdate(ctx context.Context, u machineos.Update, address string) error {
-	image, err := c.Run(ctx, nil, nil, "kubectl", "get", "deployment", "deployer", "--namespace", system.Namespace,
-		"--output", "jsonpath={.spec.template.spec.containers[0].image}")
+	image, err := c.machineRights(ctx, machineJob,
+		[]map[string]any{
+			{"apiGroups": []string{""}, "resources": []string{"nodes"}, "verbs": []string{"get", "list"}},
+			{"apiGroups": []string{"apps"}, "resources": []string{"deployments", "statefulsets", "daemonsets"}, "verbs": []string{"get", "list"}}},
+		[]map[string]any{{"apiGroups": []string{""}, "resources": []string{"pods"}, "verbs": []string{"get", "create", "delete"}}})
 	if err != nil {
 		return err
-	}
-	ns := machineos.Namespace
-	named := func(name string) map[string]any { return map[string]any{"name": name, "namespace": ns} }
-	if err := c.applyJSON(ctx, map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": ns}}); err != nil {
-		return err
-	}
-	if err := apply.CopyPullSecret(ctx, c.Run, ns); err != nil {
-		return err
-	}
-	rbac := "rbac.authorization.k8s.io"
-	if err := c.applyJSON(ctx,
-		// Talos answers it with the Secret of the same name.
-		map[string]any{"apiVersion": "talos.dev/v1alpha1", "kind": "ServiceAccount", "metadata": named("talos"), "spec": map[string]any{"roles": []string{"os:admin"}}},
-		map[string]any{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": named(machineJob)},
-		map[string]any{"apiVersion": rbac + "/v1", "kind": "ClusterRole", "metadata": map[string]any{"name": ns}, "rules": []map[string]any{
-			{"apiGroups": []string{""}, "resources": []string{"nodes"}, "verbs": []string{"get", "list"}},
-			{"apiGroups": []string{"apps"}, "resources": []string{"deployments", "statefulsets", "daemonsets"}, "verbs": []string{"get", "list"}}}},
-		map[string]any{"apiVersion": rbac + "/v1", "kind": "ClusterRoleBinding", "metadata": map[string]any{"name": ns},
-			"roleRef":  map[string]string{"apiGroup": rbac, "kind": "ClusterRole", "name": ns},
-			"subjects": []map[string]string{{"kind": "ServiceAccount", "name": machineJob, "namespace": ns}}},
-		map[string]any{"apiVersion": rbac + "/v1", "kind": "Role", "metadata": named(machineJob), "rules": []map[string]any{
-			{"apiGroups": []string{""}, "resources": []string{"pods"}, "verbs": []string{"get", "create", "delete"}}}},
-		map[string]any{"apiVersion": rbac + "/v1", "kind": "RoleBinding", "metadata": named(machineJob),
-			"roleRef":  map[string]string{"apiGroup": rbac, "kind": "Role", "name": machineJob},
-			"subjects": []map[string]string{{"kind": "ServiceAccount", "name": machineJob, "namespace": ns}}},
-	); err != nil {
-		return fmt.Errorf("the updater's rights (does Talos's configuration have KubeTalosAPIAccessConfig for %s? installer/talos/config.py): %w", ns, err)
 	}
 	if err := machineos.Write(c.machineFile(updateFile), u); err != nil {
 		return err
 	}
-	if err := c.applyJSON(ctx, updateJob(u, address, strings.TrimSpace(string(image)), filepath.Join(c.WorkDir, machineDir))); err != nil {
+	if err := c.applyJSON(ctx, updateJob(u, address, image, filepath.Join(c.WorkDir, machineDir))); err != nil {
 		// Without its job nothing goes on: asked for anew at the next sync.
 		os.Remove(c.machineFile(updateFile))
 		return err
 	}
 	return nil
+}
+
+// machineRights makes the namespace of what works on the machine, with the
+// account name, which may do anywhere what cluster lists and there what own
+// does, and, from Talos, the right over the machine. It gives the control
+// plane's image, for its pod.
+func (c *Config) machineRights(ctx context.Context, account string, cluster, own []map[string]any) (image string, err error) {
+	out, err := c.Run(ctx, nil, nil, "kubectl", "get", "deployment", "deployer", "--namespace", system.Namespace,
+		"--output", "jsonpath={.spec.template.spec.containers[0].image}")
+	if err != nil {
+		return "", err
+	}
+	ns := machineos.Namespace
+	named := func(name string) map[string]any { return map[string]any{"name": name, "namespace": ns} }
+	if err := c.applyJSON(ctx, map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": ns}}); err != nil {
+		return "", err
+	}
+	if err := apply.CopyPullSecret(ctx, c.Run, ns); err != nil {
+		return "", err
+	}
+	rbac := "rbac.authorization.k8s.io"
+	objects := []map[string]any{
+		// Talos answers it with the Secret of the same name.
+		map[string]any{"apiVersion": "talos.dev/v1alpha1", "kind": "ServiceAccount", "metadata": named("talos"), "spec": map[string]any{"roles": []string{"os:admin"}}},
+		map[string]any{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": named(account)},
+		map[string]any{"apiVersion": rbac + "/v1", "kind": "ClusterRole", "metadata": map[string]any{"name": ns}, "rules": cluster},
+		map[string]any{"apiVersion": rbac + "/v1", "kind": "ClusterRoleBinding", "metadata": map[string]any{"name": ns},
+			"roleRef":  map[string]string{"apiGroup": rbac, "kind": "ClusterRole", "name": ns},
+			"subjects": []map[string]string{{"kind": "ServiceAccount", "name": account, "namespace": ns}}},
+	}
+	if len(own) > 0 {
+		objects = append(objects,
+			map[string]any{"apiVersion": rbac + "/v1", "kind": "Role", "metadata": named(account), "rules": own},
+			map[string]any{"apiVersion": rbac + "/v1", "kind": "RoleBinding", "metadata": named(account),
+				"roleRef":  map[string]string{"apiGroup": rbac, "kind": "Role", "name": account},
+				"subjects": []map[string]string{{"kind": "ServiceAccount", "name": account, "namespace": ns}}})
+	}
+	if err := c.applyJSON(ctx, objects...); err != nil {
+		return "", fmt.Errorf("the rights over the machine (does Talos's configuration have KubeTalosAPIAccessConfig for %s? installer/talos/config.py): %w", ns, err)
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // updateJob is the updater's job. A restart of the machine ends its pod,

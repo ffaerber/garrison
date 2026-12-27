@@ -10,7 +10,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 | 2. Settings and keys (not begun) | Files below `/etc/garrison`, mounted from the host: `install.env`, the certificate, the SOPS key, the LLM keys, logins. On Talos below `/var/lib/garrison/etc`, which works as well | Secrets and ConfigMaps in the namespace `garrison`; the installer moves existing files over |
 | 3. Data and snapshots (built) | `/garrison/system/...` as host paths; Sanoid from a package, by a systemd timer | The pool's place is a setting; on Talos Sanoid and rsync are in the `zfs` pod (`garrison/openebs`), on Ubuntu the machine's as before |
 | 4. The installer (built) | A shell script on the machine, which also does the platform's part: secrets, stacks, the Git server, the first repos | The machine's part is apart (`installer/node.sh`, `installer/talos/`); the platform's, `install.sh`, is the same on either, and runs in a pod on Talos, which goes when it is done |
-| 5. Talos (one machine: built) | - | The install image (below), or `installer/talos/install.sh` from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, renaming one, an NVIDIA GPU |
+| 5. Talos (one machine: built) | - | The install image (below), or `installer/talos/install.sh` from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, an NVIDIA GPU |
 | 6. The system's updates (built) | Ubuntu's own | The app offers a root admin the versions of Talos that are out; the machine takes one on trial and goes back by itself if it is no good (below, "Updating Talos") |
 
 **What Talos differs in**, found by installing on it (`installer/talos/`, tried by `test/vm/talos.sh`):
@@ -82,7 +82,7 @@ at: 2027-01-02T03:00:00Z      # the earliest moment; at once without it
 
 The feed says how it went, and why. One that went back is tried again only when it is asked for again.
 
-The work is done by a job on the machine, as the deployer goes down with it. The job goes on after each restart from a file on the machine's own disk (`/var/lib/garrison/deployer/machine/update.json`), since neither the pool nor the Git server may be there. It is privileged and has every right over the machine from Talos (`KubeTalosAPIAccessConfig`), in a namespace of its own, `garrison-machine`, which is deleted afterwards.
+The work is done by a job on the machine, as the deployer goes down with it. The job goes on after each restart from a file on the machine's own disk (`/var/lib/garrison/deployer/machine/update.json`), since neither the pool nor the Git server may be there. It is privileged and has every right over the machine from Talos (`KubeTalosAPIAccessConfig`), in a namespace of its own, `garrison-machine`, which is deleted afterwards. Renaming the machine ([nodes.md](nodes.md), "Names") works in the same namespace, and the two wait for each other.
 
 **What it does not do:**
 
@@ -101,7 +101,7 @@ The work is done by a job on the machine, as the deployer goes down with it. The
 
 ## The tests
 
-The end-to-end tests run on Talos, and only there (`test/vm/steps.sh`, [test/README.md](../test/README.md)): each VM is a machine that the install image set up, in a browser, and what the scenarios do on the machine (`zfs`, `garrison`, `kubectl`) runs in a pod with its namespaces, as Talos has no shell. The scenarios `nodes` and `rename` are left out until Garrison can do on Talos what they test.
+The end-to-end tests run on Talos, and only there (`test/vm/steps.sh`, [test/README.md](../test/README.md)): each VM is a machine that the install image set up, in a browser, and what the scenarios do on the machine (`zfs`, `garrison`, `kubectl`) runs in a pod with its namespaces, as Talos has no shell. The scenario `nodes` is left out until a second machine can join on Talos.
 
 `test/vm/talos-update.sh` is apart from them, as it needs a machine on an older Talos: it installs Garrison on the version before (`test/vm/talos.sh`, `test/vm/talos-scenarios.sh setup`) and has it update itself, to a good version and to three bad ones (a kernel that finds nothing to start, a Talos that gives up, one without ZFS).
 

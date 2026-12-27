@@ -486,12 +486,12 @@ Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, wi
 
 ## A machine renamed
 
-Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents. Not on Talos yet, so not run.
+Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents. The restart ends what runs on the machine, so the checks after it are a part of their own.
 
 1. **Refused:** a request whose new name cannot be a machine's (`Tidworth`) fails the approval check.
 2. **Asked and approved:** alice adds `machines/renames/tidworth.yaml` to garrison/config (`from:` the main machine, `to: tidworth`); a root admin approves it.
-3. **Renamed:** the machine comes back as `tidworth` and the old node is gone; its host name and k3s's `node-name` say `tidworth`.
-4. **Everything back:** the platform answers, every ZFSVolume names `tidworth`, every claim is bound again, todo has the same todos and answers; the Storage page names `tidworth`; the feed tells of the rename.
+3. **Renamed:** the machine comes back as `tidworth` and the old node is gone; its host name is `tidworth`, also after its restart. What renamed it is gone, with its rights over the machine.
+4. **Everything back:** the platform answers, every ZFSVolume names `tidworth`, every claim is bound again, todo has the same todos and answers; the agents' chats still have their workspaces; the Storage page names `tidworth`; the feed tells of the rename.
 
 ## A machine from the install image
 

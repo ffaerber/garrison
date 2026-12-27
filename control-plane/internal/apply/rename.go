@@ -13,13 +13,14 @@ import (
 
 // Renaming a machine (docs/nodes.md, "Names"): Kubernetes cannot rename a
 // node, so the machine leaves under its old name and comes back under the
-// new one. The deployer tells the machine its new name through its zfs
-// pod: its host name, and k3s's node-name, then k3s restarts and registers
-// it as a new node. Its pods stop. Once the new node is ready, every
+// new one. The deployer tells the machine its new name (Teller): on Ubuntu
+// through its zfs pod, its host name and k3s's node-name, then k3s restarts
+// and registers it as a new node; on Talos through Talos, and the machine
+// restarts (machineos.Rename). Its pods stop. Once the new node is ready, every
 // volume on the machine is pointed at it: its ZFSVolume names the new
 // owner, and its PersistentVolume, whose machine cannot change, and its
-// claim are made again, bound as before, over the same dataset (their
-// reclaim policy is Retain: deleting them keeps the data). Then the old
+// claim are made again, bound as before, over the same dataset (with the
+// reclaim policy Retain deleting them keeps the data). Then the old
 // node goes, with what k3s and OpenEBS kept of it, and the pods start on
 // the new one.
 //
@@ -87,8 +88,25 @@ func nodes(ctx context.Context, run Runner) (map[string]node, error) {
 	return m, nil
 }
 
+// Teller tells the machine from that it is called to from now on, and has it
+// come back as such.
+type Teller func(ctx context.Context, from, to string) error
+
+// TellByZFSPod is the Teller of a machine with Ubuntu and k3s.
+func TellByZFSPod(run Runner) Teller {
+	return func(ctx context.Context, from, to string) error {
+		pod, err := zfsPod(ctx, run, from)
+		if err != nil {
+			return err
+		}
+		_, err = run(ctx, nil, nil, "kubectl", "exec", "--namespace", "garrison", pod, "--",
+			"nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", renameScript(from, to))
+		return err
+	}
+}
+
 // RenameMachine takes the rename of the machine from to to one step on.
-func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Time) (RenameStep, error) {
+func RenameMachine(ctx context.Context, run Runner, tell Teller, from, to string, now time.Time) (RenameStep, error) {
 	ns, err := nodes(ctx, run)
 	if err != nil {
 		return "", err
@@ -117,12 +135,7 @@ func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Ti
 			fmt.Sprintf("%s=%s %d", RenamingAnnotation, to, now.Unix())); err != nil {
 			return "", err
 		}
-		pod, err := zfsPod(ctx, run, from)
-		if err != nil {
-			return "", err
-		}
-		if _, err := run(ctx, nil, nil, "kubectl", "exec", "--namespace", "garrison", pod, "--",
-			"nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", renameScript(from, to)); err != nil {
+		if err := tell(ctx, from, to); err != nil {
 			return "", fmt.Errorf("telling %s its new name: %w", from, err)
 		}
 		return RenameStarted, nil
@@ -137,8 +150,7 @@ func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Ti
 	}
 	// The pods bound to the old name go at once (they would wait for the
 	// node's eviction, minutes); their controllers make them again.
-	if _, err := run(ctx, nil, nil, "kubectl", "delete", "pods", "--all-namespaces", "--field-selector", "spec.nodeName="+from,
-		"--force", "--grace-period=0", "--ignore-not-found"); err != nil {
+	if err := DeletePodsOf(ctx, run, from); err != nil {
 		return "", err
 	}
 	if _, err := RepointVolumes(ctx, run, from, to); err != nil {
@@ -151,6 +163,14 @@ func RenameMachine(ctx context.Context, run Runner, from, to string, now time.Ti
 		return "", err
 	}
 	return RenameDone, forgetNode(ctx, run, from)
+}
+
+// DeletePodsOf deletes the pods bound to the node name, without waiting for
+// it to stop them.
+func DeletePodsOf(ctx context.Context, run Runner, name string) error {
+	_, err := run(ctx, nil, nil, "kubectl", "delete", "pods", "--all-namespaces", "--field-selector", "spec.nodeName="+name,
+		"--force", "--grace-period=0", "--ignore-not-found")
+	return err
 }
 
 // StrayPods deletes the pods on the node name whose address is not in the
@@ -287,6 +307,14 @@ func repoint(ctx context.Context, run Runner, pv map[string]any, from, to string
 	if h := str(pv, "spec", "csi", "volumeHandle"); h != "" {
 		if _, err := run(ctx, nil, nil, "kubectl", "patch", "zfsvolumes.zfs.openebs.io", h, "--namespace", ZFSVolumes,
 			"--type", "merge", "--patch", `{"spec":{"ownerNodeID":"`+to+`"}}`); err != nil && !strings.Contains(err.Error(), "NotFound") {
+			return err
+		}
+	}
+	// A chat's workspace (local-path) goes with its claim: its volume is kept
+	// until it is made again, with its own policy.
+	if str(pv, "spec", "persistentVolumeReclaimPolicy") != "Retain" {
+		if _, err := run(ctx, nil, nil, "kubectl", "patch", "persistentvolume", name,
+			"--type", "merge", "--patch", `{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}`); err != nil {
 			return err
 		}
 	}
