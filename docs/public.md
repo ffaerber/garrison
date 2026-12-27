@@ -15,7 +15,7 @@ Without a session, a visitor is sent to the sign-in of the realm `public` in Key
 
 ## Apart from Garrison
 
-The realm `public` is a realm of its own, a hard boundary rather than a setting: its people have no account in the Git server, cannot talk to the agents, are in no unit and never reach the app at `app.<domain>`, which know only the realm `garrison`. Its sign-in proxy, `sso-public` at `signin.<domain>`, keeps its session in a cookie of its own (`_garrison_public`): a session of one realm counts nothing for the other's apps. Garrison's people who want to use such an app sign up there like anyone.
+The realm `public` is a realm of its own, a hard boundary rather than a setting: its people have no account in the Git server, cannot talk to the agents, are in no unit and never reach the app at `app.garrison.<domain>`, which know only the realm `garrison`. Its sign-in proxy, `sso-public` at `signin.garrison.<domain>`, keeps its session in a cookie of its own (`_garrison_public`): a session of one realm counts nothing for the other's apps. Garrison's people who want to use such an app sign up there like anyone.
 
 ## What it needs
 
@@ -29,7 +29,7 @@ The installer creates and keeps the realm (`garrison/keycloak/realm.sh`); runnin
 - Sign-ups from one address are limited by Traefik: thirty requests an hour to Keycloak's registration, ten at once (`signup-limit` in `garrison/traefik/dynamic.yaml`).
 - Only confirmed addresses get in: the realm asks for the confirmation, and the proxy refuses an unconfirmed address.
 - Guessing passwords: after ten failures an account waits, longer each time (Keycloak's brute-force detection).
-- Anyone may delete their account in Keycloak's account page (`https://keycloak.<domain>/realms/public/account`).
+- Anyone may delete their account in Keycloak's account page (`https://keycloak.garrison.<domain>/realms/public/account`).
 
 Not yet: a cap on the number of accounts or what each may store (that is the app's own), and a captcha (Keycloak's needs Google's reCAPTCHA, a request to an outside service on every sign-up).
 

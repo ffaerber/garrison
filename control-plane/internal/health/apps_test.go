@@ -18,9 +18,9 @@ func TestApps(t *testing.T) {
  {"kind":"Ingress","metadata":{"name":"web","namespace":"app-dev-todo","labels":{"garrison.unit":"todo","garrison.app":"todo","garrison.environment":"dev","garrison.io/stack":"todo"}},
   "spec":{"rules":[{"host":"dev-todo.example.com"}]}},
  {"kind":"Ingress","metadata":{"name":"grafana","namespace":"garrison","labels":{"garrison.io/stack":"grafana"}},
-  "spec":{"rules":[{"host":"grafana.example.com"}]}},
+  "spec":{"rules":[{"host":"grafana.garrison.example.com"}]}},
  {"kind":"Ingress","metadata":{"name":"sso","namespace":"garrison","labels":{"garrison.io/stack":"sso"},"annotations":{"garrison.io/unlisted":"true"}},
-  "spec":{"rules":[{"host":"sso.example.com"}]}},
+  "spec":{"rules":[{"host":"sso.garrison.example.com"}]}},
  {"kind":"Ingress","metadata":{"name":"traefik","namespace":"garrison","labels":{"garrison.io/stack":"traefik"}},"spec":{}},
  {"kind":"Ingress","metadata":{"name":"other","namespace":"default"},"spec":{"rules":[{"host":"x.example.com"}]}}
 ]}`), nil
@@ -48,7 +48,7 @@ func TestApps(t *testing.T) {
 		t.Fatalf("%v: %s", err, w.Body)
 	}
 	want := []App{
-		{Unit: "garrison", App: "grafana", Environment: "main", Stack: "grafana", Hosts: []string{"grafana.example.com"}, Desired: 1, Running: 1},
+		{Unit: "garrison", App: "grafana", Environment: "main", Stack: "grafana", Hosts: []string{"grafana.garrison.example.com"}, Desired: 1, Running: 1},
 		{Unit: "todo", App: "todo", Environment: "dev", Stack: "todo", Hosts: []string{"dev-todo.example.com"}, Desired: 1, Running: 0},
 		{Unit: "todo", App: "todo", Environment: "main", Stack: "todo", Hosts: []string{"todo.example.com"}, Desired: 1, Running: 1},
 	}

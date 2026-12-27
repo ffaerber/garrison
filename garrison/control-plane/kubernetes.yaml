@@ -22,7 +22,7 @@ roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster
 subjects: [{ kind: ServiceAccount, name: deployer, namespace: garrison }]
 ---
 # ---------- the Git server ----------
-# The repos and their database (docs/git.md), at https://git.<domain>/ for
+# The repos and their database (docs/git.md), at https://git.garrison.<domain>/ for
 # git and, in the cluster, its API for the control plane's parts. One at a
 # time: its database is a file that one process holds.
 apiVersion: v1
@@ -43,7 +43,7 @@ metadata:
   labels: { garrison.io/bootstrap: "true" }
 spec:
   rules:
-    - host: git.${DOMAIN}
+    - host: git.garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: git, port: { name: http } } } }]
 ---
@@ -53,7 +53,7 @@ metadata:
   name: git
   # Its image is on the machine before its pod stops: the registry it is in
   # needs this pod (internal/system, FetchFirst).
-  annotations: { garrison.io/fetch-first: "git.${DOMAIN}/" }
+  annotations: { garrison.io/fetch-first: "git.garrison.${DOMAIN}/" }
   # Applied by the installer before the deployer runs (install.sh).
   labels: { garrison.io/bootstrap: "true" }
 spec:
@@ -68,11 +68,11 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: git
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - git
             - -data=/data/git
-            - -url=https://git.${DOMAIN}
+            - -url=https://git.garrison.${DOMAIN}
             - -password-file=/run/secrets/admin-password
           ports: [{ containerPort: 3000 }]
           volumeMounts:
@@ -101,7 +101,7 @@ spec:
               - secret: { name: admin-password }
 ---
 # ---------- the registry ----------
-# The container registry (distribution), at https://git.<domain>/v2/: the
+# The container registry (distribution), at https://git.garrison.<domain>/v2/: the
 # images that the builds push and the cluster pulls. It trusts the tokens
 # of the Git server (docs/git.md), which gives the same rights to a repo's
 # images as to the repo: its init container writes the public key it
@@ -124,7 +124,7 @@ metadata:
   labels: { garrison.io/bootstrap: "true" }
 spec:
   rules:
-    - host: git.${DOMAIN}
+    - host: git.garrison.${DOMAIN}
       http:
         paths: [{ path: /v2, pathType: Prefix, backend: { service: { name: registry, port: { name: http } } } }]
 ---
@@ -147,7 +147,7 @@ data:
       relativeurls: true
     auth:
       token:
-        realm: https://git.${DOMAIN}/registry/token
+        realm: https://git.garrison.${DOMAIN}/registry/token
         service: garrison registry
         issuer: garrison git
         rootcertbundle: /keys/root.crt
@@ -160,7 +160,7 @@ metadata:
   name: registry
   # Its image is on the machine before its pod stops: the registry it is in
   # needs this pod (internal/system, FetchFirst).
-  annotations: { garrison.io/fetch-first: "git.${DOMAIN}/" }
+  annotations: { garrison.io/fetch-first: "git.garrison.${DOMAIN}/" }
   # Applied by the installer before the deployer runs (install.sh).
   labels: { garrison.io/bootstrap: "true" }
 spec:
@@ -179,7 +179,7 @@ spec:
         # The registry pulls nothing itself: this image comes from the
         # registry once it runs, and from the installer's import before.
         - name: keys
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args: [registry-keys, -out=/keys, -password-file=/run/secrets/admin-password]
           volumeMounts:
             - { name: keys, mountPath: /keys }
@@ -236,7 +236,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: runner
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args: [runner, -units=platform, -git=http://git:3000, -password-file=/run/secrets/admin-password, -registry-ca=/run/secrets/tls.crt]
           env:
             - { name: DOMAIN, value: "${DOMAIN}" }
@@ -287,7 +287,7 @@ spec:
       # there (garrison/openebs): the deployer itself has no privileges.
       containers:
         - name: deployer
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - deploy
             # It follows the Git server's events, so changes deploy at once;
@@ -421,7 +421,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: gateway
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - gateway
             - -password-file=/run/secrets/admin-password
@@ -507,11 +507,11 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: agents
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - agents
             - -password-file=/run/secrets/admin-password
-            - -sandbox-image=git.${DOMAIN}/garrison/sandbox:bootstrap
+            - -sandbox-image=git.garrison.${DOMAIN}/garrison/sandbox:bootstrap
             - -sandbox-namespace=garrison-sandboxes
             # The images of agents with packages, built as pods there.
             - -builds-namespace=garrison-builds
@@ -581,14 +581,14 @@ spec:
       terminationGracePeriodSeconds: 1
       containers:
         - name: hold
-          image: git.${DOMAIN}/garrison/sandbox:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/sandbox:bootstrap
           command: [sleep, infinity]
           resources:
             requests: { cpu: 1m, memory: 8Mi }
             limits: { memory: 32Mi }
 ---
 # ---------- the dashboard ----------
-# At the installation's domain, behind the sign-in: the feed of what happens
+# At garrison.<domain>, behind the sign-in: the feed of what happens
 # and how it was handled, to each person what they may read (asked of
 # the Git server). Traefik's login check sets the header naming the person; the
 # NetworkPolicies let nothing but Traefik reach it.
@@ -608,7 +608,7 @@ metadata:
     traefik.ingress.kubernetes.io/router.middlewares: sso@file
 spec:
   rules:
-    - host: ${DOMAIN}
+    - host: garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: home, port: { name: http } } } }]
 ---
@@ -627,7 +627,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: home
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - home
             - -password-file=/run/secrets/admin-password
@@ -645,7 +645,7 @@ spec:
             - -setup-token-file=/run/secrets/setup-token
             # Its pages are the front end's now: it sends people there, once
             # they have an account; the setup and links to join stay here.
-            - -app=https://app.${DOMAIN}
+            - -app=https://app.garrison.${DOMAIN}
           ports: [{ containerPort: 8060 }]
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
@@ -679,13 +679,37 @@ metadata:
     traefik.ingress.kubernetes.io/router.priority: "1000"
 spec:
   rules:
-    - host: ${DOMAIN}
+    - host: garrison.${DOMAIN}
       http:
         paths:
           - { path: /setup, pathType: Exact, backend: { service: { name: home, port: { name: http } } } }
           # A person's link from the People page: an invite, or a new
           # password. Only its token lets one in, once.
           - { path: /join, pathType: Exact, backend: { service: { name: home, port: { name: http } } } }
+---
+# The domain itself has no page of its own: who types it comes to the
+# dashboard.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: to-dashboard
+spec:
+  redirectRegex:
+    regex: "^https://[^/]+/(.*)"
+    replacement: "https://garrison.${DOMAIN}/$1"
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: domain
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`${DOMAIN}`)
+      kind: Rule
+      middlewares: [{ name: to-dashboard }]
+      services: [{ name: home, port: 8060 }]
+  tls: {}
 ---
 # ---------- the API ----------
 # The API's service account: it lists the apps' VMs and opens their
@@ -721,9 +745,9 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: garrison-api }
 subjects: [{ kind: ServiceAccount, name: api, namespace: garrison }]
 ---
-# At api.<domain>, behind the same sign-in as the dashboard: what it shows,
+# At api.garrison.<domain>, behind the same sign-in as the dashboard: what it shows,
 # as JSON under /v1, and its live feed (/v1/stream, Server-Sent Events), for
-# the front end at app.<domain>, scripts and tests. Swagger UI, at the
+# the front end at app.garrison.<domain>, scripts and tests. Swagger UI, at the
 # name's root, reads its description (/v1/openapi.json) and calls it signed
 # in. Each its own container.
 apiVersion: v1
@@ -750,7 +774,7 @@ metadata:
     traefik.ingress.kubernetes.io/router.middlewares: sso-api@file
 spec:
   rules:
-    - host: api.${DOMAIN}
+    - host: api.garrison.${DOMAIN}
       http:
         paths:
           - { path: /v1, pathType: Prefix, backend: { service: { name: api, port: { name: http } } } }
@@ -760,7 +784,7 @@ spec:
 # preflight, OPTIONS) without the person's cookies, so the sign-in would turn
 # it away and the browser would then refuse the request itself. Only these
 # reach the API without the sign-in; it answers them before anything else
-# (cors in internal/home/api.go), with no data, and only for app.<domain>.
+# (cors in internal/home/api.go), with no data, and only for app.garrison.<domain>.
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
@@ -768,7 +792,7 @@ metadata:
 spec:
   entryPoints: [websecure]
   routes:
-    - match: Host(`api.${DOMAIN}`) && PathPrefix(`/v1`) && Method(`OPTIONS`)
+    - match: Host(`api.garrison.${DOMAIN}`) && PathPrefix(`/v1`) && Method(`OPTIONS`)
       kind: Rule
       priority: 1000
       services: [{ name: api, port: 8062 }]
@@ -790,7 +814,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: api
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args:
             - api
             - -password-file=/run/secrets/admin-password
@@ -852,9 +876,9 @@ spec:
             limits: { memory: 64Mi }
 ---
 # ---------- the front end ----------
-# At app.<domain>, behind the same sign-in: the Svelte app (ui/ in
+# At app.garrison.<domain>, behind the same sign-in: the Svelte app (ui/ in
 # Garrison's source), static files served by nginx, which does everything
-# through the API at api.<domain>. Built with the control plane.
+# through the API at api.garrison.<domain>. Built with the control plane.
 apiVersion: v1
 kind: Service
 metadata:
@@ -871,7 +895,7 @@ metadata:
     traefik.ingress.kubernetes.io/router.middlewares: sso@file
 spec:
   rules:
-    - host: app.${DOMAIN}
+    - host: app.garrison.${DOMAIN}
       http:
         paths:
           - { path: /, pathType: Prefix, backend: { service: { name: app, port: { name: http } } } }
@@ -891,7 +915,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: app
-          image: git.${DOMAIN}/garrison/app:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/app:bootstrap
           ports: [{ containerPort: 8080 }]
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
@@ -1001,7 +1025,7 @@ spec:
       imagePullSecrets: [{ name: registry-pull }]
       containers:
         - name: runner
-          image: git.${DOMAIN}/garrison/control-plane:bootstrap
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
           args: [runner, -units=others, -git=http://git:3000, -password-file=/run/secrets/admin-password, -registry-ca=/run/secrets/tls.crt, -memory=4Gi]
           env:
             - { name: DOMAIN, value: "${DOMAIN}" }

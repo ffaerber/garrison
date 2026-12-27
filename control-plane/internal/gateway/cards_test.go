@@ -98,11 +98,11 @@ func TestCardsAsThePersonSeesThem(t *testing.T) {
 }
 
 func TestAChangeOpenedLinksItsCard(t *testing.T) {
-	c := Change{Unit: "todo", Repo: "config", Number: 4, URL: "https://git.example.com/todo/config/changes/4"}
+	c := Change{Unit: "todo", Repo: "config", Number: 4, URL: "https://git.garrison.example.com/todo/config/changes/4"}
 	if got := (&Tools{Dashboard: "https://example.com"}).links(c); !strings.HasSuffix(got, "\nReview it: https://example.com/c/todo/config/4") {
 		t.Errorf("with a dashboard: %q", got)
 	}
-	if got := (&Tools{}).links(c); !strings.HasSuffix(got, "\nReview it: https://git.example.com/todo/config/changes/4") {
+	if got := (&Tools{}).links(c); !strings.HasSuffix(got, "\nReview it: https://git.garrison.example.com/todo/config/changes/4") {
 		t.Errorf("without: %q", got)
 	}
 }

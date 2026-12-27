@@ -125,7 +125,7 @@ func (s *Server) recordPeople(ctx context.Context, v events.Visibility, title, u
 	}
 	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindPeople, Status: events.StatusOK,
 		Unit: unit, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title,
-		Link: "https://" + s.Domain + "/people"})
+		Link: "https://garrison." + s.Domain + "/people"})
 }
 
 // invite makes a link for a new person, into unit with role if it names
@@ -163,7 +163,7 @@ func (s *Server) invite(ctx context.Context, v events.Visibility, unit, role, no
 		what += " (" + note + ")"
 	}
 	s.recordPeople(ctx, v, fmt.Sprintf("%s invited %s", v.Person, what), unit)
-	return "https://" + s.Domain + "/join?token=" + token, what, nil
+	return "https://garrison." + s.Domain + "/join?token=" + token, what, nil
 }
 
 // resetLink makes a link for name to set a new password, for root admins.
@@ -185,7 +185,7 @@ func (s *Server) resetLink(ctx context.Context, v events.Visibility, name string
 		return "", "", fmt.Errorf("The link could not be made: %w", err)
 	}
 	s.recordPeople(ctx, v, fmt.Sprintf("%s made a link for %s to set a new password", v.Person, name), "")
-	return "https://" + s.Domain + "/join?token=" + token, "a new password for " + name, nil
+	return "https://garrison." + s.Domain + "/join?token=" + token, "a new password for " + name, nil
 }
 
 // revoke makes the open link id stop working: only one v sees (theirs,
@@ -248,7 +248,7 @@ func (s *Server) joinPost(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Header.Get("Origin") != "https://"+s.Domain {
+	if r.Header.Get("Origin") != "https://garrison."+s.Domain {
 		http.Error(w, "this form is only taken from its own page", http.StatusForbidden)
 		return
 	}

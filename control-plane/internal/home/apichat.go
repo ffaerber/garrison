@@ -25,7 +25,7 @@ import (
 
 // AccessTokenHeader carries the person's Keycloak access token, which the
 // sign-in (oauth2-proxy) gives to the API's requests alone: Traefik's
-// middleware for api.<domain> copies it from the sign-in's answer, and
+// middleware for api.garrison.<domain> copies it from the sign-in's answer, and
 // replaces any a browser sent.
 const AccessTokenHeader = "X-Auth-Request-Access-Token"
 

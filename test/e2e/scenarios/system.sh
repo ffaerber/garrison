@@ -6,15 +6,15 @@ echo "# system stack"
 check "ZFS pool is online"                 test "$(zpool list -H -o health garrison)" = ONLINE
 # A test VM has one disk: the pool is on what Talos leaves of it.
 check "the pool is on the machine's drive" bash -c 'zpool list -v -H -P garrison | grep -q "/dev/"'
-check "Keycloak serves OIDC discovery over valid TLS" status_is 200 keycloak /realms/master/.well-known/openid-configuration 300
-public_issuer() { req keycloak "https://keycloak.$DOMAIN/realms/master/.well-known/openid-configuration" | grep -q "\"issuer\":\"https://keycloak.$DOMAIN/realms/master\""; }
+check "Keycloak serves OIDC discovery over valid TLS" status_is 200 keycloak.garrison /realms/master/.well-known/openid-configuration 300
+public_issuer() { req keycloak.garrison "https://keycloak.garrison.$DOMAIN/realms/master/.well-known/openid-configuration" | grep -q "\"issuer\":\"https://keycloak.garrison.$DOMAIN/realms/master\""; }
 check "Keycloak issuer uses the public hostname" public_issuer
-check "the Git server is healthy over valid TLS" status_is 200 git /v1/health
+check "the Git server is healthy over valid TLS" status_is 200 git.garrison /v1/health
 check "its API answers the platform's key"  test "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/garrison")" = 200
-check "and refuses a wrong one"            test "$(req git -o /dev/null -w '%{http_code}' -H "Authorization: Bearer wrong" "https://git.$DOMAIN/v1/units")" = 401
-check "and the admin password itself"      test "$(req git -o /dev/null -w '%{http_code}' -u "$ADMIN_USER:$(cat $ETC/admin-password)" "https://git.$DOMAIN/v1/units")" = 401
-redirect=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "git.$DOMAIN:80:127.0.0.1" "http://git.$DOMAIN/")
-check "HTTP redirects to HTTPS"            grep -q "^30[18] https://git.$DOMAIN/" <<<"$redirect"
+check "and refuses a wrong one"            test "$(req git.garrison -o /dev/null -w '%{http_code}' -H "Authorization: Bearer wrong" "https://git.garrison.$DOMAIN/v1/units")" = 401
+check "and the admin password itself"      test "$(req git.garrison -o /dev/null -w '%{http_code}' -u "$ADMIN_USER:$(cat $ETC/admin-password)" "https://git.garrison.$DOMAIN/v1/units")" = 401
+redirect=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' --resolve "git.garrison.$DOMAIN:80:127.0.0.1" "http://git.garrison.$DOMAIN/")
+check "HTTP redirects to HTTPS"            grep -q "^30[18] https://git.garrison.$DOMAIN/" <<<"$redirect"
 check "Postgres is not published on the host" bash -c '! (ss -ltn | grep -q ":5432 ")'
 
 echo "# who reaches whom (garrison/platform's NetworkPolicies)"
@@ -43,7 +43,7 @@ check "but not Postgres"                                   bash -c "$(declare -f
 check "it reaches BuildKit, by the name in the build files" bash -c "$(declare -f reaches); reaches job garrison-buildkit 1234"
 check "which no other pod does"                            bash -c "$(declare -f reaches); ! reaches pod garrison-buildkit.garrison.svc.cluster.local 1234"
 check "a pod of the platform without a role cannot reach Postgres" bash -c "$(declare -f reaches); ! reaches garrison $pg 5432"
-check "everyone reaches the installation's names, through Traefik" bash -c "$(declare -f reaches); reaches pod git.$DOMAIN 443"
+check "everyone reaches the installation's names, through Traefik" bash -c "$(declare -f reaches); reaches pod git.garrison.$DOMAIN 443"
 # The cluster's DNS answers a single name (git.) itself, that it does not
 # exist, instead of asking the machine's server, which may never answer
 # (install.sh, coredns-custom); every other name still resolves.

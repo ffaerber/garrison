@@ -93,7 +93,7 @@ func TestDeployRunsTheJobsAroundTheRollout(t *testing.T) {
 			manifest = f.stdins[i]
 		}
 	}
-	for _, want := range []string{"kind: Job", "image: git.example.com/bakery/shop-api:0123456789ab", "- migrate", "restartPolicy: Never", "backoffLimit: 1", "activeDeadlineSeconds: 600"} {
+	for _, want := range []string{"kind: Job", "image: git.garrison.example.com/bakery/shop-api:0123456789ab", "- migrate", "restartPolicy: Never", "backoffLimit: 1", "activeDeadlineSeconds: 600"} {
 		if !strings.Contains(manifest, want) {
 			t.Errorf("the job's manifest lacks %q:\n%s", want, manifest)
 		}

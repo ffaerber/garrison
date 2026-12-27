@@ -22,7 +22,7 @@ var APIKeyName = LoginName
 
 // APIKey is a key for a service's API.
 type APIKey struct {
-	Site   string `json:"site"`   // https://api.example.com: where requests with it go
+	Site   string `json:"site"`   // https://api.garrison.example.com: where requests with it go
 	Header string `json:"header"` // the header it is sent in, e.g. Authorization
 	Value  string `json:"value"`  // the header's value, e.g. Bearer <token>
 }

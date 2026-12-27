@@ -42,7 +42,7 @@ func setupReq(s *Server, method, path, cookie string, form url.Values) *httptest
 	r := httptest.NewRequest(method, path, body)
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("Origin", "https://home.test")
+		r.Header.Set("Origin", "https://garrison.home.test")
 	}
 	if cookie != "" {
 		r.AddCookie(&http.Cookie{Name: setupCookie, Value: cookie})

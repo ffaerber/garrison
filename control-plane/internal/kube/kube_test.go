@@ -24,7 +24,7 @@ func TestProxyAsTheServiceAccount(t *testing.T) {
 	u, _ := url.Parse(api.URL)
 	c := &Client{URL: u, TokenFile: token, Transport: http.DefaultTransport}
 	h := c.Screen("app-lab-desk", "desk")
-	r := httptest.NewRequest("GET", "https://api.home.test/v1/apps/lab/desk.lab/vms/desk/screen", nil)
+	r := httptest.NewRequest("GET", "https://api.garrison.home.test/v1/apps/lab/desk.lab/vms/desk/screen", nil)
 	r.Header.Set("Cookie", "session=browser")
 	r.Header.Set("Authorization", "Basic browser")
 	r.Header.Set("X-Forwarded-User", "erin")

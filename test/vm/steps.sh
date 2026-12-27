@@ -1185,7 +1185,7 @@ play() {
   echo "$1" > "$ROOT/bin/play"
   VM=$VM test/vm/dns.sh
   # shellcheck disable=SC1090
-  local url=https://$(. "$ANSWERS" && echo "$DOMAIN")
+  local url=https://garrison.$(. "$ANSWERS" && echo "$DOMAIN")
   say "$VM is yours: $url ('test/vm/steps.sh --play off' to give it back)"
   if command -v xdg-open >/dev/null && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     xdg-open "$url" >/dev/null 2>&1 8>&- &
@@ -1360,7 +1360,7 @@ if [ "${OPEN:-1}" != 0 ] && [ -z "$(playing)" ] && needed deploy && VM=$(vm_of d
   vm_start "$(vm_of deploy)" >/dev/null 2>&1 || true
   VM=$(vm_of deploy) test/vm/dns.sh
   # shellcheck disable=SC1090
-  url=https://keycloak.$(. "$ANSWERS" && echo "$DOMAIN")
+  url=https://keycloak.garrison.$(. "$ANSWERS" && echo "$DOMAIN")
   if command -v xdg-open >/dev/null && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     xdg-open "$url" >/dev/null 2>&1 8>&- &   # without the run lock
     echo "Opened $url"

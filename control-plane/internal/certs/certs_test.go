@@ -34,7 +34,7 @@ func TestAUnitsCertificate(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	chain, key, err := ca.Unit("animalfacts", "garrison.test", now)
+	chain, key, err := ca.Unit("animalfacts", "home.test", now)
 	if err != nil || len(key) == 0 {
 		t.Fatal(err)
 	}
@@ -42,14 +42,14 @@ func TestAUnitsCertificate(t *testing.T) {
 	leaf, _ := x509.ParseCertificate(b.Bytes)
 	roots := x509.NewCertPool()
 	roots.AppendCertsFromPEM(rest)
-	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "filebrowser.animalfacts.garrison.test", Roots: roots}); err != nil {
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "filebrowser.animalfacts.home.test", Roots: roots}); err != nil {
 		t.Errorf("filebrowser.animalfacts: %v", err)
 	}
-	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "filebrowser.todo.garrison.test", Roots: roots}); err == nil {
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "filebrowser.todo.home.test", Roots: roots}); err == nil {
 		t.Error("another unit's name is covered")
 	}
-	names := Names("animalfacts", "garrison.test")
-	if !Fresh(chain, names, now) || Fresh(chain, names, now.Add(Lifetime-Renew/2)) || Fresh(chain, Names("todo", "garrison.test"), now) {
+	names := Names("animalfacts", "home.test")
+	if !Fresh(chain, names, now) || Fresh(chain, names, now.Add(Lifetime-Renew/2)) || Fresh(chain, Names("todo", "home.test"), now) {
 		t.Error("Fresh")
 	}
 	if _, err := Load(t.TempDir()); !os.IsNotExist(err) {

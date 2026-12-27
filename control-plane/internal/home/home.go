@@ -1,8 +1,8 @@
-// Package home serves Garrison's API (api*.go, at api.<domain>) and, at the
+// Package home serves Garrison's API (api*.go, at api.garrison.<domain>) and, at the
 // installation's domain, what stays there: the setup, links to join, a
 // person's first visit, unit.md, and the feed as JSON and live (/api/...).
 // Every page there sends people to the same page of the front end at
-// app.<domain>. Traefik puts both behind the sign-in, which names the
+// app.garrison.<domain>. Traefik puts both behind the sign-in, which names the
 // person in a header; each person sees only what they may read.
 package home
 
@@ -82,7 +82,7 @@ type Server struct {
 	Setup          Setup
 	SetupTokenFile string
 	// App is the front end's address, where the dashboard's pages send
-	// people (toApp); "": https://app.<domain>. Its pages are the
+	// people (toApp); "": https://app.garrison.<domain>. Its pages are the
 	// "pages" the fields below back, through the API.
 	App string
 	// PlatformUser is the platform's own account, which is no person.
@@ -224,12 +224,12 @@ func (s *Server) toApp(w http.ResponseWriter, r *http.Request, _ events.Visibili
 	http.Redirect(w, r, s.app()+path, http.StatusFound)
 }
 
-// app is the front end's address: App, else app.<domain>.
+// app is the front end's address: App, else app.garrison.<domain>.
 func (s *Server) app() string {
 	if s.App != "" {
 		return s.App
 	}
-	return "https://app." + s.Domain
+	return "https://app.garrison." + s.Domain
 }
 
 // firstVisit is the page for someone whose account in the Git server is
@@ -237,7 +237,7 @@ func (s *Server) app() string {
 // members sync makes it from Keycloak within a minute, and the page
 // reloads until it is there.
 func (s *Server) firstVisit(w http.ResponseWriter, r *http.Request, who string) {
-	back := "https://" + s.Domain + r.URL.RequestURI()
+	back := "https://garrison." + s.Domain + r.URL.RequestURI()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	if err := page.ExecuteTemplate(w, "first", map[string]string{"Who": who, "Back": back, "Domain": s.Domain}); err != nil {

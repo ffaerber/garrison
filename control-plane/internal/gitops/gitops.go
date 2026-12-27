@@ -38,9 +38,9 @@ const LastStack = "control-plane"
 var stackName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
 type Config struct {
-	Domain       string          // installation domain; the Git server is git.<domain>
-	GitURL       string          // where to reach the Git server; https://git.<domain> if empty
-	RegistryURL  string          // where to reach the registry; https://git.<domain> if empty
+	Domain       string          // installation domain; the Git server is git.garrison.<domain>
+	GitURL       string          // where to reach the Git server; https://git.garrison.<domain> if empty
+	RegistryURL  string          // where to reach the registry; https://git.garrison.<domain> if empty
 	User         string          // the platform's account, which the deployer acts as
 	PasswordFile string          // the admin password, which the service key is made of
 	CAFile       string          // certificate the installation's TLS is verified with
@@ -183,19 +183,19 @@ func (c *Config) gitURL() string {
 	if c.GitURL != "" {
 		return strings.TrimSuffix(c.GitURL, "/")
 	}
-	return "https://git." + c.Domain
+	return "https://git.garrison." + c.Domain
 }
 
 func (c *Config) registryURL() string {
 	if c.RegistryURL != "" {
 		return strings.TrimSuffix(c.RegistryURL, "/")
 	}
-	return "https://git." + c.Domain
+	return "https://git.garrison." + c.Domain
 }
 
 // public is true when the Git server is reached at its public name through
 // Traefik on this machine, as the CLI on the host does.
-func (c *Config) public() bool { return c.gitURL() == "https://git."+c.Domain }
+func (c *Config) public() bool { return c.gitURL() == "https://git.garrison."+c.Domain }
 
 // lock keeps two deployers, say the CLI on the host and the service, from
 // applying at the same time. The kernel drops it when the process dies.
@@ -267,7 +267,7 @@ func (c *Config) GitClient() (*gitserver.Client, error) {
 }
 
 // publicTransport verifies the installation's certificate and sends
-// git.<domain> to Traefik on this machine.
+// git.garrison.<domain> to Traefik on this machine.
 func (c *Config) publicTransport() (*http.Transport, error) {
 	pem, err := os.ReadFile(c.CAFile)
 	if err != nil {

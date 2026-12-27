@@ -295,7 +295,7 @@ spec:
       message: "a sandbox runs under gVisor (runtimeClassName gvisor)"
     - expression: "size(object.spec.containers) == 1 && !has(object.spec.initContainers) && !has(object.spec.ephemeralContainers)"
       message: "a sandbox has one container"
-    - expression: "variables.c.image.startsWith('git.${DOMAIN}/garrison/sandbox:')"
+    - expression: "variables.c.image.startsWith('git.garrison.${DOMAIN}/garrison/sandbox:')"
       message: "a sandbox runs the sandbox image"
     - expression: "!has(object.spec.hostNetwork) || !object.spec.hostNetwork"
       message: "no host network"

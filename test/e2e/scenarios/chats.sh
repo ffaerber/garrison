@@ -50,10 +50,10 @@ coder_chats() { api_send bob GET "/v1/chats?agent=todo/coder" >/dev/null; python
 before=$(coder_chats)
 ask="Hand this over to todo's coder, so that I go on with it there: in todo/app, propose a new file NOTES.md with the line: Chats work. Call ask_agent with mode hand_over."
 answer=$(chat_say bob "${cid:-0}" "$ask")
-if ! grep -q "app.$DOMAIN/u/todo/coder?chat=" <<<"$answer"; then
+if ! grep -q "app.garrison.$DOMAIN/u/todo/coder?chat=" <<<"$answer"; then
   answer=$(chat_say bob "${cid:-0}" "Please call ask_agent now: agent todo/coder, mode hand_over, task: in todo/app, propose a new file NOTES.md with the line: Chats work.")
 fi
-check "it links bob's new chat with the coder" grep -q "app.$DOMAIN/u/todo/coder?chat=" <<<"$answer"
+check "it links bob's new chat with the coder" grep -q "app.garrison.$DOMAIN/u/todo/coder?chat=" <<<"$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
 check "bob has one more chat with it"      test "$(coder_chats)" -gt "${before:-0}"
 handed=$(grep -oE "u/todo/coder\?chat=[0-9]+" <<<"$answer" | head -n1 | sed 's/.*=//')

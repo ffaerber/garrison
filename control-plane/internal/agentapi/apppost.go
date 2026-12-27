@@ -107,7 +107,7 @@ func (a *AppPoster) Thread(ctx context.Context, channel, message string) ([]gate
 // UnitChannel is the unit's page in the app, where its people talk to its
 // agents.
 func (a *AppPoster) UnitChannel(ctx context.Context, unit string) (string, error) {
-	return fmt.Sprintf("https://app.%s/u/%s", a.Domain, unit), nil
+	return fmt.Sprintf("https://app.garrison.%s/u/%s", a.Domain, unit), nil
 }
 
 // postTitle names a chat an agent starts: its first line, short.

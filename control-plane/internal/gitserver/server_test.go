@@ -354,16 +354,16 @@ func TestEventsStream(t *testing.T) {
 }
 
 func TestABrowserIsSentToTheApp(t *testing.T) {
-	s := &Server{App: "https://app.example.com/"}
+	s := &Server{App: "https://app.garrison.example.com/"}
 	for path, want := range map[string]string{
-		"/todo/app/changes/4":      "https://app.example.com/c/todo/app/4",
-		"/todo/app/changes/x":      "https://app.example.com/u/todo",
-		"/todo/app/builds/12":      "https://app.example.com/b/todo/app/12",
-		"/todo/app":                "https://app.example.com/u/todo",
-		"/Todo":                    "https://app.example.com/u/todo",
-		"/":                        "https://app.example.com/",
-		"/user/login":              "https://app.example.com/u/user",
-		"/../etc/passwd/changes/1": "https://app.example.com/",
+		"/todo/app/changes/4":      "https://app.garrison.example.com/c/todo/app/4",
+		"/todo/app/changes/x":      "https://app.garrison.example.com/u/todo",
+		"/todo/app/builds/12":      "https://app.garrison.example.com/b/todo/app/12",
+		"/todo/app":                "https://app.garrison.example.com/u/todo",
+		"/Todo":                    "https://app.garrison.example.com/u/todo",
+		"/":                        "https://app.garrison.example.com/",
+		"/user/login":              "https://app.garrison.example.com/u/user",
+		"/../etc/passwd/changes/1": "https://app.garrison.example.com/",
 	} {
 		if got := s.pageOf(path); got != want {
 			t.Errorf("%s: %s, want %s", path, got, want)

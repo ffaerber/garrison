@@ -4,7 +4,7 @@ The LLMs Garrison's agents use. Root admins change these files by pull request.
 
 - `providers.yaml`: the providers, OpenAI-compatible APIs, and the default model. Written by the setup in the browser after the install, where each provider was tested with its key and the default with a question (or from the install's answers, if they named an LLM).
 
-  **Adding a provider:** on the dashboard's **Models** page (`https://<domain>/models`, root admins only), give its name, the API's base URL (the one `/chat/completions` and `/models` are under) and its API key. The key is saved encrypted in this repo, `secrets/llm-<provider>.yaml`, and the deployer puts it where the agent service reads it; the provider is proposed here as a pull request, to merge like any change. The page also replaces and deletes keys. In the chat, a root admin can ask the operator for it (`add_provider`): it proposes the provider and links the Models page for the key, which never goes into the chat. Or by pull request, by hand:
+  **Adding a provider:** on the dashboard's **Models** page (`https://garrison.<domain>/models`, root admins only), give its name, the API's base URL (the one `/chat/completions` and `/models` are under) and its API key. The key is saved encrypted in this repo, `secrets/llm-<provider>.yaml`, and the deployer puts it where the agent service reads it; the provider is proposed here as a pull request, to merge like any change. The page also replaces and deletes keys. In the chat, a root admin can ask the operator for it (`add_provider`): it proposes the provider and links the Models page for the key, which never goes into the chat. Or by pull request, by hand:
 
   ```yaml
   default: ollama-cloud/gpt-oss:120b

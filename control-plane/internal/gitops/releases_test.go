@@ -87,9 +87,9 @@ func TestUnpackTakesOnlyFilesOfRepos(t *testing.T) {
 
 // The image tags a repo's build set stay; other images are the release's.
 func TestKeepTags(t *testing.T) {
-	old := []byte("image: git.${DOMAIN}/garrison/control-plane:abc123\nimage: git.${DOMAIN}/garrison/app:abc123\n")
-	new := []byte("image: git.${DOMAIN}/garrison/control-plane:bootstrap\nimage: git.${DOMAIN}/garrison/app:bootstrap\nimage: git.${DOMAIN}/garrison/files:bootstrap\nimage: docker.io/grafana/grafana:12.1.0\n")
-	want := "image: git.${DOMAIN}/garrison/control-plane:abc123\nimage: git.${DOMAIN}/garrison/app:abc123\nimage: git.${DOMAIN}/garrison/files:bootstrap\nimage: docker.io/grafana/grafana:12.1.0\n"
+	old := []byte("image: git.garrison.${DOMAIN}/garrison/control-plane:abc123\nimage: git.garrison.${DOMAIN}/garrison/app:abc123\n")
+	new := []byte("image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap\nimage: git.garrison.${DOMAIN}/garrison/app:bootstrap\nimage: git.garrison.${DOMAIN}/garrison/files:bootstrap\nimage: docker.io/grafana/grafana:12.1.0\n")
+	want := "image: git.garrison.${DOMAIN}/garrison/control-plane:abc123\nimage: git.garrison.${DOMAIN}/garrison/app:abc123\nimage: git.garrison.${DOMAIN}/garrison/files:bootstrap\nimage: docker.io/grafana/grafana:12.1.0\n"
 	if got := string(keepTags(old, new)); got != want {
 		t.Errorf("got\n%s", got)
 	}
@@ -224,7 +224,7 @@ func releaseSetup(t *testing.T, files map[string]string, version string) (*Confi
 	t.Helper()
 	f := &releaseFake{t: t, repos: map[string]bool{"control-plane": true, "grafana": true},
 		upstream: map[string]map[string]string{
-			"control-plane": {"kubernetes.yaml": "image: git.${DOMAIN}/garrison/control-plane:abc123\n"},
+			"control-plane": {"kubernetes.yaml": "image: git.garrison.${DOMAIN}/garrison/control-plane:abc123\n"},
 			"grafana":       {"kubernetes.yaml": "kind: old\n", "old.json": "{}"},
 		},
 		merged: map[string]bool{}, pushed: map[string]map[string]string{}, open: map[string]bool{}}
@@ -246,7 +246,7 @@ func releaseSetup(t *testing.T, files map[string]string, version string) (*Confi
 }
 
 var releaseFiles = map[string]string{
-	"./control-plane/kubernetes.yaml": "image: git.${DOMAIN}/garrison/control-plane:bootstrap\n",
+	"./control-plane/kubernetes.yaml": "image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap\n",
 	"./grafana/kubernetes.yaml":       "kind: new\n",
 	"./kubevirt/kubernetes.yaml":      "kind: KubeVirt\n",
 }
@@ -261,7 +261,7 @@ func TestANewReleaseIsProposedToEachRepo(t *testing.T) {
 	if err := c.takeRelease(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.pushed["control-plane"]["kubernetes.yaml"]; got != "image: git.${DOMAIN}/garrison/control-plane:abc123\n" {
+	if got := f.pushed["control-plane"]["kubernetes.yaml"]; got != "image: git.garrison.${DOMAIN}/garrison/control-plane:abc123\n" {
 		t.Errorf("control-plane's tag: %q", got)
 	}
 	if g := f.pushed["grafana"]; g["kubernetes.yaml"] != "kind: new\n" || g["old.json"] != "" {

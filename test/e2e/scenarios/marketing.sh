@@ -40,7 +40,7 @@ check "it proposes the screenshot, as bob" test -n "$spr"
 check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha app "$spr")")" != none
 body=$(git_api "" "$hp/app/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "it shows the todo app, signed in as the agent" \
-  bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
+  bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
 check "the answer links it"                grep -q "/todo/app/changes/${spr:-0}\\|/c/todo/app/${spr:-0}" <<<"$answer"
 # Close it, and whatever else it proposed (a model may follow its skill
 # unasked), so 4c starts afresh.
@@ -54,7 +54,7 @@ echo "# a screenshot to see, in the chat"
 # someone outside todo may not.
 since=$(last_pr app)
 answer=$(ask_agent todo bob "Show me a screenshot of https://todo.todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
-shot=$(grep -oE "https://$DOMAIN/shots/[0-9a-f]{32}\.png" <<<"$answer" | head -n1)
+shot=$(grep -oE "https://garrison.$DOMAIN/shots/[0-9a-f]{32}\.png" <<<"$answer" | head -n1)
 check "the answer shows the picture"       bash -c '[ -n "$0" ] && grep -qF "]($0)" <<<"$1"' "$shot" "$answer"
 shot_code() { feed "$1" /api/events?limit=1 >/dev/null; web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "$shot"; }
 check "bob may open it"                    test "$(shot_code bob)" = 200
@@ -187,7 +187,7 @@ read -r rspr rsha <<<"$(routine_shot)"
 check "a PNG"                              test "$(png_size app docs/screenshots/routine.png "${rsha:-none}")" != none
 body=$(git_api "" "$hp/app/changes/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "of the todo app behind the sign-in, as the agent, for bob" \
-  bash -c 'grep -q "Screenshot of https://todo.todo.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0" && grep -q "Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching" <<<"$0"' "$body" "$DOMAIN"
+  bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0" && grep -q "Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching" <<<"$0"' "$body" "$DOMAIN"
 check "the gateway shot it as the agent"   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-marketing): todo/marketing: screenshot \[routine todo/marketing/shots\]"' "$shot_at"
 git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/${rspr:-0}"
 

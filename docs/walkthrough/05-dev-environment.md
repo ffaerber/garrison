@@ -2,8 +2,8 @@
 
 The stack named two environments, `main` and `dev`. Each is a branch of the
 app's repo, and runs as its own copy of the app, with its own database:
-`main` at `https://todo.todo.garrison.test`, `dev` at
-`https://dev-todo.todo.garrison.test`. Changes go to dev first. When they
+`main` at `https://todo.todo.home.test`, `dev` at
+`https://dev-todo.todo.home.test`. Changes go to dev first. When they
 look right, dev is merged into main.
 
 ## The branch

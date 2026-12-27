@@ -42,7 +42,7 @@ import base64, json, sys
 token = json.load(open(sys.argv[1]))["secret"]
 auth = base64.b64encode(("registry-pull:" + token).encode()).decode()
 json.dump({"auths": {sys.argv[2]: {"auth": auth}}}, open(sys.argv[3], "w"))
-' "$work/body" "git.$DOMAIN" "$work/pull.json")
+' "$work/body" "git.garrison.$DOMAIN" "$work/pull.json")
   rm -f "$work/body"
   for ns in $pull_namespaces; do
     kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns" >/dev/null

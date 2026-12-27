@@ -92,3 +92,19 @@ func TestSaveLoad(t *testing.T) {
 		t.Error("clash with a loaded claim accepted")
 	}
 }
+
+// An app named like its unit has the unit's own name as well, on main only.
+func TestAnAppNamedLikeItsUnit(t *testing.T) {
+	var got []string
+	for _, c := range Of(mk(t, "todo", "todo", "main", "dev")) {
+		got = append(got, c.Hostname)
+	}
+	want := "dev-todo-admin.todo dev-todo.todo todo-admin.todo todo.todo todo"
+	if s := strings.Join(got, " "); s != want {
+		t.Errorf("got %q, want %q", s, want)
+	}
+	// A name kept for something else is refused there too.
+	if err := NewRegistry([]string{"todo"}).Claim(mk(t, "todo", "todo", "main")); err == nil {
+		t.Error("the unit's name is reserved, yet claimed")
+	}
+}

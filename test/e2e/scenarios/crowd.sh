@@ -14,7 +14,7 @@ talk_setup || return 0
 ask_bg() {
   ( local t0=$SECONDS
     api_as "$2" "/v1/chats/$3/messages" --max-time 900 -o "$tmp/crowd-$1.sse" -w '%{http_code}' -X POST \
-      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$4")" > "$tmp/crowd-$1.code"
+      -H "Origin: https://app.garrison.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$4")" > "$tmp/crowd-$1.code"
     echo $((SECONDS - t0)) > "$tmp/crowd-$1.secs" ) &
 }
 local n who agent w id
@@ -54,7 +54,7 @@ ask_bg 6 bob "$id" "In your workspace, run the command sleep 40 with bash, then 
 working() { api_send bob GET "/v1/chats/$id" >/dev/null && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["chat"]["working"] else 1)' "$tmp/api-bob.json"; }
 check "it works on the first"              until_true 30 working
 code=$(api_as bob "/v1/chats/$id/messages" --max-time 60 -o "$tmp/crowd-second.json" -w '%{http_code}' -X POST \
-  -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="And which branches?")")
+  -H "Origin: https://app.garrison.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="And which branches?")")
 check "the second is refused (409)"        test "$code" = 409
 check "saying why"                         grep -qi "still answering" "$tmp/crowd-second.json"
 wait "$!" 2>/dev/null; until_true 900 test -s "$tmp/crowd-6.secs"

@@ -1,4 +1,4 @@
-// The API at api.<domain>, called with the person's sign-in (the cookie
+// The API at api.garrison.<domain>, called with the person's sign-in (the cookie
 // holds for every name under the domain), and its live feed.
 import { apiBase } from './garrison.js';
 import { sseReader } from './chat.js';

@@ -127,8 +127,8 @@ type Stored struct {
 	Version string // letters and digits, e.g. a hash of the encrypted file
 }
 
-// Registry is the installation's image registry: the Git server's, at git.<domain>.
-func Registry(domain string) string { return "git." + domain }
+// Registry is the installation's image registry: the Git server's, at git.garrison.<domain>.
+func Registry(domain string) string { return "git.garrison." + domain }
 
 // Image fills in an image's placeholders: {{registry}} is the installation's
 // registry, {{commit}} the first 12 characters of the environment's commit,
@@ -338,9 +338,16 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			}
 			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = mw
 		}
-		ingSpec := object{"rules": []object{{"host": routed + "." + o.Domain, "http": object{"paths": []object{{
-			"path": prefix, "pathType": "Prefix",
-			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}}}}
+		hosts, rules := []string{routed + "." + o.Domain}, []object{}
+		if short := stack.Short(routed); short != routed {
+			hosts = append(hosts, short+"."+o.Domain)
+		}
+		for _, h := range hosts {
+			rules = append(rules, object{"host": h, "http": object{"paths": []object{{
+				"path": prefix, "pathType": "Prefix",
+				"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}})
+		}
+		ingSpec := object{"rules": rules}
 		switch {
 		case o.CertResolver != "":
 			// One certificate per unit, as with TLS: Traefik asks for it once
@@ -354,9 +361,9 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			if sans != "" {
 				ingressAnn["traefik.ingress.kubernetes.io/router.tls.domains.0.sans"] = sans
 			}
-			ingSpec["tls"] = []object{{"hosts": []string{routed + "." + o.Domain}}}
+			ingSpec["tls"] = []object{{"hosts": hosts}}
 		case o.TLS != nil:
-			ingSpec["tls"] = []object{{"hosts": []string{routed + "." + o.Domain}, "secretName": TLSSecret}}
+			ingSpec["tls"] = []object{{"hosts": hosts, "secretName": TLSSecret}}
 		}
 		objs = append(objs, object{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
 			"metadata": meta(name, ns, labels(LabelService, name), ingressAnn), "spec": ingSpec})

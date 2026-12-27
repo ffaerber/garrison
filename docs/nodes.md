@@ -18,7 +18,7 @@ The new machine runs Ubuntu 26.04 and reaches the main one on ports 443 (the reg
 The script (`installer/join.sh`):
 - checks the certificate of the main machine against the fingerprint;
 - installs ZFS, gVisor and crun;
-- points `git.<domain>` at the main machine and trusts its certificate, for pulling images;
+- points `git.garrison.<domain>` at the main machine and trusts its certificate, for pulling images;
 - makes the pool and has Sanoid snapshot it;
 - joins as a k3s agent.
 

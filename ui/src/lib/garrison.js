@@ -2,7 +2,7 @@
 // names and groups events, and how long ago something happened. Plain
 // functions, tested without a browser (test/).
 
-// apiBase is the API's address for a page at app.<domain>: api.<domain>.
+// apiBase is the API's address for a page at app.garrison.<domain>: api.garrison.<domain>.
 // VITE_API overrides it, e.g. for `npm run dev` against an install.
 export function apiBase(loc, override) {
   if (override) return override.replace(/\/$/, '');
@@ -94,7 +94,7 @@ export function route(path) {
 }
 
 // screenURL is the WebSocket of a VM's screen at the API at base
-// (https://api.<domain>): wss:// on the same name.
+// (https://api.garrison.<domain>): wss:// on the same name.
 export function screenURL(base, unit, stack, vm) {
   return base.replace(/^http/, 'ws') + `/v1/apps/${encodeURIComponent(unit)}/${encodeURIComponent(stack)}/vms/${encodeURIComponent(vm)}/screen`;
 }

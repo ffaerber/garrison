@@ -46,7 +46,7 @@ func TestOnlyWhatIsStillBroken(t *testing.T) {
 func TestTheInbox(t *testing.T) {
 	s, m := server()
 	s.Changes = newFakeChanges()
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	ctx := context.Background()
 	inbox := func(who string) inboxJSON {
 		var in inboxJSON

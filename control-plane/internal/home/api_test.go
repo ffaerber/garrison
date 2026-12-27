@@ -45,14 +45,14 @@ func TestTheAPIIsDescribed(t *testing.T) {
 	s.Chats, s.ChatAgents = &events.MemoryChats{}, &fakeChatAgents{}
 	s.Voice = &Voice{TTS: "http://tts.invalid", STT: "http://stt.invalid"}
 	s.Storage = func(context.Context) (storage.Report, error) { return storage.Report{}, nil }
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	w := apiGet(h, "", "/v1/openapi.json")
 	var spec struct {
 		OpenAPI string                               `json:"openapi"`
 		Paths   map[string]map[string]map[string]any `json:"paths"`
 		Servers []struct{ URL string }               `json:"servers"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &spec); err != nil || w.Code != 200 || spec.OpenAPI != "3.0.3" || spec.Servers[0].URL != "https://api.home.test" {
+	if err := json.Unmarshal(w.Body.Bytes(), &spec); err != nil || w.Code != 200 || spec.OpenAPI != "3.0.3" || spec.Servers[0].URL != "https://api.garrison.home.test" {
 		t.Fatalf("%d %v %s", w.Code, err, w.Body.String())
 	}
 	served := map[string]bool{}
@@ -100,16 +100,16 @@ func TestWhoIsSignedIn(t *testing.T) {
 // cookies; another site's page may not read the answers.
 func TestOnlyTheFrontEndCallsFromABrowser(t *testing.T) {
 	s, _ := server()
-	h := s.APIHandler("https://app.home.test")
-	w := apiGet(h, "dave", "/v1/me", "Origin", "https://app.home.test")
-	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.home.test" || w.Header().Get("Access-Control-Allow-Credentials") != "true" {
+	h := s.APIHandler("https://app.garrison.home.test")
+	w := apiGet(h, "dave", "/v1/me", "Origin", "https://app.garrison.home.test")
+	if w.Header().Get("Access-Control-Allow-Origin") != "https://app.garrison.home.test" || w.Header().Get("Access-Control-Allow-Credentials") != "true" {
 		t.Errorf("the front end: %v", w.Header())
 	}
 	if w := apiGet(h, "dave", "/v1/me", "Origin", "https://evil.test"); w.Header().Get("Access-Control-Allow-Origin") != "" {
 		t.Errorf("another site: %v", w.Header())
 	}
 	r := httptest.NewRequest("OPTIONS", "/v1/events", nil)
-	r.Header.Set("Origin", "https://app.home.test")
+	r.Header.Set("Origin", "https://app.garrison.home.test")
 	pre := httptest.NewRecorder()
 	h.ServeHTTP(pre, r)
 	if pre.Code != http.StatusNoContent || !strings.Contains(pre.Header().Get("Access-Control-Allow-Headers"), "Last-Event-ID") {
@@ -123,7 +123,7 @@ func TestActingOnAChange(t *testing.T) {
 	s, m := server()
 	f := newFakeChanges()
 	s.Changes, s.MergeWait = f, 50*time.Millisecond
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	var in inboxJSON
 	w := apiGet(h, "bob", "/v1/inbox")
 	if err := json.Unmarshal(w.Body.Bytes(), &in); err != nil || len(in.Changes) != 1 || in.Changes[0].Number != 4 || in.Questions == nil || in.Broken == nil ||
@@ -133,12 +133,12 @@ func TestActingOnAChange(t *testing.T) {
 	if w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve", "Origin", "https://todo.todo.home.test"); w.Code != http.StatusForbidden || len(f.approved) != 0 {
 		t.Errorf("from an app's page: %d %v", w.Code, f.approved)
 	}
-	w = apiDo(h, "POST", "alice", "/v1/changes/todo/config/4/approve", "Origin", "https://app.home.test")
+	w = apiDo(h, "POST", "alice", "/v1/changes/todo/config/4/approve", "Origin", "https://app.garrison.home.test")
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error"`) || strings.Contains(w.Body.String(), "git: ") {
 		t.Errorf("alice's own: %d %s", w.Code, w.Body.String())
 	}
 	var c changeJSON
-	w = apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.home.test")
+	w = apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.garrison.home.test")
 	if err := json.Unmarshal(w.Body.Bytes(), &c); err != nil || w.Code != 200 || !c.Merged || !c.Approved || c.Approvals[0] != "bob" {
 		t.Errorf("bob approves and merges: %d %s", w.Code, w.Body.String())
 	}
@@ -156,7 +156,7 @@ func TestActingOnAChange(t *testing.T) {
 func TestAChangesDiff(t *testing.T) {
 	s, _ := server()
 	s.Changes = newFakeChanges()
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	var d struct {
 		Files []changes.DiffFile `json:"files"`
 	}

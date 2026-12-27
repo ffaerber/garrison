@@ -115,6 +115,6 @@ func (s *Server) changeSecret(ctx context.Context, v events.Visibility, ns strin
 	}
 	s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
 		Unit: ns, Repo: secrets.ConfigRepo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person, Title: title + inApp,
-		Link: "https://" + s.Domain + "/secrets?ns=" + url.QueryEscape(ns)})
+		Link: "https://garrison." + s.Domain + "/secrets?ns=" + url.QueryEscape(ns)})
 	return name, done, nil
 }

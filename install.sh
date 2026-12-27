@@ -190,7 +190,7 @@ if [ ! -s "$ETC/setup-token" ]; then
   (umask 077; openssl rand -hex 24 | tr -d '\n' > "$ETC/setup-token")
 fi
 has_secret setup-token || put_secret setup-token < "$ETC/setup-token"
-(umask 077; printf 'https://%s/setup?token=%s\n' "$DOMAIN" "$(cat "$ETC/setup-token")" > "$ETC/setup-link")
+(umask 077; printf 'https://garrison.%s/setup?token=%s\n' "$DOMAIN" "$(cat "$ETC/setup-token")" > "$ETC/setup-link")
 
 # The installation's own CA, which every part of it trusts, and the
 # certificate of its domain that the CA signs. The deployer signs one more
@@ -199,7 +199,7 @@ has_secret setup-token || put_secret setup-token < "$ETC/setup-token"
 # what trusts that file trusts the CA too. An installation from before the
 # CA had a self-signed tls.crt: it is made again, signed.
 #
-# With Let's Encrypt, tls.crt names neither <domain> nor *.<domain>: Traefik
+# With Let's Encrypt, tls.crt names none of the domain's names: Traefik
 # serves it to a client that names no host (joining, installer/join.sh)
 # and asks the ACME server for no name a certificate it holds covers, its
 # default one included. It is made again when the mode changes.
@@ -211,7 +211,7 @@ if [ ! -s "$ETC/ca/ca.key" ]; then
     -keyout "$ETC/ca/ca.key" -out "$ETC/ca/ca.crt" 2>/dev/null)
   rm -f "$ETC/tls.crt" "$ETC/tls.key"
 fi
-names_domain() { openssl x509 -in "$ETC/tls.crt" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:\*\.$DOMAIN"; }
+names_domain() { openssl x509 -in "$ETC/tls.crt" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:\*\.garrison\.$DOMAIN"; }
 if [ -s "$ETC/tls.crt" ]; then
   want=yes has=no
   [ "$TLS_MODE" != letsencrypt ] || want=no
@@ -223,7 +223,7 @@ if [ ! -s "$ETC/tls.crt" ]; then
     if [ "$TLS_MODE" = letsencrypt ]; then
       cn="Garrison of $DOMAIN" ext='basicConstraints=CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n'
     else
-      cn=$DOMAIN ext="subjectAltName=DNS:$DOMAIN,DNS:*.$DOMAIN\\nbasicConstraints=CA:FALSE\\nkeyUsage=critical,digitalSignature\\nextendedKeyUsage=serverAuth\\n"
+      cn=$DOMAIN ext="subjectAltName=DNS:$DOMAIN,DNS:*.$DOMAIN,DNS:*.garrison.$DOMAIN\\nbasicConstraints=CA:FALSE\\nkeyUsage=critical,digitalSignature\\nextendedKeyUsage=serverAuth\\n"
     fi
     openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj "/CN=$cn" \
       -keyout "$ETC/tls.key" -out "$ETC/ca/domain.csr" 2>/dev/null
@@ -351,7 +351,7 @@ fi
 # and pruned while less than 15% is free (docs/storage.md, "Space").
 {
   echo "# Written by the Garrison installer."
-  echo "[registry.\"git.$DOMAIN\"]"
+  echo "[registry.\"git.garrison.$DOMAIN\"]"
   echo "  ca = [\"/etc/garrison/ca.crt\"]"
   if [ -n "$REGISTRY_MIRROR" ]; then
     echo "[registry.\"docker.io\"]"
@@ -433,9 +433,9 @@ for name in $BOOTSTRAP; do
   # With Let's Encrypt, nothing else has a certificate for the platform's
   # names: the stacks after Traefik wait for it.
   if [ "$name" = traefik ] && [ "$TLS_MODE" = letsencrypt ]; then
-    say "Waiting for the certificate of $DOMAIN and *.$DOMAIN from $ACME_SERVER"
+    say "Waiting for the certificate of $DOMAIN, *.$DOMAIN and *.garrison.$DOMAIN from $ACME_SERVER"
     for i in $(seq 120); do
-      curl -s -o /dev/null --cacert "$ETC/trust.crt" --resolve "$DOMAIN:443:127.0.0.1" "https://$DOMAIN/" && break
+      curl -s -o /dev/null --cacert "$ETC/trust.crt" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" "https://git.garrison.$DOMAIN/" && break
       [ "$i" -lt 120 ] || fail "no certificate for $DOMAIN from $ACME_SERVER after 10 minutes: see 'kubectl -n garrison logs deploy/traefik' (the DNS provider's credentials, $ACME_DNS_ENV?)"
       sleep 5
     done
@@ -466,7 +466,7 @@ for try in 1 2 3; do
     cd /var/lib/buildkit/bootstrap
     buildctl build --frontend dockerfile.v0 --local context=tree --local dockerfile=tree/control-plane \
       --output "type=docker,name=$0,dest=image.tar" >build.log 2>&1 || { tail -n 30 build.log >&2; exit 1; }' \
-    "git.$DOMAIN/garrison/control-plane:bootstrap" && break
+    "git.garrison.$DOMAIN/garrison/control-plane:bootstrap" && break
   [ "$try" -lt 3 ] || fail "the control plane's image was not built"
   say "It was not built; trying again in 20 seconds"
   sleep 20
@@ -528,15 +528,15 @@ for name in $(garrison applied | awk '{ print $1 }'); do
   wait_stack "$name"
 done
 image=$(kubectl --namespace garrison get deployment deployer -o jsonpath='{.spec.template.spec.containers[0].image}')
-case $image in "git.$DOMAIN/garrison/control-plane:"*) ;; *) fail "the deployer runs $image, not an image of the registry" ;; esac
+case $image in "git.garrison.$DOMAIN/garrison/control-plane:"*) ;; *) fail "the deployer runs $image, not an image of the registry" ;; esac
 echo "  the deployer runs $image"
 
 say "Done"
 cat <<MSG
-  Keycloak  https://keycloak.$DOMAIN  (people sign in to the realm "garrison")
-  Git       https://git.$DOMAIN  (git over HTTPS, with tokens from the app; the registry at /v2)
-  App       https://app.$DOMAIN  (the feed, units, and chats with the agents)
-  Grafana   https://grafana.$DOMAIN
+  Keycloak  https://keycloak.garrison.$DOMAIN  (people sign in to the realm "garrison")
+  Git       https://git.garrison.$DOMAIN  (git over HTTPS, with tokens from the app; the registry at /v2)
+  App       https://app.garrison.$DOMAIN  (the feed, units, and chats with the agents)
+  Grafana   https://grafana.garrison.$DOMAIN
   Platform  $ADMIN_USER, Garrison's own account (password in $ETC/admin-password);
             people get accounts of their own, the first one in the setup
   TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER); $ETC/tls.crt, without names, for joining" || echo "self-signed; certificate in $ETC/tls.crt")

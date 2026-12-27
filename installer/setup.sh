@@ -155,7 +155,7 @@ screens() {
     if agree "5/5  Install Garrison with these?
 
   Machine:      $NAME
-  Domain:       $DOMAIN (the app at https://app.$DOMAIN)
+  Domain:       $DOMAIN (the app at https://app.garrison.$DOMAIN)
   First admin:  $EMAIL
   ZFS pool on:  $where
 

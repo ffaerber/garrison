@@ -11,7 +11,7 @@ allowed to merge can apply.
 
 alice asks the commander for a screenshot of the app, for the repo's docs:
 
-> Take a screenshot of https://todo.todo.garrison.test/ and propose it as
+> Take a screenshot of https://todo.todo.home.test/ and propose it as
 > docs/todo.png in the repo todo/app.
 
 The agent opens the app in a browser in its sandbox, signed in as itself,

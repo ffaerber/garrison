@@ -11,6 +11,7 @@ import (
 
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/render"
+	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/textcut"
 )
 
@@ -58,7 +59,7 @@ func (c *Config) lookApps(ctx context.Context, apps map[string]App, now time.Tim
 			continue
 		}
 		ev := events.Event{Kind: events.KindDeploy, Unit: a.Unit, Repo: a.Source, Commit: a.Commit,
-			Link: "https://" + a.Stack + "." + c.Domain, Key: "deploy:" + key + "@" + a.Commit + ":" + a.Spec}
+			Link: "https://" + stack.Short(a.Stack) + "." + c.Domain, Key: "deploy:" + key + "@" + a.Commit + ":" + a.Spec}
 		switch {
 		case runs:
 			ev.Status = events.StatusOK

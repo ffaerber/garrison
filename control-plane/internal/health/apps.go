@@ -84,7 +84,11 @@ func (k *Kubernetes) Apps(ctx context.Context) ([]App, error) {
 			a.Desired += s.Desired
 			a.Running += s.Running
 		}
-		sort.Strings(a.Hosts)
+		// The shortest first: an app's short address before its full one.
+		sort.Slice(a.Hosts, func(i, j int) bool {
+			x, y := a.Hosts[i], a.Hosts[j]
+			return len(x) < len(y) || len(x) == len(y) && x < y
+		})
 		out = append(out, *a)
 	}
 	sort.Slice(out, func(i, j int) bool {

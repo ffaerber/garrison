@@ -55,7 +55,7 @@ provider_pr=$(git_api "" "$api/repos/garrison/config/changes?state=open&limit=50
 import json,sys
 print(next((p["number"] for p in json.load(sys.stdin) if p["title"] == "Add the LLM provider smoke-chat" and p["author"] == "alice"), ""))')
 check "a change of providers.yaml, by alice" test -n "$provider_pr"
-models_link() { grep -q "https://$DOMAIN/models?provider=smoke-chat" <<<"$1" || { echo "answer: $(tr '\n' ' ' <<<"$1" | head -c 400)"; return 1; }; }
+models_link() { grep -q "https://garrison.$DOMAIN/models?provider=smoke-chat" <<<"$1" || { echo "answer: $(tr '\n' ' ' <<<"$1" | head -c 400)"; return 1; }; }
 check "the answer sends the key to the Models page" models_link "$answer"
 [ -n "$provider_pr" ] && git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$api/repos/garrison/config/changes/$provider_pr"
 

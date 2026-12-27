@@ -78,7 +78,7 @@ func TestTracesShowLikeTheAnswer(t *testing.T) {
 		}
 	}
 	// The list holds the same.
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	if body := apiGet(h, "dave", "/v1/agents").Body.String(); !strings.Contains(body, "make a short") || strings.Contains(body, "my private question") || strings.Contains(body, "look at the logs") {
 		t.Errorf("dave's agents:\n%s", body)
 	}
@@ -107,7 +107,7 @@ func TestATraceShowsItsSteps(t *testing.T) {
 
 func TestOneAgentsTurns(t *testing.T) {
 	s := traceServer()
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	var groups []agentGroup
 	json.Unmarshal(apiGet(h, "bob", "/v1/agents?agent=todo/coder").Body.Bytes(), &groups)
 	if len(groups) != 1 || len(groups[0].Runs) != 1 || groups[0].Runs[0].Task != "my private question" {

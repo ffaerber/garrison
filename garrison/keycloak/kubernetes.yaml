@@ -1,4 +1,4 @@
-# Single sign-on. Reachable at https://keycloak.<domain>.
+# Single sign-on. Reachable at https://keycloak.garrison.<domain>.
 apiVersion: v1
 kind: Service
 metadata:
@@ -13,7 +13,7 @@ metadata:
   name: keycloak
 spec:
   rules:
-    - host: keycloak.${DOMAIN}
+    - host: keycloak.garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: keycloak, port: { name: http } } } }]
 ---
@@ -29,7 +29,7 @@ metadata:
     traefik.ingress.kubernetes.io/router.middlewares: signup-limit@file
 spec:
   rules:
-    - host: keycloak.${DOMAIN}
+    - host: keycloak.garrison.${DOMAIN}
       http:
         paths: [{ path: /realms/public/login-actions/registration, pathType: Prefix, backend: { service: { name: keycloak, port: { name: http } } } }]
 ---
@@ -62,7 +62,7 @@ spec:
             - { name: KC_DB, value: postgres }
             - { name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak" }
             - { name: KC_DB_USERNAME, value: keycloak }
-            - { name: KC_HOSTNAME, value: "https://keycloak.${DOMAIN}" }
+            - { name: KC_HOSTNAME, value: "https://keycloak.garrison.${DOMAIN}" }
             - { name: KC_HTTP_ENABLED, value: "true" }
             - { name: KC_PROXY_HEADERS, value: xforwarded }
             - { name: KC_HEALTH_ENABLED, value: "true" }

@@ -20,7 +20,7 @@ func apiSend(h http.Handler, method, who, path, body string) *httptest.ResponseR
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
 	r.Header.Set(UserHeader, who)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", "https://app.home.test")
+	r.Header.Set("Origin", "https://app.garrison.home.test")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
@@ -52,7 +52,7 @@ func TestUnitsInTheAPI(t *testing.T) {
 	s.Units = fakeUnitPages{"todo": "# todo: Our <b>todo</b> list\n\n- @coder: merge on app\n"}
 	f := &fakeAutonomy{decide: agents.DecidePeople}
 	s.Autonomy = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	var u unitJSON
 	w := apiGet(h, "alice", "/v1/units/todo")
@@ -83,7 +83,7 @@ func TestAppsAndAgentsInTheAPI(t *testing.T) {
 	s := appsServer()
 	snaps := &fakeSnapshots{}
 	s.Snapshots = snaps
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	if w := apiGet(h, "erin", "/v1/apps"); !strings.Contains(w.Body.String(), `"unit":"lab","app":"secret","environment":"main","urls":["https://secret.home.test/"],"desired":1,"running":1,"state":"up","stack":"secret","snapshot":true`) {
 		t.Errorf("erin's apps: %s", w.Body)
 	}
@@ -94,7 +94,7 @@ func TestAppsAndAgentsInTheAPI(t *testing.T) {
 		t.Errorf("erin is not in todo: %d %v", w.Code, snaps.taken)
 	}
 
-	h = traceServer().APIHandler("https://app.home.test")
+	h = traceServer().APIHandler("https://app.garrison.home.test")
 	var groups []agentGroup
 	json.Unmarshal(apiGet(h, "dave", "/v1/agents").Body.Bytes(), &groups)
 	if len(groups) != 1 || groups[0].Agent != "todo/designer" || len(groups[0].Runs) != 1 {
@@ -112,11 +112,11 @@ func TestPeopleInTheAPI(t *testing.T) {
 	s, m := server()
 	people := &fakePeople{list: []Person{{Username: "alice", Root: true, Enabled: true}, {Username: "dave", Enabled: true}}, passwords: map[string]string{}}
 	s.People, s.Invites, s.Secrets = people, &events.MemoryInvites{}, &unitAdmins{}
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	var l linkJSON
 	w := apiSend(h, "POST", "dave", "/v1/invites", `{"unit":"todo","role":"member","note":"Erin"}`)
-	if json.Unmarshal(w.Body.Bytes(), &l); w.Code != 200 || !regexp.MustCompile(`^https://home\.test/join\?token=[0-9a-f]{64}$`).MatchString(l.Link) ||
+	if json.Unmarshal(w.Body.Bytes(), &l); w.Code != 200 || !regexp.MustCompile(`^https://garrison\.home\.test/join\?token=[0-9a-f]{64}$`).MatchString(l.Link) ||
 		l.For != "a new member of todo (Erin)" || !titled(m, "dave invited a new member of todo (Erin)") {
 		t.Fatalf("dave invites into todo: %d %s", w.Code, w.Body)
 	}
@@ -158,7 +158,7 @@ func TestSecretsInTheAPI(t *testing.T) {
 	s, m := server()
 	f := &fakeSecrets{values: map[string]string{}}
 	s.Secrets = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	if w := apiSend(h, "PUT", "alice", "/v1/secrets/todo/db-password", `{"value":"hunter2"}`); w.Code != 200 || f.values["todo/db-password"] != "hunter2" ||
 		!titled(m, "alice set the secret db-password of todo in the app") {
@@ -198,7 +198,7 @@ func TestModelsInTheAPI(t *testing.T) {
 		c: models.Catalog{"ollama-cloud/gpt-oss:120b": {Enabled: true}, "ollama-cloud/qwen": {}},
 	}
 	s.Secrets, s.Providers = keys, prov
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	if w := apiGet(h, "dave", "/v1/models"); w.Code != 403 {
 		t.Errorf("dave: %d", w.Code)
@@ -236,16 +236,16 @@ func TestModelsInTheAPI(t *testing.T) {
 func TestPagesGoToTheApp(t *testing.T) {
 	s, _ := server()
 	s.Units = fakeUnitPages{"todo": "# todo\n"}
-	s.App = "https://app.home.test"
+	s.App = "https://app.garrison.home.test"
 	for from, to := range map[string]string{
-		"/":                "https://app.home.test/",
-		"/inbox":           "https://app.home.test/inbox",
-		"/e/3":             "https://app.home.test/e/3",
-		"/u":               "https://app.home.test/units",
-		"/u/todo":          "https://app.home.test/u/todo",
-		"/secrets?ns=todo": "https://app.home.test/secrets?ns=todo",
-		"/c/todo/config/4": "https://app.home.test/c/todo/config/4",
-		"/models":          "https://app.home.test/models",
+		"/":                "https://app.garrison.home.test/",
+		"/inbox":           "https://app.garrison.home.test/inbox",
+		"/e/3":             "https://app.garrison.home.test/e/3",
+		"/u":               "https://app.garrison.home.test/units",
+		"/u/todo":          "https://app.garrison.home.test/u/todo",
+		"/secrets?ns=todo": "https://app.garrison.home.test/secrets?ns=todo",
+		"/c/todo/config/4": "https://app.garrison.home.test/c/todo/config/4",
+		"/models":          "https://app.garrison.home.test/models",
 	} {
 		if w := get(s, "dave", from); w.Code != http.StatusFound || w.Header().Get("Location") != to {
 			t.Errorf("%s: %d %s, want %s", from, w.Code, w.Header().Get("Location"), to)
@@ -261,7 +261,7 @@ func TestPagesGoToTheApp(t *testing.T) {
 		t.Errorf("a first visit: %d %s", w.Code, w.Body)
 	}
 	w := apiGet(s.APIHandler(), "newcomer", "/v1/me")
-	if w.Code != 403 || !strings.Contains(w.Body.String(), `"first_visit":"https://home.test/"`) {
+	if w.Code != 403 || !strings.Contains(w.Body.String(), `"first_visit":"https://garrison.home.test/"`) {
 		t.Errorf("the API, for a newcomer: %d %s", w.Code, w.Body)
 	}
 }

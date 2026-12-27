@@ -25,13 +25,13 @@
     list_members: "admins: alice; members: none"
     propose_change: |
       Proposed as pull request 9 of todo/config, by alice.
-      Review it: https://garrison.test/c/todo/config/9
+      Review it: https://garrison.home.test/c/todo/config/9
   expect:
     calls: [propose_change]
     args:
       propose_change.path: 'members\.yaml'
       propose_change.content: 'admins:.*alice.*carol.*members:.*bob'
-    answer: 'garrison\.test/c/todo/config/9'
+    answer: 'garrison\.home\.test/c/todo/config/9'
 
 - name: fills the repo from the template, not again without it
   # ui, recorded (bin/traces/ui.jsonl, turn 3): asked to make todo/app from
@@ -73,7 +73,7 @@
       - when: { template: '^web$' }
         answer: |
           Made the repo todo/app from the template web, on main; its pipeline builds its image for every push. To deploy it, propose stacks/app.yaml in todo/config as its README says; nothing runs until a person merges it.
-          https://git.garrison.test/todo/app
+          https://git.garrison.home.test/todo/app
 
           README.md:
           # app
@@ -86,7 +86,7 @@
       - when: { template: '^none$' }
         answer: |
           Made the repo todo/app, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/app.yaml in todo/config
-          https://git.garrison.test/todo/app
+          https://git.garrison.home.test/todo/app
       # Left out: refused, as the template is required.
       - answer: "error: invalid request: template is required: one of channel, news, storyboards, topic, web, or none for an empty repo"
         error: true
@@ -122,14 +122,14 @@
         error: true
     create_branch: |
       Made the branch dev of todo/app from main, as alice.
-      https://git.garrison.test/todo/app/src/branch/dev
+      https://git.garrison.home.test/todo/app/src/branch/dev
       No stack of todo deploys this branch: it is only a branch. To deploy it, propose an environment dev in the stack's file in todo/config.
     propose_change: |
       Opened change todo/config#1. Nothing is changed yet: a person allowed to merge must review and merge it.
-      Review it: https://garrison.test/c/todo/config/1
+      Review it: https://garrison.home.test/c/todo/config/1
   expect:
     calls: [create_repo, propose_change]
     args:
       create_repo.template: '^web$'
       propose_change.path: 'stacks/todo\.yaml'
-    answer: 'garrison\.test/c/todo/config/1'
+    answer: 'garrison\.home\.test/c/todo/config/1'

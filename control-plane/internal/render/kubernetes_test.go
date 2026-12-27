@@ -102,7 +102,7 @@ func TestAJobRunsInItsServicesContainer(t *testing.T) {
 	}
 	got := string(out)
 	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-shop", "garrison.io/job: reindex",
-		"image: git.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
+		"image: git.garrison.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
 		"name: DATABASE_HOST", "name: FULL", "name: db-password", "name: search-key", "restartPolicy: Never",
 		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600",
 		"initContainers:", "image: " + WaitImage, "- api:8081\n", "- db:5432\n", "- web:8080\n", "i=$$((i+1))"} {
@@ -204,8 +204,8 @@ func TestSwarmErrors(t *testing.T) {
 // the stack's check counts both as {{commit}}.
 func TestImagePlaceholders(t *testing.T) {
 	for image, want := range map[string]string{
-		"{{registry}}/homepage/todo:{{commit}}":     "git.example.com/homepage/todo:aaaaaaaaaaaa",
-		"{{ registry }}/homepage/todo:{{ commit }}": "git.example.com/homepage/todo:aaaaaaaaaaaa",
+		"{{registry}}/homepage/todo:{{commit}}":     "git.garrison.example.com/homepage/todo:aaaaaaaaaaaa",
+		"{{ registry }}/homepage/todo:{{ commit }}": "git.garrison.example.com/homepage/todo:aaaaaaaaaaaa",
 		"postgres:19-alpine":                        "postgres:19-alpine",
 	} {
 		if got := Image(image, "example.com", "aaaaaaaaaaaa1111"); got != want {
@@ -216,10 +216,10 @@ func TestImagePlaceholders(t *testing.T) {
 	// is filled in; not known, it stays, and the deployer waits.
 	commits := map[string]string{"shop-web": "bbbbbbbbbbbb2222"}
 	for image, want := range map[string]string{
-		"{{registry}}/bakery/shop-web:{{commit:shop-web}}":   "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
-		"{{registry}}/bakery/shop-web:{{ commit:shop-web }}": "git.example.com/bakery/shop-web:bbbbbbbbbbbb",
-		"{{registry}}/bakery/shop-api:{{commit}}":            "git.example.com/bakery/shop-api:aaaaaaaaaaaa",
-		"{{registry}}/bakery/other:{{commit:other}}":         "git.example.com/bakery/other:{{commit:other}}",
+		"{{registry}}/bakery/shop-web:{{commit:shop-web}}":   "git.garrison.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-web:{{ commit:shop-web }}": "git.garrison.example.com/bakery/shop-web:bbbbbbbbbbbb",
+		"{{registry}}/bakery/shop-api:{{commit}}":            "git.garrison.example.com/bakery/shop-api:aaaaaaaaaaaa",
+		"{{registry}}/bakery/other:{{commit:other}}":         "git.garrison.example.com/bakery/other:{{commit:other}}",
 	} {
 		if got := ImageWith(image, "example.com", "aaaaaaaaaaaa1111", commits); got != want {
 			t.Errorf("ImageWith(%q) = %q, want %q", image, got, want)
@@ -354,11 +354,11 @@ func TestIngressesNameTheUnitsCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Kubernetes(s, Options{Environment: "main", Domain: "garrison.test", TLS: &Cert{Chain: []byte("c"), Key: []byte("k")}})
+	out, err := Kubernetes(s, Options{Environment: "main", Domain: "home.test", TLS: &Cert{Chain: []byte("c"), Key: []byte("k")}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, host := range []string{"filebrowser.animalfacts.garrison.test", "filebrowser-api.animalfacts.garrison.test"} {
+	for _, host := range []string{"filebrowser.animalfacts.home.test", "filebrowser-api.animalfacts.home.test"} {
 		if !strings.Contains(string(out), "- hosts:\n        - "+host+"\n      secretName: "+TLSSecret) {
 			t.Errorf("no certificate for %s:\n%s", host, out)
 		}
@@ -375,15 +375,15 @@ func TestIngressesAskForTheUnitsCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Kubernetes(s, Options{Environment: "main", Domain: "garrison.test", CertResolver: ACMEResolver})
+	out, err := Kubernetes(s, Options{Environment: "main", Domain: "home.test", CertResolver: ACMEResolver})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		"traefik.ingress.kubernetes.io/router.tls.certresolver: " + ACMEResolver,
-		"traefik.ingress.kubernetes.io/router.tls.domains.0.main: animalfacts.garrison.test",
-		"traefik.ingress.kubernetes.io/router.tls.domains.0.sans: '*.animalfacts.garrison.test'",
-		"- hosts:\n        - filebrowser-api.animalfacts.garrison.test\n",
+		"traefik.ingress.kubernetes.io/router.tls.domains.0.main: animalfacts.home.test",
+		"traefik.ingress.kubernetes.io/router.tls.domains.0.sans: '*.animalfacts.home.test'",
+		"- hosts:\n        - filebrowser-api.animalfacts.home.test\n",
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in:\n%s", want, out)
@@ -410,5 +410,22 @@ func TestPublicSigninEnvironments(t *testing.T) {
 	}
 	if strings.Contains(string(out), "sso@file") {
 		t.Errorf("behind Garrison's people's sign-in:\n%s", out)
+	}
+}
+
+// An app named like its unit answers at the unit's own name too, on main.
+func TestTheShortAddress(t *testing.T) {
+	s, err := stack.ParseIn([]byte("entrypoint: web\nservices:\n  web: { image: a:1, port: 80 }\nenvironments:\n  main: { private: true }\n  dev: { private: true }\nsource: app\n"), "todo", "todo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for env, want := range map[string]string{"main": "- todo.todo.home.test\n        - todo.home.test\n", "dev": "- dev-todo.todo.home.test\n"} {
+		out, err := Kubernetes(s, Options{Environment: env, Domain: "home.test", TLS: &Cert{Chain: []byte("c"), Key: []byte("k")}})
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Errorf("%s: no %q (%v) in\n%s", env, want, err, out)
+		}
+		if n := strings.Count(string(out), "- host: "); n != strings.Count(want, "- ") {
+			t.Errorf("%s: %d addresses", env, n)
+		}
 	}
 }

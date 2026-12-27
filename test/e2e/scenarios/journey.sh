@@ -61,7 +61,7 @@ check "started as alice"                   test "$(started_first)" = alice
 lab_said() { said_to alice "$@"; }
 # The unit is new: the commander welcomes alice where units are made, with
 # its page in the app.
-check "the commander welcomes alice, with lab's page and what to ask" until_true 120 lab_said "Welcome to lab" "https://app.$DOMAIN/u/lab"
+check "the commander welcomes alice, with lab's page and what to ask" until_true 120 lab_said "Welcome to lab" "https://app.garrison.$DOMAIN/u/lab"
 # lab is new, so its agents decide by themselves; this journey is about
 # people approving, so alice turns the human in the loop on.
 check "alice turns the human in the loop on in lab" human_on lab
@@ -79,7 +79,7 @@ if [ -z "$spr" ]; then
 fi
 check "it proposes stacks/example.yaml, as alice" test -n "$spr"
 # Through the commander, which passes the operator's answer on: its card.
-check "the answer links the pull request"  grep -qE "https://($DOMAIN/c/lab/config/|git\.$DOMAIN/lab/config/changes/)${spr:-0}\b" <<<"$answer"
+check "the answer links the pull request"  grep -qE "https://(garrison\.$DOMAIN/c/lab/config/|git\.garrison\.$DOMAIN/lab/config/changes/)${spr:-0}\b" <<<"$answer"
 git_api "" "$lab/config/raw/stacks/example.yaml?ref=$(git_api "" "$lab/config/changes/${spr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)" > "$tmp/example.yaml"
 check "one the deployer takes"             garrison validate --in lab "$tmp/example.yaml"
 check "with main and dev, both behind the sign-in" python3 -c 'import sys,yaml; e=yaml.safe_load(open(sys.argv[1]))["environments"]; sys.exit(0 if set(e) >= {"main","dev"} and all((v or {}).get("private") for v in e.values()) else 1)' "$tmp/example.yaml"
@@ -94,7 +94,7 @@ check "the approval check passes"          until_true 120 stack_ok
 # (the dashboard's /c/... sends her there), as the app does: through the API.
 card() { api_as alice "/v1/changes/lab/config/${spr:-0}"; }
 check "alice signs in"                     until_true 60 home_login alice
-check "the link opens the card in the app" test "$(feed alice "/c/lab/config/${spr:-0}" -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN/c/lab/config/${spr:-0}"
+check "the link opens the card in the app" test "$(feed alice "/c/lab/config/${spr:-0}" -o /dev/null -w '%{redirect_url}')" = "https://app.garrison.$DOMAIN/c/lab/config/${spr:-0}"
 waits_for_alice() { api_as alice /v1/inbox | python3 -c '
 import json,sys
 n = int(sys.argv[1])
@@ -173,6 +173,6 @@ sys.exit(0 if any(eval(sys.argv[1]) for a in json.load(sys.stdin)) else 1)' "$2"
 }
 check "it lists lab's example on main, up"  until_true 60 in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'main' and a['state'] == 'up' and a['urls'] == ['https://example.lab.$DOMAIN/']"
 check "and its dev environment"             in_apps alice "a['unit'] == 'lab' and a['app'] == 'example' and a['environment'] == 'dev' and a['urls'] == ['https://dev-example.lab.$DOMAIN/']"
-check "and Garrison's own, such as Grafana" in_apps alice "a['unit'] == 'garrison' and 'https://grafana.$DOMAIN/' in a['urls']"
-check "the dashboard's Apps page is the app's" test "$(feed alice /apps -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN/apps"
+check "and Garrison's own, such as Grafana" in_apps alice "a['unit'] == 'garrison' and 'https://grafana.garrison.$DOMAIN/' in a['urls']"
+check "the dashboard's Apps page is the app's" test "$(feed alice /apps -o /dev/null -w '%{redirect_url}')" = "https://app.garrison.$DOMAIN/apps"
 }

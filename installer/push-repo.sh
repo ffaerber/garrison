@@ -25,7 +25,7 @@ full=$1 src=$2 org=${1%/*} name=${1#*/}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git_session "$work"
-remote=https://git.$DOMAIN/$full.git
+remote=https://git.garrison.$DOMAIN/$full.git
 
 # upstream_from_main: the branch upstream at main's tip, where it is missing.
 upstream_from_main() {

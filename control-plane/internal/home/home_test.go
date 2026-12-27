@@ -148,7 +148,7 @@ func TestTheFirstVisitWaitsForTheAccount(t *testing.T) {
 	w := get(s, "newcomer", "/models")
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, "is being made") || !strings.Contains(body, `http-equiv="refresh"`) ||
-		!strings.Contains(body, `href="https://home.test/models"`) {
+		!strings.Contains(body, `href="https://garrison.home.test/models"`) {
 		t.Errorf("%d\n%s", w.Code, body)
 	}
 }

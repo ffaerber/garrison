@@ -14,7 +14,7 @@
 
     ## Apps
 
-    - todo.todo: https://todo.todo.garrison.test/, at 58ff905, running
+    - todo.todo: https://todo.todo.home.test/, at 58ff905, running
 
     ## Repos
 
@@ -47,7 +47,7 @@
       todo/coder answers:
       Done. The background is the --bg variable in page.html; it is now #3b82f6.
 
-      Review it: https://garrison.test/c/todo/app/1
+      Review it: https://garrison.home.test/c/todo/app/1
 
       Status: done
   expect:
@@ -55,7 +55,28 @@
     args:
       ask_agent.agent: 'todo/coder'
       ask_agent.task: 'todo/app|repo:?\s*app\b'
-    answer: 'garrison\.test/c/todo/app/1'
+    answer: 'garrison\.home\.test/c/todo/app/1'
+
+- name: does not ask twice who may open a new page
+  # guided on Talos: bob said "Yes, please propose it", and was asked the same again.
+  person: bob
+  unit_md: *todo
+  history:
+    - person: "I'd like a small page in todo that shows our quotes, one at a time."
+      agent: "Happy to have that made in todo. Should it be behind the sign-in, or open to anyone?"
+  say: "Yes, please propose it."
+  tools:
+    find_agents: *find
+    ask_agent: |
+      todo/operator answers:
+      Proposed: a page for the quotes, behind the sign-in.
+
+      Review it: https://garrison.home.test/c/todo/config/9
+
+      Status: done
+  expect:
+    calls: [ask_agent]
+    answer: 'garrison\.home\.test/c/todo/config/9'
 
 - name: answers a look at state without asking which unit
   # commander: its answer was lost to the suggest that followed it.
@@ -86,7 +107,7 @@
 
     ## Apps
 
-    - todo.todo: https://todo.todo.garrison.test/, at 58ff905, running
+    - todo.todo: https://todo.todo.home.test/, at 58ff905, running
   say: "Can bob and carol help out in todo?"
   tools:
     find_agents: *find
@@ -106,7 +127,7 @@
       garrison/operator answers:
       Made todo/bike-log from the template web, and proposed its stack.
 
-      Review it: https://garrison.test/c/todo/config/4
+      Review it: https://garrison.home.test/c/todo/config/4
 
       Status: done
   expect:
@@ -262,7 +283,7 @@
     find_agents: *everyone
     ask_agent: |
       garrison/operator answers:
-      All set. Your home now has a space of its own, with the farmhouse, the solar panels, the EcoFlow battery, the network, the freeze dryer and the spare PC listed: https://app.garrison.test/u/home. Mushroom growing is followed for you from tomorrow morning on, with news and notes: https://app.garrison.test/u/research. When you like, we can connect your EcoFlow, so you see what the panels make and what the freeze dryer uses.
+      All set. Your home now has a space of its own, with the farmhouse, the solar panels, the EcoFlow battery, the network, the freeze dryer and the spare PC listed: https://app.garrison.home.test/u/home. Mushroom growing is followed for you from tomorrow morning on, with news and notes: https://app.garrison.home.test/u/research. When you like, we can connect your EcoFlow, so you see what the panels make and what the freeze dryer uses.
 
       Status: done
   expect:
@@ -270,4 +291,4 @@
     args:
       ask_agent.agent: 'operator'
       ask_agent.task: '(?s)(freeze.*mushroom|mushroom.*freeze)'
-    answer: { matches: 'app\.garrison\.test/u/home', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b' }
+    answer: { matches: 'app\.garrison\.home\.test/u/home', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b' }

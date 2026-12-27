@@ -78,7 +78,7 @@ type modelsView struct {
 }
 
 func (s *Server) modelsView(ctx context.Context) (*modelsView, error) {
-	v := &modelsView{ModelsURL: fmt.Sprintf("https://git.%s/%s/%s/src/branch/main/%s", s.Domain, models.Unit, models.Repo, models.ModelsFile)}
+	v := &modelsView{ModelsURL: fmt.Sprintf("https://git.garrison.%s/%s/%s/src/branch/main/%s", s.Domain, models.Unit, models.Repo, models.ModelsFile)}
 	p, catalog, ok, err := s.Providers.Providers(ctx)
 	if err != nil {
 		return nil, err
@@ -186,7 +186,7 @@ func (s *Server) changeModels(ctx context.Context, v events.Visibility, in model
 	record := func(title string) {
 		s.Events.Record(ctx, events.Event{Source: events.SourceHome, Kind: events.KindSecret, Status: events.StatusOK,
 			Unit: models.Unit, Repo: models.Repo, Audience: events.AudienceMembers, Actor: v.Person, StartedBy: v.Person,
-			Title: title + inApp, Link: "https://" + s.Domain + "/models?provider=" + url.QueryEscape(name)})
+			Title: title + inApp, Link: "https://garrison." + s.Domain + "/models?provider=" + url.QueryEscape(name)})
 	}
 	switch in.Action {
 	case "add":

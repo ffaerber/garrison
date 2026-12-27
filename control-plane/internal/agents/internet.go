@@ -16,7 +16,7 @@ import (
 //
 //	internet: packages                      # the package registries
 //	internet: all                           # every public address
-//	internet: [packages, api.example.com]   # registries and these domains
+//	internet: [packages, api.garrison.example.com]   # registries and these domains
 //
 // A domain counts with its subdomains. Agents that work on private repos
 // reach the registries at most: the approval check refuses more, and the
@@ -78,7 +78,7 @@ func (n *Internet) UnmarshalYAML(v *yaml.Node) error {
 				out.Domains = append(out.Domains, it)
 			}
 		default:
-			return fmt.Errorf("line %d: internet: %q is neither packages nor a domain such as api.example.com", v.Line, it)
+			return fmt.Errorf("line %d: internet: %q is neither packages nor a domain such as api.garrison.example.com", v.Line, it)
 		}
 	}
 	*n = out

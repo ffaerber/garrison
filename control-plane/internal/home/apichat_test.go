@@ -51,7 +51,7 @@ func chatSend(h http.Handler, method, who, path, body string) *httptest.Response
 	r.Header.Set(UserHeader, who)
 	r.Header.Set(AccessTokenHeader, "tok-"+who)
 	r.Header.Set("Content-Type", "application/json")
-	r.Header.Set("Origin", "https://app.home.test")
+	r.Header.Set("Origin", "https://app.garrison.home.test")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	return w
@@ -62,7 +62,7 @@ func TestChatsArePrivate(t *testing.T) {
 	s.Access = access{"alice": {All: true}, "bob": {Members: map[string]bool{"todo": true}}, "dave": {}}
 	chats, agents := &events.MemoryChats{}, &fakeChatAgents{}
 	s.Chats, s.ChatAgents = chats, agents
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	// The agents of a unit, for its people; the wide ones for everyone.
 	if w := chatSend(h, "GET", "bob", "/v1/chats/agents?unit=todo", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"id":"todo/coder"`) {
@@ -138,7 +138,7 @@ func TestAChatIsUnreadUntilOpened(t *testing.T) {
 	s.Access = access{"bob": {Members: map[string]bool{"todo": true}}}
 	chats := &events.MemoryChats{}
 	s.Chats, s.ChatAgents = chats, &fakeChatAgents{}
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	ctx := context.Background()
 	id, _ := chats.MakeChat(ctx, events.Chat{Person: "bob", Agent: "todo/asker"})
 	chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatAgent, Text: "Blue or green?"})

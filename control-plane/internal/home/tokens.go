@@ -34,7 +34,7 @@ type tokenJSON struct {
 // tokensJSON is a person's tokens and how git uses them.
 type tokensJSON struct {
 	Tokens []tokenJSON `json:"tokens"`
-	// Clone is how to clone with one, e.g. https://git.example.com/<unit>/<repo>.git.
+	// Clone is how to clone with one, e.g. https://git.garrison.example.com/<unit>/<repo>.git.
 	Clone string `json:"clone"`
 	User  string `json:"user"`
 }
@@ -77,7 +77,7 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request, v events.Visi
 		tokenRefused(w, "tokens of "+v.Person, err)
 		return
 	}
-	out := tokensJSON{Tokens: []tokenJSON{}, Clone: "https://git." + s.Domain + "/<unit>/<repo>.git", User: v.Person}
+	out := tokensJSON{Tokens: []tokenJSON{}, Clone: "https://git.garrison." + s.Domain + "/<unit>/<repo>.git", User: v.Person}
 	for _, t := range list {
 		out.Tokens = append(out.Tokens, tokenOf(t))
 	}

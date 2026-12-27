@@ -1,4 +1,4 @@
-# Dashboards at https://grafana.<domain>. People sign in through Keycloak:
+# Dashboards at https://grafana.garrison.<domain>. People sign in through Keycloak:
 # everyone signed in can look, root admins can change. Reads metrics from the
 # prometheus stack and logs from the loki stack inside the cluster.
 apiVersion: v1
@@ -22,7 +22,7 @@ metadata:
   name: grafana
 spec:
   rules:
-    - host: grafana.${DOMAIN}
+    - host: grafana.garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: grafana, port: { name: http } } } }]
 ---
@@ -43,7 +43,7 @@ spec:
         - name: grafana
           image: grafana/grafana:13.4.0
           env:
-            - { name: GF_SERVER_ROOT_URL, value: "https://grafana.${DOMAIN}" }
+            - { name: GF_SERVER_ROOT_URL, value: "https://grafana.garrison.${DOMAIN}" }
             - { name: GF_DATABASE_TYPE, value: postgres }
             - { name: GF_DATABASE_HOST, value: "postgres:5432" }
             - { name: GF_DATABASE_NAME, value: grafana }
@@ -56,16 +56,16 @@ spec:
             # Sign-in through Keycloak only.
             - { name: GF_AUTH_DISABLE_LOGIN_FORM, value: "true" }
             - { name: GF_AUTH_OAUTH_AUTO_LOGIN, value: "true" }
-            - { name: GF_AUTH_SIGNOUT_REDIRECT_URL, value: "https://keycloak.${DOMAIN}/realms/garrison/protocol/openid-connect/logout" }
+            - { name: GF_AUTH_SIGNOUT_REDIRECT_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/garrison/protocol/openid-connect/logout" }
             - { name: GF_AUTH_GENERIC_OAUTH_ENABLED, value: "true" }
             - { name: GF_AUTH_GENERIC_OAUTH_NAME, value: Keycloak }
             - { name: GF_AUTH_GENERIC_OAUTH_CLIENT_ID, value: grafana }
             - { name: GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET__FILE, value: /run/secrets/grafana-oidc-secret }
             - { name: GF_AUTH_GENERIC_OAUTH_SCOPES, value: openid email profile }
             - { name: GF_AUTH_GENERIC_OAUTH_USE_PKCE, value: "true" }
-            - { name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: "https://keycloak.${DOMAIN}/realms/garrison/protocol/openid-connect/auth" }
-            - { name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: "https://keycloak.${DOMAIN}/realms/garrison/protocol/openid-connect/token" }
-            - { name: GF_AUTH_GENERIC_OAUTH_API_URL, value: "https://keycloak.${DOMAIN}/realms/garrison/protocol/openid-connect/userinfo" }
+            - { name: GF_AUTH_GENERIC_OAUTH_AUTH_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/garrison/protocol/openid-connect/auth" }
+            - { name: GF_AUTH_GENERIC_OAUTH_TOKEN_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/garrison/protocol/openid-connect/token" }
+            - { name: GF_AUTH_GENERIC_OAUTH_API_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/garrison/protocol/openid-connect/userinfo" }
             - { name: GF_AUTH_GENERIC_OAUTH_TLS_CLIENT_CA, value: /run/secrets/tls.crt }
             - { name: GF_AUTH_GENERIC_OAUTH_LOGIN_ATTRIBUTE_PATH, value: preferred_username }
             - { name: GF_AUTH_GENERIC_OAUTH_NAME_ATTRIBUTE_PATH, value: preferred_username }

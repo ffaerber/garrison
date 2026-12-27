@@ -2,7 +2,7 @@
 #
 # Traefik runs on the host's network, listening on its ports 80 and 443:
 # people reach the installation there, and so do the host's Docker and
-# containerd when they pull from the registry at git.<domain>, which
+# containerd when they pull from the registry at git.garrison.<domain>, which
 # /etc/hosts points at this machine. Routes are Ingress objects of the class
 # traefik, in any namespace; the middlewares, such as the login check sso,
 # and the default certificate are in dynamic.yaml (the file provider), named
@@ -98,7 +98,8 @@ spec:
           image: traefik:v3.8
           # With TLS_MODE letsencrypt, the certificates of the installation's
           # names come from an ACME server (Let's Encrypt) by DNS challenge:
-          # <domain> and *.<domain> for the platform, which a router of
+          # <domain>, *.<domain> and *.garrison.<domain> for the platform, which
+          # a router of
           # dynamic.yaml asks for; <unit>.<domain> and *.<unit>.<domain> per
           # unit, which the apps' ingresses ask for (render, CertResolver). Traefik takes its static
           # settings from the command line alone, so these are added there

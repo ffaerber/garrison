@@ -306,7 +306,7 @@ People: alice, carol (admins); bob (member).
 ```
 
 - **Agents get it with every turn** in the unit they work in, in their system prompt: they know its apps, versions, health and people without asking.
-- **People see it** on the dashboard, a page per unit (`https://<domain>/u/<unit>`), also as Markdown (`/u/<unit>.md`).
+- **People see it** on the dashboard, a page per unit (`https://garrison.<domain>/u/<unit>`), also as Markdown (`/u/<unit>.md`).
 - **Other units read what is published to them:** the website's agent reads the parts of todo's `unit.md` that todo publishes to it (a tool `read_unit`), nothing else.
 - **What each reader sees** follows the rights there are: a person sees what they may read in the Git server and the feed; an agent what its unit's people may.
 
@@ -522,7 +522,7 @@ Garrison's files stay YAML, as people write and review them. Underneath, everyth
 
 ### Every thing has a name
 
-A name is `<kind>:<path>`, the path as people already know it; it is an RDF IRI below `https://<domain>/o/`.
+A name is `<kind>:<path>`, the path as people already know it; it is an RDF IRI below `https://garrison.<domain>/o/`.
 
 | Thing | Name | From |
 | --- | --- | --- |
@@ -563,7 +563,7 @@ prefixes:
   dcterms: http://purl.org/dc/terms/
   prov: http://www.w3.org/ns/prov#
   skos: http://www.w3.org/2004/02/skos/core#
-  garrison: https://<domain>/o/terms#
+  garrison: https://garrison.<domain>/o/terms#
 terms:
   Unit: org:OrganizationalUnit
   Person: foaf:Person

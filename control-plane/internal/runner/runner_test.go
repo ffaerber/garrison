@@ -71,7 +71,7 @@ func TestBuild(t *testing.T) {
 	dir := t.TempDir()
 	st, _ := gitserver.OpenStore(filepath.Join(dir, "db"))
 	defer st.Close()
-	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: "k", URL: "https://git.example.com"}
+	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: "k", URL: "https://git.garrison.example.com"}
 	hs := httptest.NewServer(s.Handler())
 	defer hs.Close()
 	git := &gitserver.Client{URL: hs.URL, ServiceKey: "k"}
@@ -83,7 +83,7 @@ func TestBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := &fakeEngine{}
-	r := &Runner{Git: git, Engine: d, GitURL: "http://git", Registry: "git.example.com"}
+	r := &Runner{Git: git, Engine: d, GitURL: "http://git", Registry: "git.garrison.example.com"}
 	r.build(ctx, gitserver.Event{Kind: gitserver.EvPush, Unit: "todo", Repo: "app", Branch: "main", After: c.SHA})
 	builds, _ := git.Builds(ctx, "todo", "app")
 	if len(builds) != 1 || builds[0].State != gitserver.Success || len(builds[0].Steps) != 2 || builds[0].Steps[1].State != gitserver.Success {

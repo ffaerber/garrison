@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Points the registry's name, git.<domain>, at the main machine in
+# Points the registry's name, git.garrison.<domain>, at the main machine in
 # /etc/hosts, where the host's containerd (k3s) and Docker look it up to pull
 # and push images through Traefik there: this machine on the main one
 # (install.env), the main machine's address on the others that joined it

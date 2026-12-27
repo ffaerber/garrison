@@ -2,7 +2,7 @@
 
 How Garrison is used, step by step: one page per step, with screenshots.
 alice and bob are two people of the Garrison installation at
-`garrison.test`. alice has the commander make a unit `todo`, has the agents
+`home.test`. alice has the commander make a unit `todo`, has the agents
 write a todo app there and put it online, works on it on a `dev` branch,
 lets bob join, and has things done on a schedule. Garrison has no example
 app of its own: its agents write it, as she asks.

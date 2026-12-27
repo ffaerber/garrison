@@ -99,7 +99,7 @@ func (b *Browser) SendsToken(u string) bool {
 	}
 	p, _ := url.Parse(u)
 	host := strings.ToLower(p.Hostname())
-	if host == b.Domain {
+	if host == "garrison."+b.Domain {
 		return true
 	}
 	name := strings.TrimSuffix(host, "."+b.Domain)
@@ -234,7 +234,7 @@ func (b *Browser) Shoot(ctx context.Context, token, page string, width, height i
 	// A page that sent the browser to sign in was not shot signed in.
 	if p, err := url.Parse(shot.URL); err == nil {
 		switch strings.ToLower(p.Hostname()) {
-		case "keycloak." + b.Domain, "sso." + b.Domain:
+		case "keycloak.garrison." + b.Domain, "sso.garrison." + b.Domain:
 			return Shot{}, fmt.Errorf("%s asked to sign in instead of showing the page (ended at %s)", page, shot.URL)
 		}
 	}

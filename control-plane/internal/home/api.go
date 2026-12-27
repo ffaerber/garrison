@@ -1,10 +1,10 @@
 package home
 
 // The API: what the dashboard shows, as JSON under /v1, and the live feed
-// (/v1/stream), served by `garrison api` at api.<domain> for the front end
-// at app.<domain> and for scripts and tests. Its description, OpenAPI 3,
+// (/v1/stream), served by `garrison api` at api.garrison.<domain> for the front end
+// at app.garrison.<domain> and for scripts and tests. Its description, OpenAPI 3,
 // is made from the same table that routes it (/v1/openapi.json), so the two
-// cannot drift; Swagger UI at api.<domain> reads it. Updates come as
+// cannot drift; Swagger UI at api.garrison.<domain> reads it. Updates come as
 // Server-Sent Events; everything sent is REST. Traefik's sign-in names the
 // person, as for the dashboard: the sign-in's cookie holds for every name
 // under the domain.
@@ -233,7 +233,7 @@ func (s *Server) apiMe(w http.ResponseWriter, r *http.Request, v events.Visibili
 }
 
 // APIHandler serves the API. Origins are the front ends that may call it
-// from a browser with the person's sign-in (CORS), e.g. https://app.<domain>.
+// from a browser with the person's sign-in (CORS), e.g. https://app.garrison.<domain>.
 func (s *Server) APIHandler(origins ...string) http.Handler {
 	mux := http.NewServeMux()
 	for _, rt := range s.apiRoutes() {
@@ -252,8 +252,8 @@ func (s *Server) APIHandler(origins ...string) http.Handler {
 func (s *Server) apiFirstVisit(w http.ResponseWriter, r *http.Request, who string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusForbidden)
-	writeJSON(w, map[string]string{"error": "Welcome, " + who + ": your account is being made, which takes up to a minute; https://" + s.Domain + "/ shows when it is there.",
-		"first_visit": "https://" + s.Domain + "/"})
+	writeJSON(w, map[string]string{"error": "Welcome, " + who + ": your account is being made, which takes up to a minute; https://garrison." + s.Domain + "/ shows when it is there.",
+		"first_visit": "https://garrison." + s.Domain + "/"})
 }
 
 // cors lets the browser call the API from origins only, with the person's
@@ -362,7 +362,7 @@ func (s *Server) openAPI() map[string]any {
 		"openapi": "3.0.3",
 		"info": map[string]any{"title": "Garrison", "version": "1",
 			"description": "What Garrison's dashboard shows, for its front end, scripts and tests. Each person sees only what they may: the sign-in names them. Updates come live from /v1/stream (Server-Sent Events); everything sent is REST."},
-		"servers": []any{map[string]any{"url": "https://api." + s.Domain}},
+		"servers": []any{map[string]any{"url": "https://api.garrison." + s.Domain}},
 		"paths":   paths,
 		"components": map[string]any{"schemas": map[string]any{
 			"Event": map[string]any{"type": "object", "description": "One entry of the feed. Events never change: a new status is a new event.", "properties": map[string]any{

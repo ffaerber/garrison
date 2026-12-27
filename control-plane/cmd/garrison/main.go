@@ -76,7 +76,7 @@ const usage = `usage:
   garrison gateway [-listen ADDR] [-git URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-git URL] [-gateway URL] ...
   garrison home [-listen ADDR] [-git URL] [-events-db URL] ...
-  garrison api [-listen ADDR] ...   (the dashboard's API at api.<domain>; home's flags)
+  garrison api [-listen ADDR] ...   (the dashboard's API at api.garrison.<domain>; home's flags)
   garrison git [-listen ADDR] [-data DIR] [-url URL] [-password-file FILE]   (the Git server, docs/git.md)
   garrison runner [-git URL] [-units platform|others] [-namespace NAME] ...   (the builds, .garrison/build.yaml)
   garrison registry-keys [-out DIR] [-password-file FILE]   (the registry's view of the Git server's token key)
@@ -366,8 +366,8 @@ func deployCmd(args []string) error {
 	interval := fs.Duration("interval", 15*time.Second, "how often to check the repos")
 	config := fs.String("config", etcDir+"/install.env", "installation settings")
 	work := fs.String("work", workDir, "the deployer's checkout and state")
-	gitURL := fs.String("git", "", "the Git server's URL (default https://git.<domain>, through Traefik on this machine)")
-	registryURL := fs.String("registry", "", "the registry's URL, e.g. http://registry:5000 (default https://git.<domain>)")
+	gitURL := fs.String("git", "", "the Git server's URL (default https://git.garrison.<domain>, through Traefik on this machine)")
+	registryURL := fs.String("registry", "", "the registry's URL, e.g. http://registry:5000 (default https://git.garrison.<domain>)")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
 	grafana := fs.String("grafana", "", "Grafana's URL; when set, dashboards/*.json in the repos are kept in Grafana")
 	grafanaUser := fs.String("grafana-user", "installer", "Grafana's local admin, whose password is the admin password")
@@ -633,7 +633,7 @@ func gatewayCmd(args []string) error {
 		return err
 	}
 	if vars["DOMAIN"] != "" {
-		tools.Dashboard = "https://" + vars["DOMAIN"]
+		tools.Dashboard = "https://garrison." + vars["DOMAIN"]
 	}
 	if *keycloakURL != "" {
 		tools.Keycloak = &gateway.Keycloak{URL: *keycloakURL, User: vars["ADMIN_USER"], Password: adminPassword}
@@ -669,7 +669,7 @@ func gatewayCmd(args []string) error {
 	go catalog.Run(ctx, 20*time.Second)
 	// A unit's page in the app, where its people talk to its agents.
 	unitPage := func(ctx context.Context, ns string) (string, error) {
-		return fmt.Sprintf("https://app.%s/u/%s", domain, ns), nil
+		return fmt.Sprintf("https://app.garrison.%s/u/%s", domain, ns), nil
 	}
 	// A unit made through an agent: every sync at once, and the agent
 	// answers once its config repo is there.
@@ -761,8 +761,8 @@ func gitCmd(args []string) error {
 	fs := flag.NewFlagSet("git", flag.ExitOnError)
 	listen := fs.String("listen", ":3000", "address to serve on")
 	data := fs.String("data", "/data/git", "the repos (repos/<id>.git) and their database (garrison.db)")
-	public := fs.String("url", "", "where people reach the server, e.g. https://git.example.com (default: https://git.$DOMAIN)")
-	app := fs.String("app", "", "the app, where a browser is sent for a repo's or a change's page (default: https://app.$DOMAIN)")
+	public := fs.String("url", "", "where people reach the server, e.g. https://git.garrison.example.com (default: https://git.garrison.$DOMAIN)")
+	app := fs.String("app", "", "the app, where a browser is sent for a repo's or a change's page (default: https://app.garrison.$DOMAIN)")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the service key derives")
 	config := fs.String("config", etcDir+"/install.env", "installation settings: DOMAIN, and ADMIN_USER, the platform's own account")
 	fs.Parse(args)
@@ -771,10 +771,10 @@ func gitCmd(args []string) error {
 		return err
 	}
 	if *public == "" {
-		*public = "https://git." + vars["DOMAIN"]
+		*public = "https://git.garrison." + vars["DOMAIN"]
 	}
 	if *app == "" {
-		*app = "https://app." + vars["DOMAIN"]
+		*app = "https://app.garrison." + vars["DOMAIN"]
 	}
 	password, err := os.ReadFile(*passwordFile)
 	if err != nil {
@@ -804,7 +804,7 @@ func runnerCmd(args []string) error {
 	units := fs.String("units", "others", "platform: the garrison unit's repos; others: every other unit's")
 	namespace := fs.String("namespace", "garrison-builds", "the namespace the builds' pods run in")
 	node := fs.String("node", os.Getenv("NODE_NAME"), "the machine they run on; empty: any")
-	registry := fs.String("registry", "", "where the steps push images (default: git.$DOMAIN)")
+	registry := fs.String("registry", "", "where the steps push images (default: git.garrison.$DOMAIN)")
 	caFile := fs.String("registry-ca", "", "the registry's certificate, when it is self-signed, for the steps")
 	memory := fs.String("memory", "", "memory limit of each step, e.g. 4Gi")
 	timeout := fs.Duration("timeout", time.Hour, "longest a build may take")
@@ -814,7 +814,7 @@ func runnerCmd(args []string) error {
 		return err
 	}
 	if *registry == "" {
-		*registry = "git." + os.Getenv("DOMAIN")
+		*registry = "git.garrison." + os.Getenv("DOMAIN")
 	}
 	ca := ""
 	if *caFile != "" {
@@ -893,7 +893,7 @@ func keycloakVerifier(ctx context.Context, domain string, pem []byte, caFile str
 		return nil, fmt.Errorf("%s: no certificate", caFile)
 	}
 	httpClient := &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
-	issuer := "https://keycloak." + domain + "/realms/garrison"
+	issuer := "https://keycloak.garrison." + domain + "/realms/garrison"
 	for {
 		verifier, err := gateway.NewKeycloakVerifier(oidc.ClientContext(ctx, httpClient), issuer, clients)
 		if err == nil {
@@ -1032,7 +1032,7 @@ func agentsCmd(args []string) error {
 	if *image != "" {
 		// The sandbox image is pulled from the registry as the platform, with
 		// the service key, if the build did not leave it on this machine.
-		auth, _ := json.Marshal(map[string]string{"username": vars["ADMIN_USER"], "password": gitserver.KeyFrom(adminPassword), "serveraddress": "git." + domain})
+		auth, _ := json.Marshal(map[string]string{"username": vars["ADMIN_USER"], "password": gitserver.KeyFrom(adminPassword), "serveraddress": "git.garrison." + domain})
 		var engine sandbox.Engine = &sandbox.Docker{Addr: *dockerAddr}
 		if *namespace != "" {
 			// Pods: the kubelet pulls the image with the platform's pull secret,
@@ -1053,7 +1053,7 @@ func agentsCmd(args []string) error {
 				srv.Images = &agentapi.Images{
 					Base: *image, Agents: srv.Agents, Store: store, Events: srv.Events, Tokens: g.Git,
 					Engine:   &runner.Pods{Namespace: *buildsNamespace, Node: os.Getenv("NODE_NAME")},
-					Registry: "git." + domain, RegistryCA: string(pem),
+					Registry: "git.garrison." + domain, RegistryCA: string(pem),
 				}
 				go srv.Images.Run(ctx)
 			}
@@ -1113,7 +1113,7 @@ func agentsCmd(args []string) error {
 		routines := &agentapi.Routines{Server: srv, Git: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
 			// Agents say in the person's chat when their changes are merged and live.
-			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://" + domain, App: "https://app." + domain, Platform: g.User}).Run(ctx, 10*time.Second)
+			go (&agentapi.Followups{Feed: store, Cards: g, Poster: srv.Poster, Dashboard: "https://garrison." + domain, App: "https://app.garrison." + domain, Platform: g.User}).Run(ctx, 10*time.Second)
 		}
 		if store != nil {
 			routines.Store = store
@@ -1232,8 +1232,8 @@ func homeCmd(args []string) error {
 	return serve(ctx, "home: the dashboard", listen, s.Handler())
 }
 
-// apiCmd serves the API, at api.<domain>: what the dashboard shows, as
-// JSON, and its live feed, for the front end at app.<domain>, scripts and
+// apiCmd serves the API, at api.garrison.<domain>: what the dashboard shows, as
+// JSON, and its live feed, for the front end at app.garrison.<domain>, scripts and
 // tests. Traefik puts it behind the same sign-in as the dashboard.
 func apiCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -1242,7 +1242,7 @@ func apiCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, "api: the API", listen, s.APIHandler("https://app."+s.Domain))
+	return serve(ctx, "api: the API", listen, s.APIHandler("https://app.garrison."+s.Domain))
 }
 
 // serve serves h on listen until ctx ends, then lets requests finish.

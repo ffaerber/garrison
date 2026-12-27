@@ -63,13 +63,13 @@ sys.exit(0 if a and a[0].get("screen") and any(v["name"] == "desk" and v["ready"
 check "the Apps page lists it, running, with its screen" until_true 120 listed
 # The screen as the front end opens it: KubeVirt's VNC, through Traefik and
 # the API, as alice; held past Traefik's minute of reading.
-screen() { python3 test/e2e/vnc_check.py "api.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/screen "https://app.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" 75; }
+screen() { python3 test/e2e/vnc_check.py "api.garrison.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/screen "https://app.garrison.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" 75; }
 check "alice opens its screen, and it holds past a minute" screen
 other_site() { [ "$(api_as alice /v1/apps/todo/desk.todo/vms/desk/screen -o /dev/null -w '%{http_code}' -H 'Origin: https://evil.example' -H 'Upgrade: websocket' -H 'Connection: Upgrade')" = 403 ]; }
 check "but not from another site's page"   other_site
 
 echo "# its console, and stopping and starting it, in the app"
-console_ws() { python3 test/e2e/console_check.py "api.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/console "https://app.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" "login:" 120; }
+console_ws() { python3 test/e2e/console_check.py "api.garrison.$DOMAIN" /v1/apps/todo/desk.todo/vms/desk/console "https://app.garrison.$DOMAIN" "$tmp/home-alice.jar" "$ETC/tls.crt" "login:" 120; }
 check "alice opens its serial console, and it asks for a login" console_ws
 check "she stops it"                       test "$(api_send alice POST /v1/apps/todo/desk.todo/vms/desk/stop)" = 200
 stopped() { [ "$(kubectl --namespace "$ns" get vm desk -o jsonpath='{.status.printableStatus}')" = Stopped ]; }

@@ -30,7 +30,7 @@ func TestMachine(t *testing.T) {
 	f := &fakeMachine{rep: gitops.MachineReport{Name: "catterick", Talos: "v1.15.0", Offers: []machineos.Release{{Version: "v1.15.1"}}}}
 	s := traceServer()
 	s.Machine = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	if w := apiGet(h, "alice", "/v1/machine"); w.Code != 200 || !strings.Contains(w.Body.String(), `"v1.15.1"`) {
 		t.Errorf("alice sees %d %s", w.Code, w.Body)
 	}

@@ -504,9 +504,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				app := App{Unit: ns, Repo: name, Environment: env, Stack: render.StackName(s, env), Commit: commit, Commits: commits, Source: s.Source, Spec: spec,
 					Private: s.Environments[env].Private}
 				for _, svc := range s.ServiceNames() {
-					if h := s.ServiceHostname(env, svc); h != "" {
-						app.Hosts = append(app.Hosts, h)
-					}
+					app.Hosts = append(app.Hosts, s.ServiceHostnames(env, svc)...)
 				}
 				if old, ok := prev[key]; ok && old.Held != "" {
 					next[key] = old // a restore request starts it (restores)

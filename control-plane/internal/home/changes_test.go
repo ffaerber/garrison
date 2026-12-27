@@ -26,7 +26,7 @@ type fakeChanges struct {
 
 func newFakeChanges() *fakeChanges {
 	return &fakeChanges{card: changes.Card{Unit: "todo", Repo: "config", Number: 4, Title: "A screenshot every morning",
-		Body: "Asked by alice through todo/operator.", Author: "alice", Base: "main", URL: "https://git.home.test/todo/config/pulls/4",
+		Body: "Asked by alice through todo/operator.", Author: "alice", Base: "main", URL: "https://git.garrison.home.test/todo/config/pulls/4",
 		Files:  []changes.File{{Path: "routines.yaml", Status: "modified"}, {Path: "grants.yaml", Status: "modified"}},
 		Checks: []changes.Check{{Name: "garrison/approval", State: "pending", Detail: "waits for an admin of todo who did not write it"}}}}
 }
@@ -93,7 +93,7 @@ func (f *fakeChanges) Merge(_ context.Context, person, ns, repo string, n int) e
 func TestTheChangesThatWait(t *testing.T) {
 	s, _ := server()
 	s.Changes = newFakeChanges()
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	for who, want := range map[string]int{"bob": 1, "alice": 1, "carol": 0} {
 		var in inboxJSON
 		if err := json.Unmarshal(apiGet(h, who, "/v1/inbox").Body.Bytes(), &in); err != nil || len(in.Changes) != want {
@@ -114,9 +114,9 @@ func TestAMergeWaitsForAnApproval(t *testing.T) {
 	s, m := server()
 	f := newFakeChanges()
 	s.Changes = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	act := func(who, action string) *httptest.ResponseRecorder {
-		return apiDo(h, "POST", who, "/v1/changes/todo/config/4/"+action, "Origin", "https://app.home.test")
+		return apiDo(h, "POST", who, "/v1/changes/todo/config/4/"+action, "Origin", "https://app.garrison.home.test")
 	}
 	if w := act("alice", "merge"); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "It needs an approval first") || f.merged {
 		t.Fatalf("an early merge: %d merged=%v %s", w.Code, f.merged, w.Body.String())
@@ -150,14 +150,14 @@ func TestApproveAndMergeWaitsForTheChecks(t *testing.T) {
 	f := newFakeChanges()
 	f.checking = 2 // the approval check takes a moment
 	s.Changes = f
-	h := s.APIHandler("https://app.home.test")
-	if w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.home.test"); w.Code != 200 || !f.merged || len(f.approved) != 1 {
+	h := s.APIHandler("https://app.garrison.home.test")
+	if w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.garrison.home.test"); w.Code != 200 || !f.merged || len(f.approved) != 1 {
 		t.Fatalf("approve and merge: %d merged=%v approved=%v", w.Code, f.merged, f.approved)
 	}
 	f = newFakeChanges()
 	f.checking = 1000
 	s.Changes = f
-	w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.home.test")
+	w := apiDo(h, "POST", "bob", "/v1/changes/todo/config/4/approve-and-merge", "Origin", "https://app.garrison.home.test")
 	if body := w.Body.String(); w.Code != http.StatusConflict || f.merged || len(f.approved) != 1 ||
 		!strings.Contains(body, "approved, not merged yet") || !strings.Contains(body, "checks have not all passed") {
 		t.Errorf("checks not passing: %d merged=%v %s", w.Code, f.merged, body)

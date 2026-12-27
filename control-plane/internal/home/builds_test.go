@@ -39,7 +39,7 @@ func (f fakeBuilds) BuildStream(_ context.Context, person, ns, repo string, id, 
 func TestBuildsInTheAPI(t *testing.T) {
 	s, _ := server()
 	s.Builds = fakeBuilds{log: strings.Repeat("x", maxLog) + "FAIL: TestColour\n"}
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	var list []buildJSON
 	w := apiGet(h, "alice", "/v1/changes/todo/app/3/builds")

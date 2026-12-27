@@ -189,7 +189,7 @@ shot_pr = check("it proposes the screenshot as a change", retry, alice,
 
 def png_wide():
     """The PNG on the change's head is wider than 300 pixels."""
-    req = urllib.request.Request(f"https://git.{DOMAIN}/v1/repos/{NS}/{REPO}/raw/docs/{STACK}.png?ref={change(NS, REPO, shot_pr or 0)['head_sha']}")
+    req = urllib.request.Request(f"https://git.garrison.{DOMAIN}/v1/repos/{NS}/{REPO}/raw/docs/{STACK}.png?ref={change(NS, REPO, shot_pr or 0)['head_sha']}")
     req.add_header("Authorization", "Bearer " + lib._KEY)
     with urllib.request.urlopen(req, context=lib._ctx, timeout=20) as r:
         head = r.read(24)

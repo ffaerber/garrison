@@ -4,11 +4,11 @@ Go: one binary, `garrison`, one role per subcommand (`cmd/garrison/main.go`). It
 
 | Role | Does |
 | --- | --- |
-| `git` | Garrison's Git server at `git.<domain>` (docs/git.md): the repos over HTTPS, accounts, units and rights, changes with their reviews, checks and merges, builds, and the event stream the other roles follow. Its API (`/v1`) is used through `gitserver.Client`; browsers are sent on to the app. |
+| `git` | Garrison's Git server at `git.garrison.<domain>` (docs/git.md): the repos over HTTPS, accounts, units and rights, changes with their reviews, checks and merges, builds, and the event stream the other roles follow. Its API (`/v1`) is used through `gitserver.Client`; browsers are sent on to the app. |
 | `deploy` | The deployer: makes the cluster match Git. Applies every repo of `garrison` with a `kubernetes.yaml` (this one last) and the apps of every other unit (`config/stacks/*.yaml`), takes down what was deleted, keeps dashboards in Grafana, snapshots an app's data before each redeploy and carries out restores and moves. Holds the SOPS keys. |
 | `gateway` | The MCP tools the agents call, as the person they work for, so the Git server checks that person's own rights. Syncs members and accounts to the Git server, runs the approval check `garrison/approval` on config changes, keeps open proposals up to date, and drives the browser for `screenshot` and `browse`. |
 | `agents` | The agent service: the app's chats with the agents, each in a sandbox of its own (image from `sandbox/`: Pi under gVisor). Holds the LLM key, proxies the internet per agent, serves `ask_agent` and runs routines. |
-| `api`, `home` | The API at `api.<domain>/v1` with its live feed, and the dashboard at the bare domain: the setup, links to join, a person's first visit. The front end is `ui/`, its own container. |
+| `api`, `home` | The API at `api.garrison.<domain>/v1` with its live feed, and the dashboard at `garrison.<domain>`: the setup, links to join, a person's first visit. The front end is `ui/`, its own container. |
 | `runner` | Runs the builds (`.garrison/build.yaml`), each a pod in `garrison-builds`: `runner` the platform's, `user-runner` every other unit's. Images go to the registry beside the Git server. |
 | `gate` | The sign-in gate in front of apps that trust a header. |
 

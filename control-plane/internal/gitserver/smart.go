@@ -15,7 +15,7 @@ import (
 	"strings"
 )
 
-// Git over HTTPS: https://git.<domain>/<unit>/<repo>.git, through git
+// Git over HTTPS: https://git.garrison.<domain>/<unit>/<repo>.git, through git
 // http-backend. Pushes are checked here first: the commands at the start
 // of the request name every ref and where it moves, so the rules of
 // protected branches hold before any object arrives.

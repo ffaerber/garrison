@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Garrison's front end at app.<domain>: the feed and the inbox, on the API at api.<domain>, live from its stream.",
+  "description": "Garrison's front end at app.garrison.<domain>: the feed and the inbox, on the API at api.garrison.<domain>, live from its stream.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

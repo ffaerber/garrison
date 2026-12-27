@@ -27,7 +27,7 @@ type Config struct {
 	Model  string // the model every agent runs on here
 	Docker *sandbox.Docker
 	Image  string // the sandbox image
-	Domain string // garrison.test by default
+	Domain string // home.test by default
 	// Sampling, if set, is over every agent's own: to compare settings.
 	Sampling agents.Sampling
 }
@@ -56,7 +56,7 @@ func For(turns Turner, files map[string]string, sampling agents.Sampling) *Runne
 // process, its sandboxes on Docker; Close stops it.
 func Local(ctx context.Context, cfg Config) (*Runner, error) {
 	if cfg.Domain == "" {
-		cfg.Domain = "garrison.test"
+		cfg.Domain = "home.test"
 	}
 	r := For(nil, cfg.Files, cfg.Sampling)
 	if _, err := r.set.unit(ctx, agents.PlatformUnit); err != nil {

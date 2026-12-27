@@ -183,7 +183,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 // password, again), provider (name, url, key: tested, then kept),
 // remove (name), try (default: asks the model a question), save (default).
 func (s *Server) setupPost(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Origin") != "https://"+s.Domain {
+	if r.Header.Get("Origin") != "https://garrison."+s.Domain {
 		http.Error(w, "this form is only taken from the setup's own page", http.StatusForbidden)
 		return
 	}

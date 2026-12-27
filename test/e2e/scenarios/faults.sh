@@ -41,7 +41,7 @@ plain() { grep -qiE 'stopped|error|unavailable|down|could not|cannot|fail' <<<"$
 # stream goes to $tmp/bg.sse, its end status to $tmp/bg.code.
 in_background() {
   ( code=$(api_as bob "/v1/chats/$1/messages" --max-time 900 -o "$tmp/bg.sse" -w '%{http_code}' -X POST \
-      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$2")")
+      -H "Origin: https://app.garrison.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$2")")
     echo "$code" > "$tmp/bg.code" ) &
   bg_pid=$!
 }

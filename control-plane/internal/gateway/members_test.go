@@ -319,7 +319,7 @@ func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
 	env.Unit("todo", []string{"alice"}, nil)
 	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
 	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
-	tools := &Tools{Git: g, Dashboard: "https://example.test"}
+	tools := &Tools{Git: g, Dashboard: "https://garrison.example.test"}
 	out, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "dev"})
 	if err != nil {
 		t.Fatal(err)

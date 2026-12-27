@@ -27,9 +27,9 @@ type Followups struct {
 	}
 	Poster Poster
 	Now    func() time.Time
-	// Dashboard is the dashboard's address, https://<domain>.
+	// Dashboard is the dashboard's address, https://garrison.<domain>.
 	Dashboard string
-	// App is the app's address, https://app.<domain>, for the welcome;
+	// App is the app's address, https://app.garrison.<domain>, for the welcome;
 	// "": the welcome names no address.
 	App string
 	// Platform is the platform's account, which merges for the

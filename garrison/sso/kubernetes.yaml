@@ -18,7 +18,7 @@ metadata:
     garrison.io/unlisted: "true"   # the sign-in's own address: not on the dashboard's Apps page
 spec:
   rules:
-    - host: sso.${DOMAIN}
+    - host: sso.garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: sso, port: { name: http } } } }]
 ---
@@ -48,7 +48,7 @@ spec:
           # then with its own default certificate until it has loaded the
           # installation's; the proxy exits on either into a growing
           # crash-loop backoff.
-          command: [sh, -c, "until curl -sf -o /dev/null http://keycloak.garrison.svc.cluster.local:8080/realms/garrison/.well-known/openid-configuration && { curl -sf -o /dev/null --cacert /run/secrets/tls.crt https://keycloak.${DOMAIN}/realms/garrison/.well-known/openid-configuration || curl -sf -o /dev/null https://keycloak.${DOMAIN}/realms/garrison/.well-known/openid-configuration; }; do sleep 2; done"]
+          command: [sh, -c, "until curl -sf -o /dev/null http://keycloak.garrison.svc.cluster.local:8080/realms/garrison/.well-known/openid-configuration && { curl -sf -o /dev/null --cacert /run/secrets/tls.crt https://keycloak.garrison.${DOMAIN}/realms/garrison/.well-known/openid-configuration || curl -sf -o /dev/null https://keycloak.garrison.${DOMAIN}/realms/garrison/.well-known/openid-configuration; }; do sleep 2; done"]
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
       containers:
         - name: oauth2-proxy
@@ -56,12 +56,12 @@ spec:
           env:
             - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
             - { name: OAUTH2_PROXY_PROVIDER, value: oidc }
-            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://keycloak.${DOMAIN}/realms/garrison" }
+            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/garrison" }
             - { name: OAUTH2_PROXY_PROVIDER_CA_FILES, value: /run/secrets/tls.crt }
             - { name: OAUTH2_PROXY_CLIENT_ID, value: sso }
             - { name: OAUTH2_PROXY_CLIENT_SECRET_FILE, value: /run/secrets/sso-oidc-secret }
             - { name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256 }
-            - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sso.${DOMAIN}/oauth2/callback" }
+            - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://sso.garrison.${DOMAIN}/oauth2/callback" }
             - { name: OAUTH2_PROXY_COOKIE_SECRET_FILE, value: /run/secrets/sso-cookie-secret }
             # One session for every hostname of the installation.
             - { name: OAUTH2_PROXY_COOKIE_DOMAINS, value: ".${DOMAIN}" }
@@ -97,7 +97,7 @@ spec:
 ---
 # The login proxy of the realm public, where anyone may sign up: the check
 # for environments with `signin: public` (the middleware sso-public@file),
-# at signin.<domain>. Its session is a cookie of its own: a session of one
+# at signin.garrison.<domain>. Its session is a cookie of its own: a session of one
 # realm never counts for the other's apps.
 apiVersion: v1
 kind: Service
@@ -115,7 +115,7 @@ metadata:
     garrison.io/unlisted: "true"
 spec:
   rules:
-    - host: signin.${DOMAIN}
+    - host: signin.garrison.${DOMAIN}
       http:
         paths: [{ path: /, pathType: Prefix, backend: { service: { name: sso-public, port: { name: http } } } }]
 ---
@@ -136,7 +136,7 @@ spec:
       initContainers:
         - name: wait-for-keycloak
           image: curlimages/curl:8.24.0
-          command: [sh, -c, "until curl -sf -o /dev/null http://keycloak.garrison.svc.cluster.local:8080/realms/public/.well-known/openid-configuration && curl -sf -o /dev/null --cacert /run/secrets/tls.crt https://keycloak.${DOMAIN}/realms/public/.well-known/openid-configuration; do sleep 2; done"]
+          command: [sh, -c, "until curl -sf -o /dev/null http://keycloak.garrison.svc.cluster.local:8080/realms/public/.well-known/openid-configuration && curl -sf -o /dev/null --cacert /run/secrets/tls.crt https://keycloak.garrison.${DOMAIN}/realms/public/.well-known/openid-configuration; do sleep 2; done"]
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
       containers:
         - name: oauth2-proxy
@@ -144,12 +144,12 @@ spec:
           env:
             - { name: OAUTH2_PROXY_HTTP_ADDRESS, value: "0.0.0.0:4180" }
             - { name: OAUTH2_PROXY_PROVIDER, value: oidc }
-            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://keycloak.${DOMAIN}/realms/public" }
+            - { name: OAUTH2_PROXY_OIDC_ISSUER_URL, value: "https://keycloak.garrison.${DOMAIN}/realms/public" }
             - { name: OAUTH2_PROXY_PROVIDER_CA_FILES, value: /run/secrets/tls.crt }
             - { name: OAUTH2_PROXY_CLIENT_ID, value: sso-public }
             - { name: OAUTH2_PROXY_CLIENT_SECRET_FILE, value: /run/secrets/sso-public-oidc-secret }
             - { name: OAUTH2_PROXY_CODE_CHALLENGE_METHOD, value: S256 }
-            - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://signin.${DOMAIN}/oauth2/callback" }
+            - { name: OAUTH2_PROXY_REDIRECT_URL, value: "https://signin.garrison.${DOMAIN}/oauth2/callback" }
             - { name: OAUTH2_PROXY_COOKIE_NAME, value: _garrison_public }
             - { name: OAUTH2_PROXY_COOKIE_SECRET_FILE, value: /run/secrets/sso-public-cookie-secret }
             - { name: OAUTH2_PROXY_COOKIE_DOMAINS, value: ".${DOMAIN}" }

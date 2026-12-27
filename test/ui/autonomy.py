@@ -12,7 +12,7 @@ the page SEO friendly; the change waits for alice, who reads its lines and
 approves and merges it in the app, and the live page has its description. S9 again: alice
 turns it off, which is a change carol approves and merges in the app,
 while alice's app shows it live. Everything is in the app at
-app.<domain>, the front end on the API; the bare domain sends people
+app.garrison.<domain>, the front end on the API; the bare domain sends people
 there.
 """
 
@@ -235,7 +235,7 @@ check("alice is shown its card", lambda: alice.page.url.endswith(f"/c/{NS}/confi
 check("it is still on meanwhile", lambda: decide() == "people")
 check("it waits in carol's inbox", until, 60, waits_for, carol, "config", opr or 0)
 
-# carol acts in the app at app.<domain>, the front end on the API, while
+# carol acts in the app at app.garrison.<domain>, the front end on the API, while
 # alice watches its feed: it shows what happens without reloading.
 watch = alice.ctx.new_page()
 watch.goto = _steady(watch.goto)

@@ -122,7 +122,7 @@ func (m *Models) warn(ctx context.Context, agent, full, why string) {
 		Unit: ns, Agent: agent, StartedBy: "agent " + agent,
 		Title:  fmt.Sprintf("%s uses the default model: its own cannot be used", agent),
 		Detail: why + fmt.Sprintf(". A root admin chooses another model in agents/%s/agent.yaml of garrison/config.", name),
-		Link:   fmt.Sprintf("https://git.%s/%s/config/src/branch/main/agents/%s/agent.yaml", m.Domain, agents.PlatformUnit, name)})
+		Link:   fmt.Sprintf("https://git.garrison.%s/%s/config/src/branch/main/agents/%s/agent.yaml", m.Domain, agents.PlatformUnit, name)})
 }
 
 // list asks a provider for its models: GET <url>/models.

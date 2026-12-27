@@ -12,8 +12,8 @@ plane deploys everything from Git, the platform included.
 - A machine (64-bit PC, starting through UEFI, with Secure Boot off) with one empty disk or more.
 - Another computer to install it from: Linux, with Docker, `make`, `curl`,
   `python3` and `openssl`, and a checkout of this repository.
-- A domain whose names all point at the machine: `garrison.test`,
-  `git.garrison.test`, `app.garrison.test`, … (a wildcard DNS entry).
+- A domain whose names all point at the machine: `home.test`,
+  `git.garrison.home.test`, `app.garrison.home.test`, … (a wildcard DNS entry).
 - An LLM the agents use: any OpenAI-compatible API, such as Ollama on your
   own computer, or a provider's API with a key. It is chosen in the browser
   after the installation.
@@ -42,10 +42,10 @@ talosctl get disks --insecure --nodes ADDRESS --output yaml | grep by-id    # st
 The installer asks nothing: it reads its answers from a file, here `my.env`:
 
 ```sh
-DOMAIN=garrison.test
+DOMAIN=home.test
 TLS_MODE=selfsigned            # certificates of the installation's own CA
 ADMIN_USER=admin
-ADMIN_EMAIL=admin@garrison.test
+ADMIN_EMAIL=admin@home.test
 ```
 
 ## Running it
@@ -76,13 +76,13 @@ deployed kubevirt at 78f1369d2af2
 …
 deployed control-plane at 0efdd2c540d3
 applied 12 stacks
-  the deployer runs git.garrison.test/garrison/control-plane:b2a176dcc3c8
+  the deployer runs git.garrison.home.test/garrison/control-plane:b2a176dcc3c8
 
 ==> [5m35s] Done
-  Keycloak  https://keycloak.garrison.test  (people sign in to the realm "garrison")
-  Git       https://git.garrison.test  (git over HTTPS, with tokens from the app; the registry at /v2)
-  App       https://app.garrison.test  (the feed, units, and chats with the agents)
-  Grafana   https://grafana.garrison.test
+  Keycloak  https://keycloak.garrison.home.test  (people sign in to the realm "garrison")
+  Git       https://git.garrison.home.test  (git over HTTPS, with tokens from the app; the registry at /v2)
+  App       https://app.garrison.home.test  (the feed, units, and chats with the agents)
+  Grafana   https://grafana.garrison.home.test
   Platform  admin, Garrison's own account (password in /etc/garrison/admin-password);
             people get accounts of their own, the first one in the setup
   TLS       self-signed; certificate in /etc/garrison/tls.crt
@@ -90,7 +90,7 @@ applied 12 stacks
   Complete the setup in your browser: the first root admin, the AI providers
   and the default model. Until then, the agents have no model to think with.
 
-    https://garrison.test/setup?token=…
+    https://garrison.home.test/setup?token=…
 
   (also in /etc/garrison/setup-link, readable by root only)
 
@@ -117,14 +117,14 @@ repo can be read even if the machine is lost. It is shown only once.
 ## People
 
 Root admins invite people on the app's People page, each with a link of
-their own, or add them in Keycloak (`https://keycloak.garrison.test`, realm
+their own, or add them in Keycloak (`https://keycloak.garrison.home.test`, realm
 `garrison`). On a test installation, `test/e2e/add-test-users.sh` adds
 alice, bob and carol.
 
 ## Trying it on a VM
 
 `test/vm/steps.sh` does all of this on a throwaway Incus VM, then runs the
-tests. After a green run, this computer's DNS points `garrison.test` at the
+tests. After a green run, this computer's DNS points `home.test` at the
 VM (`test/vm/dns.sh`), so every page opens in your browser. The browser
 warns about the self-signed certificate.
 

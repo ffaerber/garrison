@@ -39,8 +39,8 @@ client() {
       -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true' >/dev/null
   fi
 }
-client sso   sso-oidc-secret   "https://sso.$DOMAIN/oauth2/callback"
-client grafana grafana-oidc-secret "https://grafana.$DOMAIN/login/generic_oauth"
+client sso   sso-oidc-secret   "https://sso.garrison.$DOMAIN/oauth2/callback"
+client grafana grafana-oidc-secret "https://grafana.garrison.$DOMAIN/login/generic_oauth"
 # Clients of what Garrison no longer has: Open WebUI, the chat before the
 # app's; Gitea, before Garrison's own Git server.
 for old in openwebui gitea; do
@@ -108,4 +108,4 @@ kc update "realms/$realm" -s "registrationAllowed=$mail" -s "verifyEmail=$mail" 
 smtp
 kc update authentication/required-actions/delete_account -r "$realm" -s enabled=true
 kc add-roles -r "$realm" --rname "default-roles-$realm" --cclientid account --rolename delete-account
-client sso-public sso-public-oidc-secret "https://signin.$DOMAIN/oauth2/callback"
+client sso-public sso-public-oidc-secret "https://signin.garrison.$DOMAIN/oauth2/callback"

@@ -454,7 +454,7 @@ func (g *Git) CreateUnit(ctx context.Context, as, name, description string) (str
 		return "", fmt.Errorf("%w: a unit's name is lowercase letters, digits and dashes, at most 40: %q", ErrInvalid, name)
 	}
 	if slices.Contains(g.reservedHostnames(ctx), name) {
-		return "", fmt.Errorf("%w: %q is the name of one of Garrison's own sites (%s.<domain>), which a unit's apps would clash with: choose another name", ErrInvalid, name, name)
+		return "", fmt.Errorf("%w: %q is kept for Garrison's own pages (%s.<domain>): choose another name", ErrInvalid, name, name)
 	}
 	if !g.isRoot(ctx, as) {
 		return "", refused{as + " may not make units: only root admins may"}
@@ -624,9 +624,9 @@ func (g *Git) CreateBranch(ctx context.Context, as, org, repo, name, from string
 	return r.URL + "/src/branch/" + escapePath(name), nil
 }
 
-// builtinReserved are the platform's own hostnames, for when
+// builtinReserved is the platform's own name, for when
 // garrison/platform's reserved-hostnames.yaml cannot be read.
-var builtinReserved = []string{"keycloak", "sso", "chat", "git", "grafana", "ntfy", "api", "app"}
+var builtinReserved = []string{PlatformUnit}
 
 // reservedHostnames are the names under the domain that the platform keeps
 // for itself (garrison/platform's reserved-hostnames.yaml): a unit's apps

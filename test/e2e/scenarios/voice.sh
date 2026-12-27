@@ -33,7 +33,7 @@ echo "# through the API, as the app calls it"
 # service may share its GPU with ComfyUI, which animalfacts keeps busy: the
 # first call once took longer than curl's 20 seconds, so it may take 60.
 speak_mp3() {
-  [ "$(api_as bob /v1/speech -m 60 -o "$tmp/voice.mp3" -w '%{http_code}' -X POST -H "Origin: https://app.$DOMAIN" \
+  [ "$(api_as bob /v1/speech -m 60 -o "$tmp/voice.mp3" -w '%{http_code}' -X POST -H "Origin: https://app.garrison.$DOMAIN" \
     -H 'Content-Type: application/json' --data-binary '{"text":"## Done\n\nThe **todo** app runs. See [its page](https://todo.example)."}')" = 200 ] &&
     [ "$(stat -c %s "$tmp/voice.mp3")" -gt 2000 ]
 }
@@ -43,7 +43,7 @@ wav=test/ui/voice-ask.wav
 curl -sf --max-time 120 -H 'Content-Type: application/json' -o "$wav" "$tts/v1/audio/speech" \
   --data-binary '{"model":"kokoro","input":"Which apps run in my units, and are they up?","voice":"am_adam","response_format":"wav"}'
 check "a recording of bob's question"      bash -c "head -c 4 $wav | grep -q RIFF"
-code=$(api_as bob /v1/transcribe -o "$tmp/api-bob.json" -w '%{http_code}' -X POST -H "Origin: https://app.$DOMAIN" \
+code=$(api_as bob /v1/transcribe -o "$tmp/api-bob.json" -w '%{http_code}' -X POST -H "Origin: https://app.garrison.$DOMAIN" \
   -H 'Content-Type: audio/wav' --data-binary "@$wav")
 check "what it says is written down"       bash -c "[ $code = 200 ] && grep -qi 'apps' $tmp/api-bob.json"
 [ $failed -eq 0 ] || printf 'note  it wrote: %s\n' "$(head -c 300 "$tmp/api-bob.json")"

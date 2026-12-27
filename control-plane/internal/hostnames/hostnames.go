@@ -31,7 +31,7 @@ func Of(s *stack.Stack) []Claim {
 	var out []Claim
 	for _, env := range s.EnvironmentNames() {
 		for _, svc := range s.ServiceNames() {
-			if h := s.ServiceHostname(env, svc); h != "" {
+			for _, h := range s.ServiceHostnames(env, svc) {
 				out = append(out, Claim{h, s.Unit, s.Name, env, svc})
 			}
 		}

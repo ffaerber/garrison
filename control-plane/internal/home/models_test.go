@@ -99,7 +99,7 @@ func TestTheModelsRules(t *testing.T) {
 		c: models.Catalog{"ollama-cloud/gpt-oss:120b": {Enabled: true}, "ollama-cloud/qwen": {}},
 	}
 	s.Secrets, s.Providers = keys, prov
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	read := func() modelsJSON {
 		var mj modelsJSON
 		if err := json.Unmarshal(apiGet(h, "alice", "/v1/models").Body.Bytes(), &mj); err != nil {

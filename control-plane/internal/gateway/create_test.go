@@ -22,10 +22,10 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 	tools := &Tools{Git: g,
 		Ready: func(_ context.Context, ns string) (string, error) {
 			readied = append(readied, ns)
-			return "https://app.home.test/u/" + ns, nil
+			return "https://app.garrison.home.test/u/" + ns, nil
 		},
 		UnitChannel: func(_ context.Context, ns string) (string, error) {
-			return "https://app.home.test/u/" + ns, nil
+			return "https://app.garrison.home.test/u/" + ns, nil
 		}}
 	call := func(who, tool string, args map[string]any) (string, error) {
 		raw, _ := json.Marshal(args)
@@ -33,7 +33,7 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 	}
 	// The agent answers once the unit is set up, not before.
 	if out, err := call("alice", "create_unit", map[string]any{"name": "photos", "description": "Our photos"}); err != nil || !strings.Contains(out, "alice as its first admin") ||
-		!strings.Contains(out, "It is ready") || !strings.Contains(out, "where its people talk to its agents: https://app.home.test/u/photos") || len(readied) != 1 {
+		!strings.Contains(out, "It is ready") || !strings.Contains(out, "where its people talk to its agents: https://app.garrison.home.test/u/photos") || len(readied) != 1 {
 		t.Errorf("alice: %q %v %v", out, err, readied)
 	}
 	if u, err := env.Git.Unit(context.Background(), "photos"); err != nil || !slices.Equal(u.Admins, []string{"alice"}) || u.Description != "Our photos" {
@@ -43,10 +43,10 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 		t.Errorf("bob: %v", err)
 	}
 	if _, err := call("alice", "create_unit", map[string]any{"name": "homepage"}); err == nil || !strings.Contains(err.Error(), "already") ||
-		!strings.Contains(err.Error(), "its page is https://app.home.test/u/homepage") {
+		!strings.Contains(err.Error(), "its page is https://app.garrison.home.test/u/homepage") {
 		t.Errorf("an existing one: %v", err)
 	}
-	for _, bad := range []string{"Photos", "a.b", "../x", "api", "app", "git", "bob"} {
+	for _, bad := range []string{"Photos", "a.b", "../x", "garrison", "bob"} {
 		if _, err := call("alice", "create_unit", map[string]any{"name": bad}); err == nil {
 			t.Errorf("unit %q made", bad)
 		}

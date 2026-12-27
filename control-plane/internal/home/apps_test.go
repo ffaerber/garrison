@@ -29,7 +29,7 @@ func appsServer() *Server {
 		"frank": {},
 	}
 	s.Apps = fixedApps{
-		{Unit: "garrison", App: "grafana", Environment: "main", Stack: "grafana", Hosts: []string{"grafana.home.test"}, Desired: 1, Running: 1},
+		{Unit: "garrison", App: "grafana", Environment: "main", Stack: "grafana", Hosts: []string{"grafana.garrison.home.test"}, Desired: 1, Running: 1},
 		{Unit: "lab", App: "secret", Environment: "main", Stack: "secret", Hosts: []string{"secret.home.test"}, Desired: 1, Running: 1},
 		{Unit: "todo", App: "todo", Environment: "dev", Stack: "todo", Hosts: []string{"dev-todo.home.test"}, Desired: 1, Running: 0},
 		{Unit: "todo", App: "todo", Environment: "main", Stack: "todo", Hosts: []string{"todo.home.test"}, Desired: 2, Running: 1},
@@ -114,7 +114,7 @@ func TestSnapshotNow(t *testing.T) {
 	s := appsServer()
 	snaps := &fakeSnapshots{}
 	s.Snapshots = snaps
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	offered := func(who string) string {
 		var apps []appView
 		json.Unmarshal(apiGet(h, who, "/v1/apps").Body.Bytes(), &apps)

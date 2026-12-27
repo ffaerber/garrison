@@ -4,7 +4,7 @@ section_platform() {
 echo "# deployer"
 
 check "the deployer runs in the cluster"  test "$(kubectl --namespace garrison get deployment deployer -o jsonpath='{.status.readyReplicas}')" = 1
-check "it runs an image built by the platform's runner"    bash -c "case '$(deployer_image)' in git.$DOMAIN/garrison/control-plane:bootstrap) exit 1 ;; git.$DOMAIN/garrison/control-plane:*) exit 0 ;; *) exit 1 ;; esac"
+check "it runs an image built by the platform's runner"    bash -c "case '$(deployer_image)' in git.garrison.$DOMAIN/garrison/control-plane:bootstrap) exit 1 ;; git.garrison.$DOMAIN/garrison/control-plane:*) exit 0 ;; *) exit 1 ;; esac"
 tag=$(deployer_image | sed 's/.*://')
 check "the image is in garrison's registry" test "$(image_of garrison/control-plane "$tag")" = 200
 check "its build succeeded"                test "$(builds_of "$api/repos/garrison/control-plane" | jval '[b["state"] for b in d if b["sha"].startswith(sys.argv[2])][0]' "$tag")" = success
@@ -33,8 +33,8 @@ check "Prometheus scrapes the agent service" poll 180 '"job":"agents"[^]]*\},"va
 check "Prometheus scrapes the containers"  poll 180 '"job":"kubelet"[^]]*\},"value":\[[0-9.]+,"1"\]' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=up"
 check "container metrics join their stack's service" poll 180 '"service":"git"' "$g/api/datasources/proxy/uid/prometheus/api/v1/query?query=count%20by%20(service)%20(container_memory_usage_bytes%7Bcontainer!%3D%22%22%7D%20*%20on%20(namespace%2C%20pod)%20group_left%20(service)%20garrison_pod_info)"
 check "Loki has the logs of the control plane's stack" poll 180 '"values":\[\[' "$g/api/datasources/proxy/uid/loki/loki/api/v1/query_range?query=%7Bstack%3D%22control-plane%22%7D&limit=1"
-check "Prometheus is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://prometheus.$DOMAIN/)" = 404
-check "Loki is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://loki.$DOMAIN/)" = 404
+check "Prometheus is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://prometheus.garrison.$DOMAIN/)" = 404
+check "Loki is not reachable from outside" test "$(web -o /dev/null -w '%{http_code}' https://loki.garrison.$DOMAIN/)" = 404
 check "Prometheus and Loki publish no port on the host" bash -c '! (ss -ltn | grep -Eq ":(9090|3100) ")'
 
 echo "# where data is"
@@ -136,7 +136,7 @@ check "redeploying hello is accepted"      $CTL apply -domain "$DOMAIN" -reserve
 echo "# private environments"
 check "a private environment answers visitors with a redirect" status_is 302 dev-hello.demo /
 target=$(web -o /dev/null -w '%{redirect_url}' "https://dev-hello.demo.$DOMAIN/")
-check "the redirect goes to the Keycloak login" grep -q "^https://keycloak.$DOMAIN/realms/garrison/protocol/openid-connect/auth" <<<"$target"
+check "the redirect goes to the Keycloak login" grep -q "^https://keycloak.garrison.$DOMAIN/realms/garrison/protocol/openid-connect/auth" <<<"$target"
 check "a forged identity header does not get in" \
   test "$(web -o /dev/null -w '%{http_code}' -H "X-Auth-Request-Email: $ADMIN_EMAIL" "https://dev-hello.demo.$DOMAIN/")" = 302
 sso_login "$tmp/bad.jar" "https://dev-hello.demo.$DOMAIN/" "wrong-password" "$tmp/bad.html" >/dev/null 2>&1
@@ -162,7 +162,7 @@ check "a stack claiming a held hostname is rejected"     bash -c "! $CTL apply -
 # Its namespace would be hello's dev environment's, app-demo-dev-hello.
 check "it was not deployed there"          bash -c '[ -z "$(kubectl --namespace app-demo-dev-hello get deployments --selector garrison.app=dev-hello --output name)" ]'
 check "a stack named like the Git server is its unit's own" $CTL apply -domain "$DOMAIN" -reserved $ETC/reserved-hostnames.yaml $STACKS/git-reserved.yaml
-check "git.<domain> is still the Git server" status_is 200 git /v1/health 30
+check "git.garrison.<domain> is still the Git server" status_is 200 git.garrison /v1/health 30
 kubectl delete namespace app-demo-git --wait=false >/dev/null 2>&1
 check "hello still answers after the rejected deploys"   status_is 200 hello.demo / 30
 
@@ -310,11 +310,11 @@ sys.exit(0 if ok else 1)' "$skill_pull" "$ADMIN_USER"
 check "it changes only the scout's SKILL.md" test "$(git_api "" "$sys/changes/${skill_pr:-0}/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))')" = "agents/scout/skills/e2e-sources/SKILL.md"
 check "the coder may not propose one for an agent it does not ask" grep -q "only for yourself and the agents you ask" <<<"$(as_coder propose_skill '{"agent":"operator","skill":"x","content":"---\nname: x\ndescription: y\n---\n","description":"d"}')"
 check "it waits for a root admin's approval" until_true 90 approval_has "${skill_pr:-0}" "^pending"
-# alice acts through the API, as the front end at app.<domain> does.
+# alice acts through the API, as the front end at app.garrison.<domain> does.
 in_inbox() { python3 -c 'import json,sys; sys.exit(0 if any(c["unit"] == "garrison" and c["repo"] == "config" and c["number"] == int(sys.argv[1]) for c in json.load(sys.stdin)["changes"]) else 1)' "$1"; }
 check "it is in alice's inbox, from the API" in_inbox "${skill_pr:-0}" <<<"$(api_as alice /v1/inbox)"
 check "no other site's page may approve it for her" grep -q '^403$' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -o /dev/null -w '%{http_code}' -H "Origin: https://todo.todo.$DOMAIN")"
-check "alice approves it from the app: she did not write it" grep -q '"approved":true' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -H "Origin: https://app.$DOMAIN")"
+check "alice approves it from the app: she did not write it" grep -q '"approved":true' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -H "Origin: https://app.garrison.$DOMAIN")"
 check "the approval counts"                until_true 60 approval_has "${skill_pr:-0}" "^success"
 check "alice merges it from the app"       until_true 60 api_merged alice garrison config "${skill_pr:-0}"
 check "the feed says she did, in the app"  in_feed_soon alice ns=garrison 30 "e['title'] == 'alice merged garrison/config#${skill_pr:-0} in the app'"
@@ -359,7 +359,7 @@ check "the scout opens a public page"      grep -q "Example Domain" <<<"$(as_sco
 as_scout http://10.43.0.10/ >/dev/null
 refused_home() { logs_since "$since" agents | grep -q "internet: browser: garrison/scout: 10.43.0.10:80 refused"; }
 check "the proxy refuses it the home network" until_true 30 refused_home
-check "and it never opens Garrison's pages" grep -q "does not use Garrison's pages" <<<"$(as_scout "https://$DOMAIN/")"
+check "and it never opens Garrison's pages" grep -q "does not use Garrison's pages" <<<"$(as_scout "https://garrison.$DOMAIN/")"
 
 # A site login: alice adds one of garrison on the dashboard's Secrets page,
 # logins.yaml lets the scout use it for admins in routines, and the deployer
@@ -438,22 +438,22 @@ check "the deployer hands it to the agent service" until_true 120 key_written
 check "and not to the gateway"             bash -c '! kubectl --namespace garrison exec deployment/gateway -- test -e /etc/garrison/apikeys/garrison/example.json'
 kubectl delete namespace e2e-shop --wait=false >/dev/null 2>&1
 
-echo "# the API at api.<domain>, with Swagger UI"
+echo "# the API at api.garrison.<domain>, with Swagger UI"
 check "the API, Swagger UI and the front end run, each in its own container" bash -c "test \"\$(kubectl --namespace garrison get deployment api swagger app -o jsonpath='{.items[*].status.readyReplicas}')\" = '1 1 1'"
 check "it names who is signed in"          grep -q '"person":"alice","root":true' <<<"$(api_as alice /v1/me)"
 check "and gives the feed as JSON"         python3 -c 'import json,sys; e=json.load(sys.stdin); sys.exit(0 if e and "kind" in e[0] else 1)' <<<"$(api_as alice "/v1/events?limit=5")"
 check "its description lists the live feed" python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(0 if d["openapi"].startswith("3.") and "/v1/stream" in d["paths"] else 1)' <<<"$(api_as alice /v1/openapi.json)"
 check "Swagger UI shows it at the root"    grep -qi "swagger-ui" <<<"$(api_as alice /)"
-check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://api.$DOMAIN/v1/me")"
-check "the front end may call it from the browser" grep -qi "access-control-allow-origin: https://app.$DOMAIN" <<<"$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://app.$DOMAIN")"
+check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://api.garrison.$DOMAIN/v1/me")"
+check "the front end may call it from the browser" grep -qi "access-control-allow-origin: https://app.garrison.$DOMAIN" <<<"$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://app.garrison.$DOMAIN")"
 check "another site may not"               bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(api_as alice /v1/me -D - -o /dev/null -H "Origin: https://evil.example")"
 # preflight ORIGIN: a browser's question, without cookies, whether a page of
 # ORIGIN may send the API JSON; the headers of the answer.
-preflight() { web -X OPTIONS -D - -o /dev/null -H "Origin: $1" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type' "https://api.$DOMAIN/v1/secrets/garrison/x"; }
-check "the browser may ask, before signing in, whether the front end may send JSON" grep -qi "access-control-allow-headers: .*content-type" <<<"$(preflight "https://app.$DOMAIN")"
+preflight() { web -X OPTIONS -D - -o /dev/null -H "Origin: $1" -H 'Access-Control-Request-Method: PUT' -H 'Access-Control-Request-Headers: content-type' "https://api.garrison.$DOMAIN/v1/secrets/garrison/x"; }
+check "the browser may ask, before signing in, whether the front end may send JSON" grep -qi "access-control-allow-headers: .*content-type" <<<"$(preflight "https://app.garrison.$DOMAIN")"
 check "for another site it is not allowed"  bash -c '! grep -qi "access-control-allow-origin" <<<"$0"' "$(preflight https://evil.example)"
-check "nothing else passes without signing in" grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' -X PUT "https://api.$DOMAIN/v1/secrets/garrison/x")"
-echo "# the front end at app.<domain>"
+check "nothing else passes without signing in" grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' -X PUT "https://api.garrison.$DOMAIN/v1/secrets/garrison/x")"
+echo "# the front end at app.garrison.<domain>"
 check "it serves the app, after signing in" grep -q '<div id="app">' <<<"$(app_as alice /)"
 check "any address of it is the app"       grep -q '<div id="app">' <<<"$(app_as alice /c/garrison/config/1)"
 # app_code: one of the scripts the app's page names (Vite splits the API's
@@ -467,11 +467,11 @@ app_code() {
   return 1
 }
 check "its code is there"                  app_code
-check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://app.$DOMAIN/")"
-# The dashboard's pages are the app's now: the bare domain sends people
+check "only after signing in"              grep -qE '^(302|401)$' <<<"$(web -o /dev/null -w '%{http_code}' "https://app.garrison.$DOMAIN/")"
+# The dashboard's pages are the app's now: garrison.<domain> sends people
 # there; the setup, links to join and unit.md stay.
-to_app() { test "$(feed alice "$1" -o /dev/null -w '%{redirect_url}')" = "https://app.$DOMAIN$2"; }
-check "the bare domain sends alice to the app" to_app / /
+to_app() { test "$(feed alice "$1" -o /dev/null -w '%{redirect_url}')" = "https://app.garrison.$DOMAIN$2"; }
+check "garrison.<domain> sends alice to the app" to_app / /
 each_page() { to_app /u /units && to_app /u/garrison /u/garrison && to_app "/secrets?ns=todo" "/secrets?ns=todo" && to_app /models /models; }
 check "and each page to its own"           each_page
 check "unit.md stays, as Markdown"         grep -q '^# ' <<<"$(feed alice /u/garrison.md)"

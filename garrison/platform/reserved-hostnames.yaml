@@ -1,10 +1,7 @@
-# Hostnames reserved by root. The deployer rejects any stack that claims one.
+# Hostnames reserved by root, below the installation's domain. The deployer
+# rejects any stack that claims one, and no unit may be named so. Garrison's
+# own pages are all at garrison.<domain> and <page>.garrison.<domain>, where
+# no unit's app can be, so only names wanted for something else go here, such
+# as one that another machine answers.
 reserved:
-  - keycloak
-  - sso       # login proxy
-  - signin    # the realm public's login proxy
-  - git       # the Git server and the registry
-  - grafana
-  - ntfy
-  - api       # the API and Swagger UI
-  - app       # the dashboard's front end
+  - garrison

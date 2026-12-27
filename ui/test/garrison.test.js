@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL, consoleURL, bytes, drives, latest } from '../src/lib/garrison.js';
 
-test('the API is at api.<domain>, the dashboard at the domain', () => {
-  const loc = { protocol: 'https:', hostname: 'app.garrison.test', port: '' };
-  assert.equal(apiBase(loc), 'https://api.garrison.test');
+test('the API is at api.garrison.<domain>, the dashboard at the domain', () => {
+  const loc = { protocol: 'https:', hostname: 'app.garrison.home.test', port: '' };
+  assert.equal(apiBase(loc), 'https://api.garrison.home.test');
   assert.equal(apiBase(loc, 'http://localhost:8062/'), 'http://localhost:8062');
-  assert.equal(dashboard(loc), 'https://garrison.test');
+  assert.equal(dashboard(loc), 'https://garrison.home.test');
 });
 
 test('events are grouped and said as on the dashboard', () => {

@@ -504,7 +504,7 @@ func (c *Config) scanJob(ctx context.Context, name, image string) (map[string]an
 		{"name": "GRYPE_CHECK_FOR_APP_UPDATE", "value": "false"},
 		{"name": "GOMEMLIMIT", "value": "1500MiB"},
 	}
-	host := "git." + c.Domain
+	host := "git.garrison." + c.Domain
 	if own, ok := strings.CutPrefix(image, host+"/"); ok {
 		m := ownImage.FindStringSubmatch(own)
 		if m == nil {

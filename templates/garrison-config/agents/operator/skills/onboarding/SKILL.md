@@ -47,4 +47,4 @@ For each interest they want followed, a research topic, as your skill build says
 
 ## 4. Tell them
 
-One short answer, in their words, never Garrison's (no unit config, repo, template, stack, YAML): what is set up now and where they find it (each unit's page in the app, https://app.<domain>/u/<unit>), what will come by itself (news on their topics every morning), and the one or two things they could do next (connect their solar, so its power and costs show; tell you when they buy something). Nothing that is not done.
+One short answer, in their words, never Garrison's (no unit config, repo, template, stack, YAML): what is set up now and where they find it (each unit's page in the app, https://app.garrison.<domain>/u/<unit>), what will come by itself (news on their topics every morning), and the one or two things they could do next (connect their solar, so its power and costs show; tell you when they buy something). Nothing that is not done.

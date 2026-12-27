@@ -195,7 +195,7 @@ func TestHandingOverFromAnAppChat(t *testing.T) {
 	ctx := context.Background()
 	chats.MakeChat(ctx, events.Chat{Person: "alice", Agent: "homepage/lead"})
 	code, got := say(t, s, "tok-alice", "1", `call ask_agent {"agent":"homepage/tester","task":"A website for our candy.","done_when":"y","mode":"hand_over"}`)
-	if code != 200 || !strings.Contains(strings.Join(got, "\n"), "https://app.example.com/u/homepage/tester?chat=2") {
+	if code != 200 || !strings.Contains(strings.Join(got, "\n"), "https://app.garrison.example.com/u/homepage/tester?chat=2") {
 		t.Fatalf("lead: %d %v", code, got)
 	}
 	deadline := time.Now().Add(10 * time.Second)

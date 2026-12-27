@@ -346,7 +346,7 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	}
 	if u, err := url.Parse(p.URL); err == nil {
 		switch strings.ToLower(u.Hostname()) {
-		case "keycloak." + b.Domain, "sso." + b.Domain:
+		case "keycloak.garrison." + b.Domain, "sso.garrison." + b.Domain:
 			return p, fmt.Errorf("the page asked to sign in (at %s): the sign-in did not reach it", p.URL)
 		}
 	}

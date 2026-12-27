@@ -6,7 +6,7 @@ Why: Gitea, which Garrison used before, was the source of most traps Garrison ha
 
 ## What it is
 
-One more role of the control plane's binary, `garrison git`, at `https://git.<domain>/` and, in the cluster, `git.garrison.svc.cluster.local:3000`.
+One more role of the control plane's binary, `garrison git`, at `https://git.garrison.<domain>/` and, in the cluster, `git.garrison.svc.cluster.local:3000`.
 
 | Part | How |
 | --- | --- |
@@ -18,8 +18,8 @@ One more role of the control plane's binary, `garrison git`, at `https://git.<do
 | Events | After every push, pull request, review, status and build the server records the event in the feed itself and wakes the deployer and the gateway through a stream of Server-Sent Events they hold open (`GET /v1/events`, resumed from `Last-Event-ID`): no webhooks to register, sign or allow |
 | Merges | `git merge-tree --write-tree` makes the merge commit without a work tree; a pull request is mergeable when it has no conflict, its approvals are enough, its required checks passed and its files did (`garrison/files`, below). The merge happens at once, or is refused with why: there is no "please try again later" and no scheduled merge |
 | Builds | `.garrison/build.yaml` in a repo (below), run by `garrison runner` |
-| Images | A registry of its own (`distribution`, `registry:3`), at `git.<domain>/v2/`, so image names are `git.<domain>/<unit>/<repo>:<tag>`. It trusts tokens that the Git server issues (Docker's token auth), with the same rights: a unit's build account pushes that unit's images |
-| Pages | None of its own: a browser opening one of its addresses is sent to the app (`app.<domain>`), to the change or unit it names. The app shows changes: the list, one with its diff, its checks and comments, and the buttons approve and merge; the builds of its head, each with a page of its steps and log (`/b/<unit>/<repo>/<id>`, where the Git server's build links lead); a person's tokens for git |
+| Images | A registry of its own (`distribution`, `registry:3`), at `git.garrison.<domain>/v2/`, so image names are `git.garrison.<domain>/<unit>/<repo>:<tag>`. It trusts tokens that the Git server issues (Docker's token auth), with the same rights: a unit's build account pushes that unit's images |
+| Pages | None of its own: a browser opening one of its addresses is sent to the app (`app.garrison.<domain>`), to the change or unit it names. The app shows changes: the list, one with its diff, its checks and comments, and the buttons approve and merge; the builds of its head, each with a page of its steps and log (`/b/<unit>/<repo>/<id>`, where the Git server's build links lead); a person's tokens for git |
 
 People sign in only to the app, through Keycloak. The Git server knows a person by their Keycloak username; the members sync makes their account within a minute of their first visit, which waits for it.
 
@@ -46,7 +46,7 @@ steps:
 
 ## Its API
 
-JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.<domain>`) is what the app and people use, and it calls this one. A caller is the platform's service account, acting as a person or an agent (`As: <name>`), whose rights the server checks; or a build, with its build token.
+JSON over HTTP at `/v1`, for the control plane's parts only: the API (`api.garrison.<domain>`) is what the app and people use, and it calls this one. A caller is the platform's service account, acting as a person or an agent (`As: <name>`), whose rights the server checks; or a build, with its build token.
 
 - Accounts: `PUT /v1/accounts/{name}` (made at a person's first sign-in, or an agent's, a unit's build account), `GET /v1/accounts/{name}`, `DELETE`; `POST /v1/accounts/{name}/tokens`, `GET`, `DELETE /v1/tokens/{id}`.
 - Units: `PUT /v1/units/{unit}` with its admins and members (from `members.yaml`, which the gateway applies in one call: no teams to keep in step), `GET /v1/units`, `GET /v1/units/{unit}`, `DELETE`.

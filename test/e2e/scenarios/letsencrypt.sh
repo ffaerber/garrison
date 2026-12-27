@@ -57,9 +57,9 @@ issuer() { openssl s_client -connect 127.0.0.1:443 -servername "$1" </dev/null 2
 # has_name HOST NAME: that certificate is for NAME too.
 has_name() { openssl s_client -connect 127.0.0.1:443 -servername "$1" </dev/null 2>/dev/null | openssl x509 -noout -ext subjectAltName | grep -qF "DNS:$2"; }
 from_pebble() { issuer "$1" | grep -q Pebble; }
-check "Traefik serves the platform's names with Pebble's certificate" until_true 300 from_pebble "git.$DOMAIN"
-check "one for the domain and *.domain"    has_name "git.$DOMAIN" "*.$DOMAIN"
-check "which is verified with what the installation trusts" test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$TRUST" --resolve "git.$DOMAIN:443:127.0.0.1" "https://git.$DOMAIN/v1/health")" = 200
+check "Traefik serves the platform's names with Pebble's certificate" until_true 300 from_pebble "git.garrison.$DOMAIN"
+check "one for the domain and *.domain"    has_name "git.garrison.$DOMAIN" "*.$DOMAIN"
+check "which is verified with what the installation trusts" test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$TRUST" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" "https://git.garrison.$DOMAIN/v1/health")" = 200
 check "todo's apps get the unit's, from Pebble too" until_true 300 from_pebble "todo.todo.$DOMAIN"
 check "for todo.domain and *.todo.domain"  has_name "todo.todo.$DOMAIN" "*.todo.$DOMAIN"
 check "Traefik keeps them"                 test -s "$data/acme.json"

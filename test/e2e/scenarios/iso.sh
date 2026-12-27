@@ -13,7 +13,7 @@ section_iso() {
   echo "# the first boot"
   check "the first boot installed Garrison"   test -e /etc/garrison/installed
   check "from the image's copy, /opt/garrison" test -x /opt/garrison/install.sh
-  check "with the image's answers"           grep -qx 'DOMAIN=garrison.test' /etc/garrison/answers.env
+  check "with the image's answers"           grep -qx 'DOMAIN=home.test' /etc/garrison/answers.env
   check "it says the next boot need not run it" grep -q 'ConditionPathExists=!/etc/garrison/installed' /etc/systemd/system/garrison-firstboot.service
   check "the machine is catterick"           test "$(hostname)" = catterick
   check "and so is its node"                 kubectl get node catterick
@@ -28,7 +28,7 @@ section_iso() {
   check "every pod of the platform runs"     test/e2e/ready.sh 600
   # The first boot ends with the platform still starting: its pods first.
   check "the setup page answers"             until_true 300 setup_answers
-  check "the Git server answers"             test "$(web -o /dev/null -w '%{http_code}' "https://git.$DOMAIN/v1/health")" = 200
-  check "Keycloak answers"                   test "$(web -o /dev/null -w '%{http_code}' "https://keycloak.$DOMAIN/realms/garrison/.well-known/openid-configuration")" = 200
+  check "the Git server answers"             test "$(web -o /dev/null -w '%{http_code}' "https://git.garrison.$DOMAIN/v1/health")" = 200
+  check "Keycloak answers"                   test "$(web -o /dev/null -w '%{http_code}' "https://keycloak.garrison.$DOMAIN/realms/garrison/.well-known/openid-configuration")" = 200
   check "the pool is a file on the system disk" bash -c 'zpool list -H -o name | grep -qx garrison'
 }

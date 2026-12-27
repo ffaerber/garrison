@@ -7,9 +7,9 @@ ask for the password again. Git itself takes tokens, made in the app
 
 | Address | What it is |
 | --- | --- |
-| `https://app.garrison.test` | The app: the feed, what waits for you, the units and their agents, apps, people, secrets; every change, with its build and its approvals; the commander beside every page |
-| `https://git.garrison.test` | Garrison's Git server: git over HTTPS for the repos, and its API |
-| `https://garrison.test` | The setup and the links to join; it sends you on to the app |
+| `https://app.garrison.home.test` | The app: the feed, what waits for you, the units and their agents, apps, people, secrets; every change, with its build and its approvals; the commander beside every page |
+| `https://git.garrison.home.test` | Garrison's Git server: git over HTTPS for the repos, and its API |
+| `https://garrison.home.test` | The setup and the links to join; it sends you on to the app |
 
 alice opens the app. Keycloak's form asks for her name and password:
 

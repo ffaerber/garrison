@@ -1,5 +1,5 @@
 # Named like the Git server's address, git: as the unit is in every app's address,
-# it is git.demo.<domain>, and git.<domain> stays the Git server's.
+# it is git.demo.<domain>, and git.garrison.<domain> stays the Git server's.
 stack: git
 unit: demo
 entrypoint: web

@@ -11,7 +11,7 @@ link_of() { api_answer "$1" link; }
 join_post() {
   local a=() f
   for f in "$@"; do a+=(--data-urlencode "$f"); done
-  web -o "$tmp/join.html" -w '%{http_code}' -H "Origin: https://$DOMAIN" -X POST "${a[@]}" "https://$DOMAIN/join"
+  web -o "$tmp/join.html" -w '%{http_code}' -H "Origin: https://garrison.$DOMAIN" -X POST "${a[@]}" "https://garrison.$DOMAIN/join"
 }
 
 section_invites() {
@@ -23,7 +23,7 @@ section_invites() {
   check "nor into garrison"                   test "$(api_send carol POST /v1/invites '{"unit":"garrison","role":"member"}')" = 403
   check "carol may not make password links"   test "$(api_send carol POST /v1/people/bob/reset)" = 403
   check "nor from another site's page" test "$(api_as alice /v1/invites -o /dev/null -w '%{http_code}' -H "Origin: https://hello.demo.$DOMAIN" -X POST -H 'Content-Type: application/json' -d '{"unit":""}')" = 403
-  check "a wrong token opens nothing"         test "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/join?token=$(printf '0%.0s' {1..64})")" = 404
+  check "a wrong token opens nothing"         test "$(web -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/join?token=$(printf '0%.0s' {1..64})")" = 404
   check "an invite's link is shown once"      test "$(api_send alice POST /v1/invites '{"unit":"","note":"once"}')" = 200
   link=$(link_of alice); token=${link##*token=}
   check "and is not on the page again"        bash -c '[ -n "$0" ] && ! grep -qF "$0" <<<"$1"' "$token" "$(api_as alice /v1/people)"

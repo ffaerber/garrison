@@ -13,7 +13,7 @@ The platform, the agents' sandboxes and the apps run on Kubernetes; it used to b
 | **Deployment** | Keeps a number of identical pods running, and replaces them on a change | Most of the platform. `strategy: Recreate` where only one may run at a time (the Git server, Postgres, the deployer) |
 | **DaemonSet** | One pod on every machine | node-exporter (metrics) and Alloy (logs) |
 | **Service** | A fixed name and address in front of pods, chosen by their labels | `postgres`, `git`, ...: pods reach each other as `<service>` in their namespace, or `<service>.<namespace>.svc.cluster.local` from anywhere |
-| **Ingress** | A route from a public hostname to a Service | `git.<domain>` → `git`. Traefik reads them |
+| **Ingress** | A route from a public hostname to a Service | `git.garrison.<domain>` → `git`. Traefik reads them |
 | **ConfigMap** | Files and settings | A stack's config files (`garrison.io/files`, below) |
 | **Secret** | Like a ConfigMap, for secrets | The passwords the installer makes, mounted at `/run/secrets/<name>` |
 | **ServiceAccount**, **Role**, **ClusterRole**, **…Binding** | Who in the cluster may do what with the Kubernetes API | The deployer may do everything; the gateway only reads pods and logs; Traefik reads Ingresses; Prometheus reads node metrics |
@@ -39,11 +39,11 @@ The deployer applies it (`control-plane/internal/system`). The installer does th
 
 ## Traefik and names
 
-Traefik runs on the host's network, on ports 80 and 443 (`garrison/traefik/kubernetes.yaml`, `hostNetwork: true`). People reach it there. So does the host's containerd, which pulls images from `git.<domain>` (`/etc/hosts` points that name at the machine).
+Traefik runs on the host's network, on ports 80 and 443 (`garrison/traefik/kubernetes.yaml`, `hostNetwork: true`). People reach it there. So does the host's containerd, which pulls images from `git.garrison.<domain>` (`/etc/hosts` points that name at the machine).
 
 Routes are standard **Ingress** objects. A middleware, such as the login check `sso`, is defined in `garrison/traefik/dynamic.yaml`, and an Ingress names it with the annotation `traefik.ingress.kubernetes.io/router.middlewares: sso@file`. The default certificate comes from the same file.
 
-Inside the cluster, CoreDNS answers every name of the installation (`*.<domain>`) with Traefik's Service. That is the `coredns-custom` ConfigMap that `install.sh` writes. So pods use the same URLs as people: Keycloak at `https://keycloak.<domain>` for everyone.
+Inside the cluster, CoreDNS answers every name of the installation (`*.<domain>`) with Traefik's Service. That is the `coredns-custom` ConfigMap that `install.sh` writes. So pods use the same URLs as people: Keycloak at `https://keycloak.garrison.<domain>` for everyone.
 
 ## Secrets
 
@@ -53,7 +53,7 @@ A pod mounts the ones it needs in a single **projected** volume at `/run/secrets
 - A pod that does not use the API sets `automountServiceAccountToken: false`.
 - A pod that does (Traefik, the deployer, the gateway) gets its token inside the same projected volume (`serviceAccountToken`, `kube-root-ca.crt`).
 
-Images of `garrison/*` are in the registry beside the Git server (`git.<domain>/v2/`), which only signed-in accounts read. Pods pull them with the Secret `registry-pull` (`imagePullSecrets`), the token of an account that may only read images (`installer/git.sh`).
+Images of `garrison/*` are in the registry beside the Git server (`git.garrison.<domain>/v2/`), which only signed-in accounts read. Pods pull them with the Secret `registry-pull` (`imagePullSecrets`), the token of an account that may only read images (`installer/git.sh`).
 
 ## Metrics and logs
 
@@ -88,7 +88,7 @@ A unit's stack file (`<unit>/config/stacks/<name>.yaml`) stays as it was. The de
 - **Private environments:** the Ingress names the login check and a Middleware of its own, which adds the environment's ingress key (`garrison/platform/contracts/README.md`).
 - **Images** come from the registry with a copy of `registry-pull` in each namespace.
 - **Names:** an environment is named after its address, `<name>.<unit>` (`todo.todo`, `dev-todo.todo`): its label `garrison.io/stack`, its volumes, its hostname claims. The alerts, the feed and the gateway's tools call an app's service `<stack>_<service>`, as on Swarm: `todo.todo_web` is the Deployment `web` in `app-todo-todo`.
-- **Addresses and certificates:** an app answers at `https://<name>.<unit>.<domain>`. One wildcard covers one level of names only, so the installation has a CA of its own (`/etc/garrison/ca`, made by `install.sh`), which every part of it trusts (`tls.crt` is the domain's certificate followed by the CA's; the machine's trust store holds the CA). The deployer signs a certificate per unit with it, for `<unit>.<domain>` and `*.<unit>.<domain>`, kept in its work directory and made again 30 days before it ends; each environment's namespace gets it as the Secret `unit-tls`, and each Ingress names it for its host, so Traefik serves it there. An installation from before the CA gets one when the installer runs again, with a new certificate for its domain.
+- **Addresses and certificates:** an app answers at `https://<name>.<unit>.<domain>`. The app that is named like its unit (todo in the unit todo) answers on main at `https://<unit>.<domain>` as well. Garrison's own pages are at `garrison.<domain>` (the dashboard) and `<page>.garrison.<domain>`, both in the installation's own certificate. One wildcard covers one level of names only, so the installation has a CA of its own (`/etc/garrison/ca`, made by `install.sh`), which every part of it trusts (`tls.crt` is the domain's certificate followed by the CA's; the machine's trust store holds the CA). The deployer signs a certificate per unit with it, for `<unit>.<domain>` and `*.<unit>.<domain>`, kept in its work directory and made again 30 days before it ends; each environment's namespace gets it as the Secret `unit-tls`, and each Ingress names it for its host, so Traefik serves it there. An installation from before the CA gets one when the installer runs again, with a new certificate for its domain.
 
 ## Builds
 
@@ -122,7 +122,7 @@ What a spike on two VMs found (OpenEBS ZFS LocalPV 2.11.2):
 - **A share is one ZFSVolume with `shared: "yes"`**, and a PersistentVolume of its own (the same `volumeHandle`) in each namespace that mounts it. Without `shared`, the second mount fails with "device already mounted".
 - **Snapshots are mounted by themselves.** ZFS's hidden `.zfs/snapshot/<name>` stays empty, without an error, inside a pod and on a machine without a `mount` program (Talos): the kernel has one mounted on demand by the machine's own. A restore reading it would copy emptiness over the data. So `apply/snapshots.go` mounts `<dataset>@<snapshot>` read-only beside the dataset, which works or fails, and both on the machine that holds the data.
 - **Traefik and NetworkPolicies across machines.** On one machine the host's traffic to its pods always passes. To a pod on another machine it arrives from the main machine's flannel address, the first address of its pod range (`10.42.0.0` for `10.42.0.0/24`), which a policy must admit as an `ipBlock`.
-- **Images:** the joined machine pulls the installation's images from the main machine's registry, with `git.<domain>` pointing there in `/etc/hosts` (`host/hosts.sh`) and the CA in `registries.yaml`.
+- **Images:** the joined machine pulls the installation's images from the main machine's registry, with `git.garrison.<domain>` pointing there in `/etc/hosts` (`host/hosts.sh`) and the CA in `registries.yaml`.
 
 How the deployer uses it (`control-plane/internal/apply/volumes.go`, `nodes.go`):
 - **Volumes are static.** For each of an environment's volumes the deployer creates its parent dataset, a `ZFSVolume` (`<stack>.<dataset>`, in the namespace `garrison`), and a PersistentVolume bound to the claim `data-<dataset>` that the rendered stack holds. A share is one shared ZFSVolume `<unit>.shares.<share>` with a PV per namespace that mounts it; the media share's claim in `garrison-sandboxes` is `media-<unit>`.

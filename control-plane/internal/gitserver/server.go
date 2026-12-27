@@ -30,9 +30,9 @@ type Server struct {
 	// Platform is the platform's own account name: it may push where a
 	// rule lets it, such as the secrets of a unit's config.
 	Platform string
-	// URL is where people reach the server, e.g. https://git.example.com.
+	// URL is where people reach the server, e.g. https://git.garrison.example.com.
 	URL string
-	// App is the app, e.g. https://app.example.com, which has the pages of
+	// App is the app, e.g. https://app.garrison.example.com, which has the pages of
 	// changes and units: a browser opening a repo or a change here is sent
 	// there. "": it is told there are none.
 	App string

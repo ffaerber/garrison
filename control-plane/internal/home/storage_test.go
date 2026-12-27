@@ -21,7 +21,7 @@ func TestStorage(t *testing.T) {
 			},
 		}, nil
 	}
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	for who, want := range map[string]int{"alice": 2, "dave": 1, "erin": 0} {
 		w := apiGet(h, who, "/v1/storage")
 		var got struct {

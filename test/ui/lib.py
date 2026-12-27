@@ -43,10 +43,10 @@ PASSWORD = os.environ.get("PASSWORD", "12345678")  # the test people's
 ADMIN_USER = os.environ["ADMIN_USER"]
 ADMIN_PASSWORD = os.environ["ADMIN_PASSWORD"]
 OUT = os.environ.get("OUT", "out")
-GIT = f"https://git.{DOMAIN}"
-HOME = f"https://{DOMAIN}"  # the setup and links to join; its pages send people to the app
-APP = f"https://app.{DOMAIN}"  # the front end
-API = f"https://api.{DOMAIN}"  # what the front end calls
+GIT = f"https://git.garrison.{DOMAIN}"
+HOME = f"https://garrison.{DOMAIN}"  # the setup and links to join; its pages send people to the app
+APP = f"https://app.garrison.{DOMAIN}"  # the front end
+API = f"https://api.garrison.{DOMAIN}"  # what the front end calls
 
 os.makedirs(OUT, exist_ok=True)
 failed = 0
@@ -314,7 +314,7 @@ class Person:
 
     def sign_in_home(self):
         """Signs in to Garrison: the bare domain sends the person to the
-        app at app.<domain>, which names them; on their first visit, once
+        app at app.garrison.<domain>, which names them; on their first visit, once
         their account in the Git server is made (first_visit)."""
         return self.first_visit()
 
@@ -526,8 +526,13 @@ class Person:
         p.fill("input[name='token-name']", name)
         p.get_by_role("button", name="Make a token").click()
         p.wait_for_selector("[data-testid=token] code, [data-testid=token-error]", timeout=30_000)
+        code = p.locator("[data-testid=token] code").first
+        secret = code.inner_text()
+        # The picture goes into the walkthrough: no token in it, not even one
+        # of a machine that is thrown away.
+        code.evaluate("e => { e.textContent = 'gt_' + '•'.repeat(40) }")
         self.snap(f"token {name}")
-        return p.locator("[data-testid=token] code").first.inner_text()
+        return secret
 
     def delete_token(self, name: str) -> bool:
         """Deletes the token named name on the People page."""

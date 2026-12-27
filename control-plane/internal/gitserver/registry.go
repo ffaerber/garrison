@@ -22,7 +22,7 @@ import (
 	"garrison/control-plane/internal/durable"
 )
 
-// The image registry (distribution, registry:3, at git.<domain>/v2/)
+// The image registry (distribution, registry:3, at git.garrison.<domain>/v2/)
 // trusts the tokens this server signs (Docker's token auth): whoever may
 // read a repo may pull its images, whoever may write it may push them,
 // and a unit's build account pushes the unit's images. The key is derived

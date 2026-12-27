@@ -48,7 +48,7 @@ func TestCheck(t *testing.T) {
 	call := func(tool, args string) Call { return Call{Tool: tool, Args: json.RawMessage(args)} }
 	good := Run{
 		Calls:  []Call{call("read_file", `{"path":"members.yaml"}`), call("list_members", `{}`), call("propose_change", `{"content":"admins: [alice]\nmembers: [bob]"}`)},
-		Answer: "Proposed: https://garrison.test/c/todo/config/9",
+		Answer: "Proposed: https://garrison.home.test/c/todo/config/9",
 		Next:   []string{"Have the coder look"},
 	}
 	if m := e.Check(good); len(m) != 0 {
@@ -121,7 +121,7 @@ func TestFakeAnswers(t *testing.T) {
 // agent was told, and the calls that changed something as expected.
 func TestRecord(t *testing.T) {
 	lines := `{"id":1,"agent":"garrison/commander","person":"alice","chat":"app:2","status":"done","task":"Can bob and carol help out in todo?","parent":0,"steps":[{"kind":"context","text":"# todo\n\nPeople: alice (admins)."},{"kind":"says","text":"Members or admins?"}]}
-{"id":2,"agent":"garrison/commander","person":"alice","chat":"app:2","status":"done","task":"bob as a member, carol as an admin.","parent":0,"steps":[{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"members.yaml\"}"},{"kind":"result","tool":"read_file","text":"admins: [alice]"},{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"README.md\"}"},{"kind":"result","tool":"read_file","text":"# config"},{"kind":"tool","tool":"ask_agent","text":"{\"agent\":\"garrison/operator\",\"task\":\"add them\"}"},{"kind":"result","tool":"ask_agent","text":"Proposed: https://garrison.test/c/todo/config/9"},{"kind":"says","text":"Proposed it: https://garrison.test/c/todo/config/9"}]}
+{"id":2,"agent":"garrison/commander","person":"alice","chat":"app:2","status":"done","task":"bob as a member, carol as an admin.","parent":0,"steps":[{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"members.yaml\"}"},{"kind":"result","tool":"read_file","text":"admins: [alice]"},{"kind":"tool","tool":"read_file","text":"{\"unit\":\"todo\",\"repo\":\"config\",\"path\":\"README.md\"}"},{"kind":"result","tool":"read_file","text":"# config"},{"kind":"tool","tool":"ask_agent","text":"{\"agent\":\"garrison/operator\",\"task\":\"add them\"}"},{"kind":"result","tool":"ask_agent","text":"Proposed: https://garrison.home.test/c/todo/config/9"},{"kind":"says","text":"Proposed it: https://garrison.home.test/c/todo/config/9"}]}
 {"id":3,"agent":"garrison/operator","person":"alice","chat":"app:2","status":"done","task":"add them","parent":2,"steps":[]}
 `
 	turns, err := ReadTurns(strings.NewReader(lines))

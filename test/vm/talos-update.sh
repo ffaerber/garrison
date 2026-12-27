@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 OLD=${OLD:-v1.14.9}
-VM=garrison-talos WORK=$PWD/bin/talos DOMAIN=garrison.test
+VM=garrison-talos WORK=$PWD/bin/talos DOMAIN=home.test
 case ${1:-} in
   --go-on) ;;
   "") export TALOS_VERSION=$OLD
@@ -37,7 +37,7 @@ runs() { k get nodes --output 'jsonpath={.items[0].status.nodeInfo.osImage}' | g
 report() { k --namespace garrison exec deployment/deployer -- wget -qO- http://localhost:8090/machine; }
 field() { report 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]) or "")' "$1" 2>/dev/null; }
 ended() { [ "$(field 'd["update"]["commit"]')" != "$before" ] && [[ $(field 'd["update"]["phase"]') =~ ^(done|failed)$ ]]; }
-answers() { [ "$(at git.$DOMAIN /v1/health -o /dev/null -w '%{http_code}')" = 200 ]; }
+answers() { [ "$(at git.garrison.$DOMAIN /v1/health -o /dev/null -w '%{http_code}')" = 200 ]; }
 
 # As a merged change does: the platform's account commits the file to main.
 key=$(k --namespace garrison get secret admin-password --output 'jsonpath={.data.admin-password}' | base64 -d |
@@ -51,7 +51,7 @@ text = "talos: %s\nat: %s\n" % (sys.argv[1], time.strftime("%Y-%m-%dT%H:%M:%SZ",
 if sys.argv[2]: text += "schematic: " + sys.argv[2] + "\n"
 print(json.dumps({"branch": "main", "message": "Talos " + sys.argv[1], "files": [{"path": "machines/system.yaml", "content": base64.b64encode(text.encode()).decode()}]}))' "$1" "${2:-}")
   # The key on stdin, never on a command line.
-  code=$(printf 'header = "Authorization: Bearer %s"\n' "$key" | at git.$DOMAIN /v1/repos/garrison/config/commits -K - -X POST \
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$key" | at git.garrison.$DOMAIN /v1/repos/garrison/config/commits -K - -X POST \
     -H 'Content-Type: application/json' -d "$body" -o "$WORK/asked.json" -w '%{http_code}')
   [ "$code" = 201 ] || { echo "asking answered $code: $(head -c 300 "$WORK/asked.json")"; return 1; }
 }

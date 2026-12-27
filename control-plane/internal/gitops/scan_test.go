@@ -33,10 +33,10 @@ var scanPods = `{"items": [
   {"metadata": {"name": "g", "namespace": "garrison", "labels": {"garrison.io/stack": "grafana"}},
    "status": {"containerStatuses": [{"name": "grafana", "image": "docker.io/grafana/grafana:13.4.0", "imageID": "docker.io/grafana/grafana@` + digestA + `"}]}},
   {"metadata": {"name": "a", "namespace": "app-todo-todo", "labels": {"garrison.unit": "todo", "garrison.io/stack": "todo.todo"}},
-   "status": {"containerStatuses": [{"name": "web", "image": "git.example.com/todo/app:1", "imageID": "git.example.com/todo/app@` + digestB + `"},
+   "status": {"containerStatuses": [{"name": "web", "image": "git.garrison.example.com/todo/app:1", "imageID": "git.garrison.example.com/todo/app@` + digestB + `"},
      {"name": "local", "image": "x", "imageID": "sha256:cc"}]}},
   {"metadata": {"name": "a2", "namespace": "app-todo-todo", "labels": {"garrison.unit": "todo", "garrison.io/stack": "todo.todo"}},
-   "status": {"containerStatuses": [{"name": "web", "image": "git.example.com/todo/app:1", "imageID": "git.example.com/todo/app@` + digestB + `"}]}}]}`
+   "status": {"containerStatuses": [{"name": "web", "image": "git.garrison.example.com/todo/app:1", "imageID": "git.garrison.example.com/todo/app@` + digestB + `"}]}}]}`
 
 // What runs is scanned by digest, each image once, in a job without rights;
 // what is urgent is told to the unit it concerns, once.

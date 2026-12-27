@@ -69,7 +69,7 @@ func TestARoutineAsksItsPersonAndGoesOn(t *testing.T) {
 	// bob's dashboard lists it.
 	mine, _ := feed.List(ctx, events.Query{Visibility: events.Visibility{Person: "bob", Members: map[string]bool{"homepage": true}},
 		Kinds: []string{events.KindQuestion}, Actor: "bob", Status: events.StatusWaiting})
-	if len(mine) != 1 || !strings.Contains(mine[0].Title, "homepage/dev asks bob: Blue or green") || mine[0].Link != "https://app.example.com/inbox" {
+	if len(mine) != 1 || !strings.Contains(mine[0].Title, "homepage/dev asks bob: Blue or green") || mine[0].Link != "https://app.garrison.example.com/inbox" {
 		t.Errorf("waiting for bob: %+v", mine)
 	}
 
@@ -182,7 +182,7 @@ func TestARoutineAsksInTheAppAndGoesOn(t *testing.T) {
 		t.Errorf("question: %+v", x)
 	}
 	asked, _ := feed.List(ctx, events.Query{Visibility: events.Visibility{All: true}, Kinds: []string{events.KindQuestion}})
-	if len(asked) != 1 || asked[0].Link != fmt.Sprintf("https://app.example.com/u/homepage/dev?chat=%d", id) {
+	if len(asked) != 1 || asked[0].Link != fmt.Sprintf("https://app.garrison.example.com/u/homepage/dev?chat=%d", id) {
 		t.Errorf("the question in the feed: %+v", asked)
 	}
 	// alice cannot answer in bob's chat.
@@ -238,7 +238,7 @@ func TestAppPosterPostsToTheFeedAndIntoChats(t *testing.T) {
 	if len(thread) == 0 || thread[len(thread)-1].Content != "Merged." {
 		t.Errorf("thread: %+v", thread)
 	}
-	if url, _ := p.UnitChannel(ctx, "todo"); url != "https://app.example.com/u/todo" {
+	if url, _ := p.UnitChannel(ctx, "todo"); url != "https://app.garrison.example.com/u/todo" {
 		t.Errorf("the unit's place: %s", url)
 	}
 }

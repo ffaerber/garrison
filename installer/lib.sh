@@ -49,18 +49,18 @@ git_session() {
   GIT_WORK=$1
   local key
   key=$(garrison git-key -password-file "$ETC/admin-password")
-  (umask 077; printf 'machine git.%s login %s password %s\n' "$DOMAIN" "$ADMIN_USER" "$key" > "$GIT_WORK/.netrc")
+  (umask 077; printf 'machine git.garrison.%s login %s password %s\n' "$DOMAIN" "$ADMIN_USER" "$key" > "$GIT_WORK/.netrc")
 }
 # git_api METHOD PATH [JSON | @FILE]: the Git server's API, /v1PATH;
 # prints the HTTP status; the body goes to $GIT_WORK/body.
 git_api() {
   curl -sS -o "$GIT_WORK/body" -w '%{http_code}' --netrc-file "$GIT_WORK/.netrc" --cacert "$ETC/trust.crt" \
-    --resolve "git.$DOMAIN:443:127.0.0.1" -X "$1" "https://git.$DOMAIN/v1$2" \
+    --resolve "git.garrison.$DOMAIN:443:127.0.0.1" -X "$1" "https://git.garrison.$DOMAIN/v1$2" \
     ${3:+-H 'Content-Type: application/json' --data-binary "$3"}
 }
 # git_cli ARGS: git, with the platform's account for the Git server.
 git_cli() {
   HOME=$GIT_WORK GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
-    git -c http.sslCAInfo="$ETC/trust.crt" -c "http.curloptResolve=git.$DOMAIN:443:127.0.0.1" \
+    git -c http.sslCAInfo="$ETC/trust.crt" -c "http.curloptResolve=git.garrison.$DOMAIN:443:127.0.0.1" \
         -c user.name="Garrison installer" -c user.email="$ADMIN_EMAIL" "$@"
 }

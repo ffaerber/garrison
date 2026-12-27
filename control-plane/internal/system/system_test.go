@@ -215,7 +215,7 @@ func TestTheGitServersImageIsFetchedFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ tag, want string }{{"bootstrap", ""}, {"0123456789ab", "git.example.com/garrison/control-plane:0123456789ab"}} {
+	for _, c := range []struct{ tag, want string }{{"bootstrap", ""}, {"0123456789ab", "git.garrison.example.com/garrison/control-plane:0123456789ab"}} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, Manifest), bytes.ReplaceAll(src, []byte("control-plane:bootstrap"), []byte("control-plane:"+c.tag)), 0o644); err != nil {
 			t.Fatal(err)
@@ -312,7 +312,7 @@ func TestOwnImagesHaveTheirPullSecret(t *testing.T) {
 			}
 			spec := obj.Spec.Template.Spec
 			for _, c := range append(spec.InitContainers, spec.Containers...) {
-				if !strings.HasPrefix(c.Image, "git.example.com/") {
+				if !strings.HasPrefix(c.Image, "git.garrison.example.com/") {
 					continue
 				}
 				n++

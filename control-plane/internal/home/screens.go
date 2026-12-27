@@ -82,7 +82,7 @@ func (s *Server) vmOf(w http.ResponseWriter, r *http.Request, v events.Visibilit
 // front end (a page of another site would act for the person, as the
 // browser sends their sign-in along), answering otherwise.
 func (s *Server) webSocketFromApp(w http.ResponseWriter, r *http.Request, what string) bool {
-	if o := r.Header.Get("Origin"); o != "https://app."+s.Domain {
+	if o := r.Header.Get("Origin"); o != "https://app.garrison."+s.Domain {
 		apiError(w, http.StatusForbidden, "only Garrison's own front end opens a VM's "+what)
 		return false
 	}

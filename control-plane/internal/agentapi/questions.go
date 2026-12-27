@@ -171,10 +171,10 @@ func (q *Questions) record(ctx context.Context, x events.Question, status, detai
 func (s *Server) threadLink(x events.Question) string {
 	if id, ok := appChannelID(x.Channel); ok {
 		ns, name, _ := strings.Cut(x.Agent, "/")
-		return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, ns, name, id)
+		return fmt.Sprintf("https://app.garrison.%s/u/%s/%s?chat=%d", s.Domain, ns, name, id)
 	}
 	// One asked before the app had the chats: the person's inbox lists it.
-	return fmt.Sprintf("https://app.%s/inbox", s.Domain)
+	return fmt.Sprintf("https://app.garrison.%s/inbox", s.Domain)
 }
 
 // Run looks for answers until ctx ends.

@@ -61,7 +61,7 @@ spec:
               value: db
             - name: GARRISON_INGRESS_KEY
               value: abc123
-          image: git.example.com/bakery/shop-api:0123456789ab
+          image: git.garrison.example.com/bakery/shop-api:0123456789ab
           name: api
           ports:
             - containerPort: 8081
@@ -250,7 +250,7 @@ spec:
         - env:
             - name: GARRISON_INGRESS_KEY
               value: abc123
-          image: git.example.com/bakery/shop:0123456789ab
+          image: git.garrison.example.com/bakery/shop:0123456789ab
           name: web
           ports:
             - containerPort: 8080
@@ -355,7 +355,7 @@ spec:
         - args:
             - shop
             - worker
-          image: git.example.com/bakery/shop-api:0123456789ab
+          image: git.garrison.example.com/bakery/shop-api:0123456789ab
           name: worker
           volumeMounts:
             - mountPath: /run/secrets

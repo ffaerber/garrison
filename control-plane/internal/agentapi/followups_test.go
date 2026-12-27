@@ -143,7 +143,7 @@ func TestANewUnitIsWelcomed(t *testing.T) {
 	feed := &events.Memory{}
 	poster := &failingPoster{fakePoster: &fakePoster{}, fail: 2}
 	now := time.Now()
-	f := &Followups{Feed: feed, Cards: fakeCards{}, Poster: poster, Dashboard: "https://home.test", App: "https://app.home.test", Now: func() time.Time { return now }}
+	f := &Followups{Feed: feed, Cards: fakeCards{}, Poster: poster, Dashboard: "https://garrison.home.test", App: "https://app.garrison.home.test", Now: func() time.Time { return now }}
 	f.Check(ctx)
 	feed.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK, Unit: "lab", Actor: "alice", Key: "ns-lab"})
 	feed.Record(ctx, events.Event{Source: events.SourceGateway, Kind: events.KindUnit, Status: events.StatusOK, Unit: "gone", Actor: "bob", Key: "ns-gone"})
@@ -154,7 +154,7 @@ func TestANewUnitIsWelcomed(t *testing.T) {
 	f.Check(ctx)
 	p := poster.all()
 	if len(p) != 2 || p[0].Agent != "garrison/commander" || p[0].Mention != "alice" || !strings.Contains(p[0].Text, "Welcome to lab") ||
-		!strings.Contains(p[0].Text, "https://app.home.test/u/lab") || !strings.Contains(p[0].Text, "in your inbox in the app, https://app.home.test/inbox") || len(f.welcomes) != 0 {
+		!strings.Contains(p[0].Text, "https://app.garrison.home.test/u/lab") || !strings.Contains(p[0].Text, "in your inbox in the app, https://app.garrison.home.test/inbox") || len(f.welcomes) != 0 {
 		t.Fatalf("posts %+v", p)
 	}
 	f.Check(ctx)

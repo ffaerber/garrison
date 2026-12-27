@@ -28,7 +28,7 @@ func TestTheUnits(t *testing.T) {
 	s, _ := server()
 	s.Units = fakeUnitPages{"todo": "# todo: Our <b>todo</b> list\n\nPeople: alice (admins); bob (members).\n\n## Apps\n\n- todo: https://todo.home.test/, at fedcba9, running\n\n## Agents' rights and routines here\n\n- @coder: merge on app into dev, for members\n"}
 	var u unitJSON
-	json.Unmarshal(apiGet(s.APIHandler("https://app.home.test"), "bob", "/v1/units/todo").Body.Bytes(), &u)
+	json.Unmarshal(apiGet(s.APIHandler("https://app.garrison.home.test"), "bob", "/v1/units/todo").Body.Bytes(), &u)
 	for _, want := range []string{"<h1>todo: Our &lt;b&gt;todo&lt;/b&gt; list</h1>", `<a href="https://todo.home.test/">https://todo.home.test/</a>`, `@coder</span>: merge on app`, "<h2>Apps</h2>"} {
 		if !strings.Contains(u.HTML, want) {
 			t.Errorf("no %q in %s", want, u.HTML)
@@ -42,7 +42,7 @@ func TestTheUnits(t *testing.T) {
 	if w.Code != 200 || w.Header().Get("Content-Type") != "text/markdown; charset=utf-8" || !strings.HasPrefix(w.Body.String(), "# todo") {
 		t.Errorf("as Markdown: %d %s", w.Code, w.Header().Get("Content-Type"))
 	}
-	if w := get(s, "bob", "/u/todo"); w.Code != http.StatusFound || w.Header().Get("Location") != "https://app.home.test/u/todo" {
+	if w := get(s, "bob", "/u/todo"); w.Code != http.StatusFound || w.Header().Get("Location") != "https://app.garrison.home.test/u/todo" {
 		t.Errorf("its page: %d %q", w.Code, w.Header().Get("Location"))
 	}
 	if w := get(s, "bob", "/u/secret.md"); w.Code != 404 {
@@ -100,7 +100,7 @@ func TestWhoDecides(t *testing.T) {
 	s.Units = fakeUnitPages{"todo": "# todo\n"}
 	f := &fakeAutonomy{decide: agents.DecidePeople}
 	s.Autonomy = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	var u unitJSON
 	json.Unmarshal(apiGet(h, "bob", "/v1/units/todo").Body.Bytes(), &u)
 	if u.Decide != agents.DecidePeople || u.MayDecide {

@@ -47,7 +47,7 @@ func TestTokensInTheAPI(t *testing.T) {
 	s, _ := server()
 	f := &fakeTokens{by: map[string][]gitserver.Token{}}
 	s.Tokens, s.PlatformUser = f, "admin"
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	w := apiSend(h, "POST", "alice", "/v1/tokens", `{"name": " laptop "}`)
 	var made tokenJSON

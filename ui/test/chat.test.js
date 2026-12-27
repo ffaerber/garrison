@@ -14,7 +14,7 @@ test('an answer as HTML, with nothing passing as HTML', () => {
 });
 
 test('links and pictures, only to web addresses', () => {
-  assert.equal(markdown('Grafana: https://grafana.garrison.test/d/1.'), '<p>Grafana: <a href="https://grafana.garrison.test/d/1">https://grafana.garrison.test/d/1</a>.</p>');
+  assert.equal(markdown('Grafana: https://grafana.garrison.home.test/d/1.'), '<p>Grafana: <a href="https://grafana.garrison.home.test/d/1">https://grafana.garrison.home.test/d/1</a>.</p>');
   assert.equal(markdown('[the change](https://git.x.test/todo/app/pulls/3)'), '<p><a href="https://git.x.test/todo/app/pulls/3">the change</a></p>');
   assert.equal(markdown('![todo](https://x.test/shots/a.png)'), '<p><img src="https://x.test/shots/a.png" alt="todo"></p>');
   assert.equal(markdown('[x](javascript:alert(1))'), '<p>[x](javascript:alert(1))</p>');

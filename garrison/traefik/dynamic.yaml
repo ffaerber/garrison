@@ -14,8 +14,8 @@ http:
       rule: PathPrefix(`/metrics`)
       service: prometheus@internal
       middlewares: [pods-only]
-    # With TLS_MODE letsencrypt, the platform's certificate, for <domain> and
-    # *.<domain>: this router only asks the ACME resolver for it (Traefik's
+    # With TLS_MODE letsencrypt, the platform's certificate, for <domain>,
+    # *.<domain> and *.garrison.<domain>: this router only asks the ACME resolver for it (Traefik's
     # templates, from its environment); Traefik then serves it to every name
     # it covers. Set on the entry point instead, it was never asked for.
 {{- if eq (env "TLS_MODE") "letsencrypt" }}
@@ -27,7 +27,7 @@ http:
         certResolver: acme
         domains:
           - main: '{{ env "DOMAIN" }}'
-            sans: ['*.{{ env "DOMAIN" }}']
+            sans: ['*.{{ env "DOMAIN" }}', '*.garrison.{{ env "DOMAIN" }}']
 {{- end }}
   middlewares:
     pods-only:

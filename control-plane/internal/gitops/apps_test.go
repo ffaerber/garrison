@@ -277,7 +277,7 @@ environments:
 		t.Fatalf("deployed %q, want main and dev", got)
 	}
 	for _, st := range []string{"todo.homepage", "dev-todo.homepage"} {
-		if !strings.Contains(f.composes[st], "git.example.com/homepage/todo-web:eeeeeeeeeeee") {
+		if !strings.Contains(f.composes[st], "git.garrison.example.com/homepage/todo-web:eeeeeeeeeeee") {
 			t.Errorf("%s runs another front end:\n%s", st, f.composes[st])
 		}
 	}

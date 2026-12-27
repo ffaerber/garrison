@@ -42,7 +42,7 @@ func TestMakeThisAnEval(t *testing.T) {
 				{Kind: events.StepSays, Text: "Proposed: todo/app#2."}}})
 	p := &proposals{files: map[string]string{"todo/evals.yaml": "runs: 2\n"}}
 	s.Evals = p
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	w := apiSend(h, "POST", "bob", "/v1/runs/4/eval", "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"number":4`) || len(p.proposed) != 1 {

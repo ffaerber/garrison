@@ -41,7 +41,7 @@ func TestFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: "k", URL: "https://git.example.com"}
+	s := &gitserver.Server{Store: st, Root: filepath.Join(dir, "repos"), ServiceKey: "k", URL: "https://git.garrison.example.com"}
 	hs := httptest.NewServer(s.Handler())
 	defer hs.Close()
 	git := &gitserver.Client{URL: hs.URL, ServiceKey: "k"}

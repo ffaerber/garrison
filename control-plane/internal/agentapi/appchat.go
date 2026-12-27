@@ -20,7 +20,7 @@ import (
 )
 
 // The app's chats: a person talks to one agent, privately (events.Chat).
-// The API at api.<domain> keeps the chats and passes each message here,
+// The API at api.garrison.<domain> keeps the chats and passes each message here,
 // with the person's own access token, checked here and not kept (appPerson);
 // a turn runs here, as the person,
 // stores its answer and goes on when the person closes the page.
@@ -562,5 +562,5 @@ func (s *Server) handOverInApp(ctx context.Context, note string, person gateway.
 	if _, _, err := s.startAppTurn(ctx, note, person, id, said, from); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("https://app.%s/u/%s/%s?chat=%d", s.Domain, target.Unit, target.Name, id), nil
+	return fmt.Sprintf("https://app.garrison.%s/u/%s/%s?chat=%d", s.Domain, target.Unit, target.Name, id), nil
 }

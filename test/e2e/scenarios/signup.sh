@@ -14,7 +14,7 @@ check "Mailpit answers"                    until_true 60 mailpit_up
 # What install.sh does with SMTP_* in its answers, without the rest of it.
 check "Keycloak is told of it"             env DOMAIN="$DOMAIN" ADMIN_USER="$ADMIN_USER" ADMIN_EMAIL="$ADMIN_EMAIL" ETC="$ETC" \
   SMTP_HOST="$ip" SMTP_PORT=1025 SMTP_TLS=none SMTP_FROM="garrison@$DOMAIN" garrison/keycloak/configure.sh
-realm() { req keycloak "https://keycloak.$DOMAIN/realms/public/.well-known/openid-configuration" | grep -q '"issuer"'; }
+realm() { req keycloak.garrison "https://keycloak.garrison.$DOMAIN/realms/public/.well-known/openid-configuration" | grep -q '"issuer"'; }
 check "the realm public answers"           realm
 
 echo "# an app for anyone who signs up"
@@ -22,13 +22,13 @@ printf 'entrypoint: web\nservices:\n  web: { image: "traefik/whoami:v1.12.0", po
 check "alice adds shop to todo, signin: public" set_config todo stacks/shop.yaml "$tmp/shop.yaml"
 # to_public: the app sends someone without a session to the realm public.
 # web, not req: the redirects go to other names of the installation.
-to_public() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/public/"; }
+to_public() { web "https://$shop.$DOMAIN/" -L -c "$jar" -b "$jar" -o "$tmp/shop.html" -w '%{url_effective}' | grep -q "keycloak.garrison.$DOMAIN/realms/public/"; }
 check "without a session, it sends her to the realm public's sign-in" until_true 300 to_public
 check "which offers to sign up"            grep -q 'login-actions/registration' "$tmp/shop.html"
 
 echo "# she signs up, confirms her address, and is in"
 signup=$(grep -o 'href="[^"]*registration[^"]*"' "$tmp/shop.html" | head -1 | sed 's/^href="//; s/"$//; s/&amp;/\&/g')
-case $signup in /*) signup="https://keycloak.$DOMAIN$signup" ;; esac
+case $signup in /*) signup="https://keycloak.garrison.$DOMAIN$signup" ;; esac
 web -L -c "$jar" -b "$jar" -o "$tmp/form.html" "$signup"
 action=$(grep -o 'action="[^"]*"' "$tmp/form.html" | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')
 check "the sign-up form"                   test -n "$action"
@@ -58,18 +58,18 @@ in_shop || printf 'note  the app led to %s: %s\n' \
 check "with the ingress key, so it may believe it" grep -qi '^X-Garrison-Ingress: [0-9a-f]' "$tmp/shop.html"
 
 echo "# she is not one of Garrison's people, nor they hers"
-garrison_page() { web "https://app.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{url_effective}' | grep -q "keycloak.$DOMAIN/realms/garrison/"; }
-check "the app at app.<domain> still asks her to sign in to Garrison" garrison_page
+garrison_page() { web "https://app.garrison.$DOMAIN/" -L -c "$jar" -b "$jar" -o /dev/null -w '%{url_effective}' | grep -q "keycloak.garrison.$DOMAIN/realms/garrison/"; }
+check "the app at app.garrison.<domain> still asks her to sign in to Garrison" garrison_page
 no_account() { ! git_api "" "$api/accounts" | grep -q "\"$who\""; }
 check "the Git server has no account of hers" no_account
 feed alice "/api/events?limit=1" >/dev/null
-alice_shop() { req "$shop" "https://$shop.$DOMAIN/" -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code} %{redirect_url}' | grep -q "realms/public\|signin.$DOMAIN"; }
+alice_shop() { req "$shop" "https://$shop.$DOMAIN/" -b "$tmp/home-alice.jar" -o /dev/null -w '%{http_code} %{redirect_url}' | grep -q "realms/public\|signin.garrison.$DOMAIN"; }
 check "alice's session counts nothing there" alice_shop
 
 echo "# guarding the sign-up"
 limited() {
   local i codes=
-  for i in $(seq 40); do codes+=" $(req keycloak "https://keycloak.$DOMAIN/realms/public/login-actions/registration" -o /dev/null -w '%{http_code}')"; done
+  for i in $(seq 40); do codes+=" $(req keycloak.garrison "https://keycloak.garrison.$DOMAIN/realms/public/login-actions/registration" -o /dev/null -w '%{http_code}')"; done
   grep -q 429 <<<"$codes"
 }
 check "many sign-ups from one address are slowed" limited

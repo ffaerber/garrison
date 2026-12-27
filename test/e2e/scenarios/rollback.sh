@@ -29,13 +29,13 @@ section_rollback() {
     check "$s: the bad version is on main"      test -n "${sha[$s]}" -a "${sha[$s]}" != "${before[$s]}"
     check "$s: and deployed"                    until_true 180 rb_image_is $s "$s/$s:999.1.1"
   done
-  check "Grafana answers all the while"         status_is 200 grafana /api/health 30
+  check "Grafana answers all the while"         status_is 200 grafana.garrison /api/health 30
 
   echo "# ten minutes later"
   check "grafana goes back by itself"           until_true 900 rb_image_is grafana "${was[grafana]}"
   check "to its last good commit"               until_true 60 rb_applied grafana "${before[grafana]}"
   check "the feed tells, with the commit"       until_true 60 in_feed alice "" "e['repo'] == 'grafana' and 'went back' in e['title'] and e['commit'] == '${sha[grafana]}'"
-  check "Grafana answers"                       status_is 200 grafana /api/health 60
+  check "Grafana answers"                       status_is 200 grafana.garrison /api/health 60
   check "searxng: the feed tells"               until_true 300 in_feed alice "" "e['repo'] == 'searxng' and 'does not run' in e['title'] and e['commit'] == '${sha[searxng]}'"
   check "but it is left to a person"            rb_image_is searxng searxng/searxng:999.1.1
 

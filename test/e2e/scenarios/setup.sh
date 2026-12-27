@@ -14,21 +14,21 @@ setup_form() {
   # a question, which the setup waits 3 minutes for, and a busy LLM server
   # took longer than 20 s to answer the save's.
   web --max-time 200 -b "$tmp/setup.jar" -c "$tmp/setup.jar" -o "$tmp/setup.html" -w '%{http_code} %{redirect_url}' \
-    -H "Origin: https://$DOMAIN" -X POST "${a[@]}" "https://$DOMAIN/setup"
+    -H "Origin: https://garrison.$DOMAIN" -X POST "${a[@]}" "https://garrison.$DOMAIN/setup"
 }
 
 section_setup() {
   echo "# the setup in the browser"
   local link pr res name url keys=$ETC/test-provider-keys password
   link=$(cat "$ETC/setup-link" 2>/dev/null)
-  check "the installer wrote the setup's link, root only" bash -c '[[ $0 == "https://'"$DOMAIN"'/setup?token="* ]] && [ "$(stat -c %a '"$ETC"'/setup-link)" = 600 ]' "$link"
+  check "the installer wrote the setup's link, root only" bash -c '[[ $0 == "https://garrison.'"$DOMAIN"'/setup?token="* ]] && [ "$(stat -c %a '"$ETC"'/setup-link)" = 600 ]' "$link"
   # The dashboard may still be starting right after the install.
-  closed() { [ "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/setup")" = 403 ]; }
+  closed() { [ "$(web -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/setup")" = 403 ]; }
   check "the setup is closed without its token" until_true 300 closed
-  check "and with a wrong one"          test "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/setup?token=wrong")" = 403
-  check "the rest of the dashboard stays behind the sign-in" bash -c '[ "$(web -o /dev/null -w "%{http_code}" "https://'"$DOMAIN"'/models")" != 200 ]'
-  check "the link opens it"             grep -q '^303 https://'"$DOMAIN"'/setup$' <<<"$(web -c "$tmp/setup.jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$link")"
-  check "it asks for the first root admin" grep -q 'Make the root admin' <<<"$(web -b "$tmp/setup.jar" "https://$DOMAIN/setup")"
+  check "and with a wrong one"          test "$(web -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/setup?token=wrong")" = 403
+  check "the rest of the dashboard stays behind the sign-in" bash -c '[ "$(web -o /dev/null -w "%{http_code}" "https://garrison.'"$DOMAIN"'/models")" != 200 ]'
+  check "the link opens it"             grep -q '^303 https://garrison.'"$DOMAIN"'/setup$' <<<"$(web -c "$tmp/setup.jar" -o /dev/null -w '%{http_code} %{redirect_url}' "$link")"
+  check "it asks for the first root admin" grep -q 'Make the root admin' <<<"$(web -b "$tmp/setup.jar" "https://garrison.$DOMAIN/setup")"
 
   # The first root admin: a person of their own, not the platform's account.
   password=$(openssl rand -hex 12)
@@ -48,7 +48,7 @@ section_setup() {
     check "$name works: it lists its models" grep -q "^303 .*works" <<<"$res"
   done
   rm -rf "$keys"
-  check "the page offers their models for the default" grep -qF "value=\"$SETUP_DEFAULT\"" <<<"$(web -b "$tmp/setup.jar" "https://$DOMAIN/setup")"
+  check "the page offers their models for the default" grep -qF "value=\"$SETUP_DEFAULT\"" <<<"$(web -b "$tmp/setup.jar" "https://garrison.$DOMAIN/setup")"
 
   # The default, tested with a question, then saved.
   check "the default answers a question" bash -c 'grep -q "^200" <<<"$0" && grep -q "It answers" '"$tmp/setup.html" "$(setup_form action=try "default=$SETUP_DEFAULT")"
@@ -65,12 +65,12 @@ section_setup() {
 # owner_first_visit: the first root admin signs in to the dashboard, which
 # says their account is being made, or, if it is already, shows it.
 owner_first_visit() {
-  sso_login "$tmp/home-owner.jar" "https://$DOMAIN/" "$(cat "$ETC/test-owner-password")" "$tmp/home-owner.html" owner >/dev/null 2>&1
+  sso_login "$tmp/home-owner.jar" "https://garrison.$DOMAIN/" "$(cat "$ETC/test-owner-password")" "$tmp/home-owner.html" owner >/dev/null 2>&1
   grep -q "is being made\|Garrison" "$tmp/home-owner.html"
 }
 
 # owner_dashboard: owner reads the feed, which they may once their account
 # in the Git server is made.
 owner_dashboard() {
-  web -b "$tmp/home-owner.jar" "https://$DOMAIN/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)'
+  web -b "$tmp/home-owner.jar" "https://garrison.$DOMAIN/api/events?limit=1" | python3 -c 'import json,sys; json.load(sys.stdin)'
 }

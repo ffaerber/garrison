@@ -603,12 +603,34 @@ func (s *Stack) ServiceHostname(env, service string) string {
 	return ""
 }
 
+// ServiceHostnames are all the hostnames of a service in an environment:
+// its own, and the short one if it has one (Short).
+func (s *Stack) ServiceHostnames(env, service string) []string {
+	h := s.ServiceHostname(env, service)
+	switch short := Short(h); {
+	case h == "":
+		return nil
+	case short != h:
+		return []string{h, short}
+	}
+	return []string{h}
+}
+
+// Short is the shortest hostname that leads where the hostname host does:
+// an app named like its unit is what the unit is about, so its main
+// environment answers at the unit's own name too, todo for todo.todo. No
+// other app can have that name, as no two units share theirs.
+func Short(host string) string {
+	if app, unit, ok := strings.Cut(host, "."); ok && app == unit {
+		return unit
+	}
+	return host
+}
+
 func (s *Stack) hostnames(env string) []string {
 	var out []string
 	for _, name := range s.ServiceNames() {
-		if h := s.ServiceHostname(env, name); h != "" {
-			out = append(out, h)
-		}
+		out = append(out, s.ServiceHostnames(env, name)...)
 	}
 	return out
 }

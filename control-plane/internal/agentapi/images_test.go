@@ -91,9 +91,9 @@ func (r *told) Record(_ context.Context, e events.Event) {
 
 func TestAnAgentsImage(t *testing.T) {
 	ctx := context.Background()
-	const base = "git.example.com/garrison/sandbox:0123"
+	const base = "git.garrison.example.com/garrison/sandbox:0123"
 	store, engine, tokens, feed := &imageStore{m: map[string]string{}}, &imageEngine{}, &imageTokens{}, &told{}
-	m := &Images{Base: base, Engine: engine, Store: store, Tokens: tokens, Events: feed, Registry: "git.example.com"}
+	m := &Images{Base: base, Engine: engine, Store: store, Tokens: tokens, Events: feed, Registry: "git.garrison.example.com"}
 	plain := agents.Agent{Unit: "todo", Name: "sentry"}
 	scout := agents.Agent{Unit: "todo", Name: "scout", Packages: []string{"chromium"}}
 

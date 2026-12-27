@@ -11,7 +11,7 @@ set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 VM=garrison-talos
 WORK=$PWD/bin/talos
-DOMAIN=garrison.test
+DOMAIN=home.test
 ic() { sudo -n incus "$@" </dev/null; }
 say() { printf '\n==> [%s] %s\n' "$(date +%T)" "$*"; }
 failed=0
@@ -70,10 +70,10 @@ print(" ".join(bad)); sys.exit(1 if bad else 0)'
 }
 stands() {
   check "every pod of the platform is ready"   until_true 900 all_ready
-  check "Keycloak answers, over TLS its CA signed" until_true 300 code keycloak.$DOMAIN /realms/garrison/.well-known/openid-configuration 200
-  check "the Git server answers"               until_true 120 code git.$DOMAIN /v1/health 200
-  check "Grafana answers"                      until_true 120 code grafana.$DOMAIN /api/health 200
-  check "the app wants a sign-in"              bash -c '[[ $1 =~ ^(302|401)$ ]]' _ "$(at app.$DOMAIN / -o /dev/null -w '%{http_code}')"
+  check "Keycloak answers, over TLS its CA signed" until_true 300 code keycloak.garrison.$DOMAIN /realms/garrison/.well-known/openid-configuration 200
+  check "the Git server answers"               until_true 120 code git.garrison.$DOMAIN /v1/health 200
+  check "Grafana answers"                      until_true 120 code grafana.garrison.$DOMAIN /api/health 200
+  check "the app wants a sign-in"              bash -c '[[ $1 =~ ^(302|401)$ ]]' _ "$(at app.garrison.$DOMAIN / -o /dev/null -w '%{http_code}')"
 }
 echo "# the platform on Talos"
 no_pod() { ! kubectl get namespace garrison-installer >/dev/null 2>&1; }
@@ -96,7 +96,7 @@ check "nor the Git server"                     no reaches garrison-check a=b git
 check "a build reaches the Git server"         reaches garrison-builds garrison.build=probe git.garrison.svc.cluster.local 3000
 check "and BuildKit"                           reaches garrison-builds garrison.build=probe garrison-buildkit 1234
 check "but not Postgres"                       no reaches garrison-builds garrison.build=probe postgres.garrison.svc.cluster.local 5432
-check "everyone reaches the installation's names" reaches garrison-check a=b git.$DOMAIN 443
+check "everyone reaches the installation's names" reaches garrison-check a=b git.garrison.$DOMAIN 443
 
 echo "# what agents and apps need of the machine"
 kubectl --namespace garrison-check delete pod gvisor --ignore-not-found --wait >/dev/null

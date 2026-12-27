@@ -117,7 +117,7 @@ func setup(t *testing.T) (*MCP, *gittest.Env) {
 	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 		if name == "kubectl" && args[0] == "get" && args[1] == "deployments,statefulsets,daemonsets" && slices.Contains(args, "--all-namespaces") {
 			return []byte(`{"items":[{"kind":"Deployment","metadata":{"name":"web","labels":{"garrison.io/stack":"todo.homepage","garrison.unit":"homepage"}},
-				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"git.example.com/homepage/todo:fedcba987654"}]}}},"status":{"readyReplicas":1}}]}`), nil
+				"spec":{"replicas":1,"template":{"spec":{"containers":[{"image":"git.garrison.example.com/homepage/todo:fedcba987654"}]}}},"status":{"readyReplicas":1}}]}`), nil
 		}
 		if name == "kubectl" && args[0] == "get" && args[1] == "virtualmachines.kubevirt.io" && slices.Contains(args, "--all-namespaces") {
 			return []byte(`{"items":[{"metadata":{"name":"desk","labels":{"garrison.io/stack":"todo.homepage","garrison.unit":"homepage"}},
@@ -243,9 +243,9 @@ func TestEveryoneMayLook(t *testing.T) {
 		t.Errorf("stack_status = %q", text)
 	}
 	text, isErr = callText(t, m, "tok-bob", "list_stacks", map[string]any{"unit": "homepage"})
-	if isErr || !strings.Contains(text, "todo.homepage (commit fedcba987654)") || !strings.Contains(text, "  todo.homepage_web 1/1 git.example.com/homepage/todo:fedcba987654") || strings.Contains(text, "grafana") ||
+	if isErr || !strings.Contains(text, "todo.homepage (commit fedcba987654)") || !strings.Contains(text, "  todo.homepage_web 1/1 git.garrison.example.com/homepage/todo:fedcba987654") || strings.Contains(text, "grafana") ||
 		!strings.Contains(text, "  todo.homepage_desk 1/1 VM, running") ||
-		!strings.Contains(text, "  at https://dev-todo.homepage.example.com/\n  at https://todo.homepage.example.com/") {
+		!strings.Contains(text, "  at https://todo.homepage.example.com/\n  at https://dev-todo.homepage.example.com/") {
 		t.Errorf("list_stacks homepage = %q", text)
 	}
 	text, isErr = callText(t, m, "tok-bob", "list_snapshots", map[string]any{"unit": "homepage", "stack": "todo"})
@@ -578,18 +578,18 @@ func TestThePublicWeb(t *testing.T) {
 func TestScreenshotChecksBeforeShooting(t *testing.T) {
 	m, env := setup(t)
 	// No browser set up: refused, nothing proposed.
-	if text, isErr := callText(t, m, "tok-alice", "screenshot", map[string]any{"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.example.com/", "title": "t"}); !isErr || !strings.Contains(text, "no browser") {
+	if text, isErr := callText(t, m, "tok-alice", "screenshot", map[string]any{"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.garrison.example.com/", "title": "t"}); !isErr || !strings.Contains(text, "no browser") {
 		t.Errorf("without a browser: %q %v", text, isErr)
 	}
 	m.Tools.Browser = &Browser{URL: "http://127.0.0.1:1", Domain: "example.com"}
 	// bob may not write to grafana: refused before the browser runs (which
 	// here would fail differently).
-	if text, isErr := callText(t, m, "tok-bob", "screenshot", map[string]any{"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.example.com/", "title": "t"}); !isErr || !strings.Contains(text, "not allowed") {
+	if text, isErr := callText(t, m, "tok-bob", "screenshot", map[string]any{"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.garrison.example.com/", "title": "t"}); !isErr || !strings.Contains(text, "not allowed") {
 		t.Errorf("bob: %q %v", text, isErr)
 	}
 	for name, args := range map[string]map[string]any{
-		"not a png":     {"unit": "garrison", "repo": "grafana", "path": "a.jpg", "url": "https://grafana.example.com/", "title": "t"},
-		"too wide":      {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.example.com/", "title": "t", "width": 9000},
+		"not a png":     {"unit": "garrison", "repo": "grafana", "path": "a.jpg", "url": "https://grafana.garrison.example.com/", "title": "t"},
+		"too wide":      {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://grafana.garrison.example.com/", "title": "t", "width": 9000},
 		"another site":  {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "https://example.org/", "title": "t"},
 		"internal host": {"unit": "garrison", "repo": "grafana", "path": "a.png", "url": "http://git:3000/", "title": "t"},
 	} {
@@ -642,12 +642,13 @@ func TestTheTokenGoesOnlyToPrivatePages(t *testing.T) {
 	tools := &Tools{WorkDir: dir}
 	b := &Browser{Domain: "example.com", Private: tools.PrivateHost}
 	for u, want := range map[string]bool{
-		"https://example.com/":              true, // the dashboard
+		"https://garrison.example.com/":     true, // the dashboard
+		"https://example.com/":              false,
 		"https://todo.example.com/x":        true,
 		"https://todo-api.example.com/":     true,
 		"https://blog.example.com/":         false, // public: the app would see the token
 		"https://unknown.example.com/":      false,
-		"https://git.example.com/":          false,
+		"https://git.garrison.example.com/": false,
 		"https://x.todo.example.com/":       false,
 		"https://todo.example.com.evil.org": false,
 		"http://todo.example.com/":          false,

@@ -1,5 +1,5 @@
-# Garrison's front end at app.<domain>: the Svelte app, built here and served
-# as static files by nginx; it calls the API at api.<domain>. Built with the
+# Garrison's front end at app.garrison.<domain>: the Svelte app, built here and served
+# as static files by nginx; it calls the API at api.garrison.<domain>. Built with the
 # control plane (control-plane/ci/build.yaml); context: this directory.
 FROM node:26-alpine AS build
 WORKDIR /app

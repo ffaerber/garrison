@@ -108,7 +108,7 @@ YAML
   talosctl gen config "$NAME" "https://$NODE:6443" --install-image "factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION" \
     --config-patch @"$WORK/patch.yaml" --output "$WORK/generated" --force >/dev/null
   cp "$WORK/generated/talosconfig" "$TALOSCONFIG"
-  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
+  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.garrison.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
   mv "$WORK/machine.yaml.new" "$WORK/machine.yaml"
   rm -rf "$WORK/generated" "$WORK/patch.yaml"
 fi

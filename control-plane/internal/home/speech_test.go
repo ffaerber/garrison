@@ -49,7 +49,7 @@ func TestVoice(t *testing.T) {
 	s := traceServer()
 	var asked *[]string
 	s.Voice, asked = voiceServices(t)
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	said, _ := json.Marshal(map[string]string{"text": "## Done\n\nThe **todo** app runs at [its page](https://todo.home.test).\n\n```sh\nkubectl get pods\n```"})
 	r := httptest.NewRequest("POST", "/v1/speech", strings.NewReader(string(said)))

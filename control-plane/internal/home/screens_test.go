@@ -45,7 +45,7 @@ func TestAVMsScreen(t *testing.T) {
 	s := appsServer()
 	f := &fakeScreens{}
 	s.Screens = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	var apps []appView
 	json.Unmarshal(apiGet(h, "erin", "/v1/apps").Body.Bytes(), &apps)
 	for _, a := range apps {
@@ -60,7 +60,7 @@ func TestAVMsScreen(t *testing.T) {
 			}
 		}
 	}
-	ws := []string{"Origin", "https://app.home.test", "Upgrade", "websocket", "Connection", "Upgrade"}
+	ws := []string{"Origin", "https://app.garrison.home.test", "Upgrade", "websocket", "Connection", "Upgrade"}
 	if w := apiGet(h, "erin", "/v1/apps/lab/secret/vms/desk/screen", ws...); w.Code != http.StatusSwitchingProtocols || len(f.opened) != 1 || f.opened[0] != "app-secret/desk" {
 		t.Errorf("erin's screen: %d %s %v", w.Code, w.Body, f.opened)
 	}
@@ -81,7 +81,7 @@ func TestAVMsScreen(t *testing.T) {
 	if w := apiGet(h, "erin", "/v1/apps/lab/secret/vms/desk/screen", "Origin", "https://evil.test", "Upgrade", "websocket"); w.Code != http.StatusForbidden {
 		t.Errorf("from another site: %d", w.Code)
 	}
-	if w := apiGet(h, "erin", "/v1/apps/lab/secret/vms/desk/screen", "Origin", "https://app.home.test"); w.Code != http.StatusBadRequest {
+	if w := apiGet(h, "erin", "/v1/apps/lab/secret/vms/desk/screen", "Origin", "https://app.garrison.home.test"); w.Code != http.StatusBadRequest {
 		t.Errorf("not a WebSocket: %d", w.Code)
 	}
 	if len(f.opened) != 2 {
@@ -101,7 +101,7 @@ func TestVMActions(t *testing.T) {
 	s := appsServer()
 	f := &fakeScreens{}
 	s.Screens = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	for _, c := range []struct {
 		who, path string
 		code      int

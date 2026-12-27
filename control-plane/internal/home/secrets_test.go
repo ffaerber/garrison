@@ -77,7 +77,7 @@ func TestTheSecretsRules(t *testing.T) {
 	s, m := server()
 	f := &fakeSecrets{values: map[string]string{"todo/db-password": "hunter2"}}
 	s.Secrets = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 
 	// alice sees the names, never a value; dave manages none.
 	if w := apiGet(h, "alice", "/v1/secrets?ns=todo"); w.Code != 200 || !strings.Contains(w.Body.String(), "db-password") || strings.Contains(w.Body.String(), "hunter2") {
@@ -97,7 +97,7 @@ func TestTheSecretsRules(t *testing.T) {
 	}
 
 	// From another site's page, an app's say, nothing is taken.
-	for _, o := range []string{"https://todo.home.test", "https://evil.example", "https://home.test"} {
+	for _, o := range []string{"https://todo.home.test", "https://evil.example", "https://garrison.home.test"} {
 		if w := apiSendFrom(h, "PUT", "alice", o, "/v1/secrets/todo/x", `{"value":"y"}`); w.Code != http.StatusForbidden {
 			t.Errorf("origin %q: %d", o, w.Code)
 		}
@@ -128,7 +128,7 @@ func TestASiteLogin(t *testing.T) {
 	s, _ := server()
 	f := &fakeSecrets{values: map[string]string{}}
 	s.Secrets = f
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	w := apiSend(h, "POST", "alice", "/v1/secrets/todo/logins", `{"login":"shop","site":"Shop.Example.com/login","username":"alice@shop","password":"pa55 word"}`)
 	if w.Code != 200 {
 		t.Fatalf("login: %d %s", w.Code, w.Body)

@@ -70,7 +70,7 @@ func (c *Config) transfers(ctx context.Context, units []string, deployed map[str
 				ev.Status = events.StatusOK
 				ev.Title = fmt.Sprintf("moved %s from %s to %s in %s", t.What(), ns, t.To, time.Since(started).Round(time.Second))
 				if t.Stack != "" {
-					ev.Link = "https://" + t.Stack + "." + t.To + "." + c.Domain
+					ev.Link = "https://" + stack.Short(t.Stack+"."+t.To) + "." + c.Domain
 				}
 			}
 			c.record(ctx, ev)

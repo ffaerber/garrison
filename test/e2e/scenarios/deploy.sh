@@ -97,8 +97,14 @@ check "todo is behind the sign-in"         status_is 302 todo.todo / 120
 check "alice opens todo"                   until_true 120 app_login todo.todo
 # The agents link apps by the addresses list_stacks and unit.md give, read
 # from the apps' Ingresses: the gateway must be allowed to list them.
-todo_address() { feed alice /u/todo.md | grep -q "^- todo.todo: https://todo.todo.$DOMAIN/"; }
-check "todo's unit.md gives its address"   until_true 60 todo_address
+todo_address() { feed alice /u/todo.md | grep -q "^- todo.todo: https://todo.$DOMAIN/ https://todo.todo.$DOMAIN/"; }
+check "todo's unit.md gives its addresses, the short one first" until_true 60 todo_address
+# The app named like its unit answers at the unit's own name too, with the
+# sign-in alice has already.
+short_todo() { [ "$(web -b "$tmp/todo.todo.jar" -o /dev/null -w '%{http_code}' "https://todo.$DOMAIN/healthz")" = 200 ]; }
+check "it answers at todo.<domain> too"    until_true 60 short_todo
+check "behind the sign-in there as well"   status_is 302 todo / 10
+check "dev has no short address"           test "$(web -o /dev/null -w '%{http_code}' "https://dev-todo.$DOMAIN/")" = 404
 todo_api() { web -b "$tmp/$1.jar" -H "Origin: https://$1.$DOMAIN" -H 'Content-Type: application/json' "${@:2}"; }
 check "alice adds a todo"                  grep -q '"created_by":"alice"' <<<"$(todo_api todo.todo -X POST -d '{"title":"Water the plants"}' "https://todo.todo.$DOMAIN/api/todos")"
 # Bob signs in too: everyone has a list of their own.
@@ -220,13 +226,13 @@ git_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 echo "# hostnames"
 # The unit is in every app's address, so an app named like a part of the
 # platform is the unit's own: grafana.todo.<domain>, while
-# grafana.<domain> stays Grafana.
+# grafana.garrison.<domain> stays Grafana.
 printf 'entrypoint: web\nservices:\n  web: { image: traefik/whoami:v1.11, port: 80 }\nenvironments:\n  main: {}\n' > "$tmp/grafana.yaml"
 check "a stack named grafana passes review" set_stack todo grafana "$tmp/grafana.yaml"
 check "it is deployed at grafana.todo.<domain>" until_true 180 applied_app todo/grafana@main
 whoami_at() { web -o - "https://grafana.todo.$DOMAIN/" | grep -q '^Hostname:'; }
 check "and answers there"                  until_true 120 whoami_at
-check "Grafana is still at grafana.<domain>" status_is 200 grafana /api/health 30
+check "Grafana is still at grafana.garrison.<domain>" status_is 200 grafana.garrison /api/health 30
 check "alice removes it"                   set_stack todo grafana -
 
 echo "# taking an environment down"
@@ -238,8 +244,9 @@ check "its data is kept"                   zfs list garrison/ns/todo/stacks/dev-
 check "todo keeps running"                 until_true 30 up todo.todo
 
 echo "# the dashboard's feed"
-apex() { [ "$(web -o /dev/null -w '%{http_code}' "https://$DOMAIN/")" = 302 ]; }
+apex() { [ "$(web -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/")" = 302 ]; }
 check "the dashboard is behind the sign-in" until_true 120 apex
+check "the domain itself leads to it"      test "$(web -o /dev/null -w '%{redirect_url}' "https://$DOMAIN/inbox")" = "https://garrison.$DOMAIN/inbox"
 check "alice opens it"                     until_true 120 home_login alice
 check "it shows the push of the fix"       in_feed_soon alice ns=todo 60 "e['kind'] == 'push' and e['commit'] == '$fixed' and e['actor'] == 'alice'"
 check "its pipeline"                       in_feed_soon alice ns=todo 60 "e['kind'] == 'pipeline' and e['commit'] == '$fixed' and e['status'] == 'ok'"

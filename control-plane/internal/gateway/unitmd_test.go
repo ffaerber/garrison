@@ -20,7 +20,7 @@ func TestUnitMD(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("\n" + md)
-	for _, want := range []string{"# homepage", "People: alice (admins); bob (members)", "## Apps", "- todo.homepage: https://dev-todo.homepage.example.com/ https://todo.homepage.example.com/, at fedcba9, running"} {
+	for _, want := range []string{"# homepage", "People: alice (admins); bob (members)", "## Apps", "- todo.homepage: https://todo.homepage.example.com/ https://dev-todo.homepage.example.com/, at fedcba9, running"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("no %q in\n%s", want, md)
 		}
@@ -73,7 +73,7 @@ func TestTakeSnapshotAsksTheDeployer(t *testing.T) {
 func TestAScreenshotToShowNeedsAStore(t *testing.T) {
 	m, _ := setup(t)
 	m.Tools.Browser = &Browser{URL: "http://127.0.0.1:1", Domain: "example.com"}
-	if text, isErr := callText(t, m, "tok-alice", "screenshot", map[string]any{"url": "https://grafana.example.com/"}); !isErr || !strings.Contains(text, "keeps no screenshots to show") {
+	if text, isErr := callText(t, m, "tok-alice", "screenshot", map[string]any{"url": "https://grafana.garrison.example.com/"}); !isErr || !strings.Contains(text, "keeps no screenshots to show") {
 		t.Errorf("%v %s", isErr, text)
 	}
 }

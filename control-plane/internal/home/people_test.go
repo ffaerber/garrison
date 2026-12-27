@@ -55,13 +55,13 @@ func (u *unitAdmins) May(_ context.Context, ns, p string) (bool, error) {
 	return p == "alice" || (p == "dave" && ns == "todo"), nil
 }
 
-var linkIn = regexp.MustCompile(`https://home\.test/join\?token=([0-9a-f]{64})`)
+var linkIn = regexp.MustCompile(`https://garrison\.home\.test/join\?token=([0-9a-f]{64})`)
 
 func join(s *Server, method, path string, form url.Values) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 	if form != nil {
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		r.Header.Set("Origin", "https://home.test")
+		r.Header.Set("Origin", "https://garrison.home.test")
 	}
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, r)
@@ -73,7 +73,7 @@ func TestInvitesAndPasswordLinks(t *testing.T) {
 	people := &fakePeople{list: []Person{{Username: "alice", Root: true, Enabled: true}, {Username: "dave", Enabled: true}}, passwords: map[string]string{}}
 	invites := &events.MemoryInvites{}
 	s.People, s.Invites, s.Secrets, s.PlatformUser = people, invites, &unitAdmins{}, "admin"
-	h := s.APIHandler("https://app.home.test")
+	h := s.APIHandler("https://app.garrison.home.test")
 	link := func(w *httptest.ResponseRecorder) string {
 		t.Helper()
 		found := linkIn.FindStringSubmatch(w.Body.String())
@@ -197,7 +197,7 @@ func TestNoJoinWithoutPeople(t *testing.T) {
 	if w := join(s, "GET", "/join?token=x", nil); w.Code != http.StatusNotFound {
 		t.Errorf("%d", w.Code)
 	}
-	if w := apiGet(s.APIHandler("https://app.home.test"), "alice", "/v1/people"); w.Code != http.StatusNotFound {
+	if w := apiGet(s.APIHandler("https://app.garrison.home.test"), "alice", "/v1/people"); w.Code != http.StatusNotFound {
 		t.Errorf("people without people: %d", w.Code)
 	}
 }

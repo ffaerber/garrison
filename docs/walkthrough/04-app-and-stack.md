@@ -42,7 +42,8 @@ Then she asks for its stack, and the operator proposes
 `stacks/todo.yaml` in `todo/config`, which says how the app runs: its
 image, its database and the database's volume, the environments `main` and
 `dev`, and that they are behind the sign-in. The file's name is the app's
-name: it answers at `todo.todo.garrison.test`, `<app>.<unit>.<domain>`.
+name: it answers at `todo.todo.home.test`, `<app>.<unit>.<domain>`. As it is
+named like its unit, it has the short `todo.home.test` as well.
 
 The change's page says in plain words what merging does: here, it deploys
 the app todo. alice is todo's only person, so her own change needs nobody
@@ -56,7 +57,7 @@ one click merges it once the approvals and checks allow.
 ## Live
 
 Once it is merged, the deployer runs the app and its database. A few
-minutes later it is at `https://todo.todo.garrison.test`, behind the
+minutes later it is at `https://todo.todo.home.test`, behind the
 sign-in: alice is signed in already, and sees her own list.
 
 ![todo, live](img/app-live.png)

@@ -35,7 +35,7 @@ status_is() {
 # curl with every hostname of the installation pointed at this machine.
 web() {
   # Every name of the installation is this machine, at any depth: the
-  # platform's (git.<domain>) and the apps' (<name>.<unit>.<domain>).
+  # platform's (git.garrison.<domain>) and the apps' (<name>.<unit>.<domain>).
   curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@"
 }
 
@@ -99,7 +99,7 @@ try:
     d=json.load(sys.stdin); v=eval(sys.argv[1])
 except Exception: v=""
 print("" if v is None else v)' "$@"; }
-api=https://git.$DOMAIN/v1
+api=https://git.garrison.$DOMAIN/v1
 # Every system stack is a repo of the unit garrison; traefik stands in for them.
 repo=$api/repos/garrison/traefik
 # make_unit NAME DESCRIPTION: the unit NAME with alice its first admin, as
@@ -122,10 +122,10 @@ builds_of() { git_api "" "$1/builds" | python3 -c 'import json,sys; print(json.d
 # registry (200: there), with a token the Git server signs for pulling it.
 image_of() {
   local tok
-  tok=$(git_api "" "https://git.$DOMAIN/registry/token?service=garrison+registry&scope=repository:$1:pull" | jval 'd["token"]')
+  tok=$(git_api "" "https://git.garrison.$DOMAIN/registry/token?service=garrison+registry&scope=repository:$1:pull" | jval 'd["token"]')
   web -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $tok" \
     -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
-    "https://git.$DOMAIN/v2/$1/manifests/$2"
+    "https://git.garrison.$DOMAIN/v2/$1/manifests/$2"
 }
 # close_change REPO_URL N: the platform closes change N.
 close_change() { git_api "" -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$1/changes/$2"; }
@@ -184,17 +184,17 @@ until_idle() {
     sleep 3
   done
 }
-# The dashboard's feed, at the bare domain. home_login WHO signs a person in
+# The dashboard's feed, at garrison.<domain>. home_login WHO signs a person in
 # to it; feed WHO PATH [CURL...] calls its API as them, signing them in
 # first if this run has not: each scenario starts with no one signed in.
 feed() {
   local who=$1 path=$2; shift 2
   [ -s "$tmp/home-$who.jar" ] || until_true 60 home_login "$who" || true
-  web -b "$tmp/home-$who.jar" "$@" "https://$DOMAIN$path"
+  web -b "$tmp/home-$who.jar" "$@" "https://garrison.$DOMAIN$path"
 }
 home_login() {
-  sso_login "$tmp/home-$1.jar" "https://$DOMAIN/" "$TEST_PASSWORD" "$tmp/home-$1.html" "$1" >/dev/null 2>&1
-  [ "$(web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "https://$DOMAIN/api/events?limit=1")" = 200 ]
+  sso_login "$tmp/home-$1.jar" "https://garrison.$DOMAIN/" "$TEST_PASSWORD" "$tmp/home-$1.html" "$1" >/dev/null 2>&1
+  [ "$(web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/api/events?limit=1")" = 200 ]
 }
 # in_feed WHO QUERY CONDITION: the newest 500 events WHO sees, filtered by
 # QUERY (e.g. ns=todo), hold one for which the Python CONDITION on e holds.
@@ -254,7 +254,7 @@ while time.time() < deadline:
     curl.wait()
     time.sleep(1)
 print("no such event within %ds; the last of %d that came: %s" % (secs, len(seen), " | ".join(seen[-5:]) or "none"))
-sys.exit(1)' "$cond" "$after" "$secs" "https://$DOMAIN/api/stream?$q" "$TRUST" "$tmp/home-$who.jar"
+sys.exit(1)' "$cond" "$after" "$secs" "https://garrison.$DOMAIN/api/stream?$q" "$TRUST" "$tmp/home-$who.jar"
 }
 # in_feed_soon WHO QUERY SECONDS CONDITION: WHO's feed (with QUERY) holds
 # an event for which CONDITION holds, or gets one within SECONDS: asked once,
@@ -266,16 +266,16 @@ in_feed_soon() {
   in_feed "$1" "$2" "$4" && return 0
   await_event "$1" "$2" "$3" "$4" "$mark"
 }
-# api_as WHO PATH [CURL...]: the API at api.<domain> as WHO, with the
+# api_as WHO PATH [CURL...]: the API at api.garrison.<domain> as WHO, with the
 # dashboard's sign-in, whose cookie holds for every name under the domain.
-api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.$DOMAIN$path"; }
+api_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://api.garrison.$DOMAIN$path"; }
 # json_obj KEY=VALUE...: a JSON object of each VALUE, a string, by its KEY.
 json_obj() { python3 -c 'import json,sys; print(json.dumps(dict(a.split("=", 1) for a in sys.argv[1:])))' "$@"; }
 # api_send WHO METHOD PATH [JSON]: WHO sends the API the JSON as the front
 # end does from its page; prints the status, the answer in $tmp/api-WHO.json.
 api_send() {
   local who=$1 method=$2 path=$3 body=${4:-}
-  api_as "$who" "$path" -o "$tmp/api-$who.json" -w '%{http_code}' -X "$method" -H "Origin: https://app.$DOMAIN" \
+  api_as "$who" "$path" -o "$tmp/api-$who.json" -w '%{http_code}' -X "$method" -H "Origin: https://app.garrison.$DOMAIN" \
     -H 'Content-Type: application/json' ${body:+--data-binary "$body"}
 }
 # set_secret WHO NS NAME VALUE: WHO sets the secret NAME of the unit NS, as
@@ -296,13 +296,13 @@ chat_say() {
   local who=$1 id=$2 code tries=0
   while
     code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
-      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+      -H "Origin: https://app.garrison.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
     [ "$code" = 502 ] && [ $((tries += 1)) -le 6 ]
   do sleep 10; done
   if [ "$code" = 409 ]; then
     chat_follow "$who" "$id" >/dev/null
     code=$(api_as "$who" "/v1/chats/$id/messages" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$who.sse" -w '%{http_code}' -X POST \
-      -H "Origin: https://app.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
+      -H "Origin: https://app.garrison.$DOMAIN" -H 'Content-Type: application/json' --data-binary "$(json_obj text="$3")")
   fi
   [ "$code" = 200 ] || { echo "status $code: $(head -c 300 "$tmp/chat-$who.sse")" >&2; return 1; }
   chat_done "$tmp/chat-$who.sse"
@@ -323,7 +323,7 @@ for line in open(sys.argv[1]):
 # as a page opened again does; prints its answer, nothing if none runs.
 chat_follow() {
   local code
-  code=$(api_as "$1" "/v1/chats/$2/turn" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$1.sse" -w '%{http_code}' -H "Origin: https://app.$DOMAIN")
+  code=$(api_as "$1" "/v1/chats/$2/turn" --max-time "${ASK_WAIT:-900}" -o "$tmp/chat-$1.sse" -w '%{http_code}' -H "Origin: https://app.garrison.$DOMAIN")
   [ "$code" = 200 ] && chat_done "$tmp/chat-$1.sse"
 }
 # chat_done FILE: the text of the done event of the stream in FILE; fails
@@ -341,12 +341,12 @@ print(done.get("text", ""))' "$1"
 }
 # api_answer WHO KEY: KEY of WHO's last answer (api_send).
 api_answer() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], ""))' "$tmp/api-$1.json" "$2"; }
-# app_as WHO PATH [CURL...]: the front end at app.<domain>, as WHO.
-app_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://app.$DOMAIN$path"; }
+# app_as WHO PATH [CURL...]: the front end at app.garrison.<domain>, as WHO.
+app_as() { local who=$1 path=$2; shift 2; feed "$who" "/api/events?limit=1" >/dev/null; web -b "$tmp/home-$who.jar" "$@" "https://app.garrison.$DOMAIN$path"; }
 # api_merged WHO UNIT REPO N: WHO merges change N through the API, as the
 # front end does; it is merged.
 api_merged() {
-  api_as "$1" "/v1/changes/$2/$3/$4/merge" -X POST -H "Origin: https://app.$DOMAIN" | grep -q '"merged":true'
+  api_as "$1" "/v1/changes/$2/$3/$4/merge" -X POST -H "Origin: https://app.garrison.$DOMAIN" | grep -q '"merged":true'
 }
 # not_in_feed WHO QUERY CONDITION: WHO's feed answers, and holds no such event.
 not_in_feed() {
@@ -388,7 +388,7 @@ while True:
             if isinstance(e, dict) and "id" in e:
                 with open(out, "a") as f: f.write(json.dumps(e) + "\n")
     curl.wait()
-    time.sleep(1)' "$mark" "https://$DOMAIN/api/stream" "$TRUST" "$tmp/home-$who.jar" "$f" >/dev/null 2>&1 &
+    time.sleep(1)' "$mark" "https://garrison.$DOMAIN/api/stream" "$TRUST" "$tmp/home-$who.jar" "$f" >/dev/null 2>&1 &
   echo $! > "$f.pid"
   # It follows once the stream said how far it is.
   until_true 30 grep -q '"upto"' "$f"
@@ -573,7 +573,7 @@ stack_objects() { kubectl --namespace garrison get all --selector "garrison.io/s
 smoke_running() { [ "$(kubectl --namespace garrison get deployment smoke -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 1 ]; }
 smoke_gone()    { [ -z "$(stack_objects smoke)" ]; }
 deployer_image() { kubectl --namespace garrison get deployment deployer -o jsonpath='{.spec.template.spec.containers[0].image}'; }
-json() { curl -sS --max-time 20 --cacert "$TRUST" --resolve "git.$DOMAIN:443:127.0.0.1" -u "$ADMIN_USER:$PASSWORD" "$@"; }
+json() { curl -sS --max-time 20 --cacert "$TRUST" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" -u "$ADMIN_USER:$PASSWORD" "$@"; }
 # grafana_api USER ARGS...: call Grafana with a signed-in person's session, or,
 # with "", as the local installer account.
 grafana_api() {
@@ -590,7 +590,7 @@ poll() {
   done
   echo "$out" | cut -c1-300; return 1
 }
-g=https://grafana.$DOMAIN
+g=https://grafana.garrison.$DOMAIN
 
 # sys_curl ARGS...: curl from a pod on the system network (Grafana's), which
 # reaches the platform's services as they reach each other.
@@ -874,7 +874,7 @@ in_sandbox() { local pod=$1; shift; kubectl --namespace garrison-sandboxes exec 
 # sandbox_image: the sandbox image the agent service runs.
 sandbox_image() {
   kubectl --namespace garrison get deployment agents -o jsonpath='{.spec.template.spec.containers[0].args}' |
-    grep -oE "git\.$DOMAIN/garrison/sandbox:[A-Za-z0-9._-]+" | head -n1
+    grep -oE "git\.garrison\.$DOMAIN/garrison/sandbox:[A-Za-z0-9._-]+" | head -n1
 }
 # agent_image AGENT: the image AGENT's sandboxes run, once it is built from
 # the packages of its agent.yaml (agentapi/images.go).

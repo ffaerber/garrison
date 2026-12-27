@@ -121,7 +121,7 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `base` | fixture | A new VM with one empty disk: Talos and its Kubernetes, set up through Talos's API (`installer/talos/install.sh`), Garrison's pool on what Talos leaves of the disk, and the box with this repo at `~/garrison` |
 | `install` | fixture | The installer, run from this computer: Traefik, Keycloak, the Git server, its runners, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
 | `login` | fixture | Signs in through Keycloak as admin, alice and bob, to Grafana and the app, and checks what each may do in the Git server and elsewhere (the agents they may talk to too) |
-| `platform` | scenario | The deployer deploying from the Git server, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.<domain>`, where the bare domain sends each page |
+| `platform` | scenario | The deployer deploying from the Git server, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.garrison.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.garrison.<domain>`, where the bare domain sends each page |
 | `crud` | scenario | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
 | `ui` | scenario | In the browser, as alice, bob and the admin: the unit `todo` and its app, built as `deploy` builds it, a dev branch, a screenshot, a second person, routines and a scheduled job. `docs/walkthrough/make.py` takes the walkthrough's pictures from its screenshots |
 | `models` | fixture | With `AGENT_MODELS` (e.g. `coder=ollama-cloud/glm-5.3`, from the environment or `.env`), alice puts those agents on those models on the Models page, one pull request that the install's admin approves (`scenarios/models.sh`); without it, nothing to do. No checks of the agents: those are scenarios, so one flaky answer stops no other |
@@ -133,7 +133,7 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `journey` | scenario | Scenario 10: an app from nothing to main, through the operator |
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol may then talk to todo's agents in the app; after bob leaves, he may no longer |
 | `stories` | scenario | The user stories of `docs/stories.md`, in the browser: news asked for in plain words, cut off by a restart and asked again (S2, S8) |
-| `autonomy` | scenario | The human in the loop in the browser: a new unit's page built and merged by its agents, members waiting for alice, the switch turned on, bob's SEO change approved and merged in the app, the switch turned off by carol's approval and merge in the app at `app.<domain>` while alice's app shows it live (S9, S4) |
+| `autonomy` | scenario | The human in the loop in the browser: a new unit's page built and merged by its agents, members waiting for alice, the switch turned on, bob's SEO change approved and merged in the app, the switch turned off by carol's approval and merge in the app at `app.garrison.<domain>` while alice's app shows it live (S9, S4) |
 | `crew` | scenario | The agents as a crew: in a new unit whose agents decide, the herald proposes a news post on a `public/herald/` branch, the coder may not merge it, alice does; the commander's morning brief reads the feed and names it |
 | `research` | scenario | A research topic in the unit research, kept current by the chains `news-page` and `research`: a fake news site and forum, the coder and the scout, news, a note with its sources and the plan, merged with nobody watching, then asking first (`docs/scenarios.md`) |
 | `team` | fixture | Carol an admin and bob a member, by a config pull request; the developer, tester and desk in `garrison/config`, with their grants in todo. No LLM |
@@ -178,19 +178,19 @@ test/vm/steps.sh --play team     # or todo with its app, alice, bob and carol, t
 test/vm/steps.sh --play off      # done: runs may use it again
 ```
 
-It builds the fixture if it is stale, resets its VM (`garrison-test-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
+It builds the fixture if it is stale, resets its VM (`garrison-test-<fixture>`) to its snapshot, boots it and points `*.home.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
 
 A green run of everything (`--all`) of main's own commit publishes what it showed (`test/vm/publish.sh`; `PUBLISH=0` skips it): `docs/walkthrough/make.py` makes the walkthrough's pictures from the browser test's screenshots and puts the installer's output into its first page, the website's footer says when it was tested and how many steps were green, and the commit goes onto main, from where `.github/workflows/pages.yml` publishes the website. A run of anything but main's current commit publishes nothing.
 
 Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (`OPEN=0` skips that). By hand:
 
 ```
-test/vm/dns.sh          # *.garrison.test resolves to the VM from this computer
+test/vm/dns.sh          # *.home.test resolves to the VM from this computer
 test/vm/dns.sh --off    # undo
 test/vm/vm.sh exec garrison-test -- sudo cat /etc/garrison/admin-password
 ```
 
-Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://grafana.garrison.test`, `https://keycloak.garrison.test` or any deployed stack. The certificate is self-signed, so the browser asks once per hostname. The DNS setting lasts until a reboot or until the VM is recreated. It needs systemd-resolved on this computer.
+Then open `https://garrison.home.test`, `https://git.garrison.home.test`, `https://grafana.garrison.home.test`, `https://keycloak.garrison.home.test` or any deployed stack. The certificate is self-signed, so the browser asks once per hostname. The DNS setting lasts until a reboot or until the VM is recreated. It needs systemd-resolved on this computer.
 
 ## Getting changes onto an installed machine
 
