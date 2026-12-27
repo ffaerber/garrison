@@ -61,7 +61,7 @@ vm_agent() {
   local box end=$((SECONDS + 300))
   while [ $SECONDS -lt $end ]; do
     [ "$(vm_state "$1")" != stopped ] || { echo "the VM $1 is off" >&2; return 1; }
-    box=$(vm_box) && vk --request-timeout=10s --namespace garrison-tests exec "$box" -- true >/dev/null 2>&1 && return 0
+    box=$(vm_box) && vk --request-timeout=10s --namespace garrison-tests exec "$box" -- test -e /ready >/dev/null 2>&1 && return 0
     sleep 2
   done
   echo "the VM $1 takes no commands (its pod garrison-tests/box)" >&2
@@ -214,7 +214,9 @@ YAML
 # connection ends once a program closes its own output, as `cat > FILE` does,
 # and what was still to come in is lost (Kubernetes 1.38, containerd 2.3.9).
 # shellcheck disable=SC2016
-VM_SHELL='cd /home/ubuntu || exit 1; "$@"; exit $?'
+# It waits for /ready first, as after a restart Kubernetes shows the box as ready
+# from before for a while, though it is only installing its commands.
+VM_SHELL='for i in $(seq 300); do [ ! -e /ready ] || break; sleep 1; done; cd /home/ubuntu || exit 1; "$@"; exit $?'
 # vm_exec NAME COMMAND...: COMMAND in the VM's box, in /home/ubuntu, as root,
 # with this stdin.
 vm_exec() {
