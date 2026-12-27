@@ -4,7 +4,7 @@ A guide for people and coding agents changing this repository: how the system fi
 
 ## The system in one page
 
-Garrison runs on Ubuntu machines with Kubernetes (k3s) and ZFS: the main one holds the platform, others join for apps and sandboxes (docs/nodes.md). **Git is the source of truth**, in Garrison's own Git server (docs/git.md): everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
+Garrison runs on a machine with Talos Linux, its Kubernetes and ZFS (docs/talos.md). The earlier installation on Ubuntu with k3s, where other machines can join for apps and sandboxes (docs/nodes.md), is still in the repo but no longer tested; its parts go once Talos can do the same. **Git is the source of truth**, in Garrison's own Git server (docs/git.md): everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
 
 Garrison moved from Docker Swarm to k3s: the platform, the agents' sandboxes (pods under gVisor) and the apps (a namespace per environment) run on it. Apps' data are OpenEBS ZFS LocalPV volumes on the machine that runs them (docs/kubernetes.md, "More machines").
 
@@ -40,7 +40,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | A system stack | `garrison/<stack>/kubernetes.yaml` | Pushed at install; on a running machine, `test/vm/push-repos.sh`. `garrison system -render DIR` shows what is applied |
 | Who may reach which pod | `garrison/platform/kubernetes.yaml` | NetworkPolicies, deny by default; checked by the scenario `system` |
 | New repos' starting contents | `templates/` | `unit-config`, `garrison-config`, `app/web` |
-| The installer | `install.sh`, `installer/` | Safe to run again: every step checks what exists. `installer/node.sh` is what every machine needs; `installer/join.sh` joins another |
+| The installer | `installer/talos/install.sh` (the machine, from another computer), then `install.sh` (the platform) in a pod on it | Safe to run again: every step checks what exists. Ubuntu only: `installer/node.sh`, what every machine needs, and `installer/join.sh`, which joins another |
 | Where an app's data goes, its volumes | `control-plane/internal/apply/volumes.go`, `nodes.go` | ZFSVolumes, PVs, the choice of machine; commands on data run there through the `zfs` DaemonSet |
 
 ## Build and test

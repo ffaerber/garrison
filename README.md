@@ -24,7 +24,7 @@ Garrison borrows an old idea from how good teams are led: say *why*, not only *w
 Every change is written down before it happens, as a proposal anyone in the unit can read, with who asked, who approved and what it did. A feed shows the whole story as it unfolds. And everything can be undone: your data is snapshotted every hour and before every change, and bringing it back is one more proposal.
 
 **Yours, at home.**
-Your apps, your data, your conversations stay on your machines. You choose which AI models think for you: one running in your own house, or one you rent, and you can change at any time. When one machine is not enough, add another; apps and their data move between them on request.
+Your apps, your data, your conversations stay on your machines. You choose which AI models think for you: one running in your own house, or one you rent, and you can change at any time. When one machine is not enough, you will add another, and apps and their data move between them on request.
 
 ## What it feels like
 
@@ -36,7 +36,8 @@ Your apps, your data, your conversations stay on your machines. You choose which
 
 ## Where it is going
 
-Garrison is young and built in the open. It works today on one machine or a few, with apps, chat, agents, routines, snapshots, moving apps between machines, and monitoring. What comes next:
+Garrison is young and built in the open. It works today on one machine, with apps, chat, agents, routines, snapshots, updates of the machine's system from the app, and monitoring. What comes next:
+- on Talos, what the earlier version for Ubuntu could do: more machines with apps moving between them, and certificates from Let's Encrypt ([docs/talos.md](docs/talos.md));
 - units that share more with each other, such as one corporate design for every unit's websites;
 - a clear picture of the whole organisation, so a new unit finds its place and its purpose from the start;
 - backups to a second disk and off-site;
@@ -44,15 +45,26 @@ Garrison is young and built in the open. It works today on one machine or a few,
 
 ## Try it
 
-On a fresh Ubuntu machine (26.04), as root:
+Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev), a small system without a shell that is set up and updated from outside. You install it from another computer (Linux, with Docker, `make`, `curl`, `python3` and `openssl`), in a checkout of this repository:
 
-```
-sudo ./install.sh --answers my.env --name catterick
-```
+1. `make build`, then `installer/talos/install.sh iso` prints the address of an image. Start the machine from it, e.g. from a USB stick. Its screen then shows its address.
+2. Write an answers file, `my.env`:
 
-`--name` gives the machine its name, its host name too (otherwise it keeps its host name); renaming it later is a request in Git ([docs/nodes.md](docs/nodes.md), "Names").
+   ```
+   DOMAIN=home.example.com
+   TLS_MODE=selfsigned
+   ADMIN_USER=admin
+   ADMIN_EMAIL=you@example.com
+   ```
+3. Install. **What the disk holds is lost.**
 
-Without `--answers`, on a terminal, `sudo ./install.sh` asks on a setup screen: the machine's name, the domain, the first admin's email and the disk for the pool, and writes the answers file itself ([docs/appliance.md](docs/appliance.md), "The install image").
+   ```
+   installer/talos/install.sh --answers my.env --node ADDRESS --system-disk DISK --name catterick
+   ```
+
+`DISK` is the disk's stable name; how to find it, and how to keep the data on a disk of its own, is in [the walkthrough](docs/walkthrough/01-installation.md). The folder `garrison-catterick` then holds the machine's keys: keep it safe, as nothing else has them.
+
+The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, renaming one, Let's Encrypt, an install image. It is no longer tested.
 
 The installer ends with a link to finish the setup in the browser. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 

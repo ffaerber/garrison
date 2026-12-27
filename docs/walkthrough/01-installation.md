@@ -1,46 +1,71 @@
 # 1. Installation
 
-Garrison installs on a fresh Ubuntu machine with one command. It sets up
-Kubernetes (k3s), a ZFS pool and the platform: Keycloak for signing in,
-Garrison's own Git server for code and config, the app (the feed, the units
-and the chats with the agents), Grafana, and Garrison's control plane. From
-then on the control plane deploys everything from Git, the platform
-included.
+Garrison installs on an empty machine with one command, run on another
+computer. It puts Talos Linux with its Kubernetes on the machine, makes a ZFS
+pool and sets up the platform: Keycloak for signing in, Garrison's own Git
+server for code and config, the app (the feed, the units and the chats with
+the agents), Grafana, and Garrison's control plane. From then on the control
+plane deploys everything from Git, the platform included.
 
 ## What you need
 
-- A machine with Ubuntu, and root on it.
+- A machine (64-bit PC, starting through UEFI, with Secure Boot off) with one empty disk or more.
+- Another computer to install it from: Linux, with Docker, `make`, `curl`,
+  `python3` and `openssl`, and a checkout of this repository.
 - A domain whose names all point at the machine: `garrison.test`,
   `git.garrison.test`, `app.garrison.test`, … (a wildcard DNS entry).
 - An LLM the agents use: any OpenAI-compatible API, such as Ollama on your
   own computer, or a provider's API with a key. It is chosen in the browser
   after the installation.
 
+## Starting the machine
+
+```sh
+make build                          # the garrison binary, built in Docker
+installer/talos/install.sh iso      # prints the address of the image
+```
+
+Write the image to a USB stick and start the machine from it. Nothing is
+installed yet: Talos waits, and its screen shows the machine's address.
+
+The installer takes a disk by its stable name, as `sda` and `sdb` may change
+places. Talos's tool lists them
+([installing talosctl](https://docs.siderolabs.com/talos/latest/getting-started/talosctl)):
+
+```sh
+talosctl get disks --insecure --nodes ADDRESS                               # sizes and models
+talosctl get disks --insecure --nodes ADDRESS --output yaml | grep by-id    # stable names
+```
+
 ## An answers file
 
-The installer asks nothing: it reads its answers from a file. This is the
-one the tests use (`test/answers/selfsigned.env`):
+The installer asks nothing: it reads its answers from a file, here `my.env`:
 
 ```sh
 DOMAIN=garrison.test
-TLS_MODE=selfsigned            # a self-signed wildcard certificate
+TLS_MODE=selfsigned            # certificates of the installation's own CA
 ADMIN_USER=admin
 ADMIN_EMAIL=admin@garrison.test
-POOL_DEVICE=/dev/loop40        # the drive (here a file) for the ZFS pool
-REGISTRY_MIRROR=https://mirror.gcr.io
 ```
 
 ## Running it
 
-From a checkout of this repository, on the machine:
+**What the disks named here hold is lost.**
 
 ```sh
-make build                                   # the garrison binary, built in Docker
-sudo ./install.sh --answers test/answers/selfsigned.env
+installer/talos/install.sh --answers my.env --node ADDRESS --system-disk DISK --name catterick
 ```
 
-It takes a few minutes, and can be run again: every step checks what is
-already there. What it printed in the latest full test run:
+`DISK` is the name without `/dev/disk/by-id/`. Talos takes 60 GiB of it
+(`--system-size`) and the pool gets the rest. With a second disk, add
+`--pool-disk OTHER`: then Talos can be installed anew without touching the
+data.
+
+The folder `garrison-catterick` holds the machine's keys and tools. Whoever has
+it commands the machine, and nothing else has a copy: keep it safe.
+
+It can be run again: every step checks what is already there. What it
+printed in an earlier full test run:
 
 <!-- install output: made by make.py -->
 ```text
@@ -79,8 +104,12 @@ applied 12 stacks
 ## The setup, in the browser
 
 The link it prints opens the setup: the first root admin, the AI providers
-and the default model the agents think with. The link is also in
-`/etc/garrison/setup-link`, readable by root only.
+and the default model the agents think with. The link is also on
+the machine; from the folder with its keys:
+
+```sh
+bin/talosctl --talosconfig talosconfig --endpoints ADDRESS --nodes ADDRESS read /var/lib/garrison/etc/setup-link
+```
 
 Keep the recovery key it shows at the end: with it, any secret in a config
 repo can be read even if the machine is lost. It is shown only once.

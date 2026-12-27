@@ -15,7 +15,7 @@ makes them again and publishes them, with the website
 
 | Step | What happens |
 | --- | --- |
-| [1. Installation](01-installation.md) | One command on a fresh Ubuntu machine, then the setup in the browser |
+| [1. Installation](01-installation.md) | Talos Linux and Garrison on an empty machine, from your own computer, then the setup in the browser |
 | [2. Signing in](02-signing-in.md) | One account for the app and Grafana; tokens for git |
 | [3. A unit](03-unit.md) | `todo`, made by asking: its config, its page, the human in the loop, a token, a secret |
 | [4. An app and its stack](04-app-and-stack.md) | The coder writes the todo app alice asks for, with its build; the operator proposes its stack; alice merges; it is live |
