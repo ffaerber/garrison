@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# nodes: a second machine, joined by test/vm/steps.sh with `install.sh
-# --join` and a larger pool than the main one's, runs an app with data: its
+# nodes: a second machine, joined by test/vm/steps.sh from the install image's
+# page, with a larger pool than the main one's, runs an app with data: its
 # dataset on its own pool (OpenEBS ZFS LocalPV), snapshots and a restore
 # there, its route through Traefik on the main machine, and a move to the
 # main machine and back, with its data. The platform stays on the main one
@@ -11,7 +11,7 @@ local node main
 main=$(kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}')
 node=$(kubectl get nodes --selector '!node-role.kubernetes.io/control-plane' --output jsonpath='{.items[0].metadata.name}')
 check "a second machine joined"            test -n "$node"
-check "by the name it was given"           test "$node" = node2
+check "by the name it was given"           test "$node" = aldershot
 ready() { kubectl wait --for=condition=Ready "node/$node" --timeout 5s >/dev/null 2>&1; }
 check "it is ready"                        until_true 180 ready
 # on_node COMMAND...: runs COMMAND on the second machine, in the zfs pod
@@ -21,6 +21,16 @@ on_node() {
   pod=$(kubectl --namespace garrison get pods --selector app=zfs --field-selector "spec.nodeName=$node" --output name) || return 1
   kubectl --namespace garrison exec -i "$pod" -- nsenter -t 1 -m -u -i -n -- "$@"
 }
+# in_pod COMMAND...: runs COMMAND in the second machine's zfs pod itself, which
+# has the commands Talos lacks.
+in_pod() {
+  local pod
+  pod=$(kubectl --namespace garrison get pods --selector app=zfs --field-selector "spec.nodeName=$node" --output name) || return 1
+  kubectl --namespace garrison exec -i "$pod" --container "${IN:-zfs}" -- "$@"
+}
+check "its pool is made by itself"         until_true 600 on_node zpool list garrison
+joined_told() { in_feed alice "" "e['kind'] == 'machine' and e['status'] == 'ok' and e['title'].startswith('$node is a machine')"; }
+check "and the feed says that it joined"   until_true 120 joined_told
 # pods_on NODE: the namespace/name of each pod there and what made it.
 pods_on() {
   kubectl get pods --all-namespaces --field-selector "spec.nodeName=$1,status.phase=Running" \
@@ -39,7 +49,8 @@ only_daemons() {
   [ -z "$bad" ] || { echo "$bad"; return 1; }
 }
 check "the platform does not run there"    only_daemons
-check "Sanoid snapshots its pool"          on_node systemctl is-enabled sanoid.timer
+env_sanoid() { on_node zfs list -H -t snapshot -o name | grep -q '^garrison/ns@autosnap_'; }
+check "Sanoid snapshots its pool"          until_true 300 env_sanoid
 
 echo "# an app with data goes to the machine with the most free space"
 ds=garrison/ns/todo/stacks/notes
@@ -66,7 +77,7 @@ metadata: { name: probe, namespace: app-todo-todo }
 spec:
   restartPolicy: Never
   automountServiceAccountToken: false
-  nodeSelector: { node-role.kubernetes.io/control-plane: "true" }
+  nodeName: $main
   containers: [{ name: probe, image: busybox:1.38, command: [sh, -c, "wget -q -T 5 -O - http://$ip/ && echo REACHED || echo BLOCKED"] }]
 YAML
 kubectl apply -f "$tmp/probe.yaml" >/dev/null
@@ -94,7 +105,7 @@ check "the deployer restores it there"     until_true 300 restored
 check "her page is back"                   until_true 180 says_notes 'kept on the second machine'
 
 echo "# the second machine restarts"
-on_node systemctl reboot >/dev/null 2>&1 || true
+in_pod sh -c 'sync; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
 down() { ! ready; }
 until_true 120 down
 check "it comes back"                      until_true 300 ready
@@ -360,15 +371,16 @@ check "Grafana has the Storage dashboard"  test "$(grafana_api "" -o /dev/null -
 
 echo "# the second machine dies: notes comes back on the main one from its copy"
 # The main machine keeps a copy of the second's data (copies, above). The
-# second stops, as a machine that died would; a move with from: copy
+# second is cut off, as if it had died; a move with from: copy
 # brings notes back from that copy (docs/storage.md, "Back from a copy").
 copy_of_notes() { zfs list "garrison/copies/$node/ns/todo/stacks/notes/notes.todo.html"; }
 check "the main machine keeps a copy of notes' page" until_true 600 copy_of_notes
 printf 'stack: notes\nto: %s\nfrom: copy\n' "$main" > "$tmp/move.yaml"
-# Once k3s-agent is stopped, nothing reaches the machine through
-# Kubernetes (on_node is an exec in a pod there): a timer on it starts the
-# agent again, after the checks below have had their time.
-on_node sh -c 'systemd-run --unit garrison-test-revive --on-active=480 systemctl start k3s-agent && systemctl stop k3s-agent' >/dev/null 2>&1 || true
+# It no longer finds the way to the main machine, for eight minutes: nothing
+# reaches it through Kubernetes meanwhile, so what ends that runs on it,
+# started before.
+main_ip=$(kubectl get node "$main" --output jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+in_pod sh -c 'setsid sh -c "sleep 3; nsenter -t 1 -n route add -host $0 reject; sleep 480; nsenter -t 1 -n route del -host $0 reject" >/dev/null 2>&1 </dev/null &' "$main_ip" >/dev/null 2>&1 || true
 down() { ! ready; }
 check "the second machine is down"         until_true 180 down
 check "alice asks for notes back from its copy" set_config todo moves/notes.yaml "$tmp/move.yaml"

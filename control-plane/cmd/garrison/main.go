@@ -72,7 +72,7 @@ const usage = `usage:
                    [-git URL] [-registry URL] [-password-file FILE]
   garrison applied [-work DIR]
   garrison machine-update -file FILE -node NAME -address IP -image IMAGE   (the job that updates Talos, internal/machineos)
-  garrison machine-rename -from NAME -to NAME -address IP   (the pod that renames a machine of Talos; NODE_NAME says which it is on)
+  garrison machine-rename -from NAME -to NAME -address IP -endpoint IP   (the pod that renames a machine of Talos; NODE_NAME says which it is on)
   garrison system [-render] [-wait DURATION] DIR...   (a system stack, kubernetes.yaml; ${VAR} from the environment)
   garrison gateway [-listen ADDR] [-git URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-git URL] [-gateway URL] ...
@@ -558,6 +558,7 @@ func machineRenameCmd(args []string) error {
 	from := fs.String("from", "", "the machine's name")
 	to := fs.String("to", "", "its new one")
 	address := fs.String("address", "", "its address")
+	endpoint := fs.String("endpoint", "", "the main machine's address, whose Talos passes on what is asked")
 	talosctl := fs.String("talosctl", "/talosctl/talosctl", "Talos's command")
 	fs.Parse(args)
 	node := os.Getenv("NODE_NAME")
@@ -567,7 +568,7 @@ func machineRenameCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	r := &machineos.Rename{From: *from, To: *to, Every: 5 * time.Second,
-		Talos: &machineos.Talos{Run: apply.Exec, Talosctl: *talosctl, Node: node, Address: *address}}
+		Talos: &machineos.Talos{Run: apply.Exec, Talosctl: *talosctl, Node: node, Address: *address, Endpoint: *endpoint}}
 	return r.Run(ctx)
 }
 

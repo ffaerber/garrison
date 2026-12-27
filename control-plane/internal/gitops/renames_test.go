@@ -68,7 +68,7 @@ func TestRenameOnTalos(t *testing.T) {
 	if there == "" || len(r.seen.events) != 1 || r.seen.events[0].Status != events.StatusRunning {
 		t.Fatalf("not begun: %+v", r.seen.events)
 	}
-	for _, want := range []string{`"machine-rename","-from=catterick","-to=tidworth","-address=192.0.2.7"`, "talosctl:v1.15.0", `"os:admin"`, `"node-role.kubernetes.io/control-plane":""`} {
+	for _, want := range []string{`"machine-rename","-from=catterick","-to=tidworth","-address=192.0.2.7","-endpoint=192.0.2.7"`, "talosctl:v1.15.0", `"os:admin"`, `"values":["catterick","tidworth"]`} {
 		if !strings.Contains(r.applied, want) {
 			t.Errorf("the pod lacks %s:\n%s", want, r.applied)
 		}

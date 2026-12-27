@@ -7,6 +7,8 @@
 #
 #   installer/talos/install.sh --answers FILE --node ADDRESS \
 #       --system-disk ID [--pool-disk ID | --system-size 60GiB] [--name NAME] [--work DIR]
+#   installer/talos/install.sh --join DIR --node ADDRESS --name NAME \
+#       --system-disk ID [--pool-disk ID | --system-size 60GiB]
 #   installer/talos/install.sh iso          prints the address of the ISO to boot
 #
 # ADDRESS is the machine's, which Talos's console shows once it booted from
@@ -16,6 +18,12 @@
 # then takes the data with it. Files the answers name (ACME_DNS_ENV,
 # ACME_ROOTS) are this computer's, by default beside FILE. DIR (./garrison-<NAME>) gets the machine's keys: whoever has
 # them commands it, so keep them safe, and keep them, as nothing else does.
+#
+# --join has the machine at ADDRESS join the Garrison whose keys are in DIR
+# (docs/nodes.md), booted from the ISO like a first one. It asks that one's
+# main machine for its present configuration, and makes of it one for a machine
+# that runs apps, without the keys that command the others. Once the machine
+# is there, the deployer makes its pool.
 #
 # Safe to run again: every step looks at what is there. So other answers, such
 # as certificates from Let's Encrypt, go to a machine that runs already, also
@@ -30,6 +38,8 @@
 #              is to be kept
 #   finish     the machine forgets the setup's files and keys
 # with INSTALL_IMAGE and SCHEMATIC_ID, as the image brings Talos's installer.
+# With --join first `check`, which stops before anything changes, then `machine`: Talos comes from the Image Factory then, as the
+# main machine runs it, and nothing of the setup goes along.
 set -euo pipefail
 IMAGE_PART=${IMAGE_PART:-}
 
@@ -61,22 +71,91 @@ if [ "${1:-}" = iso ]; then
   exit 0
 fi
 
-ANSWERS= NODE= SYSTEM_DISK= POOL_DISK= SYSTEM_SIZE=60GiB NAME= WORK=
+ANSWERS= JOIN= NODE= SYSTEM_DISK= POOL_DISK= SYSTEM_SIZE=60GiB NAME= WORK=
 while [ $# -gt 0 ]; do
   case $1 in
-    --answers) ANSWERS=${2:-} ;; --node) NODE=${2:-} ;; --name) NAME=${2:-} ;; --work) WORK=${2:-} ;;
+    --answers) ANSWERS=${2:-} ;; --join) JOIN=${2:-} ;; --node) NODE=${2:-} ;; --name) NAME=${2:-} ;; --work) WORK=${2:-} ;;
     --system-disk) SYSTEM_DISK=${2:-} ;; --pool-disk) POOL_DISK=${2:-} ;; --system-size) SYSTEM_SIZE=${2:-} ;;
     *) fail "unknown argument: $1" ;;
   esac
   shift 2
 done
-[ -r "$ANSWERS" ] || fail "--answers FILE: the answers, as install.sh takes them (test/answers)"
+[ -n "$JOIN" ] || [ -r "$ANSWERS" ] || fail "--answers FILE: the answers, as install.sh takes them (test/answers)"
 [ -n "$NODE" ] || fail "--node ADDRESS: the machine's address, which its console shows"
 [ -n "$SYSTEM_DISK" ] || [ -z "$WORK" ] || [ ! -s "$WORK/machine.yaml" ] || SYSTEM_DISK=as-installed
 [[ $SYSTEM_DISK =~ ^[A-Za-z0-9._:-]+$ ]] || fail "--system-disk ID: the disk Talos is installed on, by its name in /dev/disk/by-id"
 [[ $POOL_DISK =~ ^[A-Za-z0-9._:-]*$ ]] || fail "--pool-disk ID: the disk for the ZFS pool, by its name in /dev/disk/by-id"
 [ "$SYSTEM_DISK" != "$POOL_DISK" ] || fail "--pool-disk is the system's disk: leave it out, and the pool gets the rest of that"
 [[ $SYSTEM_SIZE =~ ^[0-9]+GiB$ ]] || fail "--system-size 60GiB: how much of its disk Talos may take, if the pool is on it too"
+name_ok() { [[ $1 =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "--name $1: lowercase letters, digits and hyphens, starting with a letter"; }
+fetch() { curl -fsSL -o "$WORK/bin/$1.new" "$2" && chmod 700 "$WORK/bin/$1.new" && mv "$WORK/bin/$1.new" "$WORK/bin/$1"; }
+# tools: talosctl and kubectl, in WORK/bin. The image has them already.
+tools() {
+  mkdir -p "$WORK/bin"
+  [ -n "$IMAGE_PART" ] || [ "$("$WORK/bin/talosctl" version --client --short 2>/dev/null | awk '/Talos/ { print $2 }')" = "$TALOS_VERSION" ] ||
+    fetch talosctl "https://github.com/siderolabs/talos/releases/download/$TALOS_VERSION/talosctl-linux-amd64" || fail "cannot fetch talosctl"
+  [ -n "$IMAGE_PART" ] || [ -x "$WORK/bin/kubectl" ] || fetch kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" ||
+    fail "cannot fetch kubectl"
+}
+# machine_patch: what every machine of Garrison's has besides, on top of
+# config.py: ZFS's module; user namespaces, without which gVisor cannot start
+# its file server; inotify instances for a few dozen pods.
+machine_patch() {
+  cat <<YAML
+machine:
+  kernel: { modules: [{ name: zfs }] }
+  sysctls:
+    user.max_user_namespaces: "11255"
+    fs.inotify.max_user_instances: "8192"
+    fs.inotify.max_user_watches: "524288"
+YAML
+}
+
+# ---------- another machine for a Garrison that runs ----------
+if [ -n "$JOIN" ]; then
+  [ -s "$JOIN/talosconfig" ] && [ -s "$JOIN/machine.yaml" ] || fail "--join $JOIN: the folder of the main machine's keys, with its talosconfig and machine.yaml"
+  [ -n "$NAME" ] || fail "--name NAME: the new machine's name"
+  name_ok "$NAME"
+  umask 077
+  WORK=$(cd "$JOIN" && pwd)
+  joining=$(mktemp -d)
+  trap 'rm -rf "$joining"' EXIT
+  export PATH=$WORK/bin:$PATH TALOSCONFIG=$WORK/talosconfig KUBECONFIG=$joining/kubeconfig
+  tools
+  main=$(python3 "$ROOT/installer/talos/join.py" address "$WORK/machine.yaml") || fail "$WORK/machine.yaml does not say the main machine's address"
+  [ "$main" != "$NODE" ] || fail "--node $NODE is the main machine itself"
+  mc() { talosctl --nodes "$main" --endpoints "$main" "$@"; }
+  say "Asking the main machine, $main"
+  until_true 60 mc version || fail "the main machine does not answer at $main: does it run, and is this machine on its network?"
+  mc get machineconfig v1alpha1 --output 'jsonpath={.spec}' > "$joining/main.yaml" || fail "the main machine did not give its configuration"
+  mc kubeconfig --force "$KUBECONFIG" || fail "the main machine did not give its Kubernetes's keys"
+  names=$(kubectl get nodes --output 'jsonpath={.items[*].metadata.name}') || fail "the main machine's Kubernetes does not answer"
+  [[ " $names " != *" $NAME "* ]] || fail "a machine is called $NAME already (there are: $names): choose another name"
+  version=$(mc version --short | awk '/Server:/ { s = 1 } s && /Tag:/ { print $2; exit }')
+  [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "the main machine does not say which Talos it runs: $version"
+  say "The configuration of $NAME, with Talos $version as on the main machine"
+  talosctl gen secrets --from-controlplane-config "$joining/main.yaml" --output-file "$joining/secrets.yaml" --force >/dev/null 2>&1 || fail "the main machine's configuration cannot be read"
+  machine_patch > "$joining/patch.yaml"
+  python3 "$ROOT/installer/talos/join.py" ca "$joining/main.yaml" > "$joining/ca.crt"
+  talosctl gen config "$(python3 "$ROOT/installer/talos/join.py" cluster "$joining/main.yaml")" "https://$main:6443" --with-secrets "$joining/secrets.yaml" \
+    --kubernetes-version "$(python3 "$ROOT/installer/talos/join.py" kubernetes "$joining/main.yaml")" --install-image "factory.talos.dev/metal-installer/$schematic:$version" \
+    --config-patch @"$joining/patch.yaml" --talos-version "$version" --output-types worker --output "$joining/worker.yaml" --force >/dev/null 2>&1 || fail "talosctl made no configuration"
+  python3 "$ROOT/installer/talos/config.py" --worker "${POOL_DISK:-system}" "$joining/worker.yaml" "$NAME" "$main" "$(python3 "$ROOT/installer/talos/join.py" registry "$joining/main.yaml")" \
+    "$SYSTEM_DISK" "$joining/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$joining/machine.yaml"
+  # On the page, a person has said that what the disk holds may go.
+  [ -z "$IMAGE_PART" ] || sed -i 's/^\( *\)wipe: false\b/\1wipe: true/' "$joining/machine.yaml"
+  # The page empties the disks only now that all of the above is known.
+  [ "$IMAGE_PART" != check ] || exit 0
+  until_true 120 talosctl --nodes "$NODE" --endpoints "$NODE" get disks --insecure || fail "no Talos waits for its configuration at $NODE: boot the machine from the ISO ('$0 iso')"
+  say "Talos installs itself on $SYSTEM_DISK and restarts"
+  talosctl --nodes "$NODE" --endpoints "$NODE" apply-config --insecure --file "$joining/machine.yaml" || fail "Talos did not take its configuration"
+  [ -z "$IMAGE_PART" ] || exit 0
+  say "Waiting for $NAME to join"
+  until_true 1200 kubectl wait --for=condition=Ready "node/$NAME" --timeout=5s || fail "$NAME has not joined after 20 minutes: its screen says why"
+  say "$NAME is a machine of this Garrison. Its pool is made in the next minutes: the feed says so, and the Storage page lists it."
+  exit 0
+fi
+
 # shellcheck disable=SC1090
 answer() { (set +u; . "$ANSWERS"; printf '%s' "${!1:-}"); }
 DOMAIN=$(answer DOMAIN)
@@ -96,7 +175,7 @@ if [ "$(answer TLS_MODE)" = letsencrypt ]; then
 fi
 [ -n "$NAME" ] || NAME=$(answer MACHINE_NAME)
 [ -n "$NAME" ] || NAME=garrison
-[[ $NAME =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "--name $NAME: lowercase letters, digits and hyphens, starting with a letter"
+name_ok "$NAME"
 [ -x "$ROOT/bin/garrison" ] || fail "bin/garrison is missing: run 'make build' first"
 WORK=${WORK:-$PWD/garrison-$NAME}
 umask 077
@@ -105,12 +184,7 @@ WORK=$(cd "$WORK" && pwd)
 export PATH=$WORK/bin:$PATH TALOSCONFIG=$WORK/talosconfig KUBECONFIG=$WORK/kubeconfig
 
 say "Talos $TALOS_VERSION's tools, in $WORK/bin"
-fetch() { curl -fsSL -o "$WORK/bin/$1.new" "$2" && chmod 700 "$WORK/bin/$1.new" && mv "$WORK/bin/$1.new" "$WORK/bin/$1"; }
-# The image has them already.
-[ -n "$IMAGE_PART" ] || [ "$("$WORK/bin/talosctl" version --client --short 2>/dev/null | awk '/Talos/ { print $2 }')" = "$TALOS_VERSION" ] ||
-  fetch talosctl "https://github.com/siderolabs/talos/releases/download/$TALOS_VERSION/talosctl-linux-amd64" || fail "cannot fetch talosctl"
-[ -n "$IMAGE_PART" ] || [ -x "$WORK/bin/kubectl" ] || fetch kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" ||
-  fail "cannot fetch kubectl"
+tools
 tc() { talosctl --nodes "$NODE" --endpoints "$NODE" "$@"; }
 
 if [ "$IMAGE_PART" = finish ]; then
@@ -140,17 +214,7 @@ new=
 if [ "$IMAGE_PART" != platform ] && [ ! -s "$WORK/machine.yaml" ]; then
   new=1
   say "The machine's configuration: $WORK/machine.yaml"
-  # ZFS's module; user namespaces, without which gVisor cannot start its
-  # file server; inotify instances for a few dozen pods.
-  cat > "$WORK/patch.yaml" <<YAML
-machine:
-  certSANs: [$NODE]
-  kernel: { modules: [{ name: zfs }] }
-  sysctls:
-    user.max_user_namespaces: "11255"
-    fs.inotify.max_user_instances: "8192"
-    fs.inotify.max_user_watches: "524288"
-YAML
+  { machine_patch; echo "  certSANs: [$NODE]"; } > "$WORK/patch.yaml"
   talosctl gen config "$NAME" "https://$NODE:6443" --install-image "${INSTALL_IMAGE:-factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION}" \
     --config-patch @"$WORK/patch.yaml" --output "$WORK/generated" --force >/dev/null
   cp "$WORK/generated/talosconfig" "$TALOSCONFIG"
@@ -184,7 +248,7 @@ bootstrapped() { local out; out=$(tc bootstrap 2>&1) || grep -qi already <<<"$ou
 until_true 300 bootstrapped || true
 until_true 600 tc kubeconfig --force "$KUBECONFIG" || fail "Kubernetes does not start; see: talosctl -n $NODE dmesg"
 say "Waiting for Kubernetes"
-until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || fail "Kubernetes is not ready after 10 minutes"
+until_true 600 kubectl wait --for=condition=Ready node --selector node-role.kubernetes.io/control-plane --timeout=5s || fail "Kubernetes is not ready after 10 minutes"
 
 # A machine set up before learns another ACME server's roots now.
 if [ -z "$new" ] && [ -n "$ACME_ROOTS" ]; then

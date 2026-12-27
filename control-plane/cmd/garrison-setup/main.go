@@ -243,6 +243,9 @@ func fromImage(ctx context.Context) error {
 		return restart()
 	}
 	s.Install = func(ctx context.Context, a installpage.Answers, address string, out io.Writer) error {
+		if a.Join {
+			return join(ctx, a, address, out)
+		}
 		if err := write("answers.env", []byte(a.File(defaults))); err != nil {
 			return err
 		}
@@ -261,6 +264,29 @@ func fromImage(ctx context.Context) error {
 		return installer(ctx, out, "machine", address, a.Name, args...)
 	}
 	return s.Serve(ctx, listen)
+}
+
+// join has the machine join a Garrison that runs. Nothing of the setup is on
+// it afterwards. The main machine is asked before a disk is touched: the
+// installer runs twice, as its configuration is made only then.
+func join(ctx context.Context, a installpage.Answers, address string, out io.Writer) error {
+	for name, content := range a.Keys {
+		if err := write("join/"+name, content); err != nil {
+			return err
+		}
+	}
+	defer os.RemoveAll(filepath.Join(work, "join"))
+	args := []string{"--join", work + "/join", "--system-disk", a.SystemDisk}
+	if a.PoolDisk != "" {
+		args = append(args, "--pool-disk", a.PoolDisk)
+	}
+	if err := installer(ctx, out, "check", address, a.Name, args...); err != nil {
+		return err
+	}
+	if err := wipe(ctx, out, a.SystemDisk, a.PoolDisk); err != nil {
+		return err
+	}
+	return installer(ctx, out, "machine", address, a.Name, args...)
 }
 
 // fromDisk installs the platform, and hands over the keys.

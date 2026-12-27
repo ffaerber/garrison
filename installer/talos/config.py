@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""config.py GENERATED NAME ADDRESS REGISTRY SYSTEM-DISK CA-FILE [SIZE]: Talos's
+"""config.py [--worker POOL-DISK] GENERATED NAME ADDRESS REGISTRY SYSTEM-DISK CA-FILE [SIZE]: Talos's
 machine configuration for Garrison, on stdout, from what `talosctl gen config`
 wrote for a control plane. It is a file of several documents, whose settings
 Talos does not let a patch reach (1.14 and later), so they are changed as text;
 one that is not there as expected stops this, as after a change in Talos.
-With SIZE, Talos takes that much of its disk, and the pool gets the rest."""
+With SIZE, Talos takes that much of its disk, and the pool gets the rest.
+With --worker, GENERATED is that of a machine that joins, and ADDRESS the main
+one's; the deployer finds in the node's annotation garrison.io/pool-disk which
+disk its pool goes on: an ID, or `system` for the rest of Talos's own
+(control-plane/internal/gitops/joined.go)."""
 import re
 import sys
 
+pool_disk = None
+if sys.argv[1:2] == ["--worker"]:
+    pool_disk = sys.argv[2]
+    del sys.argv[1:3]
 path, name, address, registry, disk, ca_file = sys.argv[1:7]
 size = sys.argv[7] if len(sys.argv) > 7 else ""
 docs = re.split(r"(?m)^---\n", open(path).read())
@@ -34,16 +42,21 @@ change("HostnameConfig", r"^auto: .*$", f"hostname: {name}")
 # k3s's ranges, which the platform's NetworkPolicies and DNS settings know.
 change("KubeNetworkConfig", r"^ +- 10\.244\.0\.0/16$", "    - 10.42.0.0/16")
 change("KubeNetworkConfig", r"^ +- 10\.96\.0\.0/12$", "    - 10.43.0.0/16")
-# One machine: pods run on the control plane too.
 i = doc("KubeNodeConfig")
-docs[i] = re.sub(r"(?m)^taints:\n(?:[ -].*\n)+", "", docs[i])
+if pool_disk:
+    docs[i] = docs[i].rstrip("\n") + f"\nannotations:\n    garrison.io/pool-disk: \"{pool_disk}\"\n"
+else:
+    # The main machine: pods run on the control plane too.
+    docs[i] = re.sub(r"(?m)^taints:\n(?:[ -].*\n)+", "", docs[i])
 # Who reaches whom is said in NetworkPolicies, which flannel alone ignores.
-i = doc("KubeFlannelCNIConfig")
-docs[i] = docs[i].rstrip("\n") + "\nkubeNetworkPoliciesEnabled: true\n"
+if not pool_disk:
+    i = doc("KubeFlannelCNIConfig")
+    docs[i] = docs[i].rstrip("\n") + "\nkubeNetworkPoliciesEnabled: true\n"
 # As with k3s: the platform's own admission policies say what may run where
 # strangers' code does (garrison/platform); its system pods need the machine.
-change("KubeAdmissionControlConfig", r"^ +enforce: baseline$", "        enforce: privileged")
-change("KubeAdmissionControlConfig", r"^ +warn: restricted$", "        warn: privileged")
+if not pool_disk:
+    change("KubeAdmissionControlConfig", r"^ +enforce: baseline$", "        enforce: privileged")
+    change("KubeAdmissionControlConfig", r"^ +warn: restricted$", "        warn: privileged")
 # The kubelet, in the form from before 1.14 (machine.kubelet), as only that
 # one knows extraMounts and Talos takes just one of the two. It runs in a
 # container of its own and sees only what it is given of the machine: the
@@ -86,7 +99,8 @@ ca: |-
 # The deployer updates Talos itself: from a job in this namespace, which holds
 # nothing else and is there only meanwhile (control-plane/internal/gitops/
 # machine.go).
-docs.append("""apiVersion: v1alpha1
+if not pool_disk:
+    docs.append("""apiVersion: v1alpha1
 kind: KubeTalosAPIAccessConfig
 allowedRoles:
     - os:admin

@@ -144,6 +144,40 @@ vm_install() {
   rm -rf "$out"
   return $rc
 }
+# vm_join VM NAME: a second VM, of its own address (VM_IP2), that starts from the
+# image and joins, as NAME, the one that runs: on the page, in a browser, with
+# the keys the first one's page gave (test/ui/join.py).
+VM_IP2=${VM_IP2:-10.98.0.11}
+vm_join() {
+  local iso=$VM_ROOT/bin/garrison-test.iso out rc=0 i
+  # The image is there since base ran here, else it is built.
+  [ -s "$iso" ] || "$VM_ROOT/installer/image/build.sh" --code TEST-CODE --defaults "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}" --out "$iso" || return 1
+  docker build -q -t garrison-ui:test "$VM_ROOT/test/ui" >/dev/null || return 1
+  # Apps only: less memory than the main machine needs.
+  ic init "$1" --empty --vm --config limits.cpu=$VM_CPUS --config limits.memory=4GiB --config security.secureboot=false \
+    --device root,size=$((VM_DISK + 40))GiB </dev/null >/dev/null &&
+    ic config device override "$1" eth0 ipv4.address="$VM_IP2" </dev/null >/dev/null &&
+    ic config device set "$1" root boot.priority=20 </dev/null || return 1
+  ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1 || true
+  ic storage volume import default "$iso" "$1-iso" --type=iso </dev/null >/dev/null &&
+    ic config device add "$1" iso disk pool=default source="$1-iso" boot.priority=10 </dev/null >/dev/null && ic start "$1" </dev/null || return 1
+  out=$(mktemp -d "$VM_ROOT/bin/join.XXXXXX") && mkdir -p "$VM_ROOT/bin/ui-shots/join" || return 1
+  (umask 077; cd "$VM_KEYS" && python3 -I -m zipfile -c "$out/keys.zip" talosconfig machine.yaml) &&
+    docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$VM_ROOT/test/ui:/ui:ro" -v "$out:/out" -v "$VM_ROOT/bin/ui-shots/join:/shots" \
+      -e "ADDRESS=$VM_IP2" -e "NAME=$2" -e "TAKEN=$(vk get nodes --output 'jsonpath={.items[0].metadata.name}')" -e CODE=TEST-CODE \
+      --entrypoint python3 garrison-ui:test /ui/join.py || rc=1
+  rm -rf "$out"
+  [ $rc = 0 ] || return 1
+  for i in $(seq 1 240); do
+    ! vk wait --for=condition=Ready "node/$2" --timeout=5s >/dev/null 2>&1 || return 0
+    sleep 3
+  done
+  echo "$2 has not joined within 15 minutes" >&2
+  vk get nodes --output wide >&2 || true
+  return 1
+}
+# vm_stop_second VM: the second VM is off: Talos is not asked, as vm_stop asks the first.
+vm_stop_second() { ic stop "$1" --force </dev/null >/dev/null 2>&1 || true; }
 # vm_answer NAME: one of the answers (ANSWERS).
 vm_answer() { sed -n "s/^$1=//p" "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}"; }
 # vm_images: the browser's image, over a gigabyte, into the VM that runs: the

@@ -122,6 +122,7 @@ cd "$ROOT"
 #                                                                                   +- 5.20 cve
 #                                                                                   +- 5.22 letsencrypt
 #                                                                                   +- 5.23 rename
+#                                                                                   +- 5.24 nodes
 #                                                                                   +- 5.4 team [F] -+- 6.1 roles
 #                                                                                                    +- 6.2 change
 #                                                                                                    +- 6.3 marketing
@@ -155,12 +156,12 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases webapp rollback models media animalfacts agents onboarding vmwork sysupdate deploy cve letsencrypt pools rename signup live updates journey people research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
+STEPS=(base install login platform crud ui releases webapp rollback models media animalfacts agents onboarding vmwork sysupdate deploy cve letsencrypt pools rename nodes signup live updates journey people research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [webapp]=login [rollback]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [signup]=deploy [live]=deploy [updates]=deploy [cve]=deploy [letsencrypt]=deploy [rename]=deploy [team]=deploy [reboot]=deploy
+  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [signup]=deploy [live]=deploy [updates]=deploy [cve]=deploy [letsencrypt]=deploy [rename]=deploy [nodes]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team [faults]=team [soak]=team [crowd]=team [late]=team [rights]=team [longchat]=team [incident]=team [rotation]=team [smallbiz]=team [club]=team [jobs]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [webapp]=4.8 [rollback]=4.9
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [signup]=5.17 [live]=5.18 [updates]=5.19 [cve]=5.20 [letsencrypt]=5.22 [rename]=5.23 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [signup]=5.17 [live]=5.18 [updates]=5.19 [cve]=5.20 [letsencrypt]=5.22 [rename]=5.23 [nodes]=5.24 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
 # Scenarios with a VM of their own instead of their fixture's lane: reboot
@@ -241,6 +242,7 @@ inputs() {
     updates)  echo "$shared" templates/app/web templates/garrison-config/chains ;;
     sysupdate) echo "$shared" templates/garrison-config/chains garrison/grafana ;;
     models)   echo "$shared" ;;
+    nodes)    echo "$shared" test/ui/join.py ;;
     faults|late|longchat) echo "$shared" test/e2e/faultllm.py test/e2e/flaky.sh ;;
     team|roles|change|marketing|routines|commander|operator|leaving|crew|chats)
               echo "$shared" test/e2e/apps ;;
@@ -344,6 +346,21 @@ step_rename() {
   [ -n "$back" ] || { echo "no machine tidworth is ready after 15 minutes" >&2; vk get nodes,pods --all-namespaces --output wide >&2 || true; return 1; }
   vm_agent "$VM"
   in_vm sudo bash -c "cd garrison && WAIT_READY=900 PART=after test/e2e/smoke.sh rename"
+}
+
+# A second machine beside the first, joined from the install image's page: its
+# disk is larger, so its pool has the most free space.
+step_nodes() {
+  local free; free=$(free_gb)
+  [ "$free" -ge 8 ] || { echo "a second VM needs 8 GB of free memory: $free GB are" >&2; return 1; }
+  sync_repo
+  local node=$BASE_VM-node2 rc=0
+  ! vm_exists "$node" || vm_delete "$node"
+  trap 'vm_stop_second "$node"' EXIT
+  vm_join "$node" aldershot && smoke nodes || rc=$?
+  trap - EXIT
+  if [ $rc = 0 ] && [ "${KEEP:-}" != 1 ]; then vm_delete "$node"; else vm_stop_second "$node"; fi
+  return $rc
 }
 
 # The fixture team and the scenarios that grow from it (docs/scenarios.md):
@@ -1180,7 +1197,7 @@ list() {
     indent=$(printf '%*s' $(( ($(path "$s" | wc -w) - 1) * 2 )) '')
     printf '%-26s %-9s %-7s %-8s %s\n' "$indent${NUMBER[$s]} $s" "$kind" "$state" "$took" "$(vm_of "$s")"
   done
-  echo "not on Talos yet, so not tested: $NOT_YET"
+  echo "only by name:$BY_NAME"
 }
 
 # plan_of: what a run of NEEDED would do now: what is stale, by module, with

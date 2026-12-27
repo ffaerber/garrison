@@ -20,7 +20,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `threads` | Going on in a chat (in the browser) |
 | `journey` | 10 |
 | `ui` | In the browser |
-| `nodes` | More machines (no agents). Not on Talos yet, so not run |
+| `nodes` | More machines (no agents). Runs only by name, as it needs a second VM |
 | `agents` | Garrison's operator, asked in the app (from the fixture `models`) |
 | `onboarding` | Someone new, who does not know Garrison: the commander gets to know them, their home becomes a unit with their situation and inventory, their curiosity a research topic (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
@@ -420,7 +420,7 @@ Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's 
 
 ## More machines
 
-Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, without the agents: `steps.sh` joins a second VM with `install.sh --join` and a larger ZFS pool than the main machine's ([nodes.md](nodes.md)).
+Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, without the agents: `steps.sh` joins a second VM from the install image's page, with the main machine's keys (its own name is refused first, `test/ui/join.py`), and with a larger ZFS pool than the main machine's ([nodes.md](nodes.md)).
 
 1. **It joins:** the machine is Ready, runs what runs on every machine (the zfs pod, OpenEBS's agent, the collectors, the sandbox image) and nothing else of the platform, and Sanoid snapshots its pool.
 2. **An app with data goes there:** alice adds the app `notes`, an nginx serving a dataset. The deployer puts its data on the machine with the most free space, the second one: its dataset is in that machine's pool with its size as quota, and its pod runs there. Traefik, on the main machine, serves alice's page from it; another app's pod cannot reach it.

@@ -54,12 +54,12 @@ Every scenario belongs to one module, the part of Garrison it tests:
 | `agents` | the agents: talking, working, handing over, and what breaks partway | `agents`, `onboarding`, `vmwork`, `change`, `marketing`, `routines`, `commander`, `operator`, `guided`, `threads`, `crew`, `chats`, `faults`, `late`, `longchat`, `crowd`, `soak` |
 | `app` | the app's pages, in the browser | `ui`, `stories` |
 | `media` | the designer and the voice | `media`, `voice`, `animalfacts` |
-| `machines` | the machine and more of them | `pools`, `rename`, `reboot` |
+| `machines` | the machine and more of them | `pools`, `rename`, `reboot`, and only by name `nodes` |
 | `journeys` | from nothing to something people use, over many parts | `journey`, `research`, `live`, `incident`, `smallbiz` |
 
 `touched_by` in `test/vm/modules.sh` says which modules a file touches: the Git server's code those of people and apps, a scenario's file that scenario alone, documentation none, and a file it does not know all of them. `--plan` prints what was chosen and why. It is a choice, not a proof: what a change breaks elsewhere is found by the nightly run of everything, and then its rule belongs in the table. A new folder of code gets a line there; `test/vm/modules_test.sh` (in `make check`) checks that every scenario has its module.
 
-**Not in the tree:** `nodes` and `iso`. They test what Garrison does on Ubuntu and cannot do on Talos yet: a second machine, an install image of its own ([docs/talos.md](../docs/talos.md)). Their files stay for when it can; `--list` and a run of everything name them.
+**Only by name:** `animalfacts`, three hours on a real GPU, and `nodes`, which needs a second VM beside the first (8 GB of free memory more). `test/vm/steps.sh nodes` runs it; a run of everything names them.
 
 ## The agents' evals
 

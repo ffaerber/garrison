@@ -4,10 +4,7 @@
 # the modules touched since the branch left dev; --all runs every module.
 # Tested without a VM by test/vm/modules_test.sh (make check).
 
-# The modules. Every scenario of steps.sh is in exactly one. NOT_YET
-# are not in the tree, as Garrison cannot do on Talos what they test
-# (docs/talos.md); --list and a run of everything say so.
-NOT_YET="nodes (a second machine)"
+# The modules. Every scenario of steps.sh is in exactly one.
 MODULES=(system apps people agents app media machines journeys)
 declare -A MODULE=(
   # Garrison itself: the platform, the installer, its updates.
@@ -23,7 +20,7 @@ declare -A MODULE=(
   # The designer and the voice.
   [media]="media voice animalfacts"
   # The machine and more of them.
-  [machines]="pools rename reboot"
+  [machines]="pools rename reboot nodes"
   # From nothing to something people use, over many parts.
   [journeys]="journey research live incident smallbiz"
 )
@@ -31,8 +28,8 @@ declare -A MODULE=(
 # written by the agents and deployed.
 CORE="deploy crud"
 # In no choice but their own name: animalfacts makes five narrated shorts on
-# a real GPU, three hours.
-BY_NAME=" animalfacts "
+# a real GPU, three hours; nodes needs a second VM beside the first.
+BY_NAME=" animalfacts nodes "
 
 # touched_by PATH: the modules, or the scenario as =NAME, a changed file at
 # PATH touches, on one line; nothing for a file no VM test sees, and `all`
@@ -43,7 +40,7 @@ touched_by() {
     docs/*|experiments/*|installer/join.sh|installer/node.sh|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
     test/e2e/scenarios/*.sh|test/ui/*.py)
       s=$(basename "${1%.*}")
-      case $s in nodes) ;; setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;
+      case $s in setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; join) echo =nodes ;; *) echo "=$s" ;; esac ;;
     test/ui/*) echo app ;;
     test/e2e/media/*) echo media ;;
     test/e2e/faultllm.py|test/e2e/flaky.sh) echo =faults =late =longchat ;;

@@ -30,7 +30,7 @@ input:not([type=radio]):not([type=checkbox]) { font: 14px var(--mono); padding: 
 button, a.primary { font: 600 15px system-ui, sans-serif; padding: 10px 18px; border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; justify-self: start; text-decoration: none; display: inline-block; }
 button:disabled { opacity: .5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#acme { display: grid; gap: 12px; }
+#acme, .more { display: grid; gap: 12px; }
 .problem { border: 1px solid var(--warn); padding: 10px 12px; margin: 0 0 16px; white-space: pre-line; }
 pre { font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; }
 code { font-family: var(--mono); overflow-wrap: anywhere; }
@@ -88,9 +88,19 @@ document.addEventListener("change", lookAtCertificate); lookAtCertificate();
 
 {{if eq .View "ask"}}{{$a := .Answers}}
 <h1>Install Garrison on this machine</h1>
-<p class="note">Everything on the disks you choose is lost. The rest of the setup, your account and the AI providers, comes afterwards, in Garrison itself.</p>
+<p class="note">Everything on the disks you choose is lost.<span data-new> The rest of the setup, your account and the AI providers, comes afterwards, in Garrison itself.</span></p>
 {{if .Problem}}<div class="problem" role="alert">{{.Problem}}</div>{{end}}
-<form method="post" action="/install" autocomplete="off">
+<form method="post" action="/install" autocomplete="off" enctype="multipart/form-data">
+  <div class="panel">
+    <h2>What it becomes</h2>
+    <label class="disk"><input type="radio" name="what" value="new" {{if not $a.Join}}checked{{end}}><span>A new Garrison</span></label>
+    <label class="disk"><input type="radio" name="what" value="join" {{if $a.Join}}checked{{end}}><span>One more machine for a Garrison that runs already<small>It gives apps, their data and the agents' sandboxes more room.</small></span></label>
+    <div data-join class="more">
+      <label>The main machine's keys: the zip file it gave you when you installed it <input type="file" name="keys" accept=".zip"></label>
+      {{if .HasKeys}}<span class="hint">The file you chose before is still here.</span>{{end}}
+      <span class="hint">With them this machine asks the main one for what it needs to join. It does not keep them. Both must be on one network.</span>
+    </div>
+  </div>
   <div class="panel">
     <h2>The system's disk</h2>
     <span class="hint">Talos Linux and the container images go here.</span>
@@ -106,14 +116,16 @@ document.addEventListener("change", lookAtCertificate); lookAtCertificate();
       <span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} {{.Kind}}<small>{{.ID}}</small>{{if .Holds}}<small class="holds">holds: {{range $i, $h := .Holds}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span></label>{{end}}
   </div>
   <div class="panel">
-    <h2>Its names</h2>
+    <h2>Its name</h2>
     <label>The machine's name <input name="name" required value="{{$a.Name}}" placeholder="catterick" spellcheck="false" autocapitalize="off"></label>
+    <div data-new class="more">
     <label>Domain <input name="domain" required value="{{$a.Domain}}" placeholder="home.example" spellcheck="false" autocapitalize="off"></label>
     <span class="hint">Garrison is then at garrison.&lt;domain&gt;, and apps at &lt;app&gt;.&lt;unit&gt;.&lt;domain&gt;.</span>
     <label>Your email <input name="email" type="email" required value="{{$a.Email}}" autocomplete="email"></label>
     <label>Time zone <input name="timezone" required value="{{$a.Timezone}}" placeholder="Europe/Berlin" spellcheck="false"></label>
+    </div>
   </div>
-  <div class="panel">
+  <div class="panel" data-new>
     <h2>Its certificate</h2>
     {{template "certificate" $a.Certificate}}
   </div>
@@ -125,6 +137,14 @@ document.addEventListener("change", lookAtCertificate); lookAtCertificate();
 <script>
 const zone = document.querySelector("[name=timezone]");
 if (!zone.value) zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const lookAtWhat = () => {
+  const join = document.querySelector("[name=what][value=join]").checked;
+  document.querySelectorAll("[data-new]").forEach(e => { e.hidden = join; });
+  document.querySelectorAll("[data-join]").forEach(e => { e.hidden = !join; });
+  document.querySelectorAll("[name=domain], [name=email], [name=timezone]").forEach(e => { e.required = !join; e.disabled = join; });
+  document.querySelector("[name=keys]").required = join && {{if .HasKeys}}false{{else}}true{{end}};
+  if (join) document.querySelector("[name=provider]").required = false; else lookAtCertificate();
+};
 const erase = document.getElementById("erase");
 const look = () => {
   const holds = !!document.querySelector("[data-holds]:checked");
@@ -132,12 +152,13 @@ const look = () => {
 };
 document.addEventListener("change", look); look();
 {{template "certificatescript"}}
+document.addEventListener("change", lookAtWhat); lookAtWhat();
 </script>
 {{end}}
 
 {{if eq .View "work"}}
 <h1 id="title">{{if .Installed}}Installing Garrison{{else}}Preparing the machine{{end}}</h1>
-<p class="note" id="note">{{if .Installed}}The machine runs from its own disk now. Garrison and everything it needs are fetched and started.{{else}}Talos Linux goes on the disk; then the machine restarts, and this page comes back by itself.{{end}}</p>
+<p class="note" id="note">{{if .Installed}}The machine runs from its own disk now. Garrison and everything it needs are fetched and started.{{else}}Talos Linux goes on the disk; then the machine restarts{{if .Joins}} and joins{{else}}, and this page comes back by itself{{end}}.{{end}}</p>
 <div class="problem" role="alert" id="problem" hidden></div>
 <form method="post" action="/again" id="again" autocomplete="off" hidden>
 {{if and .Installed .Certificate.LetsEncrypt}}<div class="panel">
@@ -148,7 +169,12 @@ document.addEventListener("change", look); look();
 <p><button>Try again</button></p></form>
 <pre id="log" aria-label="The installer's output"></pre>
 <script>
-const $ = id => document.getElementById(id), installed = {{if .Installed}}true{{else}}false{{end}};
+const $ = id => document.getElementById(id), installed = {{if .Installed}}true{{else}}false{{end}}, joins = {{if .Joins}}true{{else}}false{{end}};
+// A machine that joins has no page after its restart.
+function joined() {
+  $("title").textContent = "The machine restarts, and joins";
+  $("note").textContent = "This page ends here: you can close it. Take the USB stick out. In a few minutes your Garrison's feed says that " + {{.NewName}} + " joined, and the Storage page lists it.";
+}
 let phase = "";
 {{if and .Installed .Certificate.LetsEncrypt}}{{template "certificatescript"}}{{end}}
 async function look() {
@@ -162,8 +188,10 @@ async function look() {
     phase = s.phase;
     $("problem").hidden = $("again").hidden = phase !== "failed";
     $("problem").textContent = s.problem;
+    if (phase === "restarting" && joins) return joined();
     if (phase === "restarting") $("title").textContent = "The machine restarts";
   } catch (e) {
+    if (joins) return joined();
     $("title").textContent = "Waiting for the machine";
     $("note").textContent = "It restarts from its own disk, which takes a minute or two. Take the USB stick out if it starts from that again.";
   }

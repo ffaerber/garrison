@@ -108,6 +108,7 @@ type Config struct {
 	mirrorErr     map[string]string // a mirror's last error put in the feed
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
 	releases      releaseState      // the last look for a release (releases.go)
+	joinErr       map[string]string // why a machine that joined has no pool, by its name (joinMachines)
 	kinds         map[string]string // the pools' kinds of disk, "<machine>/<pool>" (poolKinds)
 	trouble       map[string]string // what is wrong with each pool, "<machine>/<pool>" (poolKinds)
 	kindsAt       time.Time         // when they were read
@@ -564,6 +565,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	}
 	// Copies of each machine's data on another, as garrison's config says.
 	if c.Apps && checkouts["config"] != "" {
+		c.joinMachines(ctx)
 		c.renameMachines(ctx, checkouts["config"])
 		c.makePools(ctx, checkouts["config"])
 		c.updateMachine(ctx, checkouts["config"], time.Now())

@@ -32,6 +32,7 @@ type Talos struct {
 	Talosctl string // the command, of the version that is installed
 	Node     string // the node's name
 	Address  string // and its address
+	Endpoint string // the machine whose Talos is asked, for it; itself without one
 	Image    string // which gVisor starts, to see that it does
 	Vars     string // where the boot loader's variables are mounted
 	sandbox  bool   // gVisor started a pod
@@ -173,7 +174,11 @@ func restartsAfterPanic(cmdline string) bool {
 }
 
 func (t *Talos) talosctl(ctx context.Context, args ...string) error {
-	_, err := t.Run(ctx, nil, nil, t.Talosctl, append([]string{"--nodes", t.Address, "--endpoints", t.Address}, args...)...)
+	at := t.Endpoint
+	if at == "" {
+		at = t.Address
+	}
+	_, err := t.Run(ctx, nil, nil, t.Talosctl, append([]string{"--nodes", t.Address, "--endpoints", at}, args...)...)
 	return err
 }
 

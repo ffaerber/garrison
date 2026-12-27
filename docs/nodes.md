@@ -4,6 +4,18 @@ A Garrison installation starts on one machine, the **main** one. Other machines 
 
 ## Joining a machine
 
+The machines are on one network: the new one reaches the main one on ports 443 (the registry, through Traefik), 6443 (Kubernetes), 50000 and 50001 (Talos), and they reach each other for the pod network (flannel's VXLAN, UDP 8472, on Talos 4789). Built for Talos in December 2026, not yet run on two machines.
+
+1. Start the new machine from the stick that installed the main one ([talos.md](talos.md), "The install image"), open the page its screen names, and type the code.
+2. Choose *One more machine for a Garrison that runs already* and the zip of keys the main machine gave you when you installed it. Give the machine a name and choose its disks. **What they hold is lost.**
+3. It installs itself, restarts and joins; the page ends there. A few minutes later the feed says that it joined and the Storage page lists its pool. From then on it takes work.
+
+From another computer instead, with the machine started from Talos's own ISO: `installer/talos/install.sh --join garrison-catterick --node ADDRESS --name aldershot --system-disk ID [--pool-disk ID]`, where `garrison-catterick` is the folder of keys.
+
+A name another machine has is refused, before any disk is touched. If the pool cannot be made, the feed says why, and no data goes to the machine until it can.
+
+### On Ubuntu (no longer tested)
+
 The new machine runs Ubuntu 26.04 and reaches the main one on ports 443 (the registry, through Traefik) and 6443 (Kubernetes), and the machines reach each other for the pod network (flannel's VXLAN, UDP 8472).
 
 1. On the main machine, ask for the command:
@@ -98,4 +110,4 @@ services:
 - **Data moves on request.** An app's data stays on the machine that holds it; if that machine is down, so is the app (there are no copies on other machines yet). A request in the unit's config moves an environment with its data: `moves/<name>.yaml` with `stack`, `environment` (main by default) and `to:` the machine's name. Once merged, the deployer stops the environment, sends its datasets to that machine (`zfs send -R`, with their properties and snapshots), points its volumes there and starts it there; the old copy stays on the old machine as `<dataset>.moved-<time>`, a way back, until someone destroys it. The feed records it. It copies everything first while the app runs, and stops it only for the copy of what changed meanwhile; it streams through the Kubernetes API, which suits small data; an environment that mounts a unit's share cannot move alone.
 - **A sandbox's workspace stays where it was made.** A chat whose workspace is on one machine cannot also mount a media library on another.
 - **The main machine runs the platform.** If it is down, nothing is deployed and nobody signs in, though apps elsewhere keep running.
-- **Leaving.** A machine leaves with `kubectl drain <node> --ignore-daemonsets` and `kubectl delete node <node>` on the main one, and `/usr/local/bin/k3s-agent-uninstall.sh` on it. Its apps' data stays in its pool: move them first (`moves/`, above).
+- **Leaving.** On Talos a machine leaves with `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data`, `talosctl --nodes <its address> --endpoints <the main one's> reset` (which empties its disk) and `kubectl delete node <node>`. On Ubuntu with `kubectl drain <node> --ignore-daemonsets` and `kubectl delete node <node>` on the main one, and `/usr/local/bin/k3s-agent-uninstall.sh` on it. Its apps' data stays in its pool: move them first (`moves/`, above).

@@ -91,12 +91,14 @@ const renameSet = "rename" // the DaemonSet that renames a machine of Talos
 // everything bound to the old node. Kubernetes makes the DaemonSet's pod on
 // the new node by itself, where it frees the others from the old one.
 func (c *Config) tellTalos(ctx context.Context, from, to string) error {
-	n, address, err := c.node(ctx)
+	n, address, err := c.nodeBy(ctx, "--field-selector", "metadata.name="+from)
 	if err != nil {
 		return err
 	}
-	if n.Name != from {
-		return fmt.Errorf("only the main machine, %s, can be renamed on Talos yet", n.Name)
+	// Talos lets pods in only at the main machine, which passes it on.
+	_, main, err := c.node(ctx)
+	if err != nil {
+		return err
 	}
 	if n.Talos == "" {
 		return fmt.Errorf("the version of its Talos is not known: it says %q", n.System)
@@ -114,14 +116,16 @@ func (c *Config) tellTalos(ctx context.Context, from, to string) error {
 			"selector": map[string]any{"matchLabels": labels},
 			"template": map[string]any{"metadata": map[string]any{"labels": labels}, "spec": map[string]any{
 				"priorityClassName": "system-node-critical", "serviceAccountName": renameSet, "enableServiceLinks": false, "terminationGracePeriodSeconds": 2,
-				"nodeSelector": map[string]string{apply.MainNodeLabel: ""},
+				"affinity": map[string]any{"nodeAffinity": map[string]any{"requiredDuringSchedulingIgnoredDuringExecution": map[string]any{
+					"nodeSelectorTerms": []map[string]any{{"matchExpressions": []map[string]any{
+						{"key": "kubernetes.io/hostname", "operator": "In", "values": []string{from, to}}}}}}}},
 				// The machine's own network, which is there before the pods'.
 				"hostNetwork": true, "dnsPolicy": "ClusterFirstWithHostNet",
 				"imagePullSecrets": []map[string]string{{"name": render.PullSecret}},
 				"tolerations":      []map[string]string{{"operator": "Exists"}},
 				"containers": []map[string]any{{
 					"name": "rename", "image": image, "imagePullPolicy": "IfNotPresent",
-					"args": []string{"machine-rename", "-from=" + from, "-to=" + to, "-address=" + address},
+					"args": []string{"machine-rename", "-from=" + from, "-to=" + to, "-address=" + address, "-endpoint=" + main},
 					"env": []map[string]any{{"name": "TALOSCONFIG", "value": "/talos/config"},
 						{"name": "NODE_NAME", "valueFrom": map[string]any{"fieldRef": map[string]string{"fieldPath": "spec.nodeName"}}}},
 					// The kernel's restart, should Talos not do it.

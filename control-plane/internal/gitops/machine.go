@@ -67,7 +67,12 @@ func (c *Config) machineFile(name string) string { return filepath.Join(c.WorkDi
 
 // node is the main machine: its name, address and system.
 func (c *Config) node(ctx context.Context) (r MachineReport, address string, err error) {
-	out, err := c.Run(ctx, nil, nil, "kubectl", "get", "nodes", "--selector", apply.MainNodeLabel, "--output", "json")
+	return c.nodeBy(ctx, "--selector", apply.MainNodeLabel)
+}
+
+// nodeBy is the first machine kubectl finds by flag and value.
+func (c *Config) nodeBy(ctx context.Context, flag, value string) (r MachineReport, address string, err error) {
+	out, err := c.Run(ctx, nil, nil, "kubectl", "get", "nodes", flag, value, "--output", "json")
 	if err != nil {
 		return r, "", err
 	}
@@ -89,7 +94,7 @@ func (c *Config) node(ctx context.Context) (r MachineReport, address string, err
 		return r, "", err
 	}
 	if len(list.Items) == 0 {
-		return r, "", fmt.Errorf("no machine is labelled %s", apply.MainNodeLabel)
+		return r, "", fmt.Errorf("there is no machine with %s %s", flag, value)
 	}
 	n := list.Items[0]
 	for _, a := range n.Status.Addresses {

@@ -36,6 +36,9 @@ bash test/setup_test.sh || fail "test/setup_test.sh"
 echo "# the install image's part of Talos's configuration"
 bash test/image_test.sh || fail "test/image_test.sh"
 
+echo "# the configuration of a machine that joins"
+bash test/join_test.sh || fail "test/join_test.sh"
+
 echo "# why there is no certificate, without the DNS provider's credentials"
 bash test/acme_error_test.sh || fail "test/acme_error_test.sh"
 

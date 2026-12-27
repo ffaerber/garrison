@@ -137,6 +137,7 @@ type Server struct {
 	problem  string
 	lines    []string
 	saved    bool
+	joining  map[string][]byte // the keys to join with, once given
 	guessing sync.Mutex
 }
 
@@ -172,7 +173,8 @@ func (s *Server) Handler() http.Handler {
 				http.Error(w, "from another page", http.StatusForbidden)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			// The most is a main machine's keys, a few dozen KB.
+			r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 		}
 		if r.Method == http.MethodPost && r.URL.Path == "/code" {
 			s.code(w, r)
@@ -236,7 +238,7 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 	case "keys":
 		s.render(w, http.StatusOK, map[string]any{"View": "keys", "Name": s.Name, "Domain": s.Domain, "Address": local(r), "Problem": problem, "Saved": saved, "LetsEncrypt": s.certificate().LetsEncrypt})
 	default:
-		s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": s.Installed, "Name": s.Name, "Certificate": s.certificate()})
+		s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": s.Installed, "Name": s.Name, "Certificate": s.certificate(), "Joins": answers.Join, "NewName": answers.Name})
 	}
 }
 
@@ -265,7 +267,10 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request, status int, a Answe
 	if err != nil {
 		problem = strings.TrimSpace(problem + "\nThe disks cannot be read yet: " + err.Error())
 	}
-	s.render(w, status, map[string]any{"View": "ask", "Disks": disks, "Answers": a, "Problem": problem})
+	s.mu.Lock()
+	hasKeys := len(s.joining) > 0
+	s.mu.Unlock()
+	s.render(w, status, map[string]any{"View": "ask", "Disks": disks, "Answers": a, "Problem": problem, "HasKeys": hasKeys})
 }
 
 // wait is how long the page waits for a first disk.
@@ -318,6 +323,10 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	a := Answers{Name: v("name"), Domain: strings.ToLower(v("domain")), Email: v("email"), Timezone: v("timezone"),
 		SystemDisk: v("system"), PoolDisk: v("pool"), Erase: v("erase"), Certificate: certificateOf(r)}
 	disks, err := s.Disks(r.Context())
+	if a.Join = v("what") == "join"; a.Join && err == nil {
+		a.Certificate = Certificate{}
+		a.Keys, err = s.joinKeys(r)
+	}
 	if err == nil {
 		err = a.Check(disks)
 	}
@@ -335,6 +344,29 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 		go s.Work(context.Background(), a, local(r))
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// joinKeys are the main machine's keys the form brings, or those it brought
+// before a failure: a browser does not choose a file again by itself.
+func (s *Server) joinKeys(r *http.Request) (map[string][]byte, error) {
+	f, _, err := r.FormFile("keys")
+	if err != nil {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.joining, nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := JoinKeys(b)
+	if err == nil {
+		s.mu.Lock()
+		s.joining = keys
+		s.mu.Unlock()
+	}
+	return keys, err
 }
 
 // again begins anew after a failure: with the questions, or, installed, with

@@ -6,8 +6,12 @@
 package installpage
 
 import (
+	"archive/zip"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -22,6 +26,46 @@ type Answers struct {
 	PoolDisk   string // empty: the pool is on the system's disk
 	Erase      string // "erase", once a disk holds something
 	Certificate
+	// Join has the machine join a Garrison that runs, whose main machine's
+	// Keys these are (JoinKeys); it needs no domain, email, time zone or
+	// certificate then.
+	Join bool
+	Keys map[string][]byte
+}
+
+// joinFiles are what joining needs of the main machine's keys.
+var joinFiles = []string{"talosconfig", "machine.yaml"}
+
+// JoinKeys reads from the zip a main machine's page gave to download what
+// joining needs.
+func JoinKeys(content []byte) (map[string][]byte, error) {
+	z, err := zip.NewReader(bytes.NewReader(content), int64(len(content)))
+	if err != nil {
+		return nil, errors.New("the keys: this is not the zip file the main machine gave to download")
+	}
+	keys := map[string][]byte{}
+	for _, name := range joinFiles {
+		for _, f := range z.File {
+			if path.Base(f.Name) != name {
+				continue
+			}
+			r, err := f.Open()
+			if err != nil {
+				return nil, fmt.Errorf("the keys: %s cannot be read", name)
+			}
+			b, err := io.ReadAll(io.LimitReader(r, 1<<20))
+			_ = r.Close()
+			if err != nil {
+				return nil, fmt.Errorf("the keys: %s cannot be read", name)
+			}
+			keys[name] = b
+			break
+		}
+		if len(keys[name]) == 0 {
+			return nil, fmt.Errorf("the keys: the file has no %s; choose the zip the main machine gave to download", name)
+		}
+	}
+	return keys, nil
 }
 
 // Certificate is where Garrison's certificate comes from.
@@ -50,16 +94,11 @@ func (a Answers) Check(disks []Disk) error {
 	if !nameOK.MatchString(a.Name) {
 		why = append(why, errors.New("the machine's name: lowercase letters, digits and hyphens, starting with a letter"))
 	}
-	if !domainOK.MatchString(a.Domain) || len(a.Domain) > 200 {
-		why = append(why, errors.New("the domain: like home.example, in lowercase"))
-	}
-	if !emailOK.MatchString(a.Email) {
-		why = append(why, errors.New("the email: like you@home.example"))
-	}
-	if !timezoneOK.MatchString(a.Timezone) {
-		why = append(why, errors.New("the time zone: like Europe/Berlin"))
-	}
-	if err := a.Certificate.Check(); err != nil {
+	if a.Join {
+		if len(a.Keys) == 0 {
+			why = append(why, errors.New("the main machine's keys: choose the zip file it gave to download"))
+		}
+	} else if err := a.checkNew(); err != nil {
 		why = append(why, err)
 	}
 	holds := false
@@ -81,6 +120,24 @@ func (a Answers) Check(disks []Disk) error {
 	}
 	if holds && strings.TrimSpace(a.Erase) != "erase" {
 		why = append(why, errors.New("a chosen disk holds something: type erase to lose it"))
+	}
+	return errors.Join(why...)
+}
+
+// checkNew says what is wrong with what only a new Garrison is asked.
+func (a Answers) checkNew() error {
+	var why []error
+	if !domainOK.MatchString(a.Domain) || len(a.Domain) > 200 {
+		why = append(why, errors.New("the domain: like home.example, in lowercase"))
+	}
+	if !emailOK.MatchString(a.Email) {
+		why = append(why, errors.New("the email: like you@home.example"))
+	}
+	if !timezoneOK.MatchString(a.Timezone) {
+		why = append(why, errors.New("the time zone: like Europe/Berlin"))
+	}
+	if err := a.Certificate.Check(); err != nil {
+		why = append(why, err)
 	}
 	return errors.Join(why...)
 }

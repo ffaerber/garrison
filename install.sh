@@ -128,7 +128,7 @@ k3s_node server "$DOMAIN" "$ETC/trust.crt"
 fi
 say "Waiting for Kubernetes"
 deadline=$((SECONDS + 300))
-until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --all --timeout=10s >/dev/null 2>&1; do
+until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --selector node-role.kubernetes.io/control-plane --timeout=10s >/dev/null 2>&1; do
   [ $SECONDS -lt $deadline ] || fail "Kubernetes did not become ready within 5 minutes (on Ubuntu: journalctl -u k3s)"
   sleep 3
 done

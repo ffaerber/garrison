@@ -4,7 +4,9 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -448,5 +450,84 @@ func TestThePageWaitsForTheDisks(t *testing.T) {
 	s.Disks, s.Wait = func(context.Context) ([]Disk, error) { return nil, nil }, time.Millisecond
 	if w := b.do("GET", "/", nil); !strings.Contains(w.Body.String(), "Look again") {
 		t.Error("a machine without disks is not told so")
+	}
+}
+
+func keysZip(t *testing.T, names ...string) string {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for _, n := range names {
+		f, err := z.Create("garrison-catterick/" + n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(f, "content of "+n)
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+func TestAMachineJoins(t *testing.T) {
+	state, err := NewState("TEST-CODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []Answers
+	s := &Server{State: state, Disks: func(context.Context) ([]Disk, error) { return twoDisks, nil },
+		Install: func(_ context.Context, a Answers, _ string, _ io.Writer) error {
+			got = append(got, a)
+			if len(got) == 1 {
+				return errors.New("a machine is called aldershot already")
+			}
+			return nil
+		}}
+	b := &browser{t: t, h: s.Handler()}
+	b.do("POST", "/code", url.Values{"code": {"TEST-CODE"}})
+	// send posts the form as the page does, with the file if there is one.
+	send := func(name, file string) *httptest.ResponseRecorder {
+		var body bytes.Buffer
+		m := multipart.NewWriter(&body)
+		for k, v := range map[string]string{"what": "join", "name": name, "system": "nvme-A", "pool": "", "certificate": "own"} {
+			_ = m.WriteField(k, v)
+		}
+		if file != "" {
+			f, _ := m.CreateFormFile("keys", "garrison-catterick.zip")
+			_, _ = io.WriteString(f, file)
+		}
+		_ = m.Close()
+		r := httptest.NewRequest("POST", "https://10.0.0.5:8443/install", &body)
+		r.Header.Set("Content-Type", m.FormDataContentType())
+		r.Header.Set("Origin", "https://10.0.0.5:8443")
+		r.AddCookie(b.cookie)
+		w := httptest.NewRecorder()
+		b.h.ServeHTTP(w, r)
+		return w
+	}
+	for file, why := range map[string]string{"": "choose the zip", "no zip": "not the zip", keysZip(t, "talosconfig"): "no machine.yaml"} {
+		if w := send("aldershot", file); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), why) {
+			t.Errorf("%d, not told: %s", w.Code, why)
+		}
+	}
+	if w := send("aldershot", keysZip(t, "talosconfig", "ca/ca.key", "machine.yaml")); w.Code != http.StatusSeeOther {
+		t.Fatalf("refused: %d %s", w.Code, w.Body)
+	}
+	b.until(`"phase":"failed"`)
+	b.do("POST", "/again", nil)
+	if p := b.do("GET", "/", nil).Body.String(); !strings.Contains(p, "chose before is still here") || strings.Contains(p, "content of") {
+		t.Error("after a failure the page is to say that it has the keys, and not show them")
+	}
+	if w := send("tidworth", ""); w.Code != http.StatusSeeOther {
+		t.Fatalf("again, without the file: %d %s", w.Code, w.Body)
+	}
+	b.until(`"phase":"restarting"`)
+	last := got[len(got)-1]
+	if !last.Join || last.Name != "tidworth" || len(last.Keys) != 2 || string(last.Keys["machine.yaml"]) != "content of machine.yaml" {
+		t.Errorf("joins with: %+v", last)
+	}
+	if !strings.Contains(b.do("GET", "/", nil).Body.String(), "joins = true") {
+		t.Error("the page waits for a machine that does not come back to it")
 	}
 }
