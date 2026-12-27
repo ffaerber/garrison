@@ -165,8 +165,9 @@ declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
 # Scenarios with a VM of their own instead of their fixture's lane: reboot
-# resets the machine, vmwork needs a larger one (SCENARIO_MEM).
-OWN=" reboot vmwork "
+# resets the machine, vmwork needs a larger one (SCENARIO_MEM), pools plugs a
+# disk in, which Incus allows only on a VM not to be saved with its memory.
+OWN=" reboot vmwork pools "
 # Which part of Garrison each tests, and which parts a change touches.
 # shellcheck source=test/vm/modules.sh
 . "$ROOT/test/vm/modules.sh"
@@ -440,7 +441,7 @@ step_releases() {
 # The disk is plugged in while the VM runs, as a person would a USB drive.
 step_pools() {
   sync_repo
-  vm_plug "$VM" 3GiB
+  vm_plug "$VM" 3GiB || { echo "the disk could not be plugged in" >&2; return 1; }
   smoke pools
 }
 

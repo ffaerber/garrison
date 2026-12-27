@@ -73,7 +73,7 @@ spare() { api_as alice /v1/storage | python3 -c 'import json,sys
 d=[s for s in json.load(sys.stdin)["spares"] or [] if s["id"]]
 print(d[0][sys.argv[1]]) if len(d) == 1 else sys.exit(1)' "$1"; }
 check "alice's Storage page shows it as unused" until_true 240 spare id
-local id pool kind; id=$(spare id); kind=$(spare kind)
+local id pool="" kind; id=$(spare id); kind=$(spare kind)
 check "and as empty"                       test -z "$(spare holds)"
 check "bob, no root admin, is not shown it" bash -c '! grep -q "$1" <<< "$2"' _ "$id" "$(api_as bob /v1/storage)"
 told() { in_feed alice "" "e['kind'] == 'disk' and e['title'].startswith('$main has an unused disk: ')"; }
@@ -86,7 +86,7 @@ check "bob cannot ask for a pool on it"    test "$(ask_pool bob)" = 403
 check "alice asks for one, from the page"  test "$(ask_pool alice)" = 200
 pr=$(api_answer alice change)
 check "another root admin approves; she merges" lands "$pr"
-new_pool() { pool=$(zpool list -H -o name | grep "^$kind" | grep -vx hdd | head -n 1); [ -n "$pool" ] && zfs list "$pool/ns" >/dev/null 2>&1; }
+new_pool() { [ -n "$kind" ] || return 1; pool=$(zpool list -H -o name | grep "^$kind" | grep -vx hdd | head -n 1); [ -n "$pool" ] && zfs list "$pool/ns" >/dev/null 2>&1; }
 check "the deployer makes it, named after the disk" until_true 180 new_pool
 has_disk() { zpool status -P "$pool" | grep -q /dev/; }
 check "on that disk"                       has_disk
