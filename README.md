@@ -36,12 +36,10 @@ Your apps, your data, your conversations stay on your machines. You choose which
 
 ## Where it is going
 
-Garrison is young and built in the open. It works today on one machine, with apps, chat, agents, routines, snapshots, updates of the machine's system from the app, and monitoring. What comes next:
-- on Talos, what the earlier version for Ubuntu could do: more machines with apps moving between them ([docs/talos.md](docs/talos.md));
+Garrison is young and built in the open. It works today on one machine or a few, with apps that move between them, chat, agents, routines, snapshots, copies on another machine and off-site, updates of the main machine's system from the app, and monitoring. What comes next:
+- a local AI on the machine itself, set up from the app, so that no outside provider is needed;
 - units that share more with each other, such as one corporate design for every unit's websites;
-- a clear picture of the whole organisation, so a new unit finds its place and its purpose from the start;
-- backups to a second disk and off-site;
-- keeping repositories in step with GitHub.
+- a clear picture of the whole organisation, so a new unit finds its place and its purpose from the start.
 
 ## Try it
 
@@ -54,7 +52,7 @@ Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev),
 
 [The walkthrough](docs/walkthrough/01-installation.md) shows each page, and how to keep the data on a disk of its own.
 
-The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines. It is no longer tested.
+One more machine joins from the same stick: its page asks for the main machine's keys ([docs/nodes.md](docs/nodes.md)). The earlier installer for Ubuntu is still in the repository, but no longer tested, and will go.
 
 The page ends with a link to Garrison's own setup. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 

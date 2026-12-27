@@ -4,7 +4,7 @@ A Garrison installation starts on one machine, the **main** one. Other machines 
 
 ## Joining a machine
 
-The machines are on one network: the new one reaches the main one on ports 443 (the registry, through Traefik), 6443 (Kubernetes), 50000 and 50001 (Talos), and they reach each other for the pod network (flannel's VXLAN, UDP 8472, on Talos 4789). Built for Talos in December 2026, not yet run on two machines.
+The machines are on one network: the new one reaches the main one on ports 443 (the registry, through Traefik), 6443 (Kubernetes), 50000 and 50001 (Talos), and they reach each other for the pod network (flannel's VXLAN, UDP 8472, on Talos 4789). Tested on Talos with two VMs (the scenario `nodes`), not yet on real machines.
 
 1. Start the new machine from the stick that installed the main one ([talos.md](talos.md), "The install image"), open the page its screen names, and type the code.
 2. Choose *One more machine for a Garrison that runs already* and the zip of keys the main machine gave you when you installed it. Give the machine a name and choose its disks. **What they hold is lost.**
