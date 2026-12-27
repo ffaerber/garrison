@@ -49,8 +49,92 @@ func TestAnswers(t *testing.T) {
 	if err := a.Check(twoDisks); err != nil {
 		t.Error(err)
 	}
-	if got := a.File("SCAN_IMAGES=off"); got != "SCAN_IMAGES=off\nDOMAIN=home.example\nADMIN_EMAIL=you@home.example\nTIMEZONE=Europe/Berlin\n" {
+	if got := a.File("SCAN_IMAGES=off"); got != "SCAN_IMAGES=off\nDOMAIN=home.example\nADMIN_EMAIL=you@home.example\nTIMEZONE=Europe/Berlin\nMACHINE_NAME=catterick\nTLS_MODE=selfsigned\n" {
 		t.Errorf("the answers' file: %q", got)
+	}
+}
+
+func TestCertificate(t *testing.T) {
+	c := Certificate{LetsEncrypt: true, DNSProvider: "namecheap", DNSCredentials: "# mine\r\nexport NAMECHEAP_API_USER=\"me\"\r\n\n NAMECHEAP_API_KEY = a=b$(c) \n"}
+	if err := c.Check(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.Credentials(); got != "NAMECHEAP_API_USER=me\nNAMECHEAP_API_KEY=a=b$(c)\n" {
+		t.Errorf("the credentials' file: %q", got)
+	}
+	a := good()
+	a.Certificate = c
+	file := a.File("TLS_MODE=selfsigned\n")
+	if !strings.HasSuffix(file, "TLS_MODE=letsencrypt\nACME_DNS_PROVIDER=namecheap\nACME_DNS_ENV=acme-dns.env\n") {
+		t.Errorf("the answers' file: %q", file)
+	}
+	if strings.Contains(file, "a=b") {
+		t.Error("the credentials are in the answers, which a shell reads")
+	}
+	if got := ReadCertificate(file); !got.LetsEncrypt || got.DNSProvider != "namecheap" {
+		t.Errorf("read back: %+v", got)
+	}
+	if got := ReadCertificate((Certificate{}).Change(file)); got != (Certificate{}) {
+		t.Errorf("changed to Garrison's own: %+v", got)
+	}
+	for what, bad := range map[string]Certificate{
+		"no provider":               {LetsEncrypt: true, DNSCredentials: "A=b"},
+		"a provider with a command": {LetsEncrypt: true, DNSProvider: "a;reboot", DNSCredentials: "A=b"},
+		"no credentials":            {LetsEncrypt: true, DNSProvider: "namecheap", DNSCredentials: "\n# none\n"},
+		"a line that is none":       {LetsEncrypt: true, DNSProvider: "namecheap", DNSCredentials: "A=b\nhunter2"},
+		"a key without a value":     {LetsEncrypt: true, DNSProvider: "namecheap", DNSCredentials: "A="},
+	} {
+		if err := bad.Check(); err == nil {
+			t.Errorf("%s was taken", what)
+		} else if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: the error repeats what was typed", what)
+		}
+	}
+}
+
+func TestACertificateThatDoesNotComeIsCorrected(t *testing.T) {
+	state, err := NewState("TEST-CODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Certificate{LetsEncrypt: true, DNSProvider: "namecheap", DNSCredentials: "NAMECHEAP_API_KEY=wrong\n"}
+	var tried []Certificate
+	s := &Server{State: state, Installed: true, Name: "catterick", Certificate: first,
+		Install: func(_ context.Context, a Answers, _ string, _ io.Writer) error {
+			tried = append(tried, a.Certificate)
+			return io.ErrUnexpectedEOF
+		}}
+	b := &browser{t: t, h: s.Handler()}
+	b.do("POST", "/code", url.Values{"code": {"TEST-CODE"}})
+	s.Work(context.Background(), Answers{Certificate: first}, "")
+	page := b.do("GET", "/", nil).Body.String()
+	if !strings.Contains(page, `value="namecheap"`) || strings.Contains(page, "wrong") {
+		t.Error("the page is to show the provider, and not the credentials")
+	}
+	again := func(form url.Values) {
+		t.Helper()
+		n := len(tried)
+		b.do("POST", "/again", form)
+		for range 200 {
+			s.mu.Lock()
+			done := s.phase == "failed"
+			s.mu.Unlock()
+			if done && len(tried) > n {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("it was not tried again")
+	}
+	again(url.Values{"certificate": {"letsencrypt"}, "provider": {"namecheap"}, "credentials": {""}})
+	again(url.Values{"certificate": {"letsencrypt"}, "provider": {"namecheap"}, "credentials": {"NAMECHEAP_API_KEY=right"}})
+	b.do("POST", "/again", url.Values{"certificate": {"letsencrypt"}, "provider": {"cloudflare"}, "credentials": {""}})
+	if len(tried) != 3 || !strings.Contains(b.do("GET", "/state", nil).Body.String(), "credentials") {
+		t.Error("another provider without its credentials was tried")
+	}
+	again(url.Values{"certificate": {"own"}})
+	if tried[1].DNSCredentials != first.DNSCredentials || tried[2].DNSCredentials != "NAMECHEAP_API_KEY=right" || tried[3].LetsEncrypt {
+		t.Errorf("tried: %+v", tried)
 	}
 }
 

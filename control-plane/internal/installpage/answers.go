@@ -21,12 +21,25 @@ type Answers struct {
 	SystemDisk string // an ID in /dev/disk/by-id
 	PoolDisk   string // empty: the pool is on the system's disk
 	Erase      string // "erase", once a disk holds something
+	Certificate
 }
+
+// Certificate is where Garrison's certificate comes from.
+type Certificate struct {
+	LetsEncrypt    bool   // else Garrison's own CA signs it
+	DNSProvider    string // Let's Encrypt's challenge goes through it; its name as Traefik knows it
+	DNSCredentials string // KEY=value lines, as Traefik names them
+}
+
+// CredentialsFile is beside the answers, which name it.
+const CredentialsFile = "acme-dns.env"
 
 var (
 	nameOK     = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	domainOK   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 	emailOK    = regexp.MustCompile(`^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$`)
+	providerOK = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+	variableOK = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
 	timezoneOK = regexp.MustCompile(`^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$`)
 )
 
@@ -45,6 +58,9 @@ func (a Answers) Check(disks []Disk) error {
 	}
 	if !timezoneOK.MatchString(a.Timezone) {
 		why = append(why, errors.New("the time zone: like Europe/Berlin"))
+	}
+	if err := a.Certificate.Check(); err != nil {
+		why = append(why, err)
 	}
 	holds := false
 	find := func(what, id string) {
@@ -74,5 +90,79 @@ func (a Answers) File(defaults string) string {
 	if defaults != "" && !strings.HasSuffix(defaults, "\n") {
 		defaults += "\n"
 	}
-	return defaults + fmt.Sprintf("DOMAIN=%s\nADMIN_EMAIL=%s\nTIMEZONE=%s\n", a.Domain, a.Email, a.Timezone)
+	return defaults + fmt.Sprintf("DOMAIN=%s\nADMIN_EMAIL=%s\nTIMEZONE=%s\nMACHINE_NAME=%s\n", a.Domain, a.Email, a.Timezone, a.Name) + a.Certificate.lines()
+}
+
+// lines are the answers about the certificate.
+func (c Certificate) lines() string {
+	if !c.LetsEncrypt {
+		return "TLS_MODE=selfsigned\n"
+	}
+	return fmt.Sprintf("TLS_MODE=letsencrypt\nACME_DNS_PROVIDER=%s\nACME_DNS_ENV=%s\n", c.DNSProvider, CredentialsFile)
+}
+
+// Change is the answers in file with this certificate instead: of a key given
+// twice, the installer's shell takes the last.
+func (c Certificate) Change(file string) string {
+	if file != "" && !strings.HasSuffix(file, "\n") {
+		file += "\n"
+	}
+	return file + c.lines()
+}
+
+// ReadCertificate is the certificate the answers in file name, without the
+// credentials.
+func ReadCertificate(file string) Certificate {
+	var c Certificate
+	for _, line := range strings.Split(file, "\n") {
+		switch key, value, _ := strings.Cut(strings.TrimSpace(line), "="); key {
+		case "TLS_MODE":
+			c.LetsEncrypt = value == "letsencrypt"
+		case "ACME_DNS_PROVIDER":
+			c.DNSProvider = value
+		}
+	}
+	if !c.LetsEncrypt {
+		c.DNSProvider = ""
+	}
+	return c
+}
+
+// Check says what is wrong with it. An error never repeats a value: it may be
+// a password.
+func (c Certificate) Check() error {
+	if !c.LetsEncrypt {
+		return nil
+	}
+	var why []error
+	if !providerOK.MatchString(c.DNSProvider) {
+		why = append(why, errors.New("the DNS provider: its code in Traefik's list, like namecheap or cloudflare"))
+	}
+	_, err := c.Credentials()
+	return errors.Join(append(why, err)...)
+}
+
+// Credentials is the file of the DNS provider's credentials: the lines typed,
+// without what a shell's file has around them.
+func (c Certificate) Credentials() (string, error) {
+	var out strings.Builder
+	for i, line := range strings.Split(strings.ReplaceAll(c.DNSCredentials, "\r", ""), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, _ := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
+		if n := len(value); n > 1 && value[0] == value[n-1] && (value[0] == '"' || value[0] == '\'') {
+			value = value[1 : n-1]
+		}
+		if !variableOK.MatchString(key) || value == "" {
+			return "", fmt.Errorf("the DNS provider's credentials, line %d: like NAMECHEAP_API_KEY=value", i+1)
+		}
+		out.WriteString(key + "=" + value + "\n")
+	}
+	if out.Len() == 0 {
+		return "", errors.New("the DNS provider's credentials: a line for each, like NAMECHEAP_API_KEY=value")
+	}
+	return out.String(), nil
 }

@@ -48,7 +48,7 @@ Every scenario belongs to one module, the part of Garrison it tests:
 
 | Module | Tests | Scenarios |
 | --- | --- | --- |
-| `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate` |
+| `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate`, `letsencrypt` |
 | `apps` | a unit's apps: built, deployed, their jobs, updates and moves | `webapp`, `jobs`, `updates`, `transfer`, `vms` |
 | `people` | people, units and what each may do | `roles`, `invites`, `people`, `leaving`, `rights`, `signup`, `autonomy`, `club`, `rotation` |
 | `agents` | the agents: talking, working, handing over, and what breaks partway | `agents`, `onboarding`, `vmwork`, `change`, `marketing`, `routines`, `commander`, `operator`, `guided`, `threads`, `crew`, `chats`, `faults`, `late`, `longchat`, `crowd`, `soak` |
@@ -59,7 +59,7 @@ Every scenario belongs to one module, the part of Garrison it tests:
 
 `touched_by` in `test/vm/modules.sh` says which modules a file touches: the Git server's code those of people and apps, a scenario's file that scenario alone, documentation none, and a file it does not know all of them. `--plan` prints what was chosen and why. It is a choice, not a proof: what a change breaks elsewhere is found by the nightly run of everything, and then its rule belongs in the table. A new folder of code gets a line there; `test/vm/modules_test.sh` (in `make check`) checks that every scenario has its module.
 
-**Not in the tree:** `nodes`, `rename`, `letsencrypt` and `iso`. They test what Garrison does on Ubuntu and cannot do on Talos yet: a second machine, renaming one, Let's Encrypt, an install image of its own ([docs/talos.md](../docs/talos.md)). Their files stay for when it can; `--list` and a run of everything name them.
+**Not in the tree:** `nodes`, `rename` and `iso`. They test what Garrison does on Ubuntu and cannot do on Talos yet: a second machine, renaming one, an install image of its own ([docs/talos.md](../docs/talos.md)). Their files stay for when it can; `--list` and a run of everything name them.
 
 ## The agents' evals
 

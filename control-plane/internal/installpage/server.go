@@ -111,6 +111,9 @@ type Server struct {
 	Name      string // the machine's, once installed
 	Domain    string // once installed
 	Defaults  string // answers the image brings
+	// Certificate is the one chosen, once installed: another may be given
+	// after a failure.
+	Certificate Certificate
 	// Systems are the disks with a Talos of before, which must go first;
 	// Clear wipes them and restarts the machine.
 	Systems []Disk
@@ -222,7 +225,7 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 	case "":
 		if s.Installed {
 			// Its installer is about to begin.
-			s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": true, "Name": s.Name})
+			s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": true, "Name": s.Name, "Certificate": s.certificate()})
 			return
 		}
 		if len(s.Systems) > 0 {
@@ -231,10 +234,25 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 		}
 		s.ask(w, r, http.StatusOK, answers, "")
 	case "keys":
-		s.render(w, http.StatusOK, map[string]any{"View": "keys", "Name": s.Name, "Domain": s.Domain, "Address": local(r), "Problem": problem, "Saved": saved})
+		s.render(w, http.StatusOK, map[string]any{"View": "keys", "Name": s.Name, "Domain": s.Domain, "Address": local(r), "Problem": problem, "Saved": saved, "LetsEncrypt": s.certificate().LetsEncrypt})
 	default:
-		s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": s.Installed, "Name": s.Name})
+		s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": s.Installed, "Name": s.Name, "Certificate": s.certificate()})
 	}
+}
+
+// certificate is the one chosen, for the page: without the credentials.
+func (s *Server) certificate() Certificate {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.Certificate
+	c.DNSCredentials = ""
+	return c
+}
+
+// certificateOf is what the form says of it.
+func certificateOf(r *http.Request) Certificate {
+	return Certificate{LetsEncrypt: r.FormValue("certificate") == "letsencrypt",
+		DNSProvider: strings.ToLower(strings.TrimSpace(r.FormValue("provider"))), DNSCredentials: r.FormValue("credentials")}
 }
 
 func (s *Server) ask(w http.ResponseWriter, r *http.Request, status int, a Answers, problem string) {
@@ -298,7 +316,7 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 	}
 	v := func(k string) string { return strings.TrimSpace(r.FormValue(k)) }
 	a := Answers{Name: v("name"), Domain: strings.ToLower(v("domain")), Email: v("email"), Timezone: v("timezone"),
-		SystemDisk: v("system"), PoolDisk: v("pool"), Erase: v("erase")}
+		SystemDisk: v("system"), PoolDisk: v("pool"), Erase: v("erase"), Certificate: certificateOf(r)}
 	disks, err := s.Disks(r.Context())
 	if err == nil {
 		err = a.Check(disks)
@@ -320,10 +338,25 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 }
 
 // again begins anew after a failure: with the questions, or, installed, with
-// the platform's installer, which goes on where it was.
+// the platform's installer, which goes on where it was. The certificate may be
+// another one then: wrong credentials show only there.
 func (s *Server) again(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	failed := s.phase == "failed"
+	if failed && s.Installed && r.FormValue("certificate") != "" {
+		c := certificateOf(r)
+		if c.LetsEncrypt && strings.TrimSpace(c.DNSCredentials) == "" && c.DNSProvider == s.Certificate.DNSProvider {
+			c.DNSCredentials = s.Certificate.DNSCredentials // as they were
+		}
+		if err := c.Check(); err != nil {
+			s.problem = err.Error()
+			s.mu.Unlock()
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
+		s.Certificate = c
+	}
+	a := Answers{Certificate: s.Certificate}
 	if failed {
 		s.phase, s.problem, s.lines = "", "", nil
 		if s.Installed {
@@ -332,7 +365,7 @@ func (s *Server) again(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if failed && s.Installed {
-		go s.Work(context.Background(), Answers{}, "")
+		go s.Work(context.Background(), a, "")
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

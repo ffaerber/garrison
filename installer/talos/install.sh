@@ -13,10 +13,14 @@
 # that ISO. ID is a disk's name in /dev/disk/by-id, or its end; what the disks
 # hold is lost. Without --pool-disk the pool goes on the system's disk, on what
 # --system-size leaves of it: one disk is enough, but installing Talos anew
-# then takes the data with it. DIR (./garrison-<NAME>) gets the machine's keys: whoever has
+# then takes the data with it. Files the answers name (ACME_DNS_ENV,
+# ACME_ROOTS) are this computer's, by default beside FILE. DIR (./garrison-<NAME>) gets the machine's keys: whoever has
 # them commands it, so keep them safe, and keep them, as nothing else does.
 #
-# Safe to run again: every step looks at what is there.
+# Safe to run again: every step looks at what is there. So other answers, such
+# as certificates from Let's Encrypt, go to a machine that runs already, also
+# to one of the install image: DIR is what its page gave to download, with
+# its answers.env, and --system-disk is not needed then.
 #
 # Garrison's install image runs it on the machine itself, in parts
 # (installer/image, control-plane/cmd/garrison-setup), IMAGE_PART:
@@ -68,6 +72,7 @@ while [ $# -gt 0 ]; do
 done
 [ -r "$ANSWERS" ] || fail "--answers FILE: the answers, as install.sh takes them (test/answers)"
 [ -n "$NODE" ] || fail "--node ADDRESS: the machine's address, which its console shows"
+[ -n "$SYSTEM_DISK" ] || [ -z "$WORK" ] || [ ! -s "$WORK/machine.yaml" ] || SYSTEM_DISK=as-installed
 [[ $SYSTEM_DISK =~ ^[A-Za-z0-9._:-]+$ ]] || fail "--system-disk ID: the disk Talos is installed on, by its name in /dev/disk/by-id"
 [[ $POOL_DISK =~ ^[A-Za-z0-9._:-]*$ ]] || fail "--pool-disk ID: the disk for the ZFS pool, by its name in /dev/disk/by-id"
 [ "$SYSTEM_DISK" != "$POOL_DISK" ] || fail "--pool-disk is the system's disk: leave it out, and the pool gets the rest of that"
@@ -76,7 +81,19 @@ done
 answer() { (set +u; . "$ANSWERS"; printf '%s' "${!1:-}"); }
 DOMAIN=$(answer DOMAIN)
 [ -n "$DOMAIN" ] || fail "the answers must set DOMAIN"
-[ "$(answer TLS_MODE)" != letsencrypt ] || fail "TLS_MODE=letsencrypt is not supported on Talos yet"
+# beside NAME: the file the answer NAME names, or nothing.
+beside() {
+  local f; f=$(answer "$1")
+  case $f in ""|/*) ;; *) f=$(cd "$(dirname "$ANSWERS")" && pwd)/$f ;; esac
+  [ -z "$f" ] || [ -r "$f" ] || fail "cannot read $1 $f"
+  printf '%s' "$f"
+}
+ACME_DNS_ENV= ACME_ROOTS=
+if [ "$(answer TLS_MODE)" = letsencrypt ]; then
+  [ -n "$(answer ACME_DNS_PROVIDER)" ] || fail "TLS_MODE=letsencrypt needs ACME_DNS_PROVIDER, the DNS provider's name as Traefik knows it (e.g. namecheap)"
+  ACME_DNS_ENV=$(beside ACME_DNS_ENV)
+  ACME_ROOTS=$(beside ACME_ROOTS)
+fi
 [ -n "$NAME" ] || NAME=$(answer MACHINE_NAME)
 [ -n "$NAME" ] || NAME=garrison
 [[ $NAME =~ ^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || fail "--name $NAME: lowercase letters, digits and hyphens, starting with a letter"
@@ -116,7 +133,12 @@ if [ ! -s "$WORK/ca/ca.key" ]; then
     -subj "/CN=Garrison CA of $DOMAIN" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout "$WORK/ca/ca.key" -out "$WORK/ca/ca.crt" 2>/dev/null
 fi
+# What the machine trusts its registry with, besides the roots every Talos has,
+# Let's Encrypt's among them: the CA, and another ACME server's roots.
+cat "$WORK/ca/ca.crt" ${ACME_ROOTS:+"$ACME_ROOTS"} > "$WORK/registry-ca.crt"
+new=
 if [ "$IMAGE_PART" != platform ] && [ ! -s "$WORK/machine.yaml" ]; then
+  new=1
   say "The machine's configuration: $WORK/machine.yaml"
   # ZFS's module; user namespaces, without which gVisor cannot start its
   # file server; inotify instances for a few dozen pods.
@@ -132,7 +154,7 @@ YAML
   talosctl gen config "$NAME" "https://$NODE:6443" --install-image "${INSTALL_IMAGE:-factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION}" \
     --config-patch @"$WORK/patch.yaml" --output "$WORK/generated" --force >/dev/null
   cp "$WORK/generated/talosconfig" "$TALOSCONFIG"
-  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.garrison.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
+  python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.garrison.$DOMAIN" "$SYSTEM_DISK" "$WORK/registry-ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
   # On the page, a person has said that what the disk holds may go.
   [ -z "$IMAGE_PART" ] || sed -i 's/^\( *\)wipe: false\b/\1wipe: true/' "$WORK/machine.yaml.new"
   [ -z "$IMAGE_PART" ] || python3 "$ROOT/installer/talos/image.py" keep "$WORK" "$NAME" "$NODE" "$DOMAIN" "$SYSTEM_DISK" "$POOL_DISK" "$INSTALL_IMAGE" >> "$WORK/machine.yaml.new"
@@ -163,6 +185,16 @@ until_true 300 bootstrapped || true
 until_true 600 tc kubeconfig --force "$KUBECONFIG" || fail "Kubernetes does not start; see: talosctl -n $NODE dmesg"
 say "Waiting for Kubernetes"
 until_true 600 kubectl wait --for=condition=Ready node --all --timeout=5s || fail "Kubernetes is not ready after 10 minutes"
+
+# A machine set up before learns another ACME server's roots now.
+if [ -z "$new" ] && [ -n "$ACME_ROOTS" ]; then
+  say "The machine trusts the certificates of $(answer ACME_SERVER)"
+  python3 -c 'import json, sys
+print(json.dumps({"apiVersion": "v1alpha1", "kind": "RegistryTLSConfig", "name": sys.argv[1], "ca": open(sys.argv[2]).read()}))' \
+    "git.garrison.$DOMAIN" "$WORK/registry-ca.crt" > "$WORK/roots.yaml"
+  tc patch machineconfig --patch @"$WORK/roots.yaml" >/dev/null || fail "Talos did not take the roots in $ACME_ROOTS"
+  rm -f "$WORK/roots.yaml"
+fi
 
 until_true 300 kubectl --namespace kube-system rollout status deployment coredns --timeout 60s || fail "the cluster's DNS does not start"
 
@@ -201,7 +233,7 @@ spec:
   containers:
     - name: installer
       image: alpine:3.25
-      command: [sh, -ec, "until apk add --no-cache bash coreutils grep sed gawk tar curl git openssl python3 age rsync kubectl containerd-ctr util-linux-misc >/dev/null; do sleep 5; done; touch /ready; exec sleep infinity"]
+      command: [sh, -ec, "until apk add --no-cache bash coreutils grep sed gawk tar curl ca-certificates git openssl python3 age rsync kubectl containerd-ctr util-linux-misc >/dev/null; do sleep 5; done; touch /ready; exec sleep infinity"]
       securityContext: { privileged: true }
       readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 2 }
       volumeMounts:
@@ -223,7 +255,11 @@ tar -C "$ROOT" --exclude=.git --exclude='.env*' --exclude=node_modules --exclude
 # closes its own output, as `cat > FILE` does, and the file may be empty.
 pod sh -ec 'umask 077; mkdir -p /etc/garrison/ca; [ -s /etc/garrison/ca/ca.key ] || cat > /etc/garrison/ca/ca.key; :' < "$WORK/ca/ca.key"
 pod sh -ec '[ -s /etc/garrison/ca/ca.crt ] || cat > /etc/garrison/ca/ca.crt; :' < "$WORK/ca/ca.crt"
-pod sh -ec 'umask 077; cat > /root/answers.env; :' < "$ANSWERS"
+# The files the answers name, where they are in the pod.
+acme=
+[ -z "$ACME_DNS_ENV" ] || { pod sh -ec 'umask 077; cat > /root/acme-dns.env; :' < "$ACME_DNS_ENV"; acme+=$'\nACME_DNS_ENV=/root/acme-dns.env'; }
+[ -z "$ACME_ROOTS" ] || { pod sh -ec 'cat > /root/acme-roots.pem; :' < "$ACME_ROOTS"; acme+=$'\nACME_ROOTS=/root/acme-roots.pem'; }
+{ cat "$ANSWERS"; printf '%s\n' "$acme"; } | pod sh -ec 'umask 077; cat > /root/answers.env; :'
 # It has every right on the machine and in the cluster: it goes, however this
 # ends (KEEP_POD=1, for the tests: test/vm/talos-scenarios.sh).
 gone() {
@@ -234,7 +270,7 @@ gone() {
 }
 trap gone EXIT
 pod env GARRISON_HOST=talos POOL_DISK="$POOL_DISK" KEEP_RECOVERY_KEY="${IMAGE_PART:+1}" /root/garrison/install.sh --answers /root/answers.env --name "$NAME"
-pod rm -f /root/answers.env
+pod rm -f /root/answers.env /root/acme-dns.env /root/acme-roots.pem
 if [ -n "$IMAGE_PART" ]; then
   say "What is to be kept, for the download"
   pod cat /etc/garrison/setup-link > "$WORK/setup-link"

@@ -18,6 +18,7 @@ h2 { font-size: 16px; margin: 0 0 4px; }
 p { margin: 0 0 14px; }
 .note, .hint { color: var(--muted); }
 .hint { font-size: 13px; }
+textarea { font: 13px/1.5 var(--mono); padding: 9px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; min-height: 84px; resize: vertical; }
 .panel { background: var(--panel); border: 1px solid var(--line); padding: 16px; margin: 0 0 16px; display: grid; gap: 12px; }
 label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
 label.disk, label.kept { display: flex; gap: 10px; align-items: baseline; padding: 10px; border: 1px solid var(--line); color: var(--text); cursor: pointer; }
@@ -29,6 +30,7 @@ input:not([type=radio]):not([type=checkbox]) { font: 14px var(--mono); padding: 
 button, a.primary { font: 600 15px system-ui, sans-serif; padding: 10px 18px; border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; justify-self: start; text-decoration: none; display: inline-block; }
 button:disabled { opacity: .5; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#acme { display: grid; gap: 12px; }
 .problem { border: 1px solid var(--warn); padding: 10px 12px; margin: 0 0 16px; white-space: pre-line; }
 pre { font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; }
 code { font-family: var(--mono); overflow-wrap: anywhere; }
@@ -37,6 +39,23 @@ ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
 </style>
 </head>
 <body>
+{{define "certificate"}}
+    <label class="disk"><input type="radio" name="certificate" value="own" {{if not .LetsEncrypt}}checked{{end}}><span>Garrison's own<small>Each device trusts it once it has the file ca.crt, which you get at the end. Works with any domain.</small></span></label>
+    <label class="disk"><input type="radio" name="certificate" value="letsencrypt" {{if .LetsEncrypt}}checked{{end}}><span>From Let's Encrypt<small>Every browser trusts it. For a domain you own, whose DNS provider has an API.</small></span></label>
+    <div id="acme">
+      <label>DNS provider, by its code <input name="provider" value="{{.DNSProvider}}" placeholder="namecheap" spellcheck="false" autocapitalize="off"></label>
+      <label>Its credentials, a line each <textarea name="credentials" placeholder="NAMECHEAP_API_USER=...&#10;NAMECHEAP_API_KEY=..." spellcheck="false" autocapitalize="off">{{.DNSCredentials}}</textarea></label>
+      <span class="hint">Traefik's list has every provider's code and the names of its credentials: <code>doc.traefik.io/traefik/https/acme/#providers</code>. With them Garrison writes a record into your domain's DNS to prove that it is yours; no port has to be open.</span>
+    </div>
+{{end}}
+{{define "certificatescript"}}
+const acme = document.getElementById("acme");
+const lookAtCertificate = () => {
+  const on = !!document.querySelector("[name=certificate][value=letsencrypt]:checked");
+  acme.hidden = !on; acme.querySelector("[name=provider]").required = on;
+};
+document.addEventListener("change", lookAtCertificate); lookAtCertificate();
+{{end}}
 <header>GARRISON</header>
 <main>
 {{if eq .View "code"}}
@@ -95,6 +114,10 @@ ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
     <label>Time zone <input name="timezone" required value="{{$a.Timezone}}" placeholder="Europe/Berlin" spellcheck="false"></label>
   </div>
   <div class="panel">
+    <h2>Its certificate</h2>
+    {{template "certificate" $a.Certificate}}
+  </div>
+  <div class="panel">
     <label id="erase"><span>A disk you chose holds something. Type <code>erase</code> to lose it</span> <input name="erase" spellcheck="false" autocapitalize="off"></label>
     <button>Erase the disks and install</button>
   </div>
@@ -108,6 +131,7 @@ const look = () => {
   erase.hidden = !holds; erase.querySelector("input").required = holds;
 };
 document.addEventListener("change", look); look();
+{{template "certificatescript"}}
 </script>
 {{end}}
 
@@ -115,11 +139,18 @@ document.addEventListener("change", look); look();
 <h1 id="title">{{if .Installed}}Installing Garrison{{else}}Preparing the machine{{end}}</h1>
 <p class="note" id="note">{{if .Installed}}The machine runs from its own disk now. Garrison and everything it needs are fetched and started.{{else}}Talos Linux goes on the disk; then the machine restarts, and this page comes back by itself.{{end}}</p>
 <div class="problem" role="alert" id="problem" hidden></div>
-<form method="post" action="/again" id="again" hidden><p><button>Try again</button></p></form>
+<form method="post" action="/again" id="again" autocomplete="off" hidden>
+{{if and .Installed .Certificate.LetsEncrypt}}<div class="panel">
+    <h2>Its certificate</h2>
+    <span class="hint">If it did not come, correct these, or go on with Garrison's own. Left empty, the credentials stay as they were.</span>
+    {{template "certificate" .Certificate}}
+  </div>{{end}}
+<p><button>Try again</button></p></form>
 <pre id="log" aria-label="The installer's output"></pre>
 <script>
 const $ = id => document.getElementById(id), installed = {{if .Installed}}true{{else}}false{{end}};
 let phase = "";
+{{if and .Installed .Certificate.LetsEncrypt}}{{template "certificatescript"}}{{end}}
 async function look() {
   try {
     const r = await fetch("/state", { cache: "no-store", signal: AbortSignal.timeout(5000) });
@@ -149,7 +180,7 @@ look();
 <div class="panel">
   <h2>1. Download the keys</h2>
   <a class="primary" id="download" href="/keys.zip" download>Download garrison-{{.Name}}.zip</a>
-  <span class="hint">Talos's and Kubernetes's keys, the recovery key for secrets, and the certificate your devices need to trust Garrison (<code>ca.crt</code>).</span>
+  <span class="hint">Talos's and Kubernetes's keys, the recovery key for secrets, your answers{{if .LetsEncrypt}} with the DNS provider's credentials{{else}}, and the certificate your devices need to trust Garrison (<code>ca.crt</code>){{end}}.</span>
 </div>
 <div class="panel">
   <h2>2. Give the machine its names</h2>

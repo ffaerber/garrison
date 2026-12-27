@@ -10,7 +10,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 | 2. Settings and keys (not begun) | Files below `/etc/garrison`, mounted from the host: `install.env`, the certificate, the SOPS key, the LLM keys, logins. On Talos below `/var/lib/garrison/etc`, which works as well | Secrets and ConfigMaps in the namespace `garrison`; the installer moves existing files over |
 | 3. Data and snapshots (built) | `/garrison/system/...` as host paths; Sanoid from a package, by a systemd timer | The pool's place is a setting; on Talos Sanoid and rsync are in the `zfs` pod (`garrison/openebs`), on Ubuntu the machine's as before |
 | 4. The installer (built) | A shell script on the machine, which also does the platform's part: secrets, stacks, the Git server, the first repos | The machine's part is apart (`installer/node.sh`, `installer/talos/`); the platform's, `install.sh`, is the same on either, and runs in a pod on Talos, which goes when it is done |
-| 5. Talos (one machine: built) | - | The install image (below), or `installer/talos/install.sh` from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, renaming one, Let's Encrypt, an NVIDIA GPU |
+| 5. Talos (one machine: built) | - | The install image (below), or `installer/talos/install.sh` from another computer: the machine's configuration, Talos's image with ZFS and gVisor, the pool, then Garrison. Not yet: a second machine joining, renaming one, an NVIDIA GPU |
 | 6. The system's updates (built) | Ubuntu's own | The app offers a root admin the versions of Talos that are out; the machine takes one on trial and goes back by itself if it is no good (below, "Updating Talos") |
 
 **What Talos differs in**, found by installing on it (`installer/talos/`, tried by `test/vm/talos.sh`):
@@ -29,7 +29,7 @@ The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Gar
 
 `installer/image/build.sh` (`make image`) makes `bin/garrison.iso`: Talos with a page of Garrison's on it, for a USB stick. The page is a program of Garrison's (`control-plane/cmd/garrison-setup`, `internal/installpage`) that Talos runs as an extension service, on the machine itself. It has the installer's tools and the checkout, and does its work with `installer/talos/install.sh`, in three parts (`IMAGE_PART`):
 
-1. **From the stick** (service `garrison-image`), before anything is on a disk: the page at `https://ADDRESS:8443` asks for the code on the machine's screen, then for the disks, the names, the email and the time zone. The installer writes Talos's configuration and hands it to Talos, which installs itself and restarts.
+1. **From the stick** (service `garrison-image`), before anything is on a disk: the page at `https://ADDRESS:8443` asks for the code on the machine's screen, then for the disks, the names, the email, the time zone and the certificate: Garrison's own, or Let's Encrypt's with the DNS provider and its credentials. The installer writes Talos's configuration and hands it to Talos, which installs itself and restarts.
 2. **From the disk** (service `garrison-disk`): the same page, with the same certificate and code, installs Kubernetes and Garrison, shows the installer's output, and gives the keys as a zip: Talos's and Kubernetes's, the CA's, the recovery key and the link to Garrison's setup.
 3. **The end**, once the keys were downloaded and the person says so: the machine forgets the setup's files, and the page is gone.
 
@@ -40,9 +40,28 @@ How it holds together:
 - **The code** (8 letters and digits, new at each start, one try a second) keeps others on the network from the page. It is shown on a screen of its own (`/dev/tty3`, Alt+F3) and not in Talos's log, which anyone on the network can read as long as Talos has no configuration. For as long Talos also takes a configuration from anyone, as from any stick of Talos's: install on a network you trust.
 - **The certificate** is the machine's own, so the browser warns once; the screen shows its fingerprint.
 - **An old system goes first.** Talos started from a stick goes on with the settings of a Talos it finds on a disk, and then takes no others. The page sees such a disk itself (its partitions `STATE` and `META`), says so, and once a person typed `erase` wipes it and restarts the machine, from the stick again. The disks chosen for the installation are wiped the same way, at both ends of every partition, so that an old pool is not found again.
+- **Wrong credentials** for the DNS provider show only in the second part, when Let's Encrypt is asked. The page then says what Traefik was told, without the credentials, and takes others, or goes on with Garrison's own certificate.
 - **No AI is asked** during the installation: the page lists the disks Talos sees, and a person chooses. A disk that holds something is erased only once they type so.
 
 It needs the internet: the platform's images are fetched while it installs. UEFI with Secure Boot off.
+
+## Certificates from Let's Encrypt
+
+Chosen on the install image's page, or later, on a machine that runs, with the installer from another computer (Linux, with this checkout built by `make build`). The folder is the one the page gave to download, with its keys and `answers.env`. Add to that file
+
+```
+TLS_MODE=letsencrypt
+ACME_DNS_PROVIDER=namecheap
+ACME_DNS_ENV=acme-dns.env
+```
+
+put the DNS provider's credentials into `acme-dns.env` beside it, a `KEY=value` line each as [Traefik's list](https://doc.traefik.io/traefik/https/acme/#providers) names them, and run
+
+```
+installer/talos/install.sh --answers garrison-catterick/answers.env --work garrison-catterick --node ADDRESS
+```
+
+`TLS_MODE=selfsigned` leads back the same way. The machine's containerd, which pulls from Garrison's registry at its public name, trusts Let's Encrypt as Talos does; another ACME server's roots (`ACME_ROOTS`) are added to Talos's configuration. What the modes do: [installer/README.md](../installer/README.md), "Let's Encrypt".
 
 ## Updating Talos
 
@@ -82,7 +101,7 @@ The work is done by a job on the machine, as the deployer goes down with it. The
 
 ## The tests
 
-The end-to-end tests run on Talos, and only there (`test/vm/steps.sh`, [test/README.md](../test/README.md)): each VM is a machine that the install image set up, in a browser, and what the scenarios do on the machine (`zfs`, `garrison`, `kubectl`) runs in a pod with its namespaces, as Talos has no shell. The scenarios `nodes`, `rename` and `letsencrypt` are left out until Garrison can do on Talos what they test.
+The end-to-end tests run on Talos, and only there (`test/vm/steps.sh`, [test/README.md](../test/README.md)): each VM is a machine that the install image set up, in a browser, and what the scenarios do on the machine (`zfs`, `garrison`, `kubectl`) runs in a pod with its namespaces, as Talos has no shell. The scenarios `nodes` and `rename` are left out until Garrison can do on Talos what they test.
 
 `test/vm/talos-update.sh` is apart from them, as it needs a machine on an older Talos: it installs Garrison on the version before (`test/vm/talos.sh`, `test/vm/talos-scenarios.sh setup`) and has it update itself, to a good version and to three bad ones (a kernel that finds nothing to start, a Talos that gives up, one without ZFS).
 

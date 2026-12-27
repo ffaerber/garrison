@@ -195,6 +195,15 @@ func write(name string, content []byte) error {
 	return os.WriteFile(path, content, 0o600)
 }
 
+// writeCredentials puts the DNS provider's credentials beside the answers.
+func writeCredentials(c installpage.Certificate) error {
+	text, err := c.Credentials()
+	if err != nil {
+		return err
+	}
+	return write(installpage.CredentialsFile, []byte(text))
+}
+
 // installer runs installer/talos/install.sh, with the image's tools and files.
 func installer(ctx context.Context, out io.Writer, part, address, name string, more ...string) error {
 	args := append([]string{payload + "/installer/talos/install.sh", "--answers", work + "/answers.env", "--node", address, "--name", name, "--work", work}, more...)
@@ -237,6 +246,11 @@ func fromImage(ctx context.Context) error {
 		if err := write("answers.env", []byte(a.File(defaults))); err != nil {
 			return err
 		}
+		if a.LetsEncrypt {
+			if err := writeCredentials(a.Certificate); err != nil {
+				return err
+			}
+		}
 		if err := wipe(ctx, out, a.SystemDisk, a.PoolDisk); err != nil {
 			return err
 		}
@@ -271,17 +285,42 @@ func fromDisk(ctx context.Context) error {
 			return err
 		}
 	}
+	// The certificate chosen, for the page to correct: as the answers say.
+	chosen := installpage.ReadCertificate(string(files["answers.env"]))
+	if chosen.LetsEncrypt {
+		b, err := os.ReadFile(filepath.Join(config, installpage.CredentialsFile))
+		if err != nil {
+			return err
+		}
+		chosen.DNSCredentials = string(b)
+	}
 	args := []string{"--system-disk", m.SystemDisk}
 	if m.PoolDisk != "" {
 		args = append(args, "--pool-disk", m.PoolDisk)
 	}
-	s := &installpage.Server{State: state, Installed: true, Name: m.Name, Domain: m.Domain,
+	s := &installpage.Server{State: state, Installed: true, Name: m.Name, Domain: m.Domain, Certificate: chosen,
 		Disks: func(context.Context) ([]installpage.Disk, error) { return nil, nil },
-		Install: func(ctx context.Context, _ installpage.Answers, _ string, out io.Writer) error {
+		Install: func(ctx context.Context, a installpage.Answers, _ string, out io.Writer) error {
+			// The certificate may be another than the one chosen first.
+			if err := write("answers.env", []byte(a.Certificate.Change(string(files["answers.env"])))); err != nil {
+				return err
+			}
+			if err := os.Remove(filepath.Join(work, installpage.CredentialsFile)); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			if a.LetsEncrypt {
+				if err := writeCredentials(a.Certificate); err != nil {
+					return err
+				}
+			}
 			return installer(ctx, out, "platform", m.Address, m.Name, args...)
 		},
 		Keys: func(context.Context) (map[string][]byte, error) {
-			return installpage.ReadDir(work, "talosconfig", "kubeconfig", "machine.yaml", "ca/ca.key", "ca/ca.crt", "recovery-key.txt", "setup-link")
+			names := []string{"talosconfig", "kubeconfig", "machine.yaml", "ca/ca.key", "ca/ca.crt", "recovery-key.txt", "setup-link", "answers.env"}
+			if _, err := os.Stat(filepath.Join(work, installpage.CredentialsFile)); err == nil {
+				names = append(names, installpage.CredentialsFile)
+			}
+			return installpage.ReadDir(work, names...)
 		},
 		Link: func() string {
 			b, _ := os.ReadFile(filepath.Join(work, "setup-link"))
@@ -303,7 +342,7 @@ func fromDisk(ctx context.Context) error {
 			time.Sleep(time.Minute)
 		}
 	}()
-	go s.Work(ctx, installpage.Answers{}, m.Address)
+	go s.Work(ctx, installpage.Answers{Certificate: chosen}, m.Address)
 	go func() {
 		<-done
 		cancel()

@@ -37,7 +37,7 @@ Your apps, your data, your conversations stay on your machines. You choose which
 ## Where it is going
 
 Garrison is young and built in the open. It works today on one machine, with apps, chat, agents, routines, snapshots, updates of the machine's system from the app, and monitoring. What comes next:
-- on Talos, what the earlier version for Ubuntu could do: more machines with apps moving between them, and certificates from Let's Encrypt ([docs/talos.md](docs/talos.md));
+- on Talos, what the earlier version for Ubuntu could do: more machines with apps moving between them ([docs/talos.md](docs/talos.md));
 - units that share more with each other, such as one corporate design for every unit's websites;
 - a clear picture of the whole organisation, so a new unit finds its place and its purpose from the start;
 - backups to a second disk and off-site;
@@ -54,7 +54,7 @@ Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev),
 
 [The walkthrough](docs/walkthrough/01-installation.md) shows each page, and how to keep the data on a disk of its own.
 
-The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, renaming one, Let's Encrypt. It is no longer tested.
+The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, and renaming one. It is no longer tested.
 
 The page ends with a link to Garrison's own setup. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 

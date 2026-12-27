@@ -56,8 +56,10 @@ POOL_ERASE=
 # as KEY=VALUE lines, which becomes the Secret acme-dns. ACME_SERVER is the
 # ACME directory, Let's Encrypt's by default; ACME_ROOTS a file of the root
 # certificates it issues under, if not Let's Encrypt's (a test's Pebble);
-# ACME_DNS_RESOLVERS name servers (host:port, comma-separated) to check the
-# challenge with; ACME_DNS_CHECKS=off skips that check (a test's DNS server
+# ACME_DNS_RESOLVERS name servers (host:port, comma-separated) to find the
+# domain's zone and check the challenge with, public ones by default: the
+# cluster's own, and often the home's, lead the domain to this machine;
+# ACME_DNS_CHECKS=off skips that check (a test's DNS server
 # answers no SOA); ACME_EMAIL the account's, the admin's by default.
 ACME_DNS_PROVIDER= ACME_DNS_ENV= ACME_SERVER= ACME_ROOTS= ACME_DNS_RESOLVERS= ACME_DNS_CHECKS= ACME_EMAIL=
 # Outgoing mail, for Keycloak: the public realm's sign-ups confirm their
@@ -90,6 +92,7 @@ case $TLS_MODE in
     [ -z "$ACME_DNS_ENV" ] || [ -r "$ACME_DNS_ENV" ] || fail "cannot read ACME_DNS_ENV $ACME_DNS_ENV"
     [ -z "$ACME_ROOTS" ] || [ -r "$ACME_ROOTS" ] || fail "cannot read ACME_ROOTS $ACME_ROOTS"
     [ -n "$ACME_SERVER" ] || ACME_SERVER=https://acme-v02.api.letsencrypt.org/directory
+    [ -n "$ACME_DNS_RESOLVERS" ] || ACME_DNS_RESOLVERS=1.1.1.1:53,9.9.9.9:53
     [ -n "$ACME_EMAIL" ] || ACME_EMAIL=$ADMIN_EMAIL ;;
   *) fail "unknown TLS_MODE: $TLS_MODE" ;;
 esac
@@ -235,14 +238,15 @@ if [ ! -s "$ETC/tls.crt" ]; then
 fi
 # What the installation's parts trust (trust.crt): its own certificate and
 # CA, and with Let's Encrypt the roots it issues under, as Traefik then
-# serves those certificates. Let's Encrypt's are in Ubuntu's store.
+# serves those certificates. Let's Encrypt's (ISRG Root *) are in the store of
+# ca-certificates, on Ubuntu and in the installer's pod on Talos.
 trust=$(cat "$ETC/tls.crt")
 if [ "$TLS_MODE" = letsencrypt ]; then
   if [ -n "$ACME_ROOTS" ]; then
     roots=$(cat "$ACME_ROOTS")
   else
-    roots=$(cat /usr/share/ca-certificates/mozilla/ISRG_Root_X1.crt /usr/share/ca-certificates/mozilla/ISRG_Root_X2.crt) ||
-      fail "Let's Encrypt's roots (ISRG Root X1, X2) are not in /usr/share/ca-certificates/mozilla: install ca-certificates"
+    roots=$(cat /usr/share/ca-certificates/mozilla/ISRG_Root_*.crt) ||
+      fail "Let's Encrypt's roots (ISRG Root) are not in /usr/share/ca-certificates/mozilla: install ca-certificates"
   fi
   trust=$(printf '%s\n%s' "$trust" "$roots")
 fi
@@ -425,18 +429,35 @@ set -a
 . "$ETC/install.env"
 set +a
 export ETC
+# acme_error: why Traefik has no certificate, from its log, once it gave up;
+# without the DNS provider's credentials, which an address it asked may hold.
+acme_error() {
+  kubectl --namespace garrison logs deployment/traefik --tail 2000 2>/dev/null |
+    DOMAIN=$DOMAIN ACME_DNS_ENV=$ACME_DNS_ENV python3 "$ROOT/installer/acme_error.py"
+}
 for name in $BOOTSTRAP; do
   dir=$ROOT/garrison/$name
   say "Deploying $name"
+  before=
+  [ "$name" != traefik ] || before=$(kubectl --namespace garrison get deployment traefik --ignore-not-found --output name)
   garrison system -wait 0 "$dir" || fail "stack $name was not applied"
   wait_stack "$name"
   # With Let's Encrypt, nothing else has a certificate for the platform's
   # names: the stacks after Traefik wait for it.
   if [ "$name" = traefik ] && [ "$TLS_MODE" = letsencrypt ]; then
     say "Waiting for the certificate of $DOMAIN, *.$DOMAIN and *.garrison.$DOMAIN from $ACME_SERVER"
+    certified() { curl -s -o /dev/null --cacert "$ETC/trust.crt" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" "https://git.garrison.$DOMAIN/"; }
+    # One that ran before may have given up, and has the credentials of then:
+    # it reads them, and asks again, only when it starts.
+    if [ -n "$before" ] && ! certified; then
+      kubectl --namespace garrison rollout restart deployment/traefik >/dev/null
+      wait_stack traefik
+    fi
     for i in $(seq 120); do
-      curl -s -o /dev/null --cacert "$ETC/trust.crt" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" "https://git.garrison.$DOMAIN/" && break
-      [ "$i" -lt 120 ] || fail "no certificate for $DOMAIN from $ACME_SERVER after 10 minutes: see 'kubectl -n garrison logs deploy/traefik' (the DNS provider's credentials, $ACME_DNS_ENV?)"
+      ! certified || break
+      why=$(acme_error || true)
+      [ -z "$why" ] || fail "no certificate for $DOMAIN from $ACME_SERVER: $why"
+      [ "$i" -lt 120 ] || fail "no certificate for $DOMAIN from $ACME_SERVER after 10 minutes: see 'kubectl -n garrison logs deploy/traefik'"
       sleep 5
     done
   fi

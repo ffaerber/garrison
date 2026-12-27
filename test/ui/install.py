@@ -64,6 +64,10 @@ with sync_playwright() as p:
     page.fill("[name=domain]", env["DOMAIN"])
     page.fill("[name=email]", env["EMAIL"])
     page.fill("[name=timezone]", "UTC")  # what the routines' schedules are tested in
+    check("Garrison's own certificate is chosen, and nothing of Let's Encrypt asked", page.is_checked("[name=certificate][value=own]") and not page.is_visible("#acme"))
+    page.check("[value=letsencrypt]")
+    check("Let's Encrypt asks for the DNS provider", page.is_visible("[name=provider]") and page.is_visible("[name=credentials]"))
+    page.check("[value=own]")
     snap(page, "questions")
     page.click("text=Erase the disks and install")
     say("sent")

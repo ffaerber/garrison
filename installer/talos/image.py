@@ -12,6 +12,7 @@
       the configuration on stdin as that patch leaves it, for the download
 """
 import json
+import os
 import re
 import sys
 
@@ -33,6 +34,8 @@ if sys.argv[1:2] == ["keep"] and len(sys.argv) == 9:
     files = {n: open(f"{work}/{f}").read() for n, f in {
         "page.json": "page.json", "answers.env": "answers.env", "talosconfig": "talosconfig",
         "ca.key": "ca/ca.key", "ca.crt": "ca/ca.crt"}.items()}
+    if os.path.exists(f"{work}/acme-dns.env"):
+        files["acme-dns.env"] = open(f"{work}/acme-dns.env").read()
     files["machine.json"] = json.dumps({"Name": name, "Address": address, "Domain": domain, "SystemDisk": system, "PoolDisk": pool})
     out("ExtensionServiceConfig", name=SERVICE,
         configFiles=[{"content": c, "mountPath": f"/config/{n}"} for n, c in files.items()])

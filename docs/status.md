@@ -8,7 +8,7 @@ Garrison moved from Docker Swarm to k3s. The platform runs on k3s (v1.37.2, pods
 
 ## Works, tested end to end
 
-Since December 2026 on a fresh VM with Talos Linux; before, on Ubuntu 26.04. What only Ubuntu has (more machines, renaming one, Let's Encrypt, the install image) was last tested there and is not tested any more.
+Since December 2026 on a fresh VM with Talos Linux; before, on Ubuntu 26.04. What only Ubuntu has (more machines, renaming one) was last tested there and is not tested any more.
 
 `test/vm/steps.sh` runs the end-to-end test as a tree on Incus VMs (`test/vm/vm.sh`, ZFS clones of snapshots): fixtures (base, install, login, models, deploy, team), saved as snapshots, and scenarios, each on its fixture as it was saved, one VM at a time; see `test/README.md`.
 
@@ -106,7 +106,7 @@ Since December 2026 on a fresh VM with Talos Linux; before, on Ubuntu 26.04. Wha
 | Spec | Now |
 | --- | --- |
 | Setup wizard in a bootstrap container, asking for domain, drives, DNS token, LLM key and admin | An answers file for the machine (domain, TLS, pool); then a setup in the browser at `https://garrison.<domain>/setup` for the first root admin, the AI providers and the default model |
-| Let's Encrypt wildcard via DNS challenge; Pebble in tests | Built (`TLS_MODE=letsencrypt`, installer/README.md): Traefik's ACME client, wildcards for the platform and per unit, Pebble in the scenario `letsencrypt`; not yet tried with Let's Encrypt and a real DNS provider. Self-signed by default |
+| Let's Encrypt wildcard via DNS challenge; Pebble in tests | Built (`TLS_MODE=letsencrypt`, installer/README.md): Traefik's ACME client, wildcards for the platform and per unit, Pebble in the scenario `letsencrypt`; chosen on the install image's page or by running the installer again; not yet tried with Let's Encrypt and a real DNS provider. Self-signed by default |
 | ZFS pool on a drive | A sparse file on the root disk, unless `POOL_DEVICE` is set |
 | Hostname claims come from Git | Kept in `/var/lib/garrison/claims.json` |
 | Restore from the History tab, code and data together, with a change record | A restore request, `restores/<name>.yaml` in the unit's config, brings back an environment's data only |

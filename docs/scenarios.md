@@ -30,7 +30,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents). Not on Talos yet, so not run |
-| `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents). Not on Talos yet, so not run |
+| `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -507,8 +507,8 @@ Played by the fixture `base` (`vm_launch` in `test/vm/vm.sh`, `test/ui/install.p
 
 Played by `letsencrypt` (`test/e2e/scenarios/letsencrypt.sh`), from the fixture `deploy`, without agents. Let's Encrypt cannot reach a test VM: Pebble, its test server, runs on the machine with its DNS server (pebble-challtestsrv), where Traefik's ACME client puts the challenges through lego's exec provider, as it would through a DNS provider's API.
 
-1. **Switched:** the installer runs again with `TLS_MODE=letsencrypt` and Pebble's directory, roots and DNS server; `install.env` says so, what the installation trusts (`trust.crt`) holds Pebble's root, and the provider's credentials are the Secret `acme-dns`.
-2. **The platform's certificate:** Traefik serves `git.garrison.<domain>` with Pebble's certificate for `<domain>`, `*.<domain>` and `*.garrison.<domain>`, verified with `trust.crt`, and keeps it (`acme.json`). Asked without a name, it still serves the installation's own, which a joining machine checks.
+1. **Switched:** the installer runs again, from another computer with the keys the install page gave, with `TLS_MODE=letsencrypt` and Pebble's directory, roots and DNS server; `install.env` says so, what the installation trusts (`trust.crt`) holds Pebble's root, and the provider's credentials are the Secret `acme-dns`.
+2. **The platform's certificate:** Traefik serves `git.garrison.<domain>` with Pebble's certificate for `<domain>`, `*.<domain>` and `*.garrison.<domain>`, verified with `trust.crt`, and keeps it (`acme.json`). The machine pulls an image from the registry, which has that certificate too. Asked without a name, it still serves the installation's own, which a joining machine checks.
 3. **The unit's:** todo's app gets one for `todo.<domain>` and `*.todo.<domain>`, from Pebble too; the deployer, restarted with the new mode, deployed todo again with an ingress that asks Traefik's resolver.
 4. **Everything still works:** alice signs in and the API names her (Keycloak's certificate is Pebble's now); todo answers, verified.
 

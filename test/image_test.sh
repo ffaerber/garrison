@@ -15,7 +15,7 @@ def image(*args, stdin=""):
     return r.stdout
 
 base = "machine:\n    type: controlplane\n---\napiVersion: v1alpha1\nkind: UnattendedInstallConfig\ninstaller:\n    image: 127.0.0.1:5011/garrison/installer:v1 # why\n"
-files = {"page.json": '{"Code":"AB"}', "answers.env": "DOMAIN=home.test\n", "talosconfig": "context: x\n---\n", "ca/ca.key": "-----BEGIN\nkey\n", "ca/ca.crt": "crt"}
+files = {"page.json": '{"Code":"AB"}', "answers.env": "DOMAIN=home.test\n", "talosconfig": "context: x\n---\n", "ca/ca.key": "-----BEGIN\nkey\n", "ca/ca.crt": "crt", "acme-dns.env": "NAMECHEAP_API_KEY='$x\n"}
 with tempfile.TemporaryDirectory() as d:
     os.mkdir(d + "/ca")
     for n, c in files.items():
