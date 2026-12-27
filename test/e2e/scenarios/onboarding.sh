@@ -33,15 +33,17 @@ check "in her words"                       plain "$answer"
 echo "# on her yes, her home and her curiosity are set up"
 answer=$(ASK_WAIT=900 chat_say alice "${cid:-0}" "Yes, that's right, please set it up.")
 # home_unit: the unit, besides garrison and research, whose config lists
-# her freeze dryer in assets.yaml.
+# her freeze dryer in assets.yaml. The file is read whole before grep looks:
+# grep -q closes a pipe at its first hit, curl then fails, and with pipefail
+# the hit counted as none.
 home_unit() {
   local u
   for u in $(git_api "" "$api/units" | python3 -c 'import json,sys; [print(o["name"]) for o in json.load(sys.stdin) if o["name"] not in ("garrison", "research")]'); do
-    git_api "" "$api/repos/$u/config/raw/assets.yaml" 2>/dev/null | grep -qi freeze && { echo "$u"; return 0; }
+    grep -qi freeze <<<"$(git_api "" "$api/repos/$u/config/raw/assets.yaml" 2>/dev/null)" && { echo "$u"; return 0; }
   done
   return 1
 }
-mushrooms() { for r in $(git_api "" "$api/units/research/repos" | python3 -c 'import json,sys; [print(r["name"]) for r in json.load(sys.stdin)]' 2>/dev/null); do git_api "" "$api/repos/research/$r/raw/topics.md" 2>/dev/null | grep -qi mushroom && return 0; done; return 1; }
+mushrooms() { for r in $(git_api "" "$api/units/research/repos" | python3 -c 'import json,sys; [print(r["name"]) for r in json.load(sys.stdin)]' 2>/dev/null); do grep -qi mushroom <<<"$(git_api "" "$api/repos/research/$r/raw/topics.md" 2>/dev/null)" && return 0; done; return 1; }
 if ! until_true 300 home_unit >/dev/null; then
   printf 'retry nothing was set up; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ASK_WAIT=900 chat_say alice "${cid:-0}" "Please hand it to the operator now with ask_agent, mode answer, to load its skill onboarding: a unit home with unit.yaml (role consumer), situation.md and assets.yaml (the farmhouse, solar panels, EcoFlow battery, UniFi network, freeze dryer bought 2025 for 2900 EUR, spare PC), and the unit research with a topic mushrooms.")
