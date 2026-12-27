@@ -86,8 +86,14 @@ check "bob cannot ask for a pool on it"    test "$(ask_pool bob)" = 403
 check "alice asks for one, from the page"  test "$(ask_pool alice)" = 200
 pr=$(api_answer alice change)
 check "another root admin approves; she merges" lands "$pr"
-new_pool() { [ -n "$kind" ] || return 1; pool=$(zpool list -H -o name | grep "^$kind" | grep -vx hdd | head -n 1); [ -n "$pool" ] && zfs list "$pool/ns" >/dev/null 2>&1; }
-check "the deployer makes it, named after the disk" until_true 180 new_pool
+# made_pool: the name of the new pool, once it has its dataset for apps.
+made_pool() {
+  local p; [ -n "$kind" ] || return 1
+  p=$(zpool list -H -o name | grep "^$kind" | grep -vx hdd | head -n 1)
+  [ -n "$p" ] && zfs list "$p/ns" >/dev/null 2>&1 && echo "$p"
+}
+check "the deployer makes it, named after the disk" until_true 180 made_pool
+pool=$(made_pool) # here: check runs its command in a shell of its own
 has_disk() { zpool status -P "$pool" | grep -q /dev/; }
 check "on that disk"                       has_disk
 used_now() { ! spare id && api_as alice /v1/storage | python3 -c 'import json,sys
