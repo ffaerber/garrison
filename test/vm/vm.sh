@@ -269,7 +269,6 @@ vm_stop() {
 # up every scenario after it.
 vm_delete() {
   local i
-  vm_unplug "$1"   # a disk plugged in is a volume of its own, and would stay
   for i in $(seq 60); do
     ic delete "$1" --force 2>/dev/null && return 0
     ic info "$1" >/dev/null 2>&1 || return 0

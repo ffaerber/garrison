@@ -443,6 +443,7 @@ step_pools() {
   sync_repo
   vm_plug "$VM" 3GiB || { echo "the disk could not be plugged in" >&2; return 1; }
   smoke pools
+  vm_unplug "$VM"   # a volume of its own, it would stay when the VM goes
 }
 
 # Certificates from an ACME server: Pebble, a test's, on the machine; then the
