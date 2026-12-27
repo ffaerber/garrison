@@ -79,6 +79,7 @@ check "alice makes the unit frost"         test "$code" = 200
 has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/frost/config/raw/members.yaml?ref=main")" = 200 ]; }
 check "it has its config"                  until_true 120 has_config
 render_app news frost news "$tmp/news"
+# As in research: agents rightly leave out a link they cannot open.
 cat > "$tmp/news/topics.md" <<MD
 # What this page looks for
 
@@ -88,6 +89,10 @@ New Frostmore freeze dryers, and deals on them.
 
 Sources:
 - http://$site_ip/ (Cold Chain Weekly)
+
+Cold Chain Weekly's stories link to https://frostmore.example, the maker's
+site, which does not open from this network. The links are right: list the
+stories with them, from what Cold Chain Weekly says.
 MD
 check "alice pushes frost/news"            installer/push-repo.sh --update frost/news "$tmp/news"
 check "alice adds its stack"               set_stack frost news "$tmp/news.stack.yaml"
