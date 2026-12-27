@@ -6,13 +6,13 @@ The UI step of the VM test (test/vm/steps.sh ui, test/ui/ui.py) clicks
 through the app as alice, bob and the admin, and saves a screenshot of each
 step in bin/ui-shots/ui/, named NNN-<person>-<what>.png. This picks the ones
 the walkthrough shows and makes them smaller, into docs/walkthrough/img/.
-The install step's log (bin/steps-install.log), when there is one, becomes
+The installer's output (bin/install-output.log, test/vm/vm.sh), when there is one, becomes
 the output shown in 01-installation.md, between its markers, without the
 setup link's token and the recovery key.
 
     python3 docs/walkthrough/make.py [SHOTS [INSTALL_LOG]]
 
-SHOTS is bin/ui-shots/ui, INSTALL_LOG bin/steps-install.log. A full run on
+SHOTS is bin/ui-shots/ui, INSTALL_LOG bin/install-output.log. A full run on
 main (test/vm/steps.sh --all) runs it, and commits what changed
 (test/vm/publish.sh). Needs Pillow. A screenshot it cannot find is named,
 and nothing is written.
@@ -71,6 +71,10 @@ STILLS = {
     "routines-waiting": ("bob-waiting-for-you", "first"),
     "routines-went-on": ("bob-the-routine-went-on", "first"),
 }
+
+# 01 the installation: from the install image's page (test/ui/install.py), in
+# the folder `install` beside SHOTS.
+INSTALL_STILLS = ["install-code", "install-questions", "install-installing", "install-keys"]
 
 INSTALL_PAGE = os.path.join(HERE, "01-installation.md")
 BEGIN, END = "<!-- install output: made by make.py -->", "<!-- end of install output -->"
@@ -148,7 +152,7 @@ def write_install(log: str) -> bool:
 
 def main():
     folder = sys.argv[1] if len(sys.argv) > 1 else "bin/ui-shots/ui"
-    log = sys.argv[2] if len(sys.argv) > 2 else "bin/steps-install.log"
+    log = sys.argv[2] if len(sys.argv) > 2 else "bin/install-output.log"
     have = shots(folder)
     found, missing = {}, []
     for still, (pattern, which, *around) in STILLS.items():
@@ -157,6 +161,12 @@ def main():
             found[still] = path
         else:
             missing.append(f"{still}: no {pattern} ({which}{', ' + str(around[0]) if around else ''}) in {folder}")
+    installed = {name: path for _, name, path in shots(os.path.join(os.path.dirname(folder.rstrip("/")), "install"))}
+    for still in INSTALL_STILLS:
+        if still in installed:
+            found[still] = installed[still]
+        else:
+            missing.append(f"{still}: not among the install image's screenshots")
     if missing:
         sys.exit("missing screenshots:\n  " + "\n  ".join(missing))
     os.makedirs(OUT, exist_ok=True)

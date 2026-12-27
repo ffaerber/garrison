@@ -1,0 +1,21 @@
+# The page after the restart, from the machine's disk: it installs Garrison and
+# hands over the keys. It waits for its files in Talos's configuration
+# (installer/talos/image.py), and without them never starts: so also once the
+# setup is done, which takes them out.
+name: garrison-disk
+logToConsole: true
+container:
+  entrypoint: /usr/local/bin/garrison-setup
+  args: [disk]
+  environment: ["PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"]
+  mounts:
+    # In memory: gone with a restart. Talos makes the folders.
+    - { source: /run/garrison-setup/work, destination: /work, type: bind, options: [bind, rw] }
+    - { source: /run/garrison-setup/tmp, destination: /tmp, type: bind, options: [bind, rw] }
+    - { source: /etc/resolv.conf, destination: /etc/resolv.conf, type: bind, options: [bind, ro] }
+    - { source: /var, destination: /host/var, type: bind, options: [rbind, rshared, rw] }
+depends:
+  - configuration: true
+  - service: cri
+  - network: [addresses, connectivity]
+restart: untilSuccess

@@ -17,7 +17,17 @@
 # them commands it, so keep them safe, and keep them, as nothing else does.
 #
 # Safe to run again: every step looks at what is there.
+#
+# Garrison's install image runs it on the machine itself, in parts
+# (installer/image, control-plane/cmd/garrison-setup), IMAGE_PART:
+#   machine    sets up Talos on the disk, which restarts the machine; what the
+#              rest needs goes along in Talos's configuration (image.py)
+#   platform   after the restart: Kubernetes and Garrison, and into DIR what
+#              is to be kept
+#   finish     the machine forgets the setup's files and keys
+# with INSTALL_IMAGE and SCHEMATIC_ID, as the image brings Talos's installer.
 set -euo pipefail
+IMAGE_PART=${IMAGE_PART:-}
 
 TALOS_VERSION=${TALOS_VERSION:-v1.15.0}
 LOCAL_PATH_VERSION=v0.0.39   # rancher/local-path-provisioner, as k3s brings one along
@@ -38,8 +48,10 @@ say()  { printf '\n==> [%dm%02ds] %s\n' $((SECONDS / 60)) $((SECONDS % 60)) "$*"
 fail() { printf 'talos/install.sh: %s\n' "$*" >&2; exit 1; }
 until_true() { local end=$((SECONDS + $1)); shift; until "$@" >/dev/null 2>&1; do [ $SECONDS -lt $end ] || return 1; sleep 3; done; }
 
-schematic=$(curl -fsS -X POST --data-binary "$SCHEMATIC" https://factory.talos.dev/schematics | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') ||
+schematic=${SCHEMATIC_ID:-}
+[ -n "$schematic" ] || schematic=$(curl -fsS -X POST --data-binary "$SCHEMATIC" https://factory.talos.dev/schematics | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])') ||
   fail "Talos's Image Factory (factory.talos.dev) does not answer"
+if [ "${1:-}" = schematic ]; then echo "$schematic"; exit 0; fi
 if [ "${1:-}" = iso ]; then
   echo "https://factory.talos.dev/image/$schematic/$TALOS_VERSION/metal-amd64.iso"
   exit 0
@@ -77,11 +89,23 @@ export PATH=$WORK/bin:$PATH TALOSCONFIG=$WORK/talosconfig KUBECONFIG=$WORK/kubec
 
 say "Talos $TALOS_VERSION's tools, in $WORK/bin"
 fetch() { curl -fsSL -o "$WORK/bin/$1.new" "$2" && chmod 700 "$WORK/bin/$1.new" && mv "$WORK/bin/$1.new" "$WORK/bin/$1"; }
-[ "$("$WORK/bin/talosctl" version --client --short 2>/dev/null | awk '/Talos/ { print $2 }')" = "$TALOS_VERSION" ] ||
+# The image has them already.
+[ -n "$IMAGE_PART" ] || [ "$("$WORK/bin/talosctl" version --client --short 2>/dev/null | awk '/Talos/ { print $2 }')" = "$TALOS_VERSION" ] ||
   fetch talosctl "https://github.com/siderolabs/talos/releases/download/$TALOS_VERSION/talosctl-linux-amd64" || fail "cannot fetch talosctl"
-[ -x "$WORK/bin/kubectl" ] || fetch kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" ||
+[ -n "$IMAGE_PART" ] || [ -x "$WORK/bin/kubectl" ] || fetch kubectl "https://dl.k8s.io/release/$(curl -fsSL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" ||
   fail "cannot fetch kubectl"
 tc() { talosctl --nodes "$NODE" --endpoints "$NODE" "$@"; }
+
+if [ "$IMAGE_PART" = finish ]; then
+  say "The machine forgets the setup's files and keys"
+  export KUBECONFIG=$WORK/kubeconfig
+  rm -f /host/var/lib/garrison/etc/sops/recovery-key.txt
+  kubectl delete namespace garrison-installer --ignore-not-found --wait=false >/dev/null
+  # Last, as this ends the page's service, and this script with it.
+  python3 "$ROOT/installer/talos/image.py" forget "factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION" > "$WORK/forget.yaml"
+  tc patch machineconfig --patch @"$WORK/forget.yaml"
+  exit 0
+fi
 
 # ---------- the machine ----------
 # The installation's own CA is made here: Talos must trust the registry it
@@ -92,7 +116,7 @@ if [ ! -s "$WORK/ca/ca.key" ]; then
     -subj "/CN=Garrison CA of $DOMAIN" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout "$WORK/ca/ca.key" -out "$WORK/ca/ca.crt" 2>/dev/null
 fi
-if [ ! -s "$WORK/machine.yaml" ]; then
+if [ "$IMAGE_PART" != platform ] && [ ! -s "$WORK/machine.yaml" ]; then
   say "The machine's configuration: $WORK/machine.yaml"
   # ZFS's module; user namespaces, without which gVisor cannot start its
   # file server; inotify instances for a few dozen pods.
@@ -105,19 +129,27 @@ machine:
     fs.inotify.max_user_instances: "8192"
     fs.inotify.max_user_watches: "524288"
 YAML
-  talosctl gen config "$NAME" "https://$NODE:6443" --install-image "factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION" \
+  talosctl gen config "$NAME" "https://$NODE:6443" --install-image "${INSTALL_IMAGE:-factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION}" \
     --config-patch @"$WORK/patch.yaml" --output "$WORK/generated" --force >/dev/null
   cp "$WORK/generated/talosconfig" "$TALOSCONFIG"
   python3 "$ROOT/installer/talos/config.py" "$WORK/generated/controlplane.yaml" "$NAME" "$NODE" "git.garrison.$DOMAIN" "$SYSTEM_DISK" "$WORK/ca/ca.crt" $([ -n "$POOL_DISK" ] || echo "$SYSTEM_SIZE") > "$WORK/machine.yaml.new"
+  # On the page, a person has said that what the disk holds may go.
+  [ -z "$IMAGE_PART" ] || sed -i 's/^\( *\)wipe: false\b/\1wipe: true/' "$WORK/machine.yaml.new"
+  [ -z "$IMAGE_PART" ] || python3 "$ROOT/installer/talos/image.py" keep "$WORK" "$NAME" "$NODE" "$DOMAIN" "$SYSTEM_DISK" "$POOL_DISK" "$INSTALL_IMAGE" >> "$WORK/machine.yaml.new"
   mv "$WORK/machine.yaml.new" "$WORK/machine.yaml"
   rm -rf "$WORK/generated" "$WORK/patch.yaml"
+fi
+if [ "$IMAGE_PART" = machine ]; then
+  say "Talos installs itself on $SYSTEM_DISK and restarts"
+  tc apply-config --insecure --file "$WORK/machine.yaml" || { rm -f "$WORK/machine.yaml"; fail "Talos did not take its configuration"; }
+  exit 0
 fi
 # One installed before may be starting still: it is waited for, not taken for
 # a new one.
 if [ -s "$KUBECONFIG" ]; then
   until_true 600 tc version || fail "the machine at $NODE, installed before ($WORK), does not answer"
 fi
-if ! tc version >/dev/null 2>&1; then
+if [ -z "$IMAGE_PART" ] && ! tc version >/dev/null 2>&1; then
   # Talos from the ISO waits for its configuration, and takes it from anyone.
   until_true 120 tc get disks --insecure || fail "no Talos waits for its configuration at $NODE: boot the machine from the ISO ('$0 iso')"
   say "Talos installs itself on $SYSTEM_DISK and restarts"
@@ -201,6 +233,16 @@ gone() {
   return 0
 }
 trap gone EXIT
-pod env GARRISON_HOST=talos POOL_DISK="$POOL_DISK" /root/garrison/install.sh --answers /root/answers.env --name "$NAME"
+pod env GARRISON_HOST=talos POOL_DISK="$POOL_DISK" KEEP_RECOVERY_KEY="${IMAGE_PART:+1}" /root/garrison/install.sh --answers /root/answers.env --name "$NAME"
 pod rm -f /root/answers.env
+if [ -n "$IMAGE_PART" ]; then
+  say "What is to be kept, for the download"
+  pod cat /etc/garrison/setup-link > "$WORK/setup-link"
+  if [ ! -s "$WORK/recovery-key.txt" ]; then
+    # It stays on the machine until then, for a power cut before the download.
+    pod cat /etc/garrison/sops/recovery-key.txt > "$WORK/recovery-key.txt.new" && mv "$WORK/recovery-key.txt.new" "$WORK/recovery-key.txt"
+  fi
+  tc get machineconfig v1alpha1 --output 'jsonpath={.spec}' |
+    python3 "$ROOT/installer/talos/image.py" clean "factory.talos.dev/metal-installer/$schematic:$TALOS_VERSION" > "$WORK/machine.yaml"
+fi
 say "Garrison runs on $NAME ($NODE). Keep $WORK: it holds the machine's keys."

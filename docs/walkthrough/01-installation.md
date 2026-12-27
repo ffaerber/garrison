@@ -1,7 +1,7 @@
 # 1. Installation
 
-Garrison installs on an empty machine with one command, run on another
-computer. It puts Talos Linux with its Kubernetes on the machine, makes a ZFS
+Garrison installs on an empty machine from a USB stick, on a page in your
+browser. It puts Talos Linux with its Kubernetes on the machine, makes a ZFS
 pool and sets up the platform: Keycloak for signing in, Garrison's own Git
 server for code and config, the app (the feed, the units and the chats with
 the agents), Grafana, and Garrison's control plane. From then on the control
@@ -9,63 +9,54 @@ plane deploys everything from Git, the platform included.
 
 ## What you need
 
-- A machine (64-bit PC, starting through UEFI, with Secure Boot off) with one empty disk or more.
-- Another computer to install it from: Linux, with Docker, `make`, `curl`,
-  `python3` and `openssl`, and a checkout of this repository.
-- A domain whose names all point at the machine: `home.test`,
-  `git.garrison.home.test`, `app.garrison.home.test`, … (a wildcard DNS entry).
+- A machine (64-bit PC, starting through UEFI, with Secure Boot off) with one
+  disk or more, on a network cable, with internet.
+- A USB stick of 4 GB or more, and a Linux computer with Docker and `make` to
+  make it.
+- A domain whose names all point at the machine: `garrison.home.test`,
+  `git.garrison.home.test`, `todo.home.test`, … (a wildcard DNS entry). Without a domain of
+  your own, any name your router can answer for will do.
 - An LLM the agents use: any OpenAI-compatible API, such as Ollama on your
-  own computer, or a provider's API with a key. It is chosen in the browser
-  after the installation.
+  own computer, or a provider's API with a key. It is chosen after the
+  installation, which itself needs none.
 
-## Starting the machine
+## The stick
 
-```sh
-make build                          # the garrison binary, built in Docker
-installer/talos/install.sh iso      # prints the address of the image
-```
-
-Write the image to a USB stick and start the machine from it. Nothing is
-installed yet: Talos waits, and its screen shows the machine's address.
-
-The installer takes a disk by its stable name, as `sda` and `sdb` may change
-places. Talos's tool lists them
-([installing talosctl](https://docs.siderolabs.com/talos/latest/getting-started/talosctl)):
+In a checkout of this repository:
 
 ```sh
-talosctl get disks --insecure --nodes ADDRESS                               # sizes and models
-talosctl get disks --insecure --nodes ADDRESS --output yaml | grep by-id    # stable names
+make image                                                              # bin/garrison.iso
+sudo dd if=bin/garrison.iso of=/dev/sdX bs=4M status=progress conv=fsync   # sdX: the stick; lsblk shows it
 ```
 
-## An answers file
+Start the machine from it, on a network you trust. Nothing is written to its
+disks yet. Its screen shows an address and a code.
 
-The installer asks nothing: it reads its answers from a file, here `my.env`:
+## On the page
 
-```sh
-DOMAIN=home.test
-TLS_MODE=selfsigned            # certificates of the installation's own CA
-ADMIN_USER=admin
-ADMIN_EMAIL=admin@home.test
-```
+Open the address in a browser on the same network. The browser warns once, as
+the machine made the page's certificate itself: the screen shows its
+fingerprint, to compare. Then type the code.
 
-## Running it
+![The page asks for the code of the machine's screen](img/install-code.png)
 
-**What the disks named here hold is lost.**
+It lists the machine's disks, and what they hold. Choose one for the system
+and, if there is another, one for the data: then the system can be installed
+anew without touching the data. Garrison leaves the other disks alone; they become
+pools later ([storage](../storage.md)).
 
-```sh
-installer/talos/install.sh --answers my.env --node ADDRESS --system-disk DISK --name catterick
-```
+**What the disks you choose hold is lost.** If one holds something, you type
+`erase` first.
 
-`DISK` is the name without `/dev/disk/by-id/`. Talos takes 60 GiB of it
-(`--system-size`) and the pool gets the rest. With a second disk, add
-`--pool-disk OTHER`: then Talos can be installed anew without touching the
-data.
+![The disks, the machine's name, the domain, the email and the time zone](img/install-questions.png)
 
-The folder `garrison-catterick` holds the machine's keys and tools. Whoever has
-it commands the machine, and nothing else has a copy: keep it safe.
+The machine puts Talos on the disk and restarts. The page comes back by itself
+after a minute or so; if the machine starts from the stick again, take the
+stick out. Then it installs Garrison and shows what it does.
 
-It can be run again: every step checks what is already there. What it
-printed in an earlier full test run:
+![The installer's output on the page](img/install-installing.png)
+
+What it printed in an earlier full test run:
 
 <!-- install output: made by make.py -->
 ```text
@@ -101,18 +92,26 @@ applied 12 stacks
 ```
 <!-- end of install output -->
 
-## The setup, in the browser
+## The keys
 
-The link it prints opens the setup: the first root admin, the AI providers
-and the default model the agents think with. The link is also on
-the machine; from the folder with its keys:
+![The keys' download, the machine's address for the DNS entry, and the way on](img/install-keys.png)
 
-```sh
-bin/talosctl --talosconfig talosconfig --endpoints ADDRESS --nodes ADDRESS read /var/lib/garrison/etc/setup-link
-```
+At the end the page gives you `garrison-<name>.zip`. Nothing else has these
+keys, and they are not shown again:
 
-Keep the recovery key it shows at the end: with it, any secret in a config
-repo can be read even if the machine is lost. It is shown only once.
+- `talosconfig` and `kubeconfig` command the machine and its Kubernetes,
+- `recovery-key.txt` reads any secret in a config repo, even if the machine is lost,
+- `ca/` is the installation's own certificate authority: with `ca/ca.crt` in your
+  devices, their browsers trust Garrison,
+- `machine.yaml` is Talos's configuration, and `setup-link` the link to go on.
+
+Once you have downloaded them and say so, the machine forgets the setup's
+files, and the page is gone.
+
+## Garrison's own setup
+
+The page leads on to it: the first root admin, the AI providers and the default
+model the agents think with.
 
 ## People
 
@@ -121,9 +120,16 @@ their own, or add them in Keycloak (`https://keycloak.garrison.home.test`, realm
 `garrison`). On a test installation, `test/e2e/add-test-users.sh` adds
 alice, bob and carol.
 
+## From another computer
+
+Without the page, `installer/talos/install.sh` does the same from a Linux
+computer, with an answers file, on a machine that started from Talos's own
+image (`installer/talos/install.sh iso` prints its address); its first lines
+say how.
+
 ## Trying it on a VM
 
-`test/vm/steps.sh` does all of this on a throwaway Incus VM, then runs the
+`test/vm/steps.sh` does all of this on a throwaway Incus VM, in a browser, then runs the
 tests. After a green run, this computer's DNS points `home.test` at the
 VM (`test/vm/dns.sh`), so every page opens in your browser. The browser
 warns about the self-signed certificate.

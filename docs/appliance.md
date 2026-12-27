@@ -8,8 +8,8 @@ The system is to be Talos; the steps there are in [talos.md](talos.md).
 
 | Wanted | Exists | Missing |
 | --- | --- | --- |
-| An image on a USB stick | `install.sh`, safe to run again, takes an answers file | The image: Ubuntu 26.04 with Garrison on it, installing without questions |
-| An installer screen: disk, network, hostname, domain, root password | — | A short screen, like Proxmox's |
+| An image on a USB stick | The install image ([talos.md](talos.md), "The install image") | Container images on it, for an install without internet |
+| An installer screen: disk, network, hostname, domain, root password | The image's page, in a browser: disks, name, domain, email | A fixed address without DHCP |
 | Admin, AI providers and their keys, the model | The setup in the browser, at the link `install.sh` ends with | The link shown on the machine's console after boot, as Proxmox shows `https://IP:8006` |
 | Everything set up at first boot | `install.sh --answers FILE` | Run once at first boot, with the answers the installer screen wrote |
 | Machines in a cluster | `install.sh --join-command` and `--join` | "Join an existing Garrison" on the installer screen; "Add a machine" in the app |
@@ -92,8 +92,8 @@ An ISO that installs Garrison on the system the second experiment chose (Ubuntu 
 - Later: the container images on the image too, for an install without internet; the image built by Garrison's own pipeline.
 
 Tested here: Incus boots ISOs, so a fixture `iso` boots the image in an empty VM with the answers given, and the scenarios that follow check the platform as `install` does now.
-- **Built: the install image** (`installer/iso/build.sh`): Ubuntu 26.04.1's server ISO, checked against its SHA-256, with Garrison's autoinstall, this checkout and `bin/garrison` on it, and a boot entry "Install Garrison" chosen after 5 seconds. Ubuntu's installer asks only for the disk to install on and the login (or neither, given `--disk largest` and `--login`), installs the whole disk without LVM, and starts the machine from it; `garrison-firstboot.service` then runs `install.sh` on the console, with the image's answers (`--answers`) or else the setup screen, and every login prompt gives the setup's link. It still needs the internet while it installs. Tested in the scenario `iso`, in an empty VM.
-- **Built: the setup screen** (`installer/setup.sh`), what the install image starts on the console after the system is installed, and what `sudo ./install.sh` without `--answers` runs on a terminal now: the machine's name (its host name), the domain, the first admin's email, and the disk for the ZFS pool chosen from a list of the machine's whole disks not in use (by model, kind and size; the system disk left out), or a file on the system disk; a disk that holds anything is erased only if its name is typed, then a summary to install or go back. whiptail draws it (Ubuntu Server has it), plain questions without. It writes `/etc/garrison/answers.env`, and the installer goes on from there. Tested on a fake machine by `test/setup_test.sh` (`make check`). Not yet: the image itself, which waits on the choice of system (above), more than one disk (a mirror) at install, and TLS and the LLM on the screen (the browser's setup asks for providers).
+- **Built: the install image** (`installer/image/build.sh`), on Talos: a page on the machine itself, in any browser on the network, in place of a screen like Proxmox's ([talos.md](talos.md), "The install image"). Every test run installs its machine with it. An earlier one with Ubuntu's autoinstall is gone.
+- The setup screen (`installer/setup.sh`) is Ubuntu's: what `sudo ./install.sh` without `--answers` asks on a terminal. It goes with the rest of Ubuntu's installer. Not yet on the image's page: more than one disk for the data (a mirror).
 
 ### 3. Joining from the installer
 

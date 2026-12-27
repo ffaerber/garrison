@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Install Garrison</title>
+<style>
+:root { --bg: #070b10; --panel: #0e151d; --text: #e8eef3; --muted: #93a4b3; --line: #1d2a36; --accent: #46d9ff; --on-accent: #04121a; --warn: #ffb547; --good: #4ee39b;
+  --mono: ui-monospace, SFMono-Regular, Menlo, monospace; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: #f2f5f7; --panel: #fff; --text: #0b141c; --muted: #4f606e; --line: #d3dce3; --accent: #0a7fa8; --on-accent: #fff; --warn: #a8650a; --good: #1d8a57; color-scheme: light; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+header { border-bottom: 1px solid var(--line); padding: 12px 16px; font: 600 14px var(--mono); letter-spacing: .12em; }
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 24px; margin: 0 0 8px; }
+h2 { font-size: 16px; margin: 0 0 4px; }
+p { margin: 0 0 14px; }
+.note, .hint { color: var(--muted); }
+.hint { font-size: 13px; }
+.panel { background: var(--panel); border: 1px solid var(--line); padding: 16px; margin: 0 0 16px; display: grid; gap: 12px; }
+label { display: grid; gap: 4px; font-size: 14px; color: var(--muted); }
+label.disk, label.kept { display: flex; gap: 10px; align-items: baseline; padding: 10px; border: 1px solid var(--line); color: var(--text); cursor: pointer; }
+label.disk:has(input:checked) { border-color: var(--accent); }
+label.disk span { overflow-wrap: anywhere; }
+label.disk small { display: block; color: var(--muted); font-family: var(--mono); }
+label.disk small.holds { color: var(--warn); }
+input:not([type=radio]):not([type=checkbox]) { font: 14px var(--mono); padding: 9px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; }
+button, a.primary { font: 600 15px system-ui, sans-serif; padding: 10px 18px; border: 0; background: var(--accent); color: var(--on-accent); cursor: pointer; justify-self: start; text-decoration: none; display: inline-block; }
+button:disabled { opacity: .5; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.problem { border: 1px solid var(--warn); padding: 10px 12px; margin: 0 0 16px; white-space: pre-line; }
+pre { font: 12px/1.5 var(--mono); background: var(--panel); border: 1px solid var(--line); padding: 10px 12px; height: 340px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 16px; }
+code { font-family: var(--mono); overflow-wrap: anywhere; }
+ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>GARRISON</header>
+<main>
+{{if eq .View "code"}}
+<h1>Install Garrison</h1>
+<p class="note">Type the code the machine's screen shows. It proves that you are the one at the machine.</p>
+{{if .Problem}}<div class="problem" role="alert">{{.Problem}}</div>{{end}}
+<form class="panel" method="post" action="/code" autocomplete="off">
+  <label>Code <input name="code" required autofocus autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH"></label>
+  <button>Go on</button>
+</form>
+{{end}}
+
+{{if eq .View "ask"}}{{$a := .Answers}}
+<h1>Install Garrison on this machine</h1>
+<p class="note">Everything on the disks you choose is lost. The rest of the setup, your account and the AI providers, comes afterwards, in Garrison itself.</p>
+{{if .Problem}}<div class="problem" role="alert">{{.Problem}}</div>{{end}}
+<form method="post" action="/install" autocomplete="off">
+  <div class="panel">
+    <h2>The system's disk</h2>
+    <span class="hint">Talos Linux and the container images go here.</span>
+    {{range .Disks}}<label class="disk"><input type="radio" name="system" value="{{.ID}}" required {{if .Holds}}data-holds{{end}} {{if eq .ID $a.SystemDisk}}checked{{end}}>
+      <span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} {{.Kind}}<small>{{.ID}}</small>{{if .Holds}}<small class="holds">holds: {{range $i, $h := .Holds}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span></label>
+    {{else}}<p>This machine shows no disk that Garrison could use.</p>{{end}}
+  </div>
+  <div class="panel">
+    <h2>The data's disk</h2>
+    <span class="hint">Apps' data, Git and the database, on ZFS. On a disk of its own they stay when the system is installed anew.</span>
+    <label class="disk"><input type="radio" name="pool" value="" {{if not $a.PoolDisk}}checked{{end}}><span>The rest of the system's disk</span></label>
+    {{range .Disks}}<label class="disk"><input type="radio" name="pool" value="{{.ID}}" {{if .Holds}}data-holds{{end}} {{if eq .ID $a.PoolDisk}}checked{{end}}>
+      <span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} {{.Kind}}<small>{{.ID}}</small>{{if .Holds}}<small class="holds">holds: {{range $i, $h := .Holds}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span></label>{{end}}
+  </div>
+  <div class="panel">
+    <h2>Its names</h2>
+    <label>The machine's name <input name="name" required value="{{$a.Name}}" placeholder="catterick" spellcheck="false" autocapitalize="off"></label>
+    <label>Domain <input name="domain" required value="{{$a.Domain}}" placeholder="home.example" spellcheck="false" autocapitalize="off"></label>
+    <span class="hint">Garrison is then at garrison.&lt;domain&gt;, and apps at &lt;app&gt;.&lt;unit&gt;.&lt;domain&gt;.</span>
+    <label>Your email <input name="email" type="email" required value="{{$a.Email}}" autocomplete="email"></label>
+    <label>Time zone <input name="timezone" required value="{{$a.Timezone}}" placeholder="Europe/Berlin" spellcheck="false"></label>
+  </div>
+  <div class="panel">
+    <label id="erase">A disk you chose holds something. Type <code>erase</code> to lose it <input name="erase" spellcheck="false" autocapitalize="off"></label>
+    <button>Erase the disks and install</button>
+  </div>
+</form>
+<script>
+const zone = document.querySelector("[name=timezone]");
+if (!zone.value) zone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const erase = document.getElementById("erase");
+const look = () => {
+  const holds = !!document.querySelector("[data-holds]:checked");
+  erase.hidden = !holds; erase.querySelector("input").required = holds;
+};
+document.addEventListener("change", look); look();
+</script>
+{{end}}
+
+{{if eq .View "work"}}
+<h1 id="title">{{if .Installed}}Installing Garrison{{else}}Preparing the machine{{end}}</h1>
+<p class="note" id="note">{{if .Installed}}The machine runs from its own disk now. Garrison and everything it needs are fetched and started.{{else}}Talos Linux goes on the disk; then the machine restarts, and this page comes back by itself.{{end}}</p>
+<div class="problem" role="alert" id="problem" hidden></div>
+<form method="post" action="/again" id="again" hidden><p><button>Try again</button></p></form>
+<pre id="log" aria-label="The installer's output"></pre>
+<script>
+const $ = id => document.getElementById(id), installed = {{if .Installed}}true{{else}}false{{end}};
+let phase = "";
+async function look() {
+  try {
+    const r = await fetch("/state", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (r.status === 403) return location.replace("/");
+    const s = await r.json();
+    if (s.phase === "keys" || s.phase === "" && !s.installed || s.installed !== installed) return location.replace("/");
+    const text = s.lines.join("\n");
+    if ($("log").textContent !== text) { $("log").textContent = text; $("log").scrollTop = 1e9; }
+    phase = s.phase;
+    $("problem").hidden = $("again").hidden = phase !== "failed";
+    $("problem").textContent = s.problem;
+    if (phase === "restarting") $("title").textContent = "The machine restarts";
+  } catch (e) {
+    $("title").textContent = "Waiting for the machine";
+    $("note").textContent = "It restarts from its own disk, which takes a minute or two. Take the USB stick out if it starts from that again.";
+  }
+  setTimeout(look, 2000);
+}
+look();
+</script>
+{{end}}
+
+{{if eq .View "keys"}}
+<h1>Garrison is installed. Keep its keys</h1>
+<p class="note">Nothing else has them, and they are not shown again: with them you command the machine, and read every secret if Garrison is lost. Keep them offline, or in a password manager.</p>
+{{if .Problem}}<div class="problem" role="alert">{{.Problem}}</div>{{end}}
+<div class="panel">
+  <h2>1. Download the keys</h2>
+  <a class="primary" id="download" href="/keys.zip" download>Download garrison-{{.Name}}.zip</a>
+  <span class="hint">Talos's and Kubernetes's keys, the recovery key for secrets, and the certificate your devices need to trust Garrison (<code>ca.crt</code>).</span>
+</div>
+<div class="panel">
+  <h2>2. Give the machine its names</h2>
+  <span>In your router or DNS server, <code>{{.Domain}}</code> and every name below it must lead to <code>{{.Address}}</code>.</span>
+</div>
+<form class="panel" method="post" action="/finish">
+  <h2>3. Go on in Garrison</h2>
+  <label class="kept"><input type="checkbox" name="kept" value="yes" required> <span>I have the keys and keep them safe</span></label>
+  <button>Close this page and open Garrison's setup</button>
+</form>
+{{end}}
+
+{{if eq .View "done"}}
+<h1>The machine is set up</h1>
+<p class="note">This page goes now. What is left is your account and the AI providers.</p>
+<div class="panel">
+  <a class="primary" id="link" href="{{.Link}}">Open Garrison's setup</a>
+  <span class="hint">If it does not open, this computer does not know the names yet: <code>garrison.{{.Domain}}</code> must lead to <code>{{.Address}}</code>. The link is in the keys too (<code>setup-link</code>).</span>
+</div>
+{{end}}
+</main>
+</body>
+</html>

@@ -560,5 +560,6 @@ $(grep -v '^#' "$ETC/sops/recovery-key.txt" | sed 's/^/    /')
   With it, \`SOPS_AGE_KEY_FILE=<file holding it> sops decrypt secrets/<name>.yaml\`
   in a unit's config repo shows a secret.
 MSG
-  rm -f "$ETC/sops/recovery-key.txt"
+  # The install image's page gives it for download, and has it removed then.
+  [ -n "${KEEP_RECOVERY_KEY:-}" ] || rm -f "$ETC/sops/recovery-key.txt"
 fi

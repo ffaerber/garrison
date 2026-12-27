@@ -2,7 +2,7 @@
 # publish.sh: after a green run of everything (test/vm/steps.sh --all) of main, what
 # the run showed becomes the walkthrough and the website: the pictures from
 # the browser test (bin/ui-shots/ui), the installer's output
-# (bin/steps-install.log), and on the website's footer when and how much was
+# (bin/install-output.log), and on the website's footer when and how much was
 # tested. Committed onto the commit the run tested and pushed to main, it
 # is published by .github/workflows/pages.yml (the website) and GitHub
 # (docs/walkthrough/). Run by steps.sh; PUBLISH=0 skips it.
@@ -27,7 +27,7 @@ if [ -n "$(git status --porcelain -- docs/walkthrough site)" ]; then
 fi
 [ -d bin/ui-shots/ui ] || { say "Publish: skipped, no screenshots in bin/ui-shots/ui"; exit 0; }
 
-python3 docs/walkthrough/make.py bin/ui-shots/ui bin/steps-install.log
+python3 docs/walkthrough/make.py bin/ui-shots/ui bin/install-output.log
 # The footer: when it was tested, and how much was green.
 green=$(grep -c ': green' bin/steps.out 2>/dev/null || true)
 total=$(grep -oE '^==> \[[0-9:]+\] [0-9.]+ [a-z0-9-]+: (green|failed)' bin/steps.out 2>/dev/null | awk '{print $4}' | sort -u | wc -l)

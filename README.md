@@ -45,28 +45,18 @@ Garrison is young and built in the open. It works today on one machine, with app
 
 ## Try it
 
-Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev), a small system without a shell that is set up and updated from outside. You install it from another computer (Linux, with Docker, `make`, `curl`, `python3` and `openssl`), in a checkout of this repository:
+Garrison runs on a machine of its own with [Talos Linux](https://www.talos.dev), a small system without a shell. You install it from a USB stick and a browser:
 
-1. `make build`, then `installer/talos/install.sh iso` prints the address of an image. Start the machine from it, e.g. from a USB stick. Its screen then shows its address.
-2. Write an answers file, `my.env`:
+1. In a checkout of this repository, on a Linux computer with Docker and `make`: `make image` makes `bin/garrison.iso`. Write it to a stick.
+2. Start the machine from the stick. Its screen shows an address and a code.
+3. Open the address in a browser on the same network, type the code, and choose the disk, the domain and the machine's name. **What the disks you choose hold is lost.**
+4. The machine installs itself; the page shows how far it is and then gives you its keys. Keep them safe, as nothing else has them.
 
-   ```
-   DOMAIN=home.example.com
-   TLS_MODE=selfsigned
-   ADMIN_USER=admin
-   ADMIN_EMAIL=you@example.com
-   ```
-3. Install. **What the disk holds is lost.**
+[The walkthrough](docs/walkthrough/01-installation.md) shows each page, and how to keep the data on a disk of its own.
 
-   ```
-   installer/talos/install.sh --answers my.env --node ADDRESS --system-disk DISK --name catterick
-   ```
+The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, renaming one, Let's Encrypt. It is no longer tested.
 
-`DISK` is the disk's stable name; how to find it, and how to keep the data on a disk of its own, is in [the walkthrough](docs/walkthrough/01-installation.md). The folder `garrison-catterick` then holds the machine's keys: keep it safe, as nothing else has them.
-
-The earlier installer for Ubuntu, `install.sh` run on the machine itself, is still here, as it does what Talos cannot yet: more machines, renaming one, Let's Encrypt, an install image. It is no longer tested.
-
-The installer ends with a link to finish the setup in the browser. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
+The page ends with a link to Garrison's own setup. There you choose the first admin, the AI providers the agents think with, and the model they use. Then invite your people.
 
 ## Learn more
 

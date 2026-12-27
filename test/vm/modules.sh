@@ -7,7 +7,7 @@
 # The modules. Every scenario of steps.sh is in exactly one. NOT_YET
 # are not in the tree, as Garrison cannot do on Talos what they test
 # (docs/talos.md); --list and a run of everything say so.
-NOT_YET="nodes (a second machine), rename (renaming one), letsencrypt, iso (an install image)"
+NOT_YET="nodes (a second machine), rename (renaming one), letsencrypt"
 MODULES=(system apps people agents app media machines journeys)
 declare -A MODULE=(
   # Garrison itself: the platform, the installer, its updates.
@@ -40,10 +40,10 @@ BY_NAME=" animalfacts "
 touched_by() {
   local s
   case $1 in
-    docs/*|experiments/*|installer/iso/*|installer/join.sh|installer/node.sh|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
+    docs/*|experiments/*|installer/join.sh|installer/node.sh|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
     test/e2e/scenarios/*.sh|test/ui/*.py)
       s=$(basename "${1%.*}")
-      case $s in nodes|rename|letsencrypt|iso) ;; setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;
+      case $s in nodes|rename|letsencrypt) ;; setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; *) echo "=$s" ;; esac ;;
     test/ui/*) echo app ;;
     test/e2e/media/*) echo media ;;
     test/e2e/faultllm.py|test/e2e/flaky.sh) echo =faults =late =longchat ;;

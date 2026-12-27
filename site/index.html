@@ -242,12 +242,12 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 <div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 96px 32px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
 <div style="flex: 1 1 min(420px, 100%); min-width: 0">
 <div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #ffb547">05 // DEPLOY</div>
-<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">One command. Your base is up.</h2>
-<p style="margin: 0; color: #93a4b3; max-width: 480px">Start the machine from a USB stick with Talos Linux, then install from your own computer. The installer ends with a link to finish setup in the browser: first admin, AI providers, model. Then invite your people.</p>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">One USB stick. Your base is up.</h2>
+<p style="margin: 0; color: #93a4b3; max-width: 480px">Start the machine from the stick and open the address on its screen. Choose the disk and the domain; it installs itself. Then set up the first admin, the AI providers and the model, and invite your people.</p>
 </div>
 <div class="cut" style="flex: 1 1 min(480px, 100%); min-width: 0; background: #0e151d; border-left: 3px solid #ffb547; padding: 28px; font-family: 'JetBrains Mono', monospace; font-size: 18px; overflow-x: auto; box-shadow: 0 0 60px rgba(255,181,71,0.08)">
 <div style="color: #93a4b3; font-size: 12px; letter-spacing: 0.15em; margin-bottom: 10px">YOU@LAPTOP ~/GARRISON</div>
-<div style="white-space: nowrap"><span style="color: #ffb547">$</span> installer/talos/install.sh \<br>&nbsp;&nbsp;&nbsp;&nbsp;--answers my.env \<br>&nbsp;&nbsp;&nbsp;&nbsp;--node 10.0.0.5 \<br>&nbsp;&nbsp;&nbsp;&nbsp;--system-disk DISK</div>
+<div style="white-space: nowrap"><span style="color: #ffb547">$</span> make image<br><span style="color: #ffb547">$</span> sudo dd if=bin/garrison.iso \<br>&nbsp;&nbsp;&nbsp;&nbsp;of=/dev/sdX bs=4M conv=fsync</div>
 </div>
 </div>
 </section>

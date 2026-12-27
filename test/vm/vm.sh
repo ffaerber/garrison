@@ -22,9 +22,9 @@
 
 VM_ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
 # The size of every VM. The pool is on its one disk, on what Talos leaves.
-VM_CPUS=4 VM_MEMORY=8 VM_DISK=90 VM_SYSTEM=55   # GB
+VM_CPUS=4 VM_MEMORY=8 VM_DISK=95   # GB; Talos takes 60
 VM_IP=${VM_IP:-10.98.0.10} VM_MAC=${VM_MAC:-10:66:6a:aa:00:10}
-VM_KEYS=$VM_ROOT/bin/vm   # the machine's keys and Talos's tools (--work)
+VM_KEYS=$VM_ROOT/bin/vm   # the machine's keys, as the image's page gave them, and Talos's tools
 
 # ic ARGS...: incus, as this user when it may, else through sudo.
 ic() {
@@ -107,41 +107,49 @@ vm_exists() { vm_list | cut -d, -f1 | grep -qx "$1"; }
 # vm_state NAME: its state, as vm_list says it; nothing when there is none.
 vm_state() { vm_list | awk -F, -v n="$1" '$1 == n { print $2 }'; }
 
-# vm_launch NAME VERSION: a new VM with Talos and Kubernetes, and the box; new
-# keys, as it is a new machine.
+# vm_launch NAME: a new VM that Garrison's install image set up, as a person
+# does it: the image is built from this checkout, an empty VM starts from it,
+# and a browser installs Garrison on its page (test/ui/install.py). New keys,
+# as it is a new machine: from the page's download. Then the box.
 vm_launch() {
-  local url iso answers=$VM_KEYS/answers.env
-  rm -rf "$VM_KEYS"; mkdir -p "$VM_KEYS" "$VM_ROOT/bin/iso-talos"
-  url=$("$VM_ROOT/installer/talos/install.sh" iso) || return 1
-  iso=$VM_ROOT/bin/iso-talos/$(cut -d/ -f5,6 <<<"$url" | tr / -).iso
-  [ -s "$iso" ] || { curl -fsSL -o "$iso.new" "$url" && mv "$iso.new" "$iso"; } || return 1
+  local iso=$VM_ROOT/bin/garrison-test.iso shots=$VM_ROOT/bin/ui-shots/install
+  rm -rf "$VM_KEYS" "$shots"; mkdir -p "$VM_KEYS/bin" "$shots"
+  docker build -q -t garrison-ui:test "$VM_ROOT/test/ui" >/dev/null || return 1
+  # The code is one the test knows, as no one reads the VM's screen.
+  "$VM_ROOT/installer/image/build.sh" --code TEST-CODE --defaults "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}" --out "$iso" || return 1
+  docker run --rm -u "$(id -u):$(id -g)" -v "$VM_KEYS/bin:/out" --entrypoint cp garrison-setup-tools /usr/local/bin/talosctl /usr/local/bin/kubectl /out/ || return 1
   ic init "$1" --empty --vm --config limits.cpu=$VM_CPUS --config limits.memory=${VM_MEMORY}GiB --config security.secureboot=false \
     --device root,size=${VM_DISK}GiB </dev/null >/dev/null || return 1
-  # The disk first: empty, it is passed over for the ISO; then it boots.
+  # The disk first: empty, it is passed over for the image; then it boots.
   ic config device set "$1" root boot.priority=20 </dev/null || return 1
   ic storage volume delete default "$1-iso" </dev/null >/dev/null 2>&1 || true
   ic storage volume import default "$iso" "$1-iso" --type=iso </dev/null >/dev/null &&
     ic config device add "$1" iso disk pool=default source="$1-iso" boot.priority=10 </dev/null >/dev/null || return 1
   vm_claim "$1" && ic start "$1" </dev/null || return 1
-  vm_answers > "$answers"
-  MACHINE_ONLY=1 vm_install "$1" || return 1
-  vm_images
-  vk apply -f "$VM_ROOT/test/vm/box.yaml" >/dev/null && vm_agent "$1"
+  vm_install "$1" || return 1
+  # The stick is taken out: the VM's copies need none.
+  ic config device remove "$1" iso </dev/null >/dev/null && ic storage volume delete default "$1-iso" </dev/null >/dev/null || return 1
+  vm_images && vk apply -f "$VM_ROOT/test/vm/box.yaml" >/dev/null && vm_agent "$1"
 }
-# vm_answers: the installer's answers (ANSWERS), without what is Ubuntu's.
-vm_answers() { grep -vE '^(#|POOL_DEVICE=|$)' "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}"; }
-# vm_install NAME: Garrison's installer for Talos, from here onto the VM; with
-# MACHINE_ONLY=1 only the machine and Kubernetes.
+# vm_install NAME: a browser on the page of the VM that starts from the image;
+# its keys go to VM_KEYS, the installer's output to bin/install-output.log.
 vm_install() {
-  "$VM_ROOT/installer/talos/install.sh" --answers "$VM_KEYS/answers.env" --node "$VM_IP" --name "$1" \
-    --system-disk incus_root --system-size ${VM_SYSTEM}GiB --work "$VM_KEYS" 2>&1 | sed -u 's/AGE-SECRET-KEY-[A-Z0-9]*/(the recovery key)/'
-  return "${PIPESTATUS[0]}"
+  local out rc=0
+  out=$(mktemp -d "$VM_ROOT/bin/install.XXXXXX") || return 1
+  docker run --rm --network host -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$VM_ROOT/test/ui:/ui:ro" -v "$out:/out" -v "$VM_ROOT/bin/ui-shots/install:/shots" \
+    -e "ADDRESS=$VM_IP" -e "NAME=$1" -e "DOMAIN=$(vm_answer DOMAIN)" -e "EMAIL=$(vm_answer ADMIN_EMAIL)" -e CODE=TEST-CODE \
+    --entrypoint python3 garrison-ui:test /ui/install.py || rc=1
+  [ ! -s "$out/output.log" ] || cp "$out/output.log" "$VM_ROOT/bin/install-output.log"
+  [ $rc != 0 ] || { (umask 077; python3 -I -m zipfile -e "$out/keys.zip" "$out/keys") && cp -r "$out/keys/garrison-$1/." "$VM_KEYS/"; } || rc=1
+  rm -rf "$out"
+  return $rc
 }
+# vm_answer NAME: one of the answers (ANSWERS).
+vm_answer() { sed -n "s/^$1=//p" "$VM_ROOT/${ANSWERS:-test/answers/selfsigned.env}"; }
 # vm_images: the browser's image, over a gigabyte, into the VM that runs: the
 # browser scenarios run it as a pod (test/ui/run.sh). Through a pod, as Talos
 # takes no images from outside; pinned, so that the kubelet keeps it.
 vm_images() {
-  docker build -q -t garrison-ui:test "$VM_ROOT/test/ui" >/dev/null || return 1
   vk apply -f - >/dev/null <<'YAML'
 apiVersion: v1
 kind: Pod

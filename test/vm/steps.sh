@@ -223,8 +223,8 @@ STT_URL=$(server_setting STT_URL)
 inputs() {
   local shared="test/e2e/smoke.sh test/e2e/lib.sh test/e2e/ready.sh test/e2e/scenarios/$1.sh"
   case $1 in
-    base)     echo installer/talos test/vm/vm.sh test/vm/box.yaml test/ui/Dockerfile "$ANSWERS" ;;
-    install)  echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host "$ANSWERS" test/e2e/add-test-users.sh test/e2e/scenarios/setup.sh test/e2e/lib.sh ;;
+    base)     echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host "$ANSWERS" test/vm/vm.sh test/vm/box.yaml test/ui/Dockerfile test/ui/install.py ;;
+    install)  echo test/e2e/add-test-users.sh test/e2e/scenarios/setup.sh test/e2e/lib.sh ;;
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;
     webapp)   echo "$shared" templates/app installer/push-repo.sh ;;
@@ -255,21 +255,21 @@ exists() { vm_exists "$VM"; }
 
 # ---------- the steps ----------
 
-# A new machine with Talos and Kubernetes, and the box the tests run in.
+# A new machine, installed as a person does it: from Garrison's install image,
+# built from this checkout, on its page in a browser (vm_launch). Then the box
+# the tests run in.
 step_base() {
   exists && vm_delete "$VM"
   vm_launch "$VM"
   sync_repo
 }
 
-# The installer, from this computer, then its setup in the browser as a person
-# does it (the first root admin, the AI providers, the default model), then
-# the test people.
+# Garrison's own setup, as a person does it (the first root admin, the AI
+# providers, the default model), then the test people.
 step_install() {
   sync_repo
   put_llm_key
   put_provider_keys
-  vm_install "$BASE_VM"
   in_vm sudo bash -c "cd garrison && UI='${UI:-}' SETUP_PROVIDERS='$PROVIDERS' SETUP_DEFAULT='$DEFAULT_MODEL' WAIT_READY=600 test/e2e/smoke.sh setup"
   in_vm sudo bash -c 'cd garrison && test/e2e/add-test-users.sh'
   smoke system
@@ -840,7 +840,7 @@ fit_jobs() {
 # every service running again.
 fresh() {
   exists && vm_delete "$VM"
-  # A step with a VM of its own making (fresh_iso).
+  # A step with a VM of its own making.
   if declare -F "fresh_$1" >/dev/null; then "fresh_$1"; return; fi
   say "Cloning ${NUMBER[${PARENT[$1]}]} ${PARENT[$1]} into $VM"
   clone_from "${PARENT[$1]}" "$VM" || return 1

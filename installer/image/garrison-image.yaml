@@ -1,0 +1,23 @@
+# The page as the image starts it, before anything is on a disk: a service of
+# Talos's (an extension service), which needs no configuration. On the disk it
+# ends at once, and garrison-disk goes on.
+name: garrison-image
+# What goes to Talos's console anyone on the network may read before there is a
+# configuration (talosctl dmesg --insecure), so the page's code is written to a
+# screen of its own (/dev/tty3).
+logToConsole: false
+container:
+  entrypoint: /usr/local/bin/garrison-setup
+  args: [image]
+  environment: ["PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"]
+  mounts:
+    # In memory: gone with a restart. Talos makes the folders.
+    - { source: /run/garrison-setup/work, destination: /work, type: bind, options: [bind, rw] }
+    - { source: /run/garrison-setup/tmp, destination: /tmp, type: bind, options: [bind, rw] }
+    - { source: /etc/resolv.conf, destination: /etc/resolv.conf, type: bind, options: [bind, ro] }
+    - { source: /dev, destination: /dev, type: bind, options: [rbind, rshared, rw] }
+    # Talos's own installer, which only the image has (build.sh).
+    - { source: /usr/local/lib/garrison-installer, destination: /installer, type: bind, options: [rbind, ro] }
+depends:
+  - network: [addresses]
+restart: untilSuccess

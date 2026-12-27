@@ -10,7 +10,7 @@ GO ?= docker run --rm -u $(shell id -u):$(shell id -g) -v $(CURDIR):/src -w /src
 # container runs as them. Skipped with a local toolchain.
 GO_CACHE_OWNER = docker run --rm -v garrison-gocache:/cache $(GO_IMAGE) chown $(shell id -u):$(shell id -g) /cache
 
-.PHONY: test check build tidy golden cache evals release
+.PHONY: test check build image tidy golden cache evals release
 cache:
 ifneq ($(GO),go)
 	@docker build -q -t $(GO_IMAGE) --build-arg BASE=$(GO_BASE) - < test/go.Dockerfile >/dev/null
@@ -34,6 +34,12 @@ evals: cache
 
 build: cache
 	$(GO) build -o bin/garrison ./control-plane/cmd/garrison
+	$(GO) build -o bin/garrison-setup ./control-plane/cmd/garrison-setup
+
+# image: Garrison's install image, bin/garrison.iso, for a USB stick
+# (installer/image/build.sh; docs/talos.md, "The install image").
+image:
+	@installer/image/build.sh
 
 tidy: cache
 	$(GO) mod tidy

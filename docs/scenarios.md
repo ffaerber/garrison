@@ -494,12 +494,13 @@ Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, 
 
 ## A machine from the install image
 
-Played by `iso` (`test/e2e/scenarios/iso.sh`), in a VM of its own: `steps.sh` builds the install image (`installer/iso/build.sh`) with `test/answers/iso.env` and boots it in an empty VM (`fresh_iso`), as a machine boots a USB stick.
+Played by the fixture `base` (`vm_launch` in `test/vm/vm.sh`, `test/ui/install.py`), so every other scenario runs on a machine installed this way: the image is built from the checkout and starts an empty VM, as a USB stick does a machine.
 
-1. **Ubuntu installs by itself:** the image's boot menu starts Ubuntu's installer with Garrison's autoinstall; it installs on the VM's disk and the VM starts from it, within 40 minutes.
-2. **The first boot installs Garrison:** `garrison-firstboot.service` runs the installer from `/opt/garrison` on the console with the image's answers, keeps its log in `/var/log/garrison-install.log`, and is not run again once it worked.
-3. **Where to go on:** the machine is `catterick`, and so is its node; every login prompt gives the setup's link and the machine's address, and the link answers.
-4. **The platform:** every pod runs, the Git server and Keycloak answer, and the pool is a file on the system disk.
+1. **The page asks for the code** the machine's screen shows; a wrong one is refused.
+2. **The questions:** it lists the machine's disk, and not the stick, and has the browser's time zone filled in. The disk is chosen, and the names.
+3. **It installs itself:** Talos goes on the disk, the machine restarts, and the page comes back by itself and shows the installer's output.
+4. **The keys:** downloaded as a zip; the tests use the machine with them. The output shows no key.
+5. **Where to go on:** the page leads to Garrison's own setup, and is gone.
 
 ## Certificates from Let's Encrypt
 
