@@ -125,7 +125,8 @@ lists_snaps() {
   log=$(logs_since "$since" gateway)
   grep -qE "mcp: alice: [a-z0-9./-]+: list_snapshots" <<<"$log" || { echo "the gateway's log since $since: $(tail -n 3 <<<"$log" | cut -c1-200)"; return 1; }
 }
-check "it lists todo's snapshots, as alice" until_true 30 lists_snaps
+listed_soon() { until_true 30 lists_snaps || lists_snaps; }  # the last look says what it saw
+check "it lists todo's snapshots, as alice" listed_soon
 rpr=$(restore_pr)
 check "it proposes a restore in todo's config, as alice" test -n "$rpr"
 rhead=$(git_api "" "$hp/config/changes/${rpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)
