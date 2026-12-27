@@ -158,7 +158,7 @@ Bob, to the operator: *In the repo app of todo, change the heading of page.html 
 
 - The agent opens a pull request on `todo/app`, as bob.
 - Carol approves it, then merges it: with three people in `todo`, `main` of its app repos takes only pull requests another of them approved. The pipeline tests, builds and pushes the image, and the deployer deploys it: the todo page shows *Our todos*.
-- Carol's feed has bob's change through the operator; its card shows how it was handled: carol's merge and the deploy of the merge commit.
+- Carol's feed has bob's change through the agent that made it, the operator or the coder it asked; its card shows how it was handled: carol's merge and the deploy of the merge commit.
 
 ## 4b. Bob asks the marketing agent for a screenshot
 
