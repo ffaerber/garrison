@@ -118,8 +118,14 @@ if ! restore_pr >/dev/null; then
   printf 'retry the operator proposed no restore; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent todo alice "Please go ahead now: list_snapshots for the stack todo in todo, take the newest deploy-… one, and propose restores/todo.yaml in todo/config with propose_change (stack: todo, environment: main, snapshot: <its name>).")
 fi
-lists_snaps() { mcp_calls "$since" alice | grep -q "mcp: alice: list_snapshots"; }
-check "it lists todo's snapshots, as alice" lists_snaps
+# Looked at again for a while, and what the log held is said: one look missed
+# a call that was in it, and nothing told why.
+lists_snaps() {
+  local log
+  log=$(logs_since "$since" gateway)
+  grep -qE "mcp: alice: [a-z0-9./-]+: list_snapshots" <<<"$log" || { echo "the gateway's log since $since: $(tail -n 3 <<<"$log" | cut -c1-200)"; return 1; }
+}
+check "it lists todo's snapshots, as alice" until_true 30 lists_snaps
 rpr=$(restore_pr)
 check "it proposes a restore in todo's config, as alice" test -n "$rpr"
 rhead=$(git_api "" "$hp/config/changes/${rpr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["head_sha"])' 2>/dev/null)
