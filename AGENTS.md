@@ -52,14 +52,14 @@ make build    # bin/garrison
 make golden   # regenerate render's golden files
 ```
 
-The end-to-end tests run on throwaway Incus VMs (set up once with `test/vm/setup-incus.sh`); see [test/README.md](test/README.md).
-- `test/vm/steps.sh` runs the modules (`test/vm/modules.sh`) that the changes since `dev` touch; `--plan` says which and why, `--module people` names some, `--all` runs every one. They are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each on its fixture as it was saved (they share a VM, their lane, and jump back to its snapshot with memory between them), up to `JOBS` (2) at once, those of `HEAVY` alone.
+The end-to-end tests run on throwaway Incus VMs with Talos Linux (set up once with `test/vm/setup-incus.sh`); see [test/README.md](test/README.md).
+- `test/vm/steps.sh` runs the modules (`test/vm/modules.sh`) that the changes since `dev` touch; `--plan` says which and why, `--module people` names some, `--all` runs every one. They are a tree: **fixtures** (base, install, login, models, deploy, team), saved as VM snapshots, and **scenarios**, each on its fixture as it was saved (they share a VM, their lane, and jump back to its snapshot with memory between them), one VM at a time, as all share one address.
 - `test/vm/steps.sh --list` shows what is green or stale, and `test/vm/steps.sh <scenario>` reruns one.
 - Each step is `test/e2e/scenarios/<step>.sh` on `test/e2e/lib.sh`. The browser scenarios are `test/ui/<step>.py` (Playwright) on `test/ui/lib.py`, which holds every selector of the app's pages; what people do with git goes to the Git server's API as them.
 - The agents use a real LLM: the providers of `PROVIDERS` in `.env` (see `.env.example`), else Ollama on this computer. So agent checks look at what happened (changes, authors, approvals, deploys), not at wording, and retry once with a plainer request.
-- Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-k3s-<step>`: `test/vm/vm.sh exec garrison-k3s-<step> -- sudo ...` to look around.
+- Logs: `bin/steps-<step>.log`, the run's own output `bin/steps.out`; `test/vm/watch.py` shows them live in the browser. A failed scenario's VM is kept as `garrison-test-<step>`: `test/vm/vm.sh exec garrison-test-<step> -- sudo ...` to look around.
 
-What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.sh` everything from login; anything the installer uses (`control-plane/`, `templates/`, `garrison/`, `sandbox/`, `files/`, `installer/`) everything from install, about 45 minutes in all.
+What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.sh` everything from login; anything the installer uses (`control-plane/`, `templates/`, `garrison/`, `sandbox/`, `files/`, `installer/`) everything from install, about six hours in all.
 
 **To add a scenario:**
 1. Write `test/e2e/scenarios/<name>.sh` defining `section_<name>`. Use `talk_setup || return 0` first if it talks to the agents of todo.

@@ -20,7 +20,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `threads` | Going on in a chat (in the browser) |
 | `journey` | 10 |
 | `ui` | In the browser |
-| `nodes` | More machines (no agents) |
+| `nodes` | More machines (no agents). Not on Talos yet, so not run |
 | `agents` | Garrison's operator, asked in the app (from the fixture `models`) |
 | `onboarding` | Someone new, who does not know Garrison: the commander gets to know them, their home becomes a unit with their situation and inventory, their curiosity a research topic (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
@@ -29,8 +29,8 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
-| `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents) |
-| `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
+| `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents). Not on Talos yet, so not run |
+| `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents). Not on Talos yet, so not run |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -485,7 +485,7 @@ Played by `pools` (`test/e2e/scenarios/pools.sh`), from the fixture `deploy`, wi
 
 ## A machine renamed
 
-Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents.
+Played by `rename` (`test/e2e/scenarios/rename.sh`), from the fixture `deploy`, without agents. Not on Talos yet, so not run.
 
 1. **Refused:** a request whose new name cannot be a machine's (`Tidworth`) fails the approval check.
 2. **Asked and approved:** alice adds `machines/renames/tidworth.yaml` to garrison/config (`from:` the main machine, `to: tidworth`); a root admin approves it.

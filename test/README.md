@@ -1,6 +1,6 @@
 # Tests
 
-End-to-end tests on throwaway Incus VMs, in modules, the agents' evals, and the checks that need no VM.
+End-to-end tests on throwaway Incus VMs that run Talos Linux, in modules, the agents' evals, and the checks that need no VM.
 
 | Run | Takes | Covers |
 | --- | --- | --- |
@@ -22,23 +22,22 @@ test/vm/steps.sh                 # the modules touched since dev (on dev: since 
 test/vm/steps.sh --plan          # only says which, why, and how long they take; with any of the options below too
 test/vm/steps.sh --since HEAD~3  # those touched since that commit
 test/vm/steps.sh --module people,apps   # these modules
-test/vm/steps.sh --all           # every module, up to JOBS (2) VMs at once
+test/vm/steps.sh --all           # every module, one VM at a time
 test/vm/steps.sh routines people # only these, and the fixtures they start from
 test/vm/steps.sh --from install  # rerun from `install`: it and all that grows from it
 test/vm/steps.sh --list          # the tree: each step's kind, state and minutes
 test/vm/steps.sh --clean         # delete the VMs, their snapshots and the green marks
 KEEP=1 test/vm/steps.sh guided   # keep a passing scenario's VM, to look around in it
-JOBS=4 test/vm/steps.sh          # at most 4 VMs at once
 FREE_GB=12 test/vm/steps.sh      # a VM boots only while this much memory is free (default 10), besides what running VMs may still take
 SCENARIO_GB=6 test/vm/steps.sh   # a scenario's VM's memory (default 8, as a fixture's)
 test/vm/watch.py                 # the run, live, in the browser: http://localhost:8099
-test/vm/agents-live.py garrison-k3s-animalfacts   # the agents in a VM, live: thinking, tool calls, results
+test/vm/agents-live.py garrison-test-animalfacts   # the agents in a VM, live: thinking, tool calls, results
 COMFYUI_URL= test/vm/steps.sh media  # media with the fake ComfyUI, though .env names a real one
 test/vm/steps.sh animalfacts     # three hours, so only by name: five narrated shorts on the real ComfyUI and Kokoro (COMFYUI_URL, TTS_URL in .env); watch them in bin/animalfacts/
 LOCAL_MODEL=nemotron-3.5-lightning:latest test/vm/steps.sh   # another model of the local Ollama, without PROVIDERS
 test/e2e/smoke.sh roles          # in a VM: one scenario, test/e2e/scenarios/roles.sh
 test/e2e/smoke.sh newsdemo       # in a VM: one to run by hand, test/e2e/manual/newsdemo.sh
-test/vm/ask-bank.sh garrison-k3s-commander   # ask the agents the questions of test/e2e/questions.tsv, each in a fresh private chat; the answers, with flags for known mistakes, in bin/ask-bank/
+test/vm/ask-bank.sh garrison-test-commander   # ask the agents the questions of test/e2e/questions.tsv, each in a fresh private chat; the answers, with flags for known mistakes, in bin/ask-bank/
 ```
 
 This computer's settings come from this checkout's `.env`, which git ignores, so addresses on your network and keys stay out of the repo; `.env.example` lists them all. `PROVIDERS` are the AI providers the setup adds after the install, `name=url` each (OpenAI-style APIs; `GATEWAY` in a URL is this computer as a VM reaches it), with their keys as `<NAME>_API_KEY` (`OLLAMA_CLOUD_API_KEY` for `ollama-cloud`), which go into the VM as files; `DEFAULT_MODEL` is the default model, and `AGENT_MODELS` puts agents on models of their own. Without `PROVIDERS`, the agents run on Ollama on this computer (`LOCAL_MODEL`, default `qwen3.8-64k`), which must listen on more than localhost (`OLLAMA_HOST=0.0.0.0`). `COMFYUI_URL` and `TTS_URL` are the real ComfyUI and text-to-speech service for `media` and `animalfacts`, and `TTS_URL` with `STT_URL` (a Whisper ASR web service) the speech services for `voice`; without them, the ones on this computer when they answer. The providers are set in the setup, at install, so changing them reruns everything from install.
@@ -49,16 +48,18 @@ Every scenario belongs to one module, the part of Garrison it tests:
 
 | Module | Tests | Scenarios |
 | --- | --- | --- |
-| `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate`, `letsencrypt`, `iso` |
+| `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate` |
 | `apps` | a unit's apps: built, deployed, their jobs, updates and moves | `webapp`, `jobs`, `updates`, `transfer`, `vms` |
 | `people` | people, units and what each may do | `roles`, `invites`, `people`, `leaving`, `rights`, `signup`, `autonomy`, `club`, `rotation` |
 | `agents` | the agents: talking, working, handing over, and what breaks partway | `agents`, `onboarding`, `vmwork`, `change`, `marketing`, `routines`, `commander`, `operator`, `guided`, `threads`, `crew`, `chats`, `faults`, `late`, `longchat`, `crowd`, `soak` |
 | `app` | the app's pages, in the browser | `ui`, `stories` |
 | `media` | the designer and the voice | `media`, `voice`, `animalfacts` |
-| `machines` | the machine and more of them | `nodes`, `pools`, `rename`, `reboot` |
+| `machines` | the machine and more of them | `pools`, `reboot` |
 | `journeys` | from nothing to something people use, over many parts | `journey`, `research`, `live`, `incident`, `smallbiz` |
 
 `touched_by` in `test/vm/modules.sh` says which modules a file touches: the Git server's code those of people and apps, a scenario's file that scenario alone, documentation none, and a file it does not know all of them. `--plan` prints what was chosen and why. It is a choice, not a proof: what a change breaks elsewhere is found by the nightly run of everything, and then its rule belongs in the table. A new folder of code gets a line there; `test/vm/modules_test.sh` (in `make check`) checks that every scenario has its module.
+
+**Not in the tree:** `nodes`, `rename`, `letsencrypt` and `iso`. They test what Garrison does on Ubuntu and cannot do on Talos yet: a second machine, renaming one, Let's Encrypt, an install image of its own ([docs/talos.md](../docs/talos.md)). Their files stay for when it can; `--list` and a run of everything name them.
 
 ## The agents' evals
 
@@ -86,13 +87,15 @@ A scenario waits for what the platform does (a merge, a deploy, an agent's run) 
 
 ## The tree
 
-A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it starts from its fixture as it was saved, and its VM is kept, stopped, when it fails (`garrison-k3s-<scenario>`), so one failure stops nothing else. Up to `JOBS` VMs run at once (2 by default; each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), but the scenarios of `HEAVY` (the agents' sandboxes and browsers) run alone, one after another, fewer when the memory available at the start holds fewer. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
+A **fixture** is a state scenarios start from; green, it is saved as a snapshot of its own VM. A **scenario** is a test: it starts from its fixture as it was saved, and its VM is kept, stopped, when it fails (`garrison-test-<scenario>`), so one failure stops nothing else. One VM runs at a time, as all are copies of one machine and share its address and keys (each has 8 GB, a scenario's `SCENARIO_GB`: KubeVirt and CDI alone take 0.9 GiB, and in 6 GB the agents' scenarios ran out of memory), `vmwork` 10. Each boots only while `FREE_GB` is free besides what the running VMs may still take: a VM takes its memory as its guest first touches it, its disk cache too, and does not give it back. One run at a time (`bin/lock-run`): a run first stops any VM of ours still running, left by a run that was killed or a computer that crashed. Its output also goes to `bin/steps.out`.
 
-The scenarios of one fixture run one after another in one VM, their **lane** (`garrison-k3s-lane-<fixture>`): a clone of the fixture, started once and, with Garrison running, snapshotted together with its memory. Each scenario begins by jumping back to that moment (`vm_jump`), which takes half a minute; a clone of its own took five to boot and shut down, longer than most scenarios. Nothing of the scenario before is left. After the jump the VM's clock is set to now, as if Garrison had stood still for a while. `iso`, `reboot` and `nodes` have VMs of their own (`OWN`): an install image, a hard reset, two machines.
+The scenarios of one fixture run one after another in one VM, their **lane** (`garrison-test-lane-<fixture>`): a clone of the fixture, started once and, with Garrison running, snapshotted together with its memory. Each scenario begins by jumping back to that moment (`vm_jump`), which takes half a minute; a clone of its own took five to boot and shut down, longer than most scenarios. Nothing of the scenario before is left. After the jump the VM's clock is set to now, as if Garrison had stood still for a while. `reboot` and `vmwork` have VMs of their own (`OWN`): a hard reset, and more memory.
+
+Talos has no shell. What a scenario runs on "the machine" (`zfs`, `kubectl`, `garrison`, files) runs in a pod of the machine's, the **box** (`test/vm/box.yaml`), which is in its namespaces; `test/vm/vm.sh exec` goes there. The box keeps `/home/ubuntu` and `/var/tmp` on the machine's disk, below `/var/lib/garrison-tests`. A mount made in the box is seen only there.
 
 `test/vm/watch.py` serves a page that follows a run as it goes: the tree with each step's state and time, the memory and the running VMs, and the log of the step you pick, growing as it is written. It only reads `bin/`, so it can start before, during or after a run.
 
-The VMs run Garrison on Kubernetes (`docs/kubernetes.md`).
+The VMs run Garrison on Talos's own Kubernetes (`docs/talos.md`, `docs/kubernetes.md`). Part of the tree; `--list` prints all of it:
 
 ```
 1 base [F] - 2 install [F] - 3 login [F] -+- 4.1 platform
@@ -103,7 +106,6 @@ The VMs run Garrison on Kubernetes (`docs/kubernetes.md`).
                                           |                  +- 5.8 agents
                                           +- 4.5 deploy [F] -+- 5.2 journey
                                                              +- 5.3 people
-                                                             +- 5.5 nodes
                                                              +- 5.6 research
                                                              +- 5.4 team [F] -+- 6.1 roles      6.5 commander
                                                                               +- 6.2 change     6.6 operator
@@ -116,8 +118,8 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 
 | Step | Kind | Does |
 | --- | --- | --- |
-| `base` | fixture | Fresh Ubuntu VM with Docker, ZFS, git and the other base packages, and this repo at `~/garrison`; one virtual NVMe drive, `/dev/loop40` (test/vm/nvme.sh: a loop device on a sparse file, attached at boot before ZFS, as Multipass, used before, attached no disks), on which the install makes Garrison's pool (`POOL_DEVICE`) |
-| `install` | fixture | The installer: Traefik, Keycloak, the Git server, its runners, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
+| `base` | fixture | A new VM with one empty disk: Talos and its Kubernetes, set up through Talos's API (`installer/talos/install.sh`), Garrison's pool on what Talos leaves of the disk, and the box with this repo at `~/garrison` |
+| `install` | fixture | The installer, run from this computer: Traefik, Keycloak, the Git server, its runners, the control plane, Prometheus, Grafana and Loki; then its setup in the browser (`scenarios/setup.sh`): the first root admin `owner`, the AI providers of `PROVIDERS`, each tested (a wrong key refused), and the default, tested and saved; the test people; the system stack checked (`system`) |
 | `login` | fixture | Signs in through Keycloak as admin, alice and bob, to Grafana and the app, and checks what each may do in the Git server and elsewhere (the agents they may talk to too) |
 | `platform` | scenario | The deployer deploying from the Git server, monitoring data, dashboards from Git, app stacks, private environments, hostname claims, the model sync with a fake provider, the dashboard's Models page (a provider's key, choosing an agent's model), a skill an agent proposes for another (`propose_skill`) and its lessons in the feed, the agents' web search (SearXNG), the API at `api.<domain>` with Swagger UI (alice approves and merges through it; every page's route and who may use it), the front end at `app.<domain>`, where the bare domain sends each page |
 | `crud` | scenario | Every kind of thing a unit holds, made, read, changed and removed without the LLM |
@@ -130,7 +132,6 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 | `deploy` | fixture | The unit `todo`, alice its only person: `todo/app` and `todo/quotes` pushed, the app built on the user runner and deployed as `todo.todo` and `dev-todo.todo` (`https://todo.todo.<domain>`), with the deployer's refusals, snapshots and a restore, secrets and alerts |
 | `journey` | scenario | Scenario 10: an app from nothing to main, through the operator |
 | `people` | scenario | In the browser: alice asks the commander, vaguely, to bring bob and carol in; it asks which roles. Bob and carol may then talk to todo's agents in the app; after bob leaves, he may no longer |
-| `nodes` | scenario | A second VM, a clone of `base`, joins with `install.sh --join` and a larger drive (40G); an app with data runs there, with its snapshots, a restore and a reboot; moves, data on two machines refused, migrations, shares between units, copies between the machines, off-site with restic, mirrors (`docs/nodes.md`, `docs/storage.md`) |
 | `stories` | scenario | The user stories of `docs/stories.md`, in the browser: news asked for in plain words, cut off by a restart and asked again (S2, S8) |
 | `autonomy` | scenario | The human in the loop in the browser: a new unit's page built and merged by its agents, members waiting for alice, the switch turned on, bob's SEO change approved and merged in the app, the switch turned off by carol's approval and merge in the app at `app.<domain>` while alice's app shows it live (S9, S4) |
 | `crew` | scenario | The agents as a crew: in a new unit whose agents decide, the herald proposes a news post on a `public/herald/` branch, the coder may not merge it, alice does; the commander's morning brief reads the feed and names it |
@@ -149,17 +150,16 @@ Each step is `test/e2e/scenarios/<step>.sh` on the helpers of `test/e2e/lib.sh`;
 
 A fixture's snapshot, or a scenario's green mark (`bin/green/<step>`), stays valid while the files its step depends on, and those of every step on its way from `base`, are unchanged; `--list` shows which are. Change one scenario's file and only it reruns; change `lib.sh` or `smoke.sh` and everything from `login` does; change the installer and everything from `install`. Starting from a snapshot boots the VM, so every step also tests a restart.
 
-A full run takes about 45 minutes; one scenario, about 3 minutes to boot a clone of its fixture and let its services settle, plus its own time. Each step copies this checkout into its VM first: tracked and new files, never ignored ones such as `.env`.
+A run of everything takes about six hours; one scenario, about 3 minutes to boot a clone of its fixture and let its services settle, plus its own time. Each step copies this checkout into its VM first: tracked and new files, never ignored ones such as `.env`.
 
 ## A news page on the real web
 
-`test/e2e/scenarios/newsdemo.sh` is not in the tree: it sets up a news page like the one of `research` with topics of your own, and the agents look on the real web, so what it finds depends on the day. Run it in a clone of the fixture `deploy`, with your `topics.md` copied into the VM:
+`test/e2e/scenarios/newsdemo.sh` is not in the tree: it sets up a news page like the one of `research` with topics of your own, and the agents look on the real web, so what it finds depends on the day. Run it on the fixture `deploy`, played on (see below), with your `topics.md` copied into the VM:
 
 ```
-sudo incus copy garrison-k3s-deploy/deploy garrison-k3s-newsdemo
-sudo incus start garrison-k3s-newsdemo
-sudo incus file push bin/news-topics.md garrison-k3s-newsdemo/home/ubuntu/topics.md
-test/vm/vm.sh exec garrison-k3s-newsdemo -- sudo bash -c 'cd garrison && NEWS_TOPICS=/home/ubuntu/topics.md WAIT_READY=600 test/e2e/smoke.sh newsdemo'
+test/vm/steps.sh --play deploy
+test/vm/vm.sh exec garrison-test-deploy -- bash -c 'cat > topics.md' < bin/news-topics.md
+test/vm/vm.sh exec garrison-test-deploy -- sudo bash -c 'cd garrison && NEWS_TOPICS=/home/ubuntu/topics.md WAIT_READY=600 test/e2e/smoke.sh newsdemo'
 ```
 
 It prints `news.yaml` and leaves the page running at `https://news.<domain>/` (see below for opening it).
@@ -178,7 +178,7 @@ test/vm/steps.sh --play team     # or todo with its app, alice, bob and carol, t
 test/vm/steps.sh --play off      # done: runs may use it again
 ```
 
-It builds the fixture if it is stale, resets its VM (`garrison-k3s-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
+It builds the fixture if it is stale, resets its VM (`garrison-test-<fixture>`) to its snapshot, boots it and points `*.garrison.test` at it. Test runs leave it running and refuse to start anything that would reset it, with a message, until `--play off`. `--play` again resets it to the newest snapshot, which throws away what you did there. It takes one VM's memory, so runs meanwhile have room for one VM fewer.
 
 A green run of everything (`--all`) of main's own commit publishes what it showed (`test/vm/publish.sh`; `PUBLISH=0` skips it): `docs/walkthrough/make.py` makes the walkthrough's pictures from the browser test's screenshots and puts the installer's output into its first page, the website's footer says when it was tested and how many steps were green, and the commit goes onto main, from where `.github/workflows/pages.yml` publishes the website. A run of anything but main's current commit publishes nothing.
 
@@ -187,7 +187,7 @@ Otherwise, a green run points this computer's DNS at the VM and opens Keycloak (
 ```
 test/vm/dns.sh          # *.garrison.test resolves to the VM from this computer
 test/vm/dns.sh --off    # undo
-test/vm/vm.sh exec garrison-k3s -- sudo cat /etc/garrison/admin-password
+test/vm/vm.sh exec garrison-test -- sudo cat /etc/garrison/admin-password
 ```
 
 Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://grafana.garrison.test`, `https://keycloak.garrison.test` or any deployed stack. The certificate is self-signed, so the browser asks once per hostname. The DNS setting lasts until a reboot or until the VM is recreated. It needs systemd-resolved on this computer.
@@ -198,4 +198,4 @@ Then open `https://chat.garrison.test`, `https://git.garrison.test`, `https://gr
 
 `test/vm/steps.sh` needs Incus, set up once with `test/vm/setup-incus.sh`: Incus and the ZFS tools, a ZFS storage pool in a file (300 GiB; no repartitioning on an ext4 disk), the bridge `incusbr0` (10.98.0.1/24) and the default profile. The VMs are QEMU on KVM. A scenario's VM is a copy of its fixture's snapshot, made without stopping or restoring the fixture. A copy is based on the image (the pool's `zfs.clone_copy=rebase`), not a ZFS clone of the VM it came from: a clone kept that VM, deleted, in Incus's `deleted`, and as `vm_restore` makes the trunk's VM anew from its snapshot at every run, they piled up until the pool was full (276 GB of 300, on 15 December 2026). Incus runs as you when you are in the group `incus-admin` (`sudo usermod -aG incus-admin $USER`, then log in again), else through `sudo -n`.
 
-`test/vm/vm.sh` is the one place that talks to Incus: `test/vm/vm.sh exec VM -- COMMAND` runs a command in a VM as `ubuntu` in its home, `test/vm/vm.sh list` lists the VMs, and `sudo incus ...` does everything else (`incus console VM`, `incus snapshot list VM`).
+`test/vm/vm.sh` is the one place that talks to Incus: `test/vm/vm.sh exec VM -- COMMAND` runs a command in the VM's box, in `/home/ubuntu`, `test/vm/vm.sh list` lists the VMs, and `sudo incus ...` does everything else (`incus console VM`, `incus snapshot list VM`).

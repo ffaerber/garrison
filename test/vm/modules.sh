@@ -4,10 +4,10 @@
 # the modules touched since the branch left dev; --all runs every module.
 # Tested without a VM by test/vm/modules_test.sh (make check).
 
-# The modules. Every scenario of steps.sh is in exactly one. Not in the tree,
-# as Garrison cannot do it on Talos yet (docs/talos.md): a second machine
-# (nodes), renaming one (rename), Let's Encrypt (letsencrypt), an install
-# image of its own (iso).
+# The modules. Every scenario of steps.sh is in exactly one. NOT_YET
+# are not in the tree, as Garrison cannot do on Talos what they test
+# (docs/talos.md); --list and a run of everything say so.
+NOT_YET="nodes (a second machine), rename (renaming one), letsencrypt, iso (an install image)"
 MODULES=(system apps people agents app media machines journeys)
 declare -A MODULE=(
   # Garrison itself: the platform, the installer, its updates.

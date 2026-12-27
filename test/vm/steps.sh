@@ -39,8 +39,7 @@
 #   test/vm/steps.sh --play off    stop playing: its VM stops, and runs may
 #                                  use it again
 #   FREE_GB=12 test/vm/steps.sh    a VM boots only while the host has this
-#                                  much memory available (default 10),
-#                                  
+#                                  much memory available (default 10)
 #   SCENARIO_GB=10 test/vm/steps.sh a scenario's VM's memory (default 8, as
 #                                  a fixture's; 6 is too little for the agents)
 #
@@ -837,8 +836,8 @@ fit_jobs() {
   fi
 }
 
-# fresh STEP: $VM becomes a new clone of STEP's parent, booted, with its
-# swarm formed on the clone's address and every service running again.
+# fresh STEP: $VM becomes a new clone of STEP's parent, booted, with
+# every service running again.
 fresh() {
   exists && vm_delete "$VM"
   # A step with a VM of its own making (fresh_iso).
@@ -1139,6 +1138,7 @@ list() {
     indent=$(printf '%*s' $(( ($(path "$s" | wc -w) - 1) * 2 )) '')
     printf '%-26s %-9s %-7s %-8s %s\n' "$indent${NUMBER[$s]} $s" "$kind" "$state" "$took" "$(vm_of "$s")"
   done
+  echo "not on Talos yet, so not tested: $NOT_YET"
 }
 
 # plan_of: what a run of NEEDED would do now: what is stale, by module, with

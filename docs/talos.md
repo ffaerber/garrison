@@ -2,7 +2,7 @@
 
 The next machine's system is to be Talos Linux in place of Ubuntu: one read-only image without a shell, set up and updated through its API. [appliance.md](appliance.md) says why and what the experiments found. Garrison installs and runs on one Talos machine; the table says what is missing. Ubuntu stays as it is until every scenario passes on Talos.
 
-The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Garrison needs from its host, each tested by today's scenarios on Ubuntu and merged by itself; only step 5 needs Talos.
+The order puts first what Ubuntu gains from too. Steps 1 to 4 take away what Garrison needs from its host, each tested by the scenarios, then on Ubuntu, and merged by itself; only step 5 needs Talos.
 
 | Step | Before, on the host | Now, or then |
 | --- | --- | --- |
@@ -63,7 +63,9 @@ The work is done by a job on the machine, as the deployer goes down with it. The
 
 ## The tests
 
-The scenarios run commands on the machine (`zfs`, `garrison`, `kubectl`, some `systemctl`), and Talos has no shell. So they run in the installer's pod: `test/vm/talos.sh` installs Garrison on an empty Talos machine and checks it, and `test/vm/talos-scenarios.sh` runs scenarios of the tree on that. Not yet: those with a browser, and `test/vm/steps.sh` with the system as a setting, whose fixtures would save the time of an install each. `test/vm/talos-update.sh` installs Garrison on the version before and has it update itself, to a good version and to three bad ones (a kernel that finds nothing to start, a Talos that gives up, one without ZFS). These scenarios have passed there: `setup`, `login`, `platform`, `models`, `crud`, `deploy`, `team`, and every check of `agents` and nearly all of `change`, over two runs on one machine. A scenario leaves its changes behind on that machine, unlike in a fresh clone of `steps.sh`, so a second run of the same one may fail on what the first left. `change` needs `team` before it.
+The end-to-end tests run on Talos, and only there (`test/vm/steps.sh`, [test/README.md](../test/README.md)): each VM is a machine that `installer/talos/install.sh` set up, and what the scenarios do on the machine (`zfs`, `garrison`, `kubectl`) runs in a pod with its namespaces, as Talos has no shell. The scenarios `nodes`, `rename`, `letsencrypt` and `iso` are left out until Garrison can do on Talos what they test.
+
+`test/vm/talos-update.sh` is apart from them, as it needs a machine on an older Talos: it installs Garrison on the version before (`test/vm/talos.sh`, `test/vm/talos-scenarios.sh setup`) and has it update itself, to a good version and to three bad ones (a kernel that finds nothing to start, a Talos that gives up, one without ZFS).
 
 **Open:**
 
