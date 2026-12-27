@@ -50,7 +50,7 @@ console() { kubectl --namespace "$ns" logs --selector vm.kubevirt.io/name=desk -
 booted() { console | grep -q "login as"; }
 check "it boots to a login (serial console)" until_true 600 booted
 check "and sees its second disk"           bash -c 'grep -q "virtio_blk virtio[0-9]*: \[vdb\]" <<<"$0"' "$(console)"
-hw() { ! kubectl --namespace "$ns" get vmi desk -o yaml | grep -q "useEmulation: true"; }
+hw() { ! grep -q "useEmulation: true" <<<"$(kubectl --namespace "$ns" get vmi desk -o yaml)"; }
 check "with hardware virtualization"       hw
 
 echo "# its screen in the app"

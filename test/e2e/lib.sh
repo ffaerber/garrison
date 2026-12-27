@@ -32,11 +32,14 @@ status_is() {
   echo "https://$host.$DOMAIN$path returned $got, want $want"; return 1
 }
 
-# curl with every hostname of the installation pointed at this machine.
+# curl with every hostname of the installation pointed at this machine. Its
+# error 23 (it cannot write) counts as none: `web URL | grep -q X` closes the
+# pipe at the first hit, and with pipefail a hit counted as a miss, and as a
+# pass where X must not be there.
 web() {
   # Every name of the installation is this machine, at any depth: the
   # platform's (git.garrison.<domain>) and the apps' (<name>.<unit>.<domain>).
-  curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@"
+  curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@" || { local rc=$?; [ $rc -eq 23 ] || return $rc; }
 }
 
 # sso_login JAR URL PASSWORD OUT [USER]: open URL, fill in the Keycloak login form

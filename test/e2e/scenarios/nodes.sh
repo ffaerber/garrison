@@ -273,7 +273,7 @@ check "cinema's player has it"             bash -c 'kubectl --namespace app-cine
 check "and cannot change it: read-only"    bash -c '! kubectl --namespace app-cinema-player exec deployment/web -- sh -c "echo x > /usr/share/nginx/html/film.txt" 2>/dev/null'
 printf '[]\n' > "$tmp/publishes.yaml"
 check "todo takes it back"                 set_config todo publishes.yaml "$tmp/publishes.yaml"
-unmounted() { ! kubectl --namespace app-cinema-player get deployment web -o yaml | grep -q 'claimName: share-todo-media'; }
+unmounted() { ! grep -q 'claimName: share-todo-media' <<<"$(kubectl --namespace app-cinema-player get deployment web -o yaml)"; }
 check "and the deployer unmounts it from the player" until_true 180 unmounted
 
 echo "# copies: each machine's data in the other's pool"

@@ -70,7 +70,7 @@ check "nor with the machine's folders"     refused '{"spec":{"automountServiceAc
 check "nor privileged"                     refused '{"spec":{"automountServiceAccountToken":false,"containers":[{"name":"probe","image":"busybox:1.38","securityContext":{"privileged":true}}]}}'
 # The tests' machine has a Docker of its own, for the tests; nothing of
 # Garrison's uses it.
-no_docker() { ! kubectl get pods --all-namespaces --output json | grep -q 'docker\.sock' && [ -z "$(docker ps -q 2>/dev/null)" ]; }
+no_docker() { ! grep -q 'docker\.sock' <<<"$(kubectl get pods --all-namespaces --output json)" && [ -z "$(docker ps -q 2>/dev/null)" ]; }
 check "nothing of Garrison's runs in Docker" no_docker
 
 }
