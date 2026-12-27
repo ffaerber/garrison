@@ -67,7 +67,9 @@ snap_code=$(api_send bob POST /v1/apps/todo/todo/snapshot)
 snap=$(api_answer bob message | grep -oE 'manual-[0-9]{8}-[0-9]{6}' | head -n1)
 [ "$snap_code" = 200 ] || snap=
 check "bob takes a snapshot of todo"       test -n "$snap"
-snap_there() { zfs list -t snapshot -H -o name 2>/dev/null | grep -q "/stacks/todo@$snap$"; }
+# The list is read whole first: grep -q ends a pipe at its hit, zfs is cut off,
+# and with pipefail the hit counted as none.
+snap_there() { grep -q "/stacks/todo@$snap$" <<<"$(zfs list -t snapshot -H -o name 2>/dev/null)"; }
 check "it is there, on the machine"        until_true 60 snap_there
 check "the feed says bob took it"          in_feed_soon alice ns=todo 30 "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
 

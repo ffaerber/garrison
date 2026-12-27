@@ -126,7 +126,7 @@ check "the tester browses it, for bob, asked by the developer" \
   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob: todo/tester: browse \[agent todo/developer\]$"' "$at"
 check "the answer names the heading"       grep -q "Our todos" <<<"$answer"
 git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$ppr"
-unpreviewed() { ! garrison applied | grep -q "^app todo/todo@pr-$ppr "; }
+unpreviewed() { ! grep -q "^app todo/todo@pr-$ppr " <<<"$(garrison applied)"; }
 check "closing it takes the preview down"  until_true 300 unpreviewed
 
 echo "# an agent installs what it needs, from the package registries"
