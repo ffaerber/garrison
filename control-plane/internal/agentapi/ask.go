@@ -259,6 +259,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		log.Printf("agents: %s: %s may not ask %s: %s", who, c.Agent, target.ID(), why)
 		return "not allowed: " + why, true
 	}
+	if which := s.whichApp(ctx, c, asker.Unit, target.Unit); which != "" {
+		return which, true
+	}
 	n := c.Run.Asks.Add(target.ID())
 	if n > MaxAsks {
 		return fmt.Sprintf("not allowed: you asked %s %d times this turn already, the most there may be. Answer with what you have and say plainly what is missing.", target.ID(), MaxAsks), true

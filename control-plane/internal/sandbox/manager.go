@@ -199,8 +199,25 @@ type Run struct {
 // again, with a sharper task, only so often.
 type Asks struct {
 	mu   sync.Mutex
+	seen map[string]bool
 	n    map[string]int
 	miss map[string]Miss
+}
+
+// See notes that the turn knows the apps of unit, and says whether it did
+// already. A nil Asks notes nothing and says yes.
+func (a *Asks) See(unit string) bool {
+	if a == nil {
+		return true
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen == nil {
+		a.seen = map[string]bool{}
+	}
+	before := a.seen[unit]
+	a.seen[unit] = true
+	return before
 }
 
 // Miss is an ask that did not finish: how far the agent got (partial or

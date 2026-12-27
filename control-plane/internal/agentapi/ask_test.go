@@ -716,6 +716,42 @@ func TestFindAgentsNamesTheApps(t *testing.T) {
 	}
 }
 
+// The commander, handing a request into a unit with several apps without
+// having looked at them, hears once a turn which there are.
+func TestAHandOverNamesTheAppsFirst(t *testing.T) {
+	s := &Server{}
+	env, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"}, "app", "quotes")
+	addUnit(env, "lab", []string{"bob"}, nil, "example")
+	s.Git = g
+	ctx := context.Background()
+	turn := func() sandbox.Caller {
+		return sandbox.Caller{Agent: "garrison/commander", Chat: AppChatPrefix + "1", Person: "bob", Run: sandbox.Run{Asks: &sandbox.Asks{}}}
+	}
+	c := turn()
+	if got := s.whichApp(ctx, c, "garrison", "todo"); !strings.Contains(got, "app, quotes") || !strings.Contains(got, "asking which") {
+		t.Errorf("two apps, not looked at: %q", got)
+	}
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+		t.Errorf("told twice in a turn: %q", got)
+	}
+	c = turn()
+	c.Run.Asks.See("todo") // as find_agents does
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+		t.Errorf("after a look: %q", got)
+	}
+	if got := s.whichApp(ctx, turn(), "garrison", "lab"); got != "" {
+		t.Errorf("one app: %q", got)
+	}
+	if got := s.whichApp(ctx, turn(), "todo", "todo"); got != "" {
+		t.Errorf("in its own unit: %q", got)
+	}
+	c = turn()
+	c.Run.Unattended = true
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+		t.Errorf("a routine, with nobody to ask: %q", got)
+	}
+}
+
 // An asked agent ends with its status; the asker hears whether it may ask
 // again, sharper, and after MaxAsks it may not, in the same turn.
 func TestAskingAgainWhenStuck(t *testing.T) {

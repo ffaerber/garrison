@@ -51,6 +51,7 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 	if in.Unit != "" {
 		fmt.Fprintf(&b, "The unit %s.\n", in.Unit)
 		s.writeRepos(ctx, &b, c.Person, in.Unit)
+		c.Run.Asks.See(in.Unit)
 		b.WriteString("\n")
 	}
 	ns := asker.Unit
@@ -91,14 +92,30 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 // that an agent asked about "the app" knows whether there are several.
 // Without the Git server, or when they cannot be read, it writes nothing.
 func (s *Server) writeRepos(ctx context.Context, b *strings.Builder, person, ns string) {
-	if s.Git == nil || person == "" {
+	apps, ok := s.appRepos(ctx, person, ns)
+	if !ok {
 		return
+	}
+	switch len(apps) {
+	case 0:
+		fmt.Fprintf(b, "It has no app repos yet, only %s/config.\n", ns)
+	case 1:
+		fmt.Fprintf(b, "Its one app repo is %s/%s; its stacks are in %s/config.\n", ns, apps[0], ns)
+	default:
+		fmt.Fprintf(b, "Its app repos are %s; its stacks are in %s/config. For a change whose words name none of them (\"the app\", \"the page\", \"the background\"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.\n", strings.Join(apps, ", "), ns)
+	}
+}
+
+// appRepos lists the repos of the unit ns that hold apps and that person
+// may see, each with its description; false when they cannot be read.
+func (s *Server) appRepos(ctx context.Context, person, ns string) (apps []string, ok bool) {
+	if s.Git == nil || person == "" {
+		return nil, false
 	}
 	repos, err := s.Git.Repos(ctx, person, ns)
 	if err != nil || len(repos) == 0 {
-		return
+		return nil, false
 	}
-	var apps []string
 	for _, r := range repos {
 		if r.Archived || r.Name == "config" {
 			continue
@@ -109,14 +126,24 @@ func (s *Server) writeRepos(ctx context.Context, b *strings.Builder, person, ns 
 		}
 		apps = append(apps, app)
 	}
-	switch len(apps) {
-	case 0:
-		fmt.Fprintf(b, "It has no app repos yet, only %s/config.\n", ns)
-	case 1:
-		fmt.Fprintf(b, "Its one app repo is %s/%s; its stacks are in %s/config.\n", ns, apps[0], ns)
-	default:
-		fmt.Fprintf(b, "Its app repos are %s; its stacks are in %s/config. For a change whose words name none of them (\"the app\", \"the page\", \"the background\"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.\n", strings.Join(apps, ", "), ns)
+	return apps, true
+}
+
+// whichApp is ask_agent's answer when an agent hands a person's request to
+// one working in another unit, ns, that has several apps, and has not
+// looked at them this turn (find_agents): which there are, once a turn, so
+// that it asks the person if their words name none. "" when nothing is to
+// be said. The commander's prompt has it look first; it did not always,
+// took the app that runs for the one meant, and had it changed.
+func (s *Server) whichApp(ctx context.Context, c sandbox.Caller, home, ns string) string {
+	if c.Run.Unattended || ns == home || !strings.HasPrefix(c.Chat, AppChatPrefix) || c.Run.Asks.See(ns) {
+		return ""
 	}
+	apps, ok := s.appRepos(ctx, c.Person, ns)
+	if !ok || len(apps) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("not handed over yet: %s has several app repos: %s. If this is a change and neither %s's words nor this chat say which of them is meant (\"the app\", \"the page\", \"the background\"), end your turn now by asking which, naming them, even if only one runs or seems to fit. Otherwise (they named it, you asked already, it only looks, or it is about none of them) call ask_agent again as you did.", ns, strings.Join(apps, ", "), c.Person)
 }
 
 // inChain tells whether the agent name is part of a run already, in any
