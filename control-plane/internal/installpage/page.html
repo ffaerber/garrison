@@ -49,6 +49,24 @@ ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
 </form>
 {{end}}
 
+{{if eq .View "old"}}
+<h1>This machine has a system already</h1>
+<p class="note">Talos was installed on it before, perhaps with a Garrison. <b>If you have just installed it, or want to keep it: take the USB stick out and restart the machine.</b> To install anew, it must go first.</p>
+{{if .Problem}}<div class="problem" role="alert">{{.Problem}}</div>{{end}}
+<form class="panel" method="post" action="/clear" autocomplete="off">
+  <h2>These disks are erased</h2>
+  {{range .Disks}}<span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} <span class="hint">({{.Dev}})</span></span>{{end}}
+  <label><span>Everything on them is lost, the apps' data too if they are there. Type <code>erase</code></span> <input name="erase" required spellcheck="false" autocapitalize="off"></label>
+  <button>Erase and restart from the stick</button>
+</form>
+{{end}}
+
+{{if eq .View "cleared"}}
+<h1>The machine restarts</h1>
+<p class="note">It starts from the stick again, in a minute or so. Its screen then shows a new code, and your browser asks about its certificate once more.</p>
+<div class="panel"><a class="primary" href="/">Go on once the screen shows the code</a></div>
+{{end}}
+
 {{if eq .View "ask"}}{{$a := .Answers}}
 <h1>Install Garrison on this machine</h1>
 <p class="note">Everything on the disks you choose is lost. The rest of the setup, your account and the AI providers, comes afterwards, in Garrison itself.</p>
@@ -59,11 +77,11 @@ ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
     <span class="hint">Talos Linux and the container images go here.</span>
     {{range .Disks}}<label class="disk"><input type="radio" name="system" value="{{.ID}}" required {{if .Holds}}data-holds{{end}} {{if eq .ID $a.SystemDisk}}checked{{end}}>
       <span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} {{.Kind}}<small>{{.ID}}</small>{{if .Holds}}<small class="holds">holds: {{range $i, $h := .Holds}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span></label>
-    {{else}}<p>This machine shows no disk that Garrison could use.</p>{{end}}
+    {{else}}<p>This machine shows no disk that Garrison could use (8 GB or more). <a href="/">Look again</a></p>{{end}}
   </div>
   <div class="panel">
     <h2>The data's disk</h2>
-    <span class="hint">Apps' data, Git and the database, on ZFS. On a disk of its own they stay when the system is installed anew.</span>
+    <span class="hint">Apps' data, Git and the database, on ZFS. A disk of its own gives them all its room.</span>
     <label class="disk"><input type="radio" name="pool" value="" {{if not $a.PoolDisk}}checked{{end}}><span>The rest of the system's disk</span></label>
     {{range .Disks}}<label class="disk"><input type="radio" name="pool" value="{{.ID}}" {{if .Holds}}data-holds{{end}} {{if eq .ID $a.PoolDisk}}checked{{end}}>
       <span>{{if .Model}}{{.Model}}{{else}}{{.Dev}}{{end}}, {{.Size}} {{.Kind}}<small>{{.ID}}</small>{{if .Holds}}<small class="holds">holds: {{range $i, $h := .Holds}}{{if $i}}, {{end}}{{$h}}{{end}}</small>{{end}}</span></label>{{end}}
@@ -77,7 +95,7 @@ ol { padding-left: 20px; margin: 0; display: grid; gap: 8px; }
     <label>Time zone <input name="timezone" required value="{{$a.Timezone}}" placeholder="Europe/Berlin" spellcheck="false"></label>
   </div>
   <div class="panel">
-    <label id="erase">A disk you chose holds something. Type <code>erase</code> to lose it <input name="erase" spellcheck="false" autocapitalize="off"></label>
+    <label id="erase"><span>A disk you chose holds something. Type <code>erase</code> to lose it</span> <input name="erase" spellcheck="false" autocapitalize="off"></label>
     <button>Erase the disks and install</button>
   </div>
 </form>

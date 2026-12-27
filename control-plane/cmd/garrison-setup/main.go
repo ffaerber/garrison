@@ -159,6 +159,34 @@ func disks(ctx context.Context) ([]installpage.Disk, error) {
 	return installpage.ReadDisks(bytes.NewReader(d), bytes.NewReader(v))
 }
 
+// machine is this one's disks.
+var machine = installpage.Machine{Block: "/sys/class/block", Dev: "/dev"}
+
+// wipe makes the disks a person chose empty.
+func wipe(ctx context.Context, out io.Writer, ids ...string) error {
+	all, err := disks(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		for _, d := range all {
+			if d.ID == id && len(d.Holds) > 0 {
+				_, _ = fmt.Fprintf(out, "==> Erasing %s (%s)\n", d.ID, d.Dev)
+				if err := machine.Wipe(d.Dev); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// restart restarts the machine at once, without writing anything more: what
+// is mounted from a wiped disk must not come back.
+func restart() error {
+	return os.WriteFile("/host/sysrq-trigger", []byte("b"), 0o200)
+}
+
 func write(name string, content []byte) error {
 	path := filepath.Join(work, name)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -196,9 +224,20 @@ func fromImage(ctx context.Context) error {
 	go func() { log.Print(http.ListenAndServe(registry, installpage.Registry("/installer"))) }()
 	go announce(ctx, state)
 	defaults := setting("defaults.env")
-	s := &installpage.Server{State: state, Defaults: defaults, Disks: disks}
+	s := &installpage.Server{State: state, Defaults: defaults, Disks: disks, Systems: machine.Systems()}
+	s.Clear = func() error {
+		for _, d := range s.Systems {
+			if err := machine.Wipe(d.Dev); err != nil {
+				return err
+			}
+		}
+		return restart()
+	}
 	s.Install = func(ctx context.Context, a installpage.Answers, address string, out io.Writer) error {
 		if err := write("answers.env", []byte(a.File(defaults))); err != nil {
+			return err
+		}
+		if err := wipe(ctx, out, a.SystemDisk, a.PoolDisk); err != nil {
 			return err
 		}
 		args := []string{"--system-disk", a.SystemDisk}

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -244,5 +245,124 @@ func TestRegistry(t *testing.T) {
 		if w.Code != want {
 			t.Errorf("%s: %d, want %d", path, w.Code, want)
 		}
+	}
+}
+
+// machineWith is a machine whose disk sda holds partitions, with these labels.
+func machineWith(t *testing.T, labels ...string) Machine {
+	t.Helper()
+	m := Machine{Block: t.TempDir(), Dev: t.TempDir()}
+	put := func(content string, path ...string) {
+		p := filepath.Join(append([]string{m.Block, "sda"}, path...)...)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const each = 8192 // sectors: 4 MB
+	put(strconv.Itoa((len(labels)+1)*each)+"\n", "size")
+	for i, l := range labels {
+		n := "sda" + strconv.Itoa(i+1)
+		put(strconv.Itoa(i+1)+"\n", n, "partition")
+		put("DEVNAME="+n+"\nPARTNAME="+l+"\n", n, "uevent")
+		put(strconv.Itoa(2048+i*each)+"\n", n, "start")
+		put(strconv.Itoa(each)+"\n", n, "size")
+	}
+	full := bytes.Repeat([]byte{7}, (len(labels)+1)*each*512)
+	if err := os.WriteFile(filepath.Join(m.Dev, "sda"), full, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestASystemOfBefore(t *testing.T) {
+	if got := machineWith(t, "photos").Systems(); len(got) != 0 {
+		t.Errorf("a disk of photos is taken for a system: %+v", got)
+	}
+	m := machineWith(t, "EFI", "META", "STATE", "r-pool")
+	if got := m.Systems(); len(got) != 1 || got[0].Dev != "sda" {
+		t.Fatalf("the old system is not seen: %+v", got)
+	}
+	if err := m.Wipe("sda"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(m.Dev, "sda"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const mb, part, first = 1 << 20, 4 << 20, 1 << 20
+	if len(b) != 5*part {
+		t.Fatalf("the disk's size changed: %d", len(b))
+	}
+	for i := range 4 {
+		for _, at := range []int{first + i*part, first + (i+1)*part - mb} {
+			if !bytes.Equal(b[at:at+mb], make([]byte, mb)) {
+				t.Errorf("partition %d still says what it holds, at %d", i+1, at)
+			}
+		}
+	}
+	if !bytes.Equal(b[:mb], make([]byte, mb)) || !bytes.Equal(b[len(b)-mb:], make([]byte, mb)) {
+		t.Error("the partition table is still there")
+	}
+}
+
+func TestTheOldSystemGoesFirst(t *testing.T) {
+	state, err := NewState("TEST-CODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleared := make(chan bool, 1)
+	s := &Server{State: state, Systems: []Disk{{Dev: "sda", Size: "1.0 TB"}},
+		Disks: func(context.Context) ([]Disk, error) { t.Error("Talos was asked for its disks"); return nil, nil },
+		Clear: func() error { cleared <- true; return nil }}
+	b := &browser{t: t, h: s.Handler()}
+	b.do("POST", "/code", url.Values{"code": {"TEST-CODE"}})
+	if w := b.do("GET", "/", nil); !strings.Contains(w.Body.String(), "has a system already") {
+		t.Error("the page does not say so")
+	}
+	if w := b.do("POST", "/clear", url.Values{"erase": {"yes"}}); w.Code != http.StatusBadRequest {
+		t.Errorf("without the word: %d", w.Code)
+	}
+	if w := b.do("POST", "/install", url.Values{}); w.Code != http.StatusConflict {
+		t.Errorf("installing beside it: %d", w.Code)
+	}
+	select {
+	case <-cleared:
+		t.Fatal("erased without the word")
+	default:
+	}
+	b.do("POST", "/clear", url.Values{"erase": {"erase"}})
+	select {
+	case <-cleared:
+	case <-time.After(5 * time.Second):
+		t.Error("nothing is erased")
+	}
+}
+
+func TestThePageWaitsForTheDisks(t *testing.T) {
+	state, err := NewState("TEST-CODE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	s := &Server{State: state, Disks: func(context.Context) ([]Disk, error) {
+		switch asked++; asked {
+		case 1:
+			return nil, io.ErrUnexpectedEOF // Talos does not answer yet
+		case 2:
+			return nil, nil
+		}
+		return twoDisks, nil
+	}}
+	b := &browser{t: t, h: s.Handler()}
+	b.do("POST", "/code", url.Values{"code": {"TEST-CODE"}})
+	if w := b.do("GET", "/", nil); !strings.Contains(w.Body.String(), "nvme-A") || strings.Contains(w.Body.String(), "cannot be read") {
+		t.Error("the page did not wait for the disks")
+	}
+	s.Disks, s.Wait = func(context.Context) ([]Disk, error) { return nil, nil }, time.Millisecond
+	if w := b.do("GET", "/", nil); !strings.Contains(w.Body.String(), "Look again") {
+		t.Error("a machine without disks is not told so")
 	}
 }

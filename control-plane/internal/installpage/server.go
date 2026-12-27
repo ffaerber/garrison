@@ -111,8 +111,13 @@ type Server struct {
 	Name      string // the machine's, once installed
 	Domain    string // once installed
 	Defaults  string // answers the image brings
+	// Systems are the disks with a Talos of before, which must go first;
+	// Clear wipes them and restarts the machine.
+	Systems []Disk
+	Clear   func() error
 	// Disks lists the machine's.
 	Disks func(ctx context.Context) ([]Disk, error)
+	Wait  time.Duration // for a first disk; 20 seconds by default
 	// Install runs the installer's part of now, its output to out. address is
 	// the machine's, as the browser reached it.
 	Install func(ctx context.Context, a Answers, address string, out io.Writer) error
@@ -150,6 +155,7 @@ func (s *Server) Handler() http.Handler {
 	in.HandleFunc("GET /{$}", s.show)
 	in.HandleFunc("GET /state", s.state)
 	in.HandleFunc("POST /install", s.install)
+	in.HandleFunc("POST /clear", s.clear)
 	in.HandleFunc("POST /again", s.again)
 	in.HandleFunc("GET /keys.zip", s.keys)
 	in.HandleFunc("POST /finish", s.finish)
@@ -219,6 +225,10 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 			s.render(w, http.StatusOK, map[string]any{"View": "work", "Installed": true, "Name": s.Name})
 			return
 		}
+		if len(s.Systems) > 0 {
+			s.render(w, http.StatusOK, map[string]any{"View": "old", "Disks": s.Systems})
+			return
+		}
 		s.ask(w, r, http.StatusOK, answers, "")
 	case "keys":
 		s.render(w, http.StatusOK, map[string]any{"View": "keys", "Name": s.Name, "Domain": s.Domain, "Address": local(r), "Problem": problem, "Saved": saved})
@@ -228,11 +238,24 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ask(w http.ResponseWriter, r *http.Request, status int, a Answers, problem string) {
+	// The page is there before Talos knows its disks.
 	disks, err := s.Disks(r.Context())
+	for end := time.Now().Add(s.wait()); (err != nil || len(disks) == 0) && time.Now().Before(end) && r.Context().Err() == nil; {
+		time.Sleep(200 * time.Millisecond)
+		disks, err = s.Disks(r.Context())
+	}
 	if err != nil {
 		problem = strings.TrimSpace(problem + "\nThe disks cannot be read yet: " + err.Error())
 	}
 	s.render(w, status, map[string]any{"View": "ask", "Disks": disks, "Answers": a, "Problem": problem})
+}
+
+// wait is how long the page waits for a first disk.
+func (s *Server) wait() time.Duration {
+	if s.Wait > 0 {
+		return s.Wait
+	}
+	return 20 * time.Second
 }
 
 // local is the address of this machine the browser reached.
@@ -245,8 +268,31 @@ func local(r *http.Request) string {
 	return host
 }
 
+// clear wipes the disks of the system of before, once the person typed so.
+// The machine restarts without waiting for this answer to arrive.
+func (s *Server) clear(w http.ResponseWriter, r *http.Request) {
+	if s.Installed || len(s.Systems) == 0 {
+		http.Error(w, "there is no system of before", http.StatusConflict)
+		return
+	}
+	if strings.TrimSpace(r.FormValue("erase")) == "erase" {
+		s.render(w, http.StatusOK, map[string]any{"View": "cleared"})
+		if f, is := w.(http.Flusher); is {
+			f.Flush()
+		}
+		go func() {
+			time.Sleep(time.Second)
+			if err := s.Clear(); err != nil {
+				log.Print("erasing the system of before: ", err)
+			}
+		}()
+		return
+	}
+	s.render(w, http.StatusBadRequest, map[string]any{"View": "old", "Disks": s.Systems, "Problem": "Type erase to lose what these disks hold."})
+}
+
 func (s *Server) install(w http.ResponseWriter, r *http.Request) {
-	if s.Installed {
+	if s.Installed || len(s.Systems) > 0 {
 		http.Error(w, "installed already", http.StatusConflict)
 		return
 	}

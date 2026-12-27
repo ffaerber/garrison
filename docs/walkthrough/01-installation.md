@@ -41,12 +41,12 @@ fingerprint, to compare. Then type the code.
 ![The page asks for the code of the machine's screen](img/install-code.png)
 
 It lists the machine's disks, and what they hold. Choose one for the system
-and, if there is another, one for the data: then the system can be installed
-anew without touching the data. Garrison leaves the other disks alone; they become
+and, if there is another, one for the data. Garrison leaves the other disks alone; they become
 pools later ([storage](../storage.md)).
 
 **What the disks you choose hold is lost.** If one holds something, you type
-`erase` first.
+`erase` first. A machine that had Talos or Garrison before is asked about that
+at the start: its old system is erased, and it starts from the stick once more.
 
 ![The disks, the machine's name, the domain, the email and the time zone](img/install-questions.png)
 

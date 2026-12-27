@@ -16,6 +16,9 @@ container:
     - { source: /run/garrison-setup/tmp, destination: /tmp, type: bind, options: [bind, rw] }
     - { source: /etc/resolv.conf, destination: /etc/resolv.conf, type: bind, options: [bind, ro] }
     - { source: /dev, destination: /dev, type: bind, options: [rbind, rshared, rw] }
+    - { source: /sys, destination: /sys, type: bind, options: [rbind, ro] }
+    # To restart a machine whose old system goes (internal/installpage, Wipe).
+    - { source: /proc/sysrq-trigger, destination: /host/sysrq-trigger, type: bind, options: [bind, rw] }
     # Talos's own installer, which only the image has (build.sh).
     - { source: /usr/local/lib/garrison-installer, destination: /installer, type: bind, options: [rbind, ro] }
 depends:

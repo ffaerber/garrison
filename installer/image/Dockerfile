@@ -6,6 +6,7 @@ RUN apk add --no-cache bash coreutils curl openssl python3 tar grep sed gawk ca-
  && curl -fsSL -o /usr/local/bin/talosctl "https://github.com/siderolabs/talos/releases/download/$TALOS_VERSION/talosctl-linux-amd64" \
  && curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/$KUBERNETES_VERSION/bin/linux/amd64/kubectl" \
  && chmod 755 /usr/local/bin/talosctl /usr/local/bin/kubectl \
- && mkdir -p /work /config /installer /host/var /garrison
+ && mkdir -p /work /config /installer /host/var /garrison \
+ && touch /host/sysrq-trigger
 COPY garrison-setup /usr/local/bin/garrison-setup
 COPY garrison/ /garrison/
