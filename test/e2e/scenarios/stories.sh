@@ -106,10 +106,12 @@ set_delay 240
 slow() { local t0=$SECONDS; kubectl --namespace garrison exec -i deployment/agents -- wget -qO- -T 20 "http://$site_ip/" >/dev/null 2>&1; [ $((SECONDS - t0)) -ge 15 ]; }
 check "the site answers slowly now"        until_true 180 slow
 UI_PART=ask UI_SITE=$site_ip ui_run stories
-running() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE unit = 'frost' AND status = 'running'" 2>/dev/null | grep -qv '^0$'; }
+# For alice, in whatever unit: the commander may ask garrison's coder to work
+# on frost, whose turns are garrison's then.
+running() { local n; n=$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE person = 'alice' AND agent NOT LIKE '%/commander' AND status = 'running'" 2>/dev/null); [ "${n:-0}" -gt 0 ]; }
 check "an agent works on it"               until_true 120 running
 check "the agent service restarts"         bash -c 'kubectl --namespace garrison rollout restart deployment/agents >/dev/null && kubectl --namespace garrison rollout status deployment/agents --timeout 300s >/dev/null'
-ended() { ! running; }
+ended() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT count(*) FROM agent_traces WHERE person = 'alice' AND status = 'running'" 2>/dev/null)" = 0 ]; }
 check "the cut-off work is ended, not left running" until_true 300 ended
 set_delay 0
 quick() { kubectl --namespace garrison exec -i deployment/agents -- wget -qO- -T 10 "http://$site_ip/" >/dev/null 2>&1; }
