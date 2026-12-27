@@ -31,8 +31,9 @@ heading() {
 }
 check "the todo page shows the new heading" until_true 120 heading
 check "carol opens the dashboard"          until_true 120 home_login carol
-change=$(in_feed carol ns=todo "e['agent'] in ('todo/operator', 'garrison/operator') and e['actor'] == 'bob' and e['pr'] == $tpr and e['status'] == 'ok'")
-check "its feed has bob's change, through the operator" test -n "$change"
+# The operator changes it itself, or hands it to the coder: either is right.
+change=$(in_feed carol ns=todo "e['agent'].endswith(('/operator', '/coder')) and e['actor'] == 'bob' and e['pr'] == $tpr and e['status'] == 'ok'")
+check "its feed has bob's change, through the agent that made it" test -n "$change"
 handled() { thread_has carol "$change" "e['kind'] == 'pr-merged' and e['actor'] == 'carol'" && thread_has carol "$change" "e['kind'] == 'deploy' and e['commit'] == '$merged'"; }
 check "how it was handled: carol merged it, the deployer deployed it" until_true 60 handled
 
