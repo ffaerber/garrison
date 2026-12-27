@@ -90,7 +90,8 @@ before_cfg, before_app = last("config"), last("quotes")
 answer = check("the commander answers", bob.commander, "Can the quotes app of todo run at its own address, sayings.todo.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.", True) or ""
 print(f"it said: {answer[:300]!r}", flush=True)
 if not newest("config", before_cfg):
-    check("told, it goes on", bob.commander, "Yes, please propose it.")
+    # Who may open it is bob's to say, and the commander may have asked.
+    check("told, it goes on", bob.commander, "Yes, please propose it, behind the sign-in, as the todo list is.")
 cfg = check("a pull request on todo/config, as bob", until, 900, lambda: newest("config", before_cfg), every=10)
 # A stack's file name is its address: stacks/sayings.yaml answers at sayings.todo.<domain>.
 check("it changes the stacks, in todo/config", lambda: all(f.startswith("stacks/") for f in change_files(NS, "config", cfg)))
