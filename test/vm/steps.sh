@@ -321,7 +321,9 @@ step_reboot() {
   timeout 20 test/vm/vm.sh exec "$VM" -- sudo sh -c 'sync; echo b > /proc/sysrq-trigger' >/dev/null 2>&1 || true
   for i in $(seq 1 60); do
     [ "$(vm_state "$VM")" != stopped ] || vm_start "$VM" >/dev/null 2>&1 || true
-    now=$(timeout 20 test/vm/vm.sh exec "$VM" -- cat /proc/sys/kernel/random/boot_id 2>/dev/null) &&
+    # /ready: Kubernetes shows the box as ready from before the reset for a
+    # while, though it is only installing its commands (test/vm/box.yaml).
+    now=$(timeout 20 test/vm/vm.sh exec "$VM" -- sh -c '[ -e /ready ] && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) &&
       [ -n "$now" ] && [ "$now" != "$before" ] && break
     sleep 5
   done
