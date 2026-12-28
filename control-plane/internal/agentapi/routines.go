@@ -299,6 +299,20 @@ func quiet(answer string) bool {
 // know of that, e.g. a release's notes.
 func (r *Routines) run(ctx context.Context, a agents.Agent, rt agents.Routine, key, why, brief string) {
 	s := r.Server
+	// Read again: the list the look went by may be some seconds old
+	// (RepoAgents.All), and a chain's steps and merge mode, a routine or a
+	// grant just changed must hold for the run that starts now.
+	now, ok, err := s.Agents.Get(ctx, a.ID())
+	if err != nil {
+		log.Printf("routines: %s: reading it again: %v; as it was seconds ago", key, err)
+	} else {
+		i := slices.IndexFunc(now.Routines, func(x agents.Routine) bool { return x.Name == rt.Name })
+		if !ok || i < 0 {
+			log.Printf("routines: %s: not run: it is no longer there", key)
+			return
+		}
+		a, rt = now, now.Routines[i]
+	}
 	// Into the unit's channel, which only its people read.
 	post := func(text string) {
 		if s.Poster == nil {

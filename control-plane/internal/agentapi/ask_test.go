@@ -320,6 +320,56 @@ func TestARoutineOfAChainNamesItsMergeMode(t *testing.T) {
 	}
 }
 
+// olderList lists agents as they were a moment ago, and reads one as it is,
+// as RepoAgents does.
+type olderList struct {
+	fakeAgents
+	older []agents.Agent
+}
+
+func (o olderList) All(context.Context) ([]agents.Agent, error) { return o.older, nil }
+
+// A routine whose chain changed just before it is due runs as it is now,
+// and one just removed does not run.
+func TestARoutineRunsAsItIsNow(t *testing.T) {
+	s, _, mcp := setup(t)
+	_, g := unitGit(t, "homepage", []string{"alice"}, []string{"bob"})
+	dev := func(merge string, names ...string) agents.Agent {
+		a := agents.Agent{Unit: "homepage", Name: "dev", Prompt: "Dev.", Tools: []string{"list_repos"},
+			Chains: []agents.Chain{{Name: "pages", Lead: "dev", Merge: merge}}}
+		for _, n := range names {
+			a.Routines = append(a.Routines, agents.Routine{Name: n, Chain: "pages", Every: time.Hour, Raw: "1h", Owner: "bob", Task: "call list_repos {}"})
+		}
+		return a
+	}
+	s.Agents = olderList{fakeAgents{dev(agents.MergeAsk, "pages")}, []agents.Agent{dev(agents.MergeAuto, "pages", "gone")}}
+	withSandboxes(t, s)
+	s.Gateway.ServiceKey = "k"
+	poster := &fakePoster{}
+	s.Poster = poster
+	now := time.Date(2026, 11, 13, 8, 0, 0, 0, time.UTC)
+	r := &Routines{Server: s, Git: g, Now: func() time.Time { return now }}
+	r.Check(context.Background()) // first seen
+	now = now.Add(61 * time.Minute)
+	r.Check(context.Background())
+	deadline := time.Now().Add(5 * time.Second)
+	for len(poster.all()) < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if posts := poster.all(); len(posts) != 1 {
+		t.Errorf("posts: %+v", posts)
+	}
+	for _, m := range mcp.mergeModes() {
+		if m != agents.MergeAsk {
+			t.Errorf("ran with the merge mode %q of before", m)
+		}
+	}
+	if len(mcp.mergeModes()) == 0 {
+		t.Error("it did not run")
+	}
+}
+
 // An on_push with paths starts only when one of them changed: a merge of
 // news.yaml, the routine's own work, starts nothing; a change of topics.md
 // does.
