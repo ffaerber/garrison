@@ -89,3 +89,15 @@ func TestAnAppRunsBesideThePodsOfBeforeARestart(t *testing.T) {
 		t.Errorf("runs=%t, broken=%+v, %v", runs, broken, err)
 	}
 }
+
+// An app that no machine has the memory for says so, and soon: it waited ten
+// minutes and then only "not all of its services came up".
+func TestAnAppNoMachineTakes(t *testing.T) {
+	list := `{"items": [
+  {"kind": "Deployment", "metadata": {"name": "web", "generation": 1}, "spec": {"replicas": 1}, "status": {"observedGeneration": 1, "replicas": 1, "updatedReplicas": 1}},
+  {"kind": "Pod", "metadata": {"name": "web-1"}, "status": {"phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False", "message": "0/1 nodes are available: 1 Insufficient memory. preemption: none."}]}}]}`
+	runs, broken, err := appRuns([]byte(list), time.Now())
+	if err != nil || runs || !strings.Contains(broken.String(), "as much memory free as it asks for") {
+		t.Errorf("runs=%t, %q, %v", runs, broken, err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/kube"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/textcut"
@@ -32,6 +33,9 @@ const (
 	// appGivesUp is how long an app may take: a large image is pulled, or
 	// a machine boots.
 	appGivesUp = 10 * time.Minute
+	// appUnplaced is how long no machine may take its pod: its volumes are
+	// made meanwhile, and the version before makes room.
+	appUnplaced = 2 * time.Minute
 )
 
 // Starting is an app whose last deploy is not known to run yet.
@@ -68,7 +72,7 @@ func (c *Config) lookApps(ctx context.Context, apps map[string]App, now time.Tim
 			a.Starting = nil
 		case a.Starting.Told:
 			continue
-		case broken.ends >= appEnds || now.Sub(a.Starting.Since) >= appGivesUp:
+		case broken.ends >= appEnds || (broken.unplaced != "" && broken.container == "" && now.Sub(a.Starting.Since) >= appUnplaced) || now.Sub(a.Starting.Since) >= appGivesUp:
 			ev.Status = events.StatusFailed
 			ev.Title = fmt.Sprintf("%s %s at %.7s, but it does not run", a.Starting.How, key, a.Commit)
 			ev.Detail = broken.String()
@@ -107,10 +111,13 @@ type brokenContainer struct {
 	pod, container string
 	ends           int
 	why            string
+	unplaced       string // why no machine takes the pod
 }
 
 func (b brokenContainer) String() string {
 	switch {
+	case b.container == "" && b.unplaced != "":
+		return "It cannot start: " + b.unplaced
 	case b.container == "":
 		return "Not all of its services came up."
 	case b.ends > 0:
@@ -139,11 +146,12 @@ func appRuns(list []byte, now time.Time) (bool, brokenContainer, error) {
 				Replicas *int `json:"replicas"`
 			} `json:"spec"`
 			Status struct {
-				ObservedGeneration int64  `json:"observedGeneration"`
-				Replicas           int    `json:"replicas"`
-				Updated            int    `json:"updatedReplicas"`
-				Available          int    `json:"availableReplicas"`
-				Phase              string `json:"phase"`
+				ObservedGeneration int64            `json:"observedGeneration"`
+				Replicas           int              `json:"replicas"`
+				Updated            int              `json:"updatedReplicas"`
+				Available          int              `json:"availableReplicas"`
+				Phase              string           `json:"phase"`
+				Conditions         []kube.Condition `json:"conditions"`
 				Containers         []struct {
 					Name     string `json:"name"`
 					Ready    bool   `json:"ready"`
@@ -193,6 +201,9 @@ func appRuns(list []byte, now time.Time) (bool, brokenContainer, error) {
 		seen = true
 		if len(i.Status.Containers) == 0 {
 			runs = false
+			if why := kube.Unplaced(i.Status.Conditions); why != "" && worst.container == "" {
+				worst.pod, worst.unplaced = i.Metadata.Name, why
+			}
 		}
 		for _, s := range i.Status.Containers {
 			if s.Ready && s.State.Running != nil && now.Sub(s.State.Running.StartedAt) >= appStays {

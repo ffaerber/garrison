@@ -20,3 +20,12 @@ func TestTo(t *testing.T) {
 		t.Errorf("Clean = %q", got)
 	}
 }
+
+func TestEnd(t *testing.T) {
+	s := "one\ntwo\nthr…e"
+	for n, want := range map[int]string{100: s, 11: "thr…e", 12: "two\nthr…e", 3: "e", 0: ""} {
+		if got := End(s, n); got != want {
+			t.Errorf("End(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

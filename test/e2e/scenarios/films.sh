@@ -67,7 +67,9 @@ check "the player and the file browser are deployed" until_true 600 films_missin
 check "as the blueprint has them, versions included" grep -q "image: jellyfin/jellyfin:$(sed -n 's/.*jellyfin\/jellyfin://p' templates/garrison-config/blueprints/media/stacks/jellyfin.yaml)" <<<"$(git_api "" "$cfg/raw/stacks/$st.yaml?ref=main")"
 check "the player asks for a sign-in"      status_is 302 "$st.$unit" / 180
 check "the file browser too"               status_is 302 "filebrowser.$unit" / 180
-check "alice is told where"                grep -q "$unit\.$DOMAIN" <<<"$answer"
+# The operator may take longer than the commander waits; its answer then
+# comes into the chat by itself.
+check "alice is told where"                until_true 600 said_to alice "filebrowser.$unit.$DOMAIN"
 
 echo "# a film put into the library plays"
 # jf METHOD PATH [JSON]: Jellyfin's API, from inside its own pod; its token,

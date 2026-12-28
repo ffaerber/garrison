@@ -22,6 +22,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/filecheck"
 	"garrison/control-plane/internal/gitops"
+	"garrison/control-plane/internal/kube"
 	"garrison/control-plane/internal/render"
 	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/storage"
@@ -346,7 +347,11 @@ func (t *Tools) Call(ctx context.Context, p Person, agent *agents.Agent, name st
 	} else {
 		out, err = t.call(ctx, p, agent, name, a)
 	}
-	if len(out) > maxToolOutput {
+	if name == "service_logs" && len(out) > maxToolOutput {
+		// The end of a log is what is asked for.
+		out = "[older lines left out]\n" + textcut.End(out, maxToolOutput)
+	}
+	if name != "service_logs" && len(out) > maxToolOutput {
 		out = textcut.To(out, maxToolOutput) + "\n[truncated]"
 	}
 	return out, err
@@ -1280,6 +1285,7 @@ func (t *Tools) podStatus(ctx context.Context, namespace, stack string) (string,
 			Status   struct {
 				Phase             string
 				Reason, Message   string
+				Conditions        []kube.Condition
 				ContainerStatuses []struct {
 					Name         string
 					Ready        bool
@@ -1308,6 +1314,9 @@ func (t *Tools) podStatus(ctx context.Context, namespace, stack string) (string,
 		fmt.Fprintf(&b, "%s\t%s", p.Metadata.Name, p.Status.Phase)
 		if p.Status.Reason != "" {
 			fmt.Fprintf(&b, "\t%s: %s", p.Status.Reason, p.Status.Message)
+		}
+		if why := kube.Unplaced(p.Status.Conditions); why != "" {
+			b.WriteString("\t" + why)
 		}
 		b.WriteString("\n")
 		for _, c := range p.Status.ContainerStatuses {

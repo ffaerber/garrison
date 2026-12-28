@@ -96,7 +96,8 @@ HEAVY=" agents films ui live updates sysupdate stories change chats leaving thre
 # VM of its own (OWN), as a lane keeps its size. vmwork's agent starts a VM
 # of 2 GiB beside the platform's pods, whose requests, with those of Talos's
 # own Kubernetes (0.9 GiB, which k3s did not reserve), are 5.3 of 7 GiB at 8.
-declare -A SCENARIO_MEM=([vmwork]=10)
+# films' Jellyfin asks for 2 GiB, which did not fit there either.
+declare -A SCENARIO_MEM=([vmwork]=10 [films]=10)
 cd "$ROOT"
 
 # The tree. Fixtures [F] are saved as snapshots; the others are scenarios.
@@ -166,9 +167,9 @@ declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
 # Scenarios with a VM of their own instead of their fixture's lane: reboot
-# resets the machine, vmwork needs a larger one (SCENARIO_MEM), pools plugs a
+# resets the machine, vmwork and films need a larger one (SCENARIO_MEM), pools plugs a
 # disk in, which Incus allows only on a VM not to be saved with its memory.
-OWN=" reboot vmwork pools "
+OWN=" reboot vmwork pools films "
 # Which part of Garrison each tests, and which parts a change touches.
 # shellcheck source=test/vm/modules.sh
 . "$ROOT/test/vm/modules.sh"

@@ -9,8 +9,8 @@ services:
     env:
       JELLYFIN_PublishedServerUrl: "{{url}}"
     volumes:
-      config: { dataset: jellyfin-config, size: 10Gi, path: /config }
-      cache: { dataset: jellyfin-cache, size: 20Gi, path: /cache }
+      config: { dataset: jellyfin-config, size: 5Gi, path: /config }
+      cache: { dataset: jellyfin-cache, size: 10Gi, path: /cache }
       library: { share: media, readonly: true, path: /media }
     resources: { memory: 2Gi }
 
