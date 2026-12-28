@@ -64,9 +64,9 @@ What it printed in an earlier full test run:
 
 ==> [0m01s] Waiting for Kubernetes
 
-==> [1m14s] The storage class local-path, below /var
+==> [1m05s] The storage class local-path, below /var
 
-==> [1m15s] The installer's pod
+==> [1m06s] The installer's pod
 
 ==> [0m00s] Waiting for Kubernetes
 
@@ -74,40 +74,37 @@ What it printed in an earlier full test run:
 
 ==> [0m00s] Generating secrets
 
-==> [0m03s] Deploying platform
+==> [0m13s] Deploying platform
 
-==> [0m10s] Deploying openebs
+==> [0m20s] Deploying openebs
 
-==> [0m26s] Deploying postgres
+==> [0m33s] Deploying postgres
 Defaulted container "postgres" out of: postgres, own-data (init)
 CREATE ROLE
 CREATE DATABASE
 
-==> [0m37s] Deploying traefik
+==> [0m45s] Deploying traefik
 
-==> [0m43s] Deploying keycloak
+==> [0m51s] Deploying keycloak
 Created new realm with id 'garrison'
-Created new group with id '135405a9-d615-4fbb-ab19-79f8ab41adb9'
-Created new client with id 'f7ee098c-859b-41f1-b8cb-0e52e11f78ff'
-Created new model with id 'bd1920b9-0882-4bc0-941b-76c7be2c2284'
-Created new client with id 'd07a8059-85d2-44db-bba1-c7a574806eb8'
-Created new model with id '99bef349-3ac1-4caa-af11-99bb44151d2e'
-Created new model with id 'a13d1511-ddfd-47a9-b2b9-f546a80d0fea'
-Created new user with id '152e4f9d-26b9-4050-b6d9-d29c84841473'
+Created new group with id '8db6469e-f852-4033-918a-77249a477827'
+Created new client with id 'b716a5be-5129-4bd9-af6b-44faab928308'
+Created new model with id 'deccffc1-af1a-45f9-977e-5166495acad7'
+Created new client with id 'bd8fe490-f1ef-4d38-86e9-421996e3c437'
+Created new model with id '5c2bc8fa-490a-423a-be4f-6a7adede1446'
+Created new model with id '73a06761-e4c9-4158-b94b-bb2594174fe5'
+Created new user with id 'f4fcdc8a-d275-46dc-b7fc-7477c5c04ad4'
 Created new realm with id 'public'
-Created new client with id 'f62c86f6-f405-4275-9ded-155fca1347c1'
-Created new model with id 'c41698bb-608b-44b8-a009-2f4589a644fe'
+Created new client with id 'a7137324-602c-4fa3-86e9-3c14a8eec71a'
+Created new model with id 'dfdb0ac5-cdf3-4436-a5c8-e21ebcfb2ae4'
 
-==> [1m45s] Deploying sso
+==> [1m53s] Deploying sso
 
-==> [1m52s] Deploying buildkit
+==> [2m04s] Deploying buildkit
 
-==> [1m57s] Building the control plane's first image
-…
+==> [2m19s] Building the control plane's first image
 
-==> [2m07s] It was not built; trying again in 20 seconds
-
-==> [2m45s] Deploying the Git server, the registry and the platform's runner
+==> [2m46s] Deploying the Git server, the registry and the platform's runner
   garrison/buildkit: created
   garrison/control-plane: created
   garrison/grafana: created
@@ -122,19 +119,19 @@ Created new model with id 'c41698bb-608b-44b8-a009-2f4589a644fe'
   garrison/sso: created
   garrison/traefik: created
 
-==> [2m53s] Building the control plane
-  built garrison/control-plane:1ec2c4d50285
+==> [2m55s] Building the control plane
+  built garrison/control-plane:cb295ad02609
 
-==> [3m43s] Handing over to the deployer
-deployed buildkit at f7ab5e633bd1
-deployed grafana at 985bb12a3412
-deployed keycloak at e8bb04bd9321
+==> [3m25s] Handing over to the deployer
+deployed buildkit at a5d2c9f1ba8a
+deployed grafana at a280a15d82a4
+deployed keycloak at 243644f3a3a2
 …
-deployed control-plane at 0aabf5a3a1e0
+deployed control-plane at 77ff88e88d39
 applied 13 stacks
-  the deployer runs git.garrison.home.test/garrison/control-plane:1ec2c4d50285
+  the deployer runs git.garrison.home.test/garrison/control-plane:cb295ad02609
 
-==> [4m52s] Done
+==> [4m35s] Done
   Keycloak  https://keycloak.garrison.home.test  (people sign in to the realm "garrison")
   Git       https://git.garrison.home.test  (git over HTTPS, with tokens from the app; the registry at /v2)
   App       https://app.garrison.home.test  (the feed, units, and chats with the agents)
