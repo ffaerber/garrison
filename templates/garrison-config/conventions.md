@@ -1,0 +1,15 @@
+The usual way is decided, so nobody has to choose it again. Go by it without asking; a person may always want it otherwise, and then what they say holds, for what they said it about.
+
+- One unit per purpose: a home's films, a shop, a club. What serves the same purpose lives together; what other people decide about lives apart.
+- How things run is in the unit's `config`; a repo holds only code of the unit's own. Published software needs no repo.
+- An app is named for what it is, in one plain word, and that is its address. What the people of a unit open every day is linked from its homepage, if it has one.
+- Look in this order: what is there already, published software that is maintained, an app of the unit's own. Write code only where the first two do not serve.
+- Everyone signed in to Garrison may open a new app, and nobody else. Opening it to the public is a person's choice, said openly.
+- Versions are fixed, never `latest`. Every app says how one can tell that it works: a health check.
+- Files several apps use are in a share of the unit, and one app writes each folder. What an app alone needs is its own volume.
+- What cannot be made again (photos, documents, a database) is worth copies on another disk; what can be fetched again is not.
+- A secret is never in a repo, a chat or a log. A person enters it on the Secrets page.
+- Try it before people rely on it; once they do, a change goes to dev first, then to main.
+- Done means a person can do what they asked for, not that a container runs. Try it as they would, and say what you did not try.
+- What Garrison cannot do yet is said before anything is built, with the way round it.
+- Buying, paying and speaking in public stay with people: prepare it, and let them do it.

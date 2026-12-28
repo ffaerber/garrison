@@ -401,7 +401,7 @@ func settings(file string) (Settings, error) {
 }
 
 // Affected are the agents changed files touch, by name; all is true when a
-// change touches every agent (its culture, the shared skills, the chains,
+// change touches every agent (its culture and conventions, the shared skills, the chains,
 // the models), so every case runs.
 func Affected(files []string) (names []string, all bool) {
 	for _, f := range files {
@@ -413,7 +413,7 @@ func Affected(files []string) (names []string, all bool) {
 			} else if !strings.Contains(strings.TrimPrefix(f, agents.Dir+"/"), "/") {
 				all = true // a file of agents/ itself: the culture, say
 			}
-		case f == agents.CultureFile, strings.HasPrefix(f, "skills/"), strings.HasPrefix(f, "chains/"), strings.HasPrefix(f, "llm/"):
+		case f == agents.CultureFile, f == agents.ConventionsFile, strings.HasPrefix(f, "skills/"), strings.HasPrefix(f, "chains/"), strings.HasPrefix(f, "llm/"):
 			all = true
 		}
 	}

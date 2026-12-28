@@ -34,7 +34,11 @@ const (
 	// CultureFile, at the top of garrison/config, is what every agent
 	// shares: the crew's values, before each one's character. Optional.
 	CultureFile = "culture.md"
-	SkillFile   = "SKILL.md"
+	// ConventionsFile, beside it, is how things are done in Garrison
+	// unless a person wants otherwise (docs/blueprints.md): every agent has
+	// it in its prompt, so it is a page at most. Optional.
+	ConventionsFile = "conventions.md"
+	SkillFile       = "SKILL.md"
 	// OperatorName is the agent garrison has unless its config repo says
 	// otherwise.
 	OperatorName = "operator"
@@ -66,6 +70,7 @@ type Agent struct {
 	Prompt      string   // prompt.md
 	Soul        string   // soul.md: its character; empty for none
 	Culture     string   // culture.md of garrison/config: what all agents share
+	Conventions string   // conventions.md there: how things are done
 	// Public: what it writes speaks for the unit in public (a website's
 	// news, release notes, announcements), so a person always merges it,
 	// even where the unit's agents decide; it has no merge_change.
@@ -490,7 +495,11 @@ func decodeStrict(raw string, out any) error {
 // the operator, with every tool.
 func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, problems []string, err error) {
 	unit := PlatformUnit
-	culture, cproblem, err := readCulture(ctx, f)
+	culture, cproblem, err := readShared(ctx, f, CultureFile, "the values all agents share are a few lines")
+	if err != nil {
+		return nil, nil, err
+	}
+	conventions, vproblem, err := readShared(ctx, f, ConventionsFile, "every agent reads it in every turn, so it is a page at most; what is particular to one kind of wish goes in a blueprint")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -547,25 +556,27 @@ func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, pro
 	}
 	bindChains(kept, chains)
 	for i := range kept {
-		kept[i].Culture = culture
+		kept[i].Culture, kept[i].Conventions = culture, conventions
 	}
-	if cproblem != "" {
-		problems = append(problems, cproblem)
+	for _, p := range []string{cproblem, vproblem} {
+		if p != "" {
+			problems = append(problems, p)
+		}
 	}
 	return kept, append(problems, why...), nil
 }
 
-// readCulture reads culture.md of garrison/config: "" without one; one too
-// long is left out, with the problem.
-func readCulture(ctx context.Context, f Files) (culture, problem string, err error) {
-	s, err := f.Read(ctx, CultureFile)
+// readShared reads a file of garrison/config that every agent has in its
+// prompt: "" without one; one too long is left out, with the problem and why.
+func readShared(ctx context.Context, f Files, file, why string) (text, problem string, err error) {
+	s, err := f.Read(ctx, file)
 	switch {
 	case errors.Is(err, ErrNotExist):
 		return "", "", nil
 	case err != nil:
 		return "", "", err
 	case len(s) > maxSoul:
-		return "", fmt.Sprintf("%s is longer than %d bytes: the values all agents share are a few lines", CultureFile, maxSoul), nil
+		return "", fmt.Sprintf("%s is longer than %d bytes: %s", file, maxSoul, why), nil
 	}
 	return strings.TrimSpace(s), "", nil
 }
@@ -783,7 +794,7 @@ func Operator(unit string, tools []string) Agent {
 	return Agent{
 		Unit: unit, Name: OperatorName,
 		Description: "Looks at a unit and proposes changes to it",
-		Tools:       tools, Prompt: OperatorPrompt, Soul: OperatorSoul, Culture: Culture,
+		Tools:       tools, Prompt: OperatorPrompt, Soul: OperatorSoul, Culture: Culture, Conventions: Conventions,
 	}
 }
 
@@ -796,6 +807,9 @@ var OperatorPrompt = templates.File(templates.Platform, Dir+"/"+OperatorName+"/"
 // Culture is culture.md of templates/garrison-config: what every agent
 // shares, for the operator garrison falls back on.
 var Culture = strings.TrimSpace(templates.File(templates.Platform, CultureFile))
+
+// Conventions is conventions.md of templates/garrison-config, for the same.
+var Conventions = strings.TrimSpace(templates.File(templates.Platform, ConventionsFile))
 
 // OperatorSoul is the operator's soul.md (templates/garrison-config).
 var OperatorSoul = strings.TrimSpace(templates.File(templates.Platform, Dir+"/"+OperatorName+"/"+SoulFile))
@@ -887,7 +901,11 @@ func System(a Agent, domain string) string {
 		b.WriteString("Your work:\n\n")
 	}
 	b.WriteString(strings.TrimSpace(a.Prompt))
-	b.WriteString("\n\n" + Platform)
+	b.WriteString("\n\n")
+	if a.Conventions != "" {
+		b.WriteString("Our conventions: how things are done in Garrison.\n\n" + a.Conventions + "\n\n")
+	}
+	b.WriteString(Platform)
 	// Templates and docs write addresses as https://<name>.<unit>.<domain>;
 	// an answer that copied one gave a link nobody could open.
 	fmt.Fprintf(&b, "- Every address you give is a real one: the domain is %s (the app filebrowser of the unit photos answers at https://filebrowser.photos.%s/, Garrison's own pages at https://garrison.%s/ and below it), and list_stacks shows each app's addresses as it is deployed. Never write a placeholder such as <domain> or <name> into an answer, nor an address you have not seen.\n", domain, domain, domain)

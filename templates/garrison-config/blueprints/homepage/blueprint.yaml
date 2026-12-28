@@ -1,0 +1,38 @@
+area: together
+for:
+  - one page with links to everything we have
+  - a start page for the family
+  - a homepage for our unit
+gives: >-
+  One page to open first, with a tile for each thing you use, in your words and
+  colours. Each person signs in once and is a click from the rest.
+parts:
+  - name: page
+    place: the page people open first
+    kind: written
+    template: web
+    how: >-
+      In the unit whose people use it, named home. It has no data of its own:
+      its links are in the code, so a new link is a small change.
+    brief: >-
+      One page that greets the person by name and shows a tile per link: a name,
+      a line on what it is for, and the address. The links are in one file,
+      links.yaml, and nowhere else. It reads well on a phone and on a TV, in
+      light and dark, and loads nothing from other sites.
+    tests:
+      - every entry of links.yaml is on the page, with its address
+      - an entry without a name or without an https address fails the build
+      - the page is refused without a sign-in, and /healthz answers without one
+ask:
+  - question: What should be on it?
+    else: every app of the units the person is in
+needs: []
+not_yet:
+  - what: The page does not notice new apps by itself.
+    instead: Ask for the new link; it is a small change.
+done_when:
+  - The page opens for someone signed in, and greets them by name.
+  - Each tile leads to a page that opens.
+next:
+  - a picture or colours of your own
+  - what is new in the unit, on the same page

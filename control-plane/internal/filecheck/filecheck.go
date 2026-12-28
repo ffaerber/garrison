@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/blueprints"
 	"garrison/control-plane/internal/gitserver"
 	"garrison/control-plane/internal/runner"
 	"garrison/control-plane/internal/stack"
@@ -236,6 +237,7 @@ func meaning(kind Kind, unit, p string, data []byte) string {
 			_, err := stack.ParseOffsite(data)
 			return errText(err)
 		}
+		return errText(blueprints.CheckFile(p, data))
 	}
 	return ""
 }

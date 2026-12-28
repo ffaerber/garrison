@@ -17,7 +17,7 @@ func TestAffected(t *testing.T) {
 	if all || strings.Join(names, ",") != "commander,coder" {
 		t.Errorf("names %v all %v", names, all)
 	}
-	for _, f := range []string{"culture.md", "llm/models.yaml", "skills/build/SKILL.md", "chains/news-page.yaml"} {
+	for _, f := range []string{"culture.md", "conventions.md", "llm/models.yaml", "skills/build/SKILL.md", "chains/news-page.yaml"} {
 		if _, all := Affected([]string{f}); !all {
 			t.Errorf("%s: not every agent", f)
 		}

@@ -1,12 +1,14 @@
-# Blueprints: how things are done in Garrison (planned)
+# Blueprints: how things are done in Garrison
 
-Nothing here is built yet. Someone says what they want in their own words: "I want to watch some movies." The commander answers with a plan that fits Garrison and what is already there. For that it needs more than what its model happens to know: it needs to know how such a thing is done *here*.
+**Built so far:** the conventions (`conventions.md` of garrison/config, in every agent's prompt), the format with its check, and the first two blueprints, `media` and `homepage` (`templates/garrison-config/blueprints/`, read by `control-plane/internal/blueprints`). No agent uses the blueprints yet; that is step 2 of the order at the end.
+
+Someone says what they want in their own words: "I want to watch some movies." The commander answers with a plan that fits Garrison and what is already there. For that it needs more than what its model happens to know: it needs to know how such a thing is done *here*.
 
 A blueprint is that knowledge, written down once. It is to Garrison what conventions are to Ruby on Rails: the usual way is decided, so nobody has to choose it again, and only what differs is said. People and agents go by the same file.
 
 ## What a blueprint holds
 
-One folder per blueprint in garrison/config, `blueprints/<name>/`, changed by reviewed changes like the agents and chains. An installation can add its own and change ours.
+One folder per blueprint in garrison/config, `blueprints/<name>/`, changed by reviewed changes like the agents and chains: `blueprint.yaml`, and `stacks/<name>.yaml` for each part that is ready software, a stack file the operator can propose as it is. The README there shows every key. An installation can add its own and change ours. The check `garrison/files` refuses one with a mistake, or with a stack the deployer would not take.
 
 - **For:** the wishes it answers, in people's words ("watch movies", "our films on the TV"), as chains have them.
 - **What you get,** in plain words: what the person will be able to do, and how they reach it.
@@ -42,7 +44,7 @@ The library is the part to get right first: several apps writing to one, without
 
 ## Conventions for everything
 
-What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It moves here, so that the agents' prompts say who they are, and the conventions say how things are done.
+What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It is to move into `conventions.md`, so that the agents' prompts say who they are, and the conventions say how things are done. The page is there; what the prompts repeat of it is taken out with the evals beside it, as each line moved can change what an agent decides.
 
 ## From a rough wish to a plan
 
@@ -101,7 +103,7 @@ The first wishes: those of the table above, photos from the phone, a homepage, a
 
 ## Order
 
-1. The conventions in one place, and the format, with `media` and `homepage` as the first two.
+1. The conventions in one place, and the format, with `media` and `homepage` as the first two. Built.
 2. The commander finds and uses them; conversations as evals, measured before and after.
 3. The operator builds from them; a part *written here*.
 4. Jellyfin's own login for TVs; an MCP server run as an app; the scenario.

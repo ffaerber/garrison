@@ -1,0 +1,57 @@
+area: media
+for:
+  - watch films
+  - our films and series on the TV
+  - a film library at home
+  - watch what is on my hard disk from the sofa
+gives: >-
+  A place of your own for films and series, with covers and descriptions, that
+  remembers where you stopped. You open it in the browser of any device at
+  home, and add films by dragging them into a page.
+unit: media
+parts:
+  - name: library
+    place: where the films lie, for every app of the unit
+    kind: there
+    how: >-
+      The unit's share media. Films are in films/<title> (<year>)/, series in
+      series/<title>/Season <number>/. It lies on the largest pool.
+  - name: server
+    place: shows the library and plays it
+    kind: ready
+    software: Jellyfin
+    stack: jellyfin
+    how: >-
+      It only reads the library, and keeps covers and what was watched in its
+      own volume. On its first page the person makes Jellyfin's admin, then adds
+      /media/films as films and /media/series as series.
+    or:
+      - software: Plex
+        when: they use it already and want its apps; it needs an account at its maker
+  - name: files
+    place: puts films into the library
+    kind: ready
+    software: Garrison's file browser
+    stack: filebrowser
+    how: The unit's people add and remove files; everyone else signed in only looks.
+ask:
+  - question: Who else should add films, besides you?
+    else: only the person asking; everyone signed in can watch
+  - question: Do you have films already, and about how much room do they take?
+    else: start with an empty library
+needs:
+  - room for the films, about 5 GB for a film in HD and 20 to 60 GB in 4K
+  - 2 GB of memory
+not_yet:
+  - what: The Jellyfin app of a TV or a phone cannot sign in to Garrison, which stands before the page.
+    instead: Open the page in the TV's browser, or connect a computer to the TV.
+  - what: Garrison does not fetch films by itself.
+    instead: Copy your own in with the file browser. Free ones, such as Big Buck Bunny, are on their makers' pages.
+done_when:
+  - The server's page opens for someone signed in, and asks them to sign in when they are not.
+  - A film put into films/ with the file browser appears in the library.
+  - Ten seconds of that film play in the browser.
+next:
+  - a homepage that links the films
+  - inviting the family
+  - photos

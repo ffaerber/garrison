@@ -61,6 +61,7 @@ The page ends with a link to Garrison's own setup. There you choose the first ad
 - [docs/walkthrough](docs/walkthrough/README.md): how it is used, step by step, with screenshots.
 - [docs/spec.md](docs/spec.md): how it works, and the design. [docs/status.md](docs/status.md): what is built.
 - [docs/agents.md](docs/agents.md): the agents, what they may do, their routines and chains.
+- [docs/blueprints.md](docs/blueprints.md): how a rough wish ("I want to watch films") becomes a plan that fits Garrison.
 - [docs/ontology.md](docs/ontology.md): Garrison as a model of the organisation: units, purposes, links, mission command.
 - [docs/storage.md](docs/storage.md): disks, copies, backups and moving data.
 - [docs/releases.md](docs/releases.md): new versions of Garrison on an installed machine, kept together with its own changes.

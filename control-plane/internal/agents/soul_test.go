@@ -58,6 +58,35 @@ func TestTheDefaultAgentsHaveCharacters(t *testing.T) {
 	}
 }
 
+// conventions.md is in every agent's prompt, after its work and before how
+// Garrison works; one longer than a page is left out and named.
+func TestEveryAgentKnowsTheConventions(t *testing.T) {
+	platform := mapFiles{
+		"conventions.md":      "One unit per purpose.\n",
+		"agents/a/agent.yaml": "", "agents/a/prompt.md": "Work.\n",
+		"agents/b/agent.yaml": "", "agents/b/prompt.md": "Work.\n",
+	}
+	got, problems, err := Load(context.Background(), platform, platform, PlatformUnit, tools)
+	if err != nil || len(problems) != 0 || len(got) != 2 {
+		t.Fatalf("%+v %q %v", got, problems, err)
+	}
+	for _, a := range got {
+		sys := System(a, "example.com")
+		work, conv, how := strings.Index(sys, "Work."), strings.Index(sys, "One unit per purpose."), strings.Index(sys, "How Garrison works:")
+		if work < 0 || conv < work || how < conv {
+			t.Errorf("%s:\n%s", a.Name, sys)
+		}
+	}
+	platform["conventions.md"] = strings.Repeat("One unit per purpose. ", 300)
+	got, problems, _ = Load(context.Background(), platform, platform, PlatformUnit, tools)
+	if len(got) != 2 || got[0].Conventions != "" || len(problems) != 1 || !strings.Contains(problems[0], "conventions.md is longer") {
+		t.Errorf("%+v %q", got, problems)
+	}
+	if Conventions == "" || len(Conventions) > maxSoul || !strings.Contains(System(Operator("lab", tools), "example.com"), Conventions) {
+		t.Errorf("the default conventions: %d bytes", len(Conventions))
+	}
+}
+
 // culture.md is what every agent shares: first in each system prompt,
 // before its character; an agent that speaks in public never merges.
 func TestTheCrewSharesACulture(t *testing.T) {

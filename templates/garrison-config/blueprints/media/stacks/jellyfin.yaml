@@ -1,0 +1,18 @@
+# Jellyfin on the unit's library, which it only reads.
+entrypoint: server
+
+services:
+  server:
+    image: jellyfin/jellyfin:12.4
+    port: 8096
+    health: /health
+    env:
+      JELLYFIN_PublishedServerUrl: "{{url}}"
+    volumes:
+      config: { dataset: jellyfin-config, size: 10Gi, path: /config }
+      cache: { dataset: jellyfin-cache, size: 20Gi, path: /cache }
+      library: { share: media, readonly: true, path: /media }
+    resources: { memory: 2Gi }
+
+environments:
+  main: { private: true }
