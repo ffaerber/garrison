@@ -23,6 +23,23 @@ One folder per blueprint in garrison/config, `blueprints/<name>/`, changed by re
 
 Small things have no blueprint. An app of someone's own idea (a todo list) is written by the agents from their words; the general conventions still hold for it.
 
+## A part fills a place, and can be swapped
+
+Garrison is the system and brings some parts that work out of the box, as a phone comes with a video editor of its maker's; others make theirs, and people choose. So a blueprint names *places*, not only programs: a media server, a video editor, a way to upload. Each place has a default, tried with Garrison, and perhaps alternatives, with a line on when they fit better.
+
+What makes parts fit each other is not that they know each other, but that all meet the same few things:
+
+- **files** in a library of the unit (a share): one part puts a film there, the next finds it;
+- **people** through Garrison's sign-in, or a login of the part's own where that cannot be;
+- **an address** and a health check, as every app has;
+- **agents** through MCP or the part's API, where it has one.
+
+A film made at home, then: uploaded from the phone with the file browser into the library, cut in a video editor in the browser, by hand or with an agent, exported into the library's films, and watched on the TV through Jellyfin. Each part can be swapped without the others noticing, as long as it reads and writes the library.
+
+Someone may ask for any published image instead of the default ("use this one from Docker Hub"). The operator then looks whether it fits the place: where it keeps its files, how people sign in, whether it is maintained, under which licence. A part Garrison has not tried is said to be that. It gets no more than any app: its own namespace, only the volumes it needs, a fixed version, and the search for known vulnerabilities ([status.md](status.md)). When it is swapped, the old one stays stopped, with its data, until the person says the new one is right.
+
+The library is the part to get right first: several apps writing to one, without breaking each other's files.
+
 ## Conventions for everything
 
 What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It moves here, so that the agents' prompts say who they are, and the conventions say how things are done.
@@ -44,7 +61,7 @@ First wishes, and how far Garrison is; what is not built is said to the person, 
 |---|---|---|
 | Watch films | Jellyfin on the media library | its own login for TVs |
 | Music in the car | a music server; an app on the phone that keeps songs for the way | the same login for phone apps |
-| Edit my videos | the designer cuts shorts already; longer work on one's own computer, the files in the library | an editor in the browser, if a good one exists |
+| Edit my videos | the designer cuts shorts already; longer work on one's own computer, the files in the library | an editor in the browser: to try are OpenCut and Omniclip (MIT, both being rewritten, December 2026), and mcpcut and Videola, which say agents can use them too |
 | Share a video with a friend | a link to one file that ends by itself | such links, for people without an account |
 | Control the lights | Home Assistant | reaching devices in the home's network and USB radios |
 | Sell my potatoes | a public page with what there is, orders to one's inbox | taking payments ([ideas.md](ideas.md), "Selling") |
