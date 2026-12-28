@@ -72,6 +72,17 @@ def steps():
         look(f"alice adds a todo to the shared list by the page's form: {who.name}'s open page does not show it in "
              "#todos within 10 s (does the page's script find and replace #todos?)",
              lambda who=who: who.page.locator("#todos li", has_text="Seen").count() == 1)
+    # live.py takes its times from these: they show nowhere on the page.
+    named = a.evaluate("Object.keys((window.changes || {}).made || {}).at(-1) || ''")
+    if not named:
+        print("MISS alice adds a todo by the page's form: window.changes.made on her page holds no change (made[id] is "
+              "the time her page sent it, id the X-Change it sent)", flush=True)
+    else:
+        for who in (alice, bob):
+            look(f"alice adds a todo to the shared list by the page's form: window.changes.shown on {who.name}'s open "
+                 "page does not get the change's id within 10 s, though the todo shows (shown[id] is the time a page "
+                 "showed a change, its own or another's, id the one in the event)",
+                 lambda who=who: who.page.evaluate("id => !!((window.changes || {}).shown || {})[id]", named))
     look("bob is typing a todo's title while alice adds one: what he typed is gone from his page (its script should "
          "replace only #todos, #people, the nav's list and the heading)",
          lambda: o.input_value(TITLE) == "Half typ")
