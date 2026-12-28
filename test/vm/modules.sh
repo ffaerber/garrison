@@ -22,7 +22,7 @@ declare -A MODULE=(
   # The machine and more of them.
   [machines]="pools rename reboot nodes"
   # From nothing to something people use, over many parts.
-  [journeys]="journey films research live incident smallbiz"
+  [journeys]="journey films wishes research live incident smallbiz"
 )
 # What every choice of modules by a change comes with: an app of a unit's own,
 # written by the agents and deployed.
@@ -55,7 +55,7 @@ touched_by() {
     control-plane/cmd/*|control-plane/Dockerfile|templates/*.go) echo system agents apps ;;
     *_test.go|ui/test/*|*/testdata/*) ;;
     ui/*|control-plane/internal/home/*) echo app people ;;
-    templates/garrison-config/blueprints/*|control-plane/internal/blueprints/*) echo =films ;;
+    templates/garrison-config/blueprints/*|control-plane/internal/blueprints/*) echo =films =wishes ;;
     sandbox/*|templates/garrison-config/*) echo agents ;;
     templates/app/topic/*|templates/app/news/*) echo journeys ;;
     templates/app/storyboards/*|templates/app/channel/*) echo media ;;
