@@ -1,20 +1,21 @@
 # Comparison
 
-How garrison compares with other tools for running AI agents, and what is worth borrowing from them. Written in November 2026 from each project's README, docs and third-party write-ups, not from running them; check the sources before relying on details.
+How garrison compares with other tools for running AI agents, and what is worth borrowing from them. Written in November 2026, Pi Roam added in December, from each project's README, docs and third-party write-ups, not from running them; check the sources before relying on details.
 
 ## In short
 
-The others are tools for one developer at one computer: they run several coding agents side by side and help pick or merge their work. Garrison is a server that a household or team shares: agents are files in Git, act with the rights of the person they work for, run in sandboxes, and their changes go out through reviewed pull requests and GitOps deploys. They complement each other more than they compete: someone can use Zed or Orca at their desk while the agents they talk to run in garrison.
+Most of the others are tools for one developer at one computer: they run several coding agents side by side and help pick or merge their work. Pi Roam is the closest to Garrison: a server of one's own that people and agents share, but as a workspace to craft in, while Garrison is closer to a software factory, which plans, builds, ships and maintains. Garrison is a server that a household or team shares: agents are files in Git, act with the rights of the person they work for, run in sandboxes, and their changes go out through reviewed pull requests and GitOps deploys. They complement each other more than they compete: someone can use Zed or Orca at their desk while the agents they talk to run in garrison.
 
 ## The tools
 
 | | Kind | Agents | Main idea | People | License |
 | --- | --- | --- | --- | --- | --- |
-| **garrison** | Self-hosted platform (Kubernetes on Talos Linux, its own Git server, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | — |
+| **garrison** | Self-hosted platform (Kubernetes on Talos Linux, its own Git server, Keycloak) | Own agent loop (Pi) in a sandbox per chat; local or cloud models via Ollama | Agents and apps defined in Git, changed by reviewed pull requests, deployed by GitOps | Many: units, roles, SSO | MIT |
 | **Claude Code** | CLI agent | Itself, with subagents | One strong agent with tools, worktrees, review and tests | One | Proprietary |
 | **[multi-agents](https://github.com/BichengWang/multi-agents)** | Python CLI | Claude Code, Codex, an SDK agent (any model via litellm) | Teams of agents on one task (solo, reviewer, best-of-N, planner), measured against one agent | One | MIT |
 | **[Herdr](https://github.com/ogulcancelik/herdr)** | Terminal multiplexer (Rust) | Detects Claude Code, Codex, Amp… in your terminals | Agent sessions that survive a dropped SSH connection; agents can drive it through a socket API | One | Apache-2.0 |
 | **[Orca](https://github.com/stablyai/orca)** | Desktop app (Stably AI) | Claude Code, Codex, OpenCode, Pi and more | One prompt fanned out to several agents in their own worktrees; compare and merge the best | One | Open source |
+| **[Pi Roam](https://pi.dev/roam)** | Server on your machine, used from a browser; a desktop app for macOS (Earendil, the makers of Pi; alpha) | Pi | A shared space for people and agents to work and build in, nearly all of it plugins | Several: invites, roles | MIT |
 | **[Zed](https://zed.dev)** | Code editor | Its own agent, agents over ACP, agent CLIs as terminal threads | Parallel agent threads in a sidebar, inside the editor | One (plus Zed's collaboration) | GPL / AGPL |
 | **[OpenShell](https://github.com/NVIDIA/OpenShell)** | Sandbox runtime for agents (NVIDIA, now at the CNCF) | Any agent CLI, in a sandbox per agent | Deny-by-default policies in YAML for files, processes and the network, enforced outside the agent | Not its concern | Apache-2.0 |
 
@@ -33,6 +34,25 @@ The others are tools for one developer at one computer: they run several coding 
 | Cost tracking | Not yet | Per session | Per agent call, with `--max-cost` | No | No | Per thread |
 | Models | Local (Ollama) or cloud | Claude | Any | Whatever the agents use | Whatever the agents use | Many |
 
+## Pi Roam: the closest in idea
+
+Pi is the coding agent that runs in Garrison's sandboxes. Its makers' Pi Roam (alpha, looked at in December 2026: "expect changes") puts a server around it: each person runs their own, on their own machine, and works in it with others and with agents, from a laptop or a phone. "Not described" below means that its website, setup guide and README say nothing of it, not that it cannot do it.
+
+| | Garrison | Pi Roam |
+| --- | --- | --- |
+| Made for | Running software for a household or team: plan, build, ship, maintain | A shared workspace: coding, email and calendar, whatever its plugins make of it |
+| Agents work | In a sandbox per chat (a pod under gVisor), internet by allow-list | In a folder on the machine, on one over SSH or on a Radius machine, with a shell and terminals; no sandbox described |
+| Agents' rights | The person's, plus reviewed grants | Scoped to their session |
+| A change goes live | Through Git: a pull request, checks, a person's approval where the unit wants it, then the deployer | Not described |
+| After it is live | Alerts, snapshots, updates, routines that keep it up | Not described |
+| People | Units with members and admins, sign-in through Keycloak | An owner who invites others: viewer, participant, editor, admin |
+| Sessions with an agent | Private to a person | Shared by people and agents |
+| Extended by | Apps in repos, each with a stack; skills; agents in Git | Plugins |
+| Reached from outside | The installation's own domain | Your own tunnel or proxy, or Radius, Earendil's paid service |
+| Runs on | A machine of its own, with Talos Linux | A computer you have, with Node; Windows in progress |
+
+They could be used side by side: Roam as a person's workspace, Garrison for what others rely on. Garrison is not built on it: Roam has its own sign-in, roles, sessions and secrets, so there would be two of each, its agents have a shell on the machine they work on, and it is an alpha. Two of its ideas would fit here (9 and 10 below).
+
 ## Worth borrowing
 
 1. **ACP, from Zed.** If garrison's agent service spoke the Agent Client Protocol, Zed and other ACP editors could talk to garrison's agents directly, not only in the app's chats. Garrison keeps the rights, sandbox and review; people keep their editor. The most useful of these.
@@ -43,6 +63,8 @@ The others are tools for one developer at one computer: they run several coding 
 6. **Credential placeholders, from OpenShell.** Keys an agent needs for outside services (a GitHub token for mirrors, an API's key) stay in the agent service; the sandbox sees a placeholder, and the proxy puts the real key in only on requests to that service's endpoints.
 7. **Rules per endpoint and method, from OpenShell.** `internet` names hosts today; a rule could name paths and HTTP methods: may read packages, may not POST.
 8. **A warning on wider rules, from OpenShell.** The approval check of `garrison/config` says plainly when a change gives an agent more internet than before ("scout may now reach api.example.com with POST").
+9. **Shared sessions, from Pi Roam.** Several people of a unit in one chat with an agent, each message with its writer's rights ([ideas.md](ideas.md)).
+10. **Small tools in the workspace, from Pi Roam.** A page an agent makes in the unit, without a repo and a stack of its own ([ideas.md](ideas.md)).
 
 ## OpenShell: the sandbox layer
 
@@ -56,7 +78,7 @@ NVIDIA's OpenShell (0.1.x in November 2026, announced in March with its Agent To
 | Policy changes | Reviewed in `garrison/config` | A prover warns of risky new rules (e.g. cloud metadata) |
 | Who acts, approvals, Git, units | The core of Garrison | Not its concern |
 
-Not adopted: it is young, its telemetry is on by default (`OPENSHELL_TELEMETRY_ENABLED=false` turns it off; nothing should leave the machines), it adds the Agent Sandbox CRDs, and whether it needs NVIDIA hardware and supports Pi is unclear from the sources. Its ideas are worth borrowing (6 to 8 below, and [ideas.md](ideas.md)).
+Not adopted: it is young, its telemetry is on by default (`OPENSHELL_TELEMETRY_ENABLED=false` turns it off; nothing should leave the machines), it adds the Agent Sandbox CRDs, and whether it needs NVIDIA hardware and supports Pi is unclear from the sources. Its ideas are worth borrowing (6 to 8 above, and [ideas.md](ideas.md)).
 
 ## Claude Code as a garrison agent
 
@@ -68,4 +90,5 @@ Instead of going through multi-agents, a unit could have agents that run `claude
 - Herdr: [Tecmint](https://www.tecmint.com/herdr-run-ai-coding-agents-in-linux-terminal/), [README on docs.rs](https://docs.rs/crate/herdr/0.1.0/source/README.md), [DEV Community](https://dev.to/pvgomes/herdr-is-the-throughput-layer-for-coding-agents-1ied)
 - Orca: [Better Stack guide](https://betterstack.com/community/guides/ai/orca-ai/), [PyShine](https://pyshine.com/Orca-Agent-Development-Environment-Parallel-AI-Coding/)
 - OpenShell: [docs](https://docs.nvidia.com/openshell), [GitHub](https://github.com/NVIDIA/OpenShell), [The Register](https://www.theregister.com/ai-and-ml/2026/10/21/nvidia-picks-openshell-to-tame-ai-gents/5304319), [Futurum](https://futurumgroup.com/insights/openshell-redraws-the-agent-control-plane-open-standard-or-product-launch/), [Campus Technology](https://campustechnology.com/articles/2026/03/25/nvidia-intros-open-source-tools-for-building-and-deploying-ai-agents.aspx)
+- Pi Roam: [website](https://pi.dev/roam), [docs](https://docs.earendil.com/pi/latest/roam), [GitHub](https://github.com/earendil-works/pi/tree/main/apps/roam)
 - Zed: [Parallel agents](https://zed.dev/blog/parallel-agents), [docs](https://zed.dev/docs/ai/parallel-agents.md), [Terminal threads](https://zed.dev/blog/terminal-threads)
