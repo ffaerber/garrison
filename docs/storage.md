@@ -83,6 +83,31 @@ volumes:
 
 **Built, first part:** a volume's `pool:` or `class:`; a machine's pools for apps' data are those with a dataset `<pool>/ns` (the installer's `garrison` always); the deployer places a new volume by them, the kinds of disk read from Prometheus (`internal/apply/pools.go`); snapshots, restores, transfers and the snapshots' list go through every pool of the machine; Sanoid covers every `<pool>/ns`. A pool comes from `pools.yaml` (above); one made by hand works too: `zpool create`, then `zfs create -o mountpoint=none <pool>/ns`, then the installer again for its headroom. Not yet: moves between pools, and moves and copies to another machine of an app with data in more than one pool (refused, saying so). Tested by Go tests and the scenario `pools`.
 
+## Data that needs no snapshots, and drives without ZFS (planned)
+
+Nothing here is built yet. ZFS with snapshots is right for what cannot be made again: apps' data, databases, photos. Some data can be fetched again and changes all the time, a blockchain above all, but also caches and AI models. Its snapshots keep every block that was replaced since and fill the pool, and a database of many small random reads and writes is usually faster on a plain filesystem than on one that never writes in place.
+
+**1. A volume without snapshots:** `snapshots: false` on a stack's volume, on any pool. Sanoid leaves it out, no snapshot is taken before a deploy, and copies leave it out. The approval check and the change's card say in plain words what that means: this data cannot be brought back, only fetched again. Restores of the environment leave it as it is, and say so.
+
+**2. A plain drive for one app:** a whole disk with XFS, given to one volume. In `pools.yaml` an entry of its own kind (`filesystem: xfs`), in a stack `class: plain` or the drive by name. It has no snapshots, no copies, no checksums and no moves; it is mounted by the disk's stable name, and the app stays on that disk's machine. The Storage page shows it beside the pools, with its use and the drive's health, which is read the same way. Before it is built: measure it against a ZFS dataset tuned for the same work (`recordsize`, no snapshots) on the same drive, with fio and with a real node's sync. If ZFS is near enough, 1 is all it takes.
+
+**A blockchain node uses both:** the chain's data on the plain drive, and its configuration in Git and on a pool with snapshots, on another drive. If the plain drive dies, the node starts empty on a new one and syncs again. A validator's keys and its slashing-protection database are something else: the database must never go back to an older state, as the validator could then sign twice, so no snapshot or copy of it is ever restored. The validator stays outside Garrison; a node without keys may run in it.
+
+**3. A pool emptied, and its drive used for something else.** With two NVMe pools, everything on the second moves to the first, and the second drive becomes a plain one:
+
+1. A root admin asks for it on the Storage page, or in words. Garrison lists every volume and share on the pool, with its app and size, and whether the other pool has room for all of it with its headroom; if not, it says what is too much and stops there.
+2. The apps move one at a time, each as a move between pools (above): copied while the app runs, stopped for the last changes only. No new volume goes on a pool that is being emptied.
+3. Each app must be ready on its new place. The old copies (`.moved-<time>`) stay on the old pool until a person confirms, by the drive's name, that it may be erased. Until then everything can go back.
+4. Only then is the pool taken away, its drive erased and made what was chosen: a plain drive, another pool, or nothing yet.
+
+The pool `garrison` holds the platform itself and cannot be emptied this way. So where a drive is to be freed later, the installer's pool goes on the other one. An app's snapshots move with it, so the way back in time is kept.
+
+**4. A new drive left alone for now.** Beside "Make a pool" the Storage page gets "Not now": the drive stays listed as unused, with who said so, and nothing reminds of it. Later it can become a pool or a plain drive.
+
+**5. Asked for as a goal:** "I want to run a blockchain node." The commander asks which one, reads what it needs (room, memory, network), looks at the drives, and proposes one plan in plain words: which drive, what moves away from it first, how long the apps are down, what is erased. A person approves it, and the erasing of a drive once more by its name (`agents.PeopleDecide`); no agent decides that, whatever its rights.
+
+**Order:** 1; moves between pools of one machine (above, not built); 3 and 4; the measurement, and with it 2; 5 last, as it only joins the others.
+
 ## Drives that fail, or drop out
 
 A drive can vanish while it looks perfect: an NVMe drive whose controller does not wake cleanly from a power-saving state (APST, ASPM; seen with a Samsung 990 PRO) drops off the PCIe bus, the kernel logs timeouts and resets, then "Identify namespace failed" every 15 seconds, and only a power cycle brings it back. Its SMART stays clean: no media errors, nothing in its error log. ZFS then has the disk `REMOVED`; a pool with no other copy of its data is `SUSPENDED`, and every app with a volume on it hangs until the drive is back.
