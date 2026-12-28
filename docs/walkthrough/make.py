@@ -130,6 +130,10 @@ def install_output(log: str) -> str:
         l = re.sub(r"^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d ", "", l)
         l = re.sub(r"token=[0-9A-Za-z_-]+", "token=…", l)
         out.append(l)
+    # A build that failed and was tried again: that it was, not its log.
+    for i in [i for i, l in enumerate(out) if "It was not built; trying again" in l][::-1]:
+        step = next((j for j in range(i - 1, -1, -1) if out[j].startswith("==> ")), i)
+        out[step + 1:i] = ["…", ""]
     # The deployer's lines are many: the first three, then the last.
     deployed = [i for i, l in enumerate(out) if l.startswith("deployed ")]
     if len(deployed) > 4:

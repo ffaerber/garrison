@@ -60,16 +60,81 @@ What it printed in an earlier full test run:
 
 <!-- install output: made by make.py -->
 ```text
-==> [4m18s] Handing over to the deployer
-deployed grafana at 10c985259e0c
-deployed keycloak at d1a924cb08ce
-deployed kubevirt at 78f1369d2af2
-…
-deployed control-plane at 0efdd2c540d3
-applied 12 stacks
-  the deployer runs git.garrison.home.test/garrison/control-plane:b2a176dcc3c8
+==> [0m00s] Talos v1.15.0's tools, in /work/bin
 
-==> [5m35s] Done
+==> [0m01s] Waiting for Kubernetes
+
+==> [1m14s] The storage class local-path, below /var
+
+==> [1m15s] The installer's pod
+
+==> [0m00s] Waiting for Kubernetes
+
+==> [0m00s] Setting up the ZFS pool
+
+==> [0m00s] Generating secrets
+
+==> [0m03s] Deploying platform
+
+==> [0m10s] Deploying openebs
+
+==> [0m26s] Deploying postgres
+Defaulted container "postgres" out of: postgres, own-data (init)
+CREATE ROLE
+CREATE DATABASE
+
+==> [0m37s] Deploying traefik
+
+==> [0m43s] Deploying keycloak
+Created new realm with id 'garrison'
+Created new group with id '135405a9-d615-4fbb-ab19-79f8ab41adb9'
+Created new client with id 'f7ee098c-859b-41f1-b8cb-0e52e11f78ff'
+Created new model with id 'bd1920b9-0882-4bc0-941b-76c7be2c2284'
+Created new client with id 'd07a8059-85d2-44db-bba1-c7a574806eb8'
+Created new model with id '99bef349-3ac1-4caa-af11-99bb44151d2e'
+Created new model with id 'a13d1511-ddfd-47a9-b2b9-f546a80d0fea'
+Created new user with id '152e4f9d-26b9-4050-b6d9-d29c84841473'
+Created new realm with id 'public'
+Created new client with id 'f62c86f6-f405-4275-9ded-155fca1347c1'
+Created new model with id 'c41698bb-608b-44b8-a009-2f4589a644fe'
+
+==> [1m45s] Deploying sso
+
+==> [1m52s] Deploying buildkit
+
+==> [1m57s] Building the control plane's first image
+…
+
+==> [2m07s] It was not built; trying again in 20 seconds
+
+==> [2m45s] Deploying the Git server, the registry and the platform's runner
+  garrison/buildkit: created
+  garrison/control-plane: created
+  garrison/grafana: created
+  garrison/keycloak: created
+  garrison/kubevirt: created
+  garrison/loki: created
+  garrison/openebs: created
+  garrison/platform: created
+  garrison/postgres: created
+  garrison/prometheus: created
+  garrison/searxng: created
+  garrison/sso: created
+  garrison/traefik: created
+
+==> [2m53s] Building the control plane
+  built garrison/control-plane:1ec2c4d50285
+
+==> [3m43s] Handing over to the deployer
+deployed buildkit at f7ab5e633bd1
+deployed grafana at 985bb12a3412
+deployed keycloak at e8bb04bd9321
+…
+deployed control-plane at 0aabf5a3a1e0
+applied 13 stacks
+  the deployer runs git.garrison.home.test/garrison/control-plane:1ec2c4d50285
+
+==> [4m52s] Done
   Keycloak  https://keycloak.garrison.home.test  (people sign in to the realm "garrison")
   Git       https://git.garrison.home.test  (git over HTTPS, with tokens from the app; the registry at /v2)
   App       https://app.garrison.home.test  (the feed, units, and chats with the agents)
