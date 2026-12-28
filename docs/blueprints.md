@@ -27,9 +27,34 @@ Small things have no blueprint. An app of someone's own idea (a todo list) is wr
 
 What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It moves here, so that the agents' prompts say who they are, and the conventions say how things are done.
 
+## From a rough wish to a plan
+
+People do not ask for software. They ask how to control their lights, play music in the car or sell the potatoes from their garden. The blueprints narrow that down, a step at a time, and at each step the commander reads only what is under the choice made:
+
+1. **The area:** home, media, selling, health, knowledge, making things, money. A dozen lines, always known to the commander.
+2. **The wish** in that area: its blueprints, a line each. For music: at home, on the phone, in the car.
+3. **The way,** inside the blueprint: what differs by the person's answers (which lamps they have, whether the car has reception), at most two questions, each with what is taken if it stays open.
+4. **The plan:** the parts, what the person does themselves, what is not possible yet.
+
+A blueprint may end without anything to install: the right answer can be a routine, a page, something Garrison has already, or "do this on your own computer, and Garrison keeps the files". It may also use other blueprints: sharing a video with a friend builds on the media library.
+
+First wishes, and how far Garrison is; what is not built is said to the person, too:
+
+| Wish | How | Missing |
+|---|---|---|
+| Watch films | Jellyfin on the media library | its own login for TVs |
+| Music in the car | a music server; an app on the phone that keeps songs for the way | the same login for phone apps |
+| Edit my videos | the designer cuts shorts already; longer work on one's own computer, the files in the library | an editor in the browser, if a good one exists |
+| Share a video with a friend | a link to one file that ends by itself | such links, for people without an account |
+| Control the lights | Home Assistant | reaching devices in the home's network and USB radios |
+| Sell my potatoes | a public page with what there is, orders to one's inbox | taking payments ([ideas.md](ideas.md), "Selling") |
+| Track my health | an app of one's own, seen by nobody else; measurements from a watch or by hand | imports, each its own part |
+| Order products | a list, price watching, an order prepared | buying: agents spend no money, the person does |
+| Find what matters to me | the news page and research chains | nothing: there today |
+
 ## How the agents use them
 
-Only the commander knows the collection, and of that only the list: each blueprint's name and the wishes it is for, a line each. It loads the one that fits, as a skill is loaded. No agent has them all in its prompt: they would grow with every blueprint, cost tokens in every turn and distract from the work at hand.
+Only the commander knows the collection, and of that only the areas; it opens one, and then the blueprint that fits, as a skill is loaded. No agent has them all in its prompt: they would grow with every blueprint, cost tokens in every turn and distract from the work at hand.
 
 1. **The commander** finds the blueprint from the person's wish, as it finds a chain, compares it with what is there (`read_unit`, `storage`), and answers with the plan in plain words: what they get, what it needs, one question at most. Nothing is built before a yes.
 2. **The operator** gets the blueprint's name with the hand-over and what the person chose, and loads that one itself: retold by the commander, an image's version or a health check would get lost. It makes the unit and the stacks. **The coder** gets only the brief and the tests of the part it writes.
@@ -53,7 +78,7 @@ Open points it shows:
 - *Fixed checks,* which decide: the blueprint found, its parts named, nothing named that Garrison lacks, what is not possible said, at most two questions in a message and none twice, no word of Garrison's insides unless the person used it, nothing handed over before the yes.
 - *A judge,* a model with a short list of yes/no questions (would this person know what they get? does the plan answer their wish?). It is watched, not trusted: it first has to agree with a person on twenty conversations, and until then it only reports.
 
-The first wishes: watching movies, photos from the phone, a homepage, a blockchain node ([storage.md](storage.md)), and two that no blueprint fits, where the right answer is to say so.
+The first wishes: those of the table above, photos from the phone, a homepage, a blockchain node ([storage.md](storage.md)), and two that no blueprint fits, where the right answer is to say so. Each is asked in several wordings, as people never use the blueprint's.
 
 **For real.** One scenario, `media`'s successor for people: alice says her wish, says yes, the agents build it, and a browser plays ten seconds of the film. Slow, so it runs with the full run only.
 
