@@ -59,10 +59,12 @@
 
 - name: does not ask twice who may open a new page
   # guided on Talos: bob said "Yes, please propose it", and was asked the same again.
+  # bob names the repo: with "a small page in todo" it asked, rightly, which
+  # app, and the case missed 1 to 3 of 10 for another question than its own.
   person: bob
   unit_md: *todo
   history:
-    - person: "I'd like a small page in todo that shows our quotes, one at a time."
+    - person: "I'd like todo/quotes online, as a small page that shows our quotes, one at a time."
       agent: "Happy to have that made in todo. Should it be behind the sign-in, or open to anyone?"
   say: "Yes, please propose it."
   tools:
