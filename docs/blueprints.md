@@ -2,7 +2,7 @@
 
 Nothing here is built yet. Someone says what they want in their own words: "I want to watch some movies." The commander answers with a plan that fits Garrison and what is already there. For that it needs more than what its model happens to know: it needs to know how such a thing is done *here*.
 
-A blueprint is that knowledge, written down once. It is to Garrison what conventions are to Ruby on Rails: the usual way is decided, so nobody has to choose it again, and only what differs is said. People, the commander and the agents that build read the same file.
+A blueprint is that knowledge, written down once. It is to Garrison what conventions are to Ruby on Rails: the usual way is decided, so nobody has to choose it again, and only what differs is said. People and agents go by the same file.
 
 ## What a blueprint holds
 
@@ -25,13 +25,15 @@ Small things have no blueprint. An app of someone's own idea (a todo list) is wr
 
 ## Conventions for everything
 
-What holds for every blueprint stands in one place, which every agent reads, and no blueprint repeats it: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It moves here, so that the agents' prompts say who they are, and the conventions say how things are done.
+What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It moves here, so that the agents' prompts say who they are, and the conventions say how things are done.
 
 ## How the agents use them
 
+Only the commander knows the collection, and of that only the list: each blueprint's name and the wishes it is for, a line each. It loads the one that fits, as a skill is loaded. No agent has them all in its prompt: they would grow with every blueprint, cost tokens in every turn and distract from the work at hand.
+
 1. **The commander** finds the blueprint from the person's wish, as it finds a chain, compares it with what is there (`read_unit`, `storage`), and answers with the plan in plain words: what they get, what it needs, one question at most. Nothing is built before a yes.
-2. **The operator** gets the blueprint with the hand-over, makes the unit and the stacks, and has the coder write the parts that are *written here*.
-3. **The sentry** goes through *Done when* and says what is not so.
+2. **The operator** gets the blueprint's name with the hand-over and what the person chose, and loads that one itself: retold by the commander, an image's version or a health check would get lost. It makes the unit and the stacks. **The coder** gets only the brief and the tests of the part it writes.
+3. **The sentry** gets only *Done when*, goes through it, and says what is not so.
 4. No blueprint fits: the commander says that this is new here, plans it from the conventions, and once it works the operator can propose a blueprint made of it. So the collection grows from what was really built.
 
 ## The first: media
