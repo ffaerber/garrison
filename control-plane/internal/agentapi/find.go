@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/sandbox"
@@ -51,7 +52,6 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 	if in.Unit != "" {
 		fmt.Fprintf(&b, "The unit %s.\n", in.Unit)
 		s.writeRepos(ctx, &b, c.Person, in.Unit)
-		c.Run.Asks.See(in.Unit)
 		b.WriteString("\n")
 	}
 	ns := asker.Unit
@@ -141,20 +141,35 @@ func (s *Server) whichUnit(c sandbox.Caller, home, named string) string {
 }
 
 // whichApp is ask_agent's answer when an agent hands a person's request to
-// one working in another unit, ns, that has several apps, and has not
-// looked at them this turn (find_agents): which there are, once a turn, so
-// that it asks the person if their words name none. "" when nothing is to
-// be said. The commander's prompt has it look first; it did not always,
-// took the app that runs for the one meant, and had it changed.
+// one working in another unit, ns, that has several apps, and their words
+// name none of them: once a turn, which there are beside what the person
+// wrote, so that it asks which is meant. "" when nothing is to be said. The
+// commander's prompt and find_agents tell it to ask too, but having read
+// both it still took the app that seems to fit for the one meant.
 func (s *Server) whichApp(ctx context.Context, c sandbox.Caller, home, ns string) string {
-	if c.Run.Unattended || ns == home || !strings.HasPrefix(c.Chat, AppChatPrefix) || c.Run.Asks.See(ns) {
+	if c.Run.Unattended || ns == home || !strings.HasPrefix(c.Chat, AppChatPrefix) {
 		return ""
 	}
 	apps, ok := s.appRepos(ctx, c.Person, ns)
-	if !ok || len(apps) < 2 {
+	if !ok || len(apps) < 2 || slices.ContainsFunc(apps, func(app string) bool {
+		name, _, _ := strings.Cut(app, " ")
+		return namesApp(c.Run.Task, ns, name)
+	}) || c.Run.Asks.See(ns) {
 		return ""
 	}
-	return fmt.Sprintf("not handed over yet: %s has several app repos: %s. If this is a change and neither %s's words nor this chat say which of them is meant (\"the app\", \"the page\", \"the background\"), end your turn now by asking which, naming them, even if only one runs or seems to fit. Otherwise (they named it, you asked already, it only looks, or it is about none of them) call ask_agent again as you did.", ns, strings.Join(apps, ", "), c.Person)
+	return fmt.Sprintf("not handed over yet: %s has several app repos: %s, and %s's message names none of them: %q. If this is a change and %s did not say earlier in this chat which one, end your turn now by asking which, naming them all, even if only one runs, has code or seems to fit: that is not yours to decide. Only if they said it already, or this only looks, or it is about none of them, call ask_agent again as you did.", ns, strings.Join(apps, ", "), c.Person, shorten(strings.TrimSpace(c.Run.Task), 300), c.Person)
+}
+
+// namesApp tells whether text names the repo ns/name: as ns/name, or by its
+// name as a word of its own, unless that is what people call any app.
+func namesApp(text, ns, name string) bool {
+	text, name = strings.ToLower(text), strings.ToLower(name)
+	plain := slices.Contains([]string{"app", "web", "page", "site", "website"}, name)
+	return slices.ContainsFunc(strings.FieldsFunc(text, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_/", r)
+	}), func(w string) bool {
+		return w == strings.ToLower(ns)+"/"+name || w == name && !plain
+	})
 }
 
 // inChain tells whether the agent name is part of a run already, in any

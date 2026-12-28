@@ -716,8 +716,8 @@ func TestFindAgentsNamesTheApps(t *testing.T) {
 	}
 }
 
-// The commander, handing a request into a unit with several apps without
-// having looked at them, hears once a turn which there are.
+// The commander, handing a request into a unit with several apps whose words
+// name none of them, hears once a turn which there are.
 func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 	s := &Server{}
 	env, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"}, "app", "quotes")
@@ -725,19 +725,21 @@ func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 	s.Git = g
 	ctx := context.Background()
 	turn := func() sandbox.Caller {
-		return sandbox.Caller{Agent: "garrison/commander", Chat: AppChatPrefix + "1", Person: "bob", Run: sandbox.Run{Asks: &sandbox.Asks{}}}
+		return sandbox.Caller{Agent: "garrison/commander", Chat: AppChatPrefix + "1", Person: "bob", Run: sandbox.Run{Asks: &sandbox.Asks{}, Task: "In todo, please make the app's background blue."}}
 	}
 	c := turn()
-	if got := s.whichApp(ctx, c, "garrison", "todo"); !strings.Contains(got, "app, quotes") || !strings.Contains(got, "asking which") {
-		t.Errorf("two apps, not looked at: %q", got)
+	if got := s.whichApp(ctx, c, "garrison", "todo"); !strings.Contains(got, "app, quotes") || !strings.Contains(got, "asking which") || !strings.Contains(got, "background blue") {
+		t.Errorf("two apps, none named: %q", got)
 	}
 	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
 		t.Errorf("told twice in a turn: %q", got)
 	}
 	c = turn()
-	c.Run.Asks.See("todo") // as find_agents does
-	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
-		t.Errorf("after a look: %q", got)
+	for _, task := range []string{"Make todo/app blue", "Can the Quotes app run at its own address?"} {
+		c.Run.Task = task
+		if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+			t.Errorf("named in %q: %q", task, got)
+		}
 	}
 	if got := s.whichApp(ctx, turn(), "garrison", "lab"); got != "" {
 		t.Errorf("one app: %q", got)

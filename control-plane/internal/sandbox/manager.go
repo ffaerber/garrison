@@ -204,7 +204,7 @@ type Asks struct {
 	miss map[string]Miss
 }
 
-// See notes that the turn knows the apps of unit, and says whether it did
+// See notes that the turn was told of the apps of unit, and says whether it was
 // already. A nil Asks notes nothing and says yes.
 func (a *Asks) See(unit string) bool {
 	if a == nil {
