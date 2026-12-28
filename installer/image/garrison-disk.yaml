@@ -1,7 +1,9 @@
 # The page after the restart, from the machine's disk: it installs Garrison and
-# hands over the keys. It waits for its files in Talos's configuration
-# (installer/talos/image.py), and without them never starts: so also once the
-# setup is done, which takes them out.
+# hands over the keys. Its files are in Talos's configuration
+# (installer/talos/image.py). Without them, so also once the setup is done,
+# which takes them out, it ends at once. It must not wait for them (depends:
+# configuration): Talos counts a service that waits as a boot that is not done,
+# and restarts the machine after 70 minutes of it, again and again.
 name: garrison-disk
 logToConsole: true
 container:
@@ -15,7 +17,7 @@ container:
     - { source: /etc/resolv.conf, destination: /etc/resolv.conf, type: bind, options: [bind, ro] }
     - { source: /var, destination: /host/var, type: bind, options: [rbind, rshared, rw] }
 depends:
-  - configuration: true
+  # Up only once Talos has its configuration, with the files in it.
   - service: cri
   - network: [addresses, connectivity]
 restart: untilSuccess

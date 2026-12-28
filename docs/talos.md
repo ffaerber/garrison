@@ -32,7 +32,7 @@ Garrison's machines run Talos Linux: one read-only image without a shell, set up
 
 How it holds together:
 
-- **What must last over the restart** (the answers, the page's certificate and code, Talos's and the CA's keys) goes along in Talos's configuration, as files of the service `garrison-disk` (`installer/talos/image.py`). The end takes them out; without them that service never starts.
+- **What must last over the restart** (the answers, the page's certificate and code, Talos's and the CA's keys) goes along in Talos's configuration, as files of the service `garrison-disk` (`installer/talos/image.py`). The end takes them out; without them that service ends at once. It must not wait for them: to Talos a service that waits is a boot that is not done, and it restarts the machine after 70 minutes of that, again and again.
 - **Talos's installer is on the image.** It has the page's extension too, which the Image Factory cannot add, so `build.sh` makes it, and the page serves it to Talos as a registry on the machine's own address `127.0.0.1:5011`. Its extension `schematic` names the Image Factory's image with the same ZFS and gVisor, which the first update of Talos installs: the page's extension goes with it, and until then takes memory but does nothing.
 - **The code** (8 letters and digits, new at each start, one try a second) keeps others on the network from the page. It is shown on a screen of its own (`/dev/tty3`, Alt+F3) and not in Talos's log, which anyone on the network can read as long as Talos has no configuration. For as long Talos also takes a configuration from anyone, as from any stick of Talos's: install on a network you trust.
 - **The certificate** is the machine's own, so the browser warns once; the screen shows its fingerprint.

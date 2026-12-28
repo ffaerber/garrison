@@ -291,6 +291,10 @@ func join(ctx context.Context, a installpage.Answers, address string, out io.Wri
 
 // fromDisk installs the platform, and hands over the keys.
 func fromDisk(ctx context.Context) error {
+	if _, err := os.Stat(filepath.Join(config, "page.json")); os.IsNotExist(err) {
+		log.Print("garrison-setup: nothing to set up")
+		return nil // the setup is done, at every start from then on
+	}
 	files, err := installpage.ReadDir(config, "page.json", "machine.json", "answers.env", "talosconfig", "ca.key", "ca.crt")
 	if err != nil {
 		return err

@@ -270,6 +270,23 @@ step_base() {
   exists && vm_delete "$VM"
   vm_launch "$VM"
   sync_repo
+  boot_done
+}
+
+# boot_done: Talos says that the VM's boot is done. One of its services that
+# never comes up shows nowhere else, and Talos restarts the machine after 70
+# minutes of it, longer than most scenarios last.
+boot_done() {
+  local i f log
+  for i in $(seq 30); do
+    # The log before it too, as it may just have begun a new one.
+    log=$(for f in machined.log.1 machined.log; do vt read /var/log/$f </dev/null 2>/dev/null; done | grep -a "boot sequence: " | tail -n 1) || true
+    [[ $log != *"boot sequence: done"* ]] || { echo "ok    Talos's boot is done"; return 0; }
+    sleep 5
+  done
+  echo "FAIL  Talos's boot is not done: it restarts the machine after 70 minutes. Its last word: ${log:-none}"
+  vt services </dev/null || true
+  return 1
 }
 
 # Garrison's own setup, as a person does it (the first root admin, the AI
@@ -339,6 +356,7 @@ step_reboot() {
   done
   [ -n "$now" ] && [ "$now" != "$before" ] || { echo "the VM did not come back from its reset" >&2; return 1; }
   smoke reboot
+  boot_done
 }
 
 # The machine is called tidworth from then on, and restarts as such: the box is

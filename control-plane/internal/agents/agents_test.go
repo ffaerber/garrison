@@ -116,7 +116,10 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 		if a.Name == "operator" && (a.Turn != time.Hour || a.Memory != 0) {
 			t.Errorf("operator's turn is %s and memory %d: it waits for the coder and then checks what it made", a.Turn, a.Memory)
 		}
-		if a.Name != "designer" && a.Name != "coder" && a.Name != "operator" && (a.Turn != 0 || a.Memory != 0) {
+		if a.Name == "scout" && (a.Turn != 0 || a.Memory != 2<<30) {
+			t.Errorf("scout's turn is %s and memory %d: three pages read at once took more than 1 GiB", a.Turn, a.Memory)
+		}
+		if a.Name != "designer" && a.Name != "coder" && a.Name != "operator" && a.Name != "scout" && (a.Turn != 0 || a.Memory != 0) {
 			t.Errorf("%s has a turn or memory of its own: %s, %d", a.Name, a.Turn, a.Memory)
 		}
 		// What only they need is in images of their own, not in every sandbox.

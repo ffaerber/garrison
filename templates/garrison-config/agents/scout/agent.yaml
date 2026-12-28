@@ -6,4 +6,7 @@ model: ""
 tools: [web_search, browse]
 # The browser behind the command web, built into its image.
 packages: [chromium]
+# It reads several pages at the same time, each in a browser of its own: three
+# of them took more than the usual 1 GB.
+memory: 2Gi
 internet: all
