@@ -63,6 +63,7 @@ func evalCmd(args []string) error {
 	replay := fl.String("replay", "", "recorded turns (bin/traces/STEP.jsonl): with -turn, what the agent service's harness makes of that turn's events now, with no LLM")
 	save := fl.String("save", "", "with -replay and -turn: write the turn as a replay test (control-plane/internal/agentapi/testdata/replay/NAME.json), expecting what it makes of it now")
 	answers := fl.String("answers", "", "recorded turns (a .jsonl file, or a folder of them, as bin/traces): say which of the cases' tool answers the real ones no longer match, without running any")
+	talks := fl.Bool("talks", false, "hold the agents' conversations (agents/<name>/talks.yaml) instead of their cases: a model, the same one, plays the person")
 	fl.Parse(args)
 	if *record != "" {
 		return recordCmd(*record, *turn)
@@ -81,11 +82,16 @@ func evalCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	held, err := evals.Talks(all, *agent)
+	if err != nil {
+		return err
+	}
 	if *only != "" {
 		re, err := regexp.Compile(*only)
 		if err != nil {
 			return err
 		}
+		held = slices.DeleteFunc(held, func(t evals.Talk) bool { return !re.MatchString(t.Name) })
 		kept := cases[:0]
 		for _, c := range cases {
 			if re.MatchString(c.Name) {
@@ -94,7 +100,7 @@ func evalCmd(args []string) error {
 		}
 		cases = kept
 	}
-	if len(cases) == 0 {
+	if (*talks && len(held) == 0) || (!*talks && len(cases) == 0) {
 		return fmt.Errorf("eval: no cases")
 	}
 	if *answers != "" {
@@ -134,6 +140,13 @@ func evalCmd(args []string) error {
 	}
 	if *compare != "" {
 		return compareCmd(ctx, r, cases, strings.Split(*compare, ","), *target, *runs)
+	}
+	if *talks {
+		play := func(ctx context.Context, m []agentapi.Message) (string, error) {
+			a, err := llm.Chat(ctx, *model, m, nil)
+			return a.Text(), err
+		}
+		return talksCmd(ctx, r, held, *runs, *min, *out, play)
 	}
 	fmt.Printf("%d cases on %s%s, %d runs each unless set\n\n", len(cases), *model, over, *runs)
 	var failed []string
@@ -196,12 +209,80 @@ func evalCmd(args []string) error {
 	return nil
 }
 
+// talksCmd holds each conversation runs times and prints what did not
+// hold; out, if set, gets each one whole, to be read.
+func talksCmd(ctx context.Context, r *evals.Runner, talks []evals.Talk, runs int, min float64, out string, play func(context.Context, []agentapi.Message) (string, error)) error {
+	fmt.Printf("%d conversations, %d times each\n\n", len(talks), runs)
+	var failed []string
+	start := time.Now()
+	for _, t := range talks {
+		fmt.Printf("%-14s %-48s ", evals.AgentID(t.Agent), t.Name)
+		passed := 0
+		var why [][]string
+		var text strings.Builder
+		for i := 1; i <= runs && ctx.Err() == nil; i++ {
+			run := r.Talk(ctx, t, int64(i), play)
+			why = append(why, run.Misses)
+			mark := "✗"
+			if len(run.Misses) == 0 {
+				mark = "✓"
+				passed++
+			}
+			fmt.Print(mark)
+			fmt.Fprintf(&text, "# %s, %d %s\n\n", t.Name, i, mark)
+			for _, x := range run.Exchanges {
+				fmt.Fprintf(&text, "**%s:** %s\n\n", t.Person, x.Person)
+				for _, c := range x.Run.Calls {
+					fmt.Fprintf(&text, "- `%s %s`\n", c.Tool, c.Args)
+				}
+				fmt.Fprintf(&text, "\n**%s:** %s\n\n", t.Agent, x.Run.Answer)
+			}
+			for _, m := range run.Misses {
+				fmt.Fprintf(&text, "- missed: %s\n", m)
+			}
+			text.WriteString("\n")
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		verdict := "ok"
+		if float64(passed) < min*float64(runs) {
+			verdict = "FAIL"
+			failed = append(failed, t.Name)
+		}
+		fmt.Printf(" %d/%d %s\n", passed, runs, verdict)
+		for _, m := range counted(why) {
+			fmt.Printf("      %s\n", m)
+		}
+		if out != "" {
+			name := strings.NewReplacer("/", "-", " ", "-", ",", "").Replace(t.Agent + "-" + t.Name)
+			if err := os.WriteFile(filepath.Join(out, name+".md"), []byte(text.String()), 0o644); err != nil {
+				return err
+			}
+		}
+	}
+	fmt.Printf("\n%d of %d conversations passed, in %s\n", len(talks)-len(failed), len(talks), time.Since(start).Round(time.Second))
+	if len(failed) > 0 {
+		return fmt.Errorf("eval: failed: %s", strings.Join(failed, "; "))
+	}
+	return nil
+}
+
 // misses are what did not hold, each once, with how often.
 func misses(res evals.Result) []string {
+	var all [][]string
+	for _, run := range res.Runs {
+		all = append(all, run.Misses)
+	}
+	return counted(all)
+}
+
+// counted are the misses of several runs, each once, with how often.
+func counted(all [][]string) []string {
 	count := map[string]int{}
 	var order []string
-	for _, run := range res.Runs {
-		for _, m := range run.Misses {
+	for _, run := range all {
+		for _, m := range run {
 			if count[m] == 0 {
 				order = append(order, m)
 			}

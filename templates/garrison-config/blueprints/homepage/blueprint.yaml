@@ -1,4 +1,4 @@
-area: together
+areas: [together, home, making]
 for:
   - one page with links to everything we have
   - a start page for the family

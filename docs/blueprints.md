@@ -1,6 +1,6 @@
 # Blueprints: how things are done in Garrison
 
-**Built so far:** the conventions (`conventions.md` of garrison/config, in every agent's prompt), the format with its check, and the first two blueprints, `media` and `homepage` (`templates/garrison-config/blueprints/`, read by `control-plane/internal/blueprints`). No agent uses the blueprints yet; that is step 2 of the order at the end.
+**Built so far:** the conventions (`conventions.md` of garrison/config, in every agent's prompt), the format with its check, and the first two blueprints, `media` and `homepage` (`templates/garrison-config/blueprints/`, read by `control-plane/internal/blueprints`); and the commander finds and uses them (`find_blueprints`, `read_blueprint`), with played conversations to test it (`test/evals.sh -talks`). The operator is told how to build from one, which no machine has seen yet: step 3 of the order at the end.
 
 Someone says what they want in their own words: "I want to watch some movies." The commander answers with a plan that fits Garrison and what is already there. For that it needs more than what its model happens to know: it needs to know how such a thing is done *here*.
 
@@ -65,7 +65,7 @@ First wishes, and how far Garrison is; what is not built is said to the person, 
 | Music in the car | a music server; an app on the phone that keeps songs for the way | the same login for phone apps |
 | Edit my videos | the designer cuts shorts already; longer work on one's own computer, the files in the library | an editor in the browser: to try are OpenCut and Omniclip (MIT, both being rewritten, December 2026), and mcpcut and Videola, which say agents can use them too |
 | Share a video with a friend | a link to one file that ends by itself | such links, for people without an account |
-| Control the lights | Home Assistant | reaching devices in the home's network and USB radios |
+| Control the lights | Home Assistant, with the lamps' bridge by its address | finding devices by itself (an app hears no broadcasts of the home's network), and USB radios; not tried |
 | Sell my potatoes | a public page with what there is, orders to one's inbox | taking payments ([ideas.md](ideas.md), "Selling") |
 | Track my health | an app of one's own, seen by nobody else; measurements from a watch or by hand | imports, each its own part |
 | Order products | a list, price watching, an order prepared | buying: agents spend no money, the person does |
@@ -78,7 +78,28 @@ Only the commander knows the collection, and of that only the areas; it opens on
 1. **The commander** finds the blueprint from the person's wish, as it finds a chain, compares it with what is there (`read_unit`, `storage`), and answers with the plan in plain words: what they get, what it needs, one question at most. Nothing is built before a yes.
 2. **The operator** gets the blueprint's name with the hand-over and what the person chose, and loads that one itself: retold by the commander, an image's version or a health check would get lost. It makes the unit and the stacks. **The coder** gets only the brief and the tests of the part it writes.
 3. **The sentry** gets only *Done when*, goes through it, and says what is not so.
-4. No blueprint fits: the commander says that this is new here, plans it from the conventions, and once it works the operator can propose a blueprint made of it. So the collection grows from what was really built.
+4. No blueprint fits: see the next section.
+
+## When there is none: finding out how
+
+The commander says so in plain words: "Garrison has no ready plan for this yet." ("Blueprint" is a word for those who want to write one.) Then it offers two ways, and the person chooses:
+
+- **Try it now.** It suggests a way by the conventions, says that it is not tried here and what it is not sure of, and has it built after a yes. For small wishes with well-known software.
+- **Find out first.** For wishes where the way is unclear, or that cost money, time or data when they go wrong. A research topic in the unit `research`, as for any topic someone follows; no new kind of unit. The scout looks for software that does it: whether it is maintained, its licence, how people sign in, where it keeps its data, what others say of it. The operator holds that against what Garrison can do and what it cannot yet. What comes out is a *draft* of a blueprint in the topic's repo, with each claim's source, and what nobody could answer.
+
+A draft becomes a blueprint only after it was built once and its *Done when* held: a plan nobody tried is a guess in good clothes. Then the operator proposes it for `garrison/config`, with what was learnt while building.
+
+## One's own blueprints, and changing ours
+
+All blueprints are files in `garrison/config`, so changing one is a change like any other: proposed, checked by `garrison/files`, and merged by a root admin. In words, too: "for films, use Plex instead of Jellyfin from now on."
+
+- **Who may propose:** everyone, by asking the commander or the operator; a root admin merges. Today only root admins can, as nobody else writes to `garrison/config`. A tool `propose_blueprint` is to open the change for them, as `propose_chain` does for chains: it may change files below `blueprints/` and nothing else, and is never merged by an agent.
+- **A new one** is a folder of its own beside ours. An update of Garrison never touches it.
+- **Extending one of ours** should not mean copying it, as a copy misses every later improvement. A blueprint of one's own says `extends: media` and holds only what differs: another part in a place, one more part, another answer to a question. The commander sees one plan, the own one before ours. To be built.
+- **Changing ours in place** works as well. An update then comes as a change that merges both, and shows a conflict where both changed the same lines ([releases.md](releases.md)).
+- **Giving one back:** one that works well at home may help everyone: a pull request to Garrison's repository on GitHub. A person does that, never an agent by itself, and reads it first for names, addresses and anything else private. It comes with every release once it is tested here.
+
+What a blueprint may do is no more than what its stacks and briefs could do without it: each part is still proposed in the unit, with the unit's checks and approvals. Yet people trust a plan Garrison suggests, so someone else's blueprint from the internet is read like code before it is merged.
 
 ## The first: media
 
@@ -92,9 +113,9 @@ Open points it shows:
 
 ## Testing it
 
-**Conversations.** `garrison eval` gets a second kind of case, with a *played person*: a model with a wish, a few facts about them, and what they do not know; it answers the commander until there is a plan, or for eight messages. Judged twice:
+**Conversations** (built, the judge aside). `garrison eval -talks` holds those of `agents/<name>/talks.yaml`, with a *played person*: a model with a wish, a few facts about them, and what they do not know; it answers the commander until it agrees to a plan, says goodbye, or has spoken five times. The tools' answers are written in the file, as in the evals; the blueprints are the real ones. With `-out` each conversation is written down whole, to be read. Judged twice:
 
-- *Fixed checks,* which decide: the blueprint found, its parts named, nothing named that Garrison lacks, what is not possible said, at most two questions in a message and none twice, no word of Garrison's insides unless the person used it, nothing handed over before the yes.
+- *Fixed checks,* which decide: the blueprint found, its parts named, nothing named that Garrison lacks, what is not possible said, at most two questions in a message, besides whether to go ahead, no word of Garrison's insides unless the person used it, nothing handed over before the yes.
 - *A judge,* a model with a short list of yes/no questions (would this person know what they get? does the plan answer their wish?). It is watched, not trusted: it first has to agree with a person on twenty conversations, and until then it only reports.
 
 The first wishes: those of the table above, photos from the phone, a homepage, a blockchain node ([storage.md](storage.md)), and two that no blueprint fits, where the right answer is to say so. Each is asked in several wordings, as people never use the blueprint's.
@@ -104,6 +125,7 @@ The first wishes: those of the table above, photos from the phone, a homepage, a
 ## Order
 
 1. The conventions in one place, and the format, with `media` and `homepage` as the first two. Built.
-2. The commander finds and uses them; conversations as evals, measured before and after.
+2. The commander finds and uses them; conversations as evals. Built: of 40 conversations on a local model of 35 billion parameters, 34 held every check (28 December 2026), and none handed over before a yes. What it still does at times: ask four questions at once, and leave the blueprint's name out of the hand-over.
 3. The operator builds from them; a part *written here*.
+   Then: when there is none, the two ways; `propose_blueprint`; `extends`.
 4. Jellyfin's own login for TVs; an MCP server run as an app; the scenario.

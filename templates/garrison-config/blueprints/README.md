@@ -5,7 +5,7 @@ How a wish is fulfilled in Garrison, one folder each: `<name>/blueprint.yaml`, a
 What holds for every one of them is in `conventions.md` at the top of this repo, which every agent has in its prompt. A blueprint says only what is particular to it.
 
 ```yaml
-area: media                 # one of areas.yaml
+areas: [media]              # of areas.yaml: where someone may look for it
 for: [watch films]          # the wishes it answers, in people's words
 gives: what the person will be able to do, in plain words
 unit: media                 # the unit it goes in, if it has one of its own

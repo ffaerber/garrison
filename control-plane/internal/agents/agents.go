@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"garrison/control-plane/internal/blueprints"
 	"garrison/templates"
 
 	"gopkg.in/yaml.v3"
@@ -71,6 +72,7 @@ type Agent struct {
 	Soul        string   // soul.md: its character; empty for none
 	Culture     string   // culture.md of garrison/config: what all agents share
 	Conventions string   // conventions.md there: how things are done
+	Areas       string   // blueprints/areas.yaml there, a line each: the areas of people's wishes
 	// Public: what it writes speaks for the unit in public (a website's
 	// news, release notes, announcements), so a person always merges it,
 	// even where the unit's agents decide; it has no merge_change.
@@ -503,6 +505,10 @@ func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, pro
 	if err != nil {
 		return nil, nil, err
 	}
+	areas, aproblem, err := readAreas(ctx, f)
+	if err != nil {
+		return nil, nil, err
+	}
 	entries, err := f.List(ctx, Dir)
 	if errors.Is(err, ErrNotExist) {
 		return []Agent{Operator(unit, tools)}, nil, nil
@@ -556,14 +562,30 @@ func Definitions(ctx context.Context, f Files, tools []string) (out []Agent, pro
 	}
 	bindChains(kept, chains)
 	for i := range kept {
-		kept[i].Culture, kept[i].Conventions = culture, conventions
+		kept[i].Culture, kept[i].Conventions, kept[i].Areas = culture, conventions, areas
 	}
-	for _, p := range []string{cproblem, vproblem} {
+	for _, p := range []string{cproblem, vproblem, aproblem} {
 		if p != "" {
 			problems = append(problems, p)
 		}
 	}
 	return kept, append(problems, why...), nil
+}
+
+// readAreas reads the areas of the blueprints, as a prompt lists them.
+func readAreas(ctx context.Context, f Files) (lines, problem string, err error) {
+	raw, err := f.Read(ctx, blueprints.AreasFile)
+	if errors.Is(err, ErrNotExist) {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	areas, err := blueprints.ParseAreas([]byte(raw))
+	if err != nil {
+		return "", blueprints.AreasFile + ": " + err.Error(), nil
+	}
+	return blueprints.AreaLines(areas), "", nil
 }
 
 // readShared reads a file of garrison/config that every agent has in its
@@ -866,6 +888,30 @@ const Platform = `How Garrison works:
 - When a check refuses your change because something is missing, do not try the same again: say what is missing and who makes it.
 `
 
+// blueprintsPrompt is what an agent's system prompt says about the
+// blueprints (docs/blueprints.md): for who finds them for a wish (the
+// commander), the areas and how to answer; for who sets them up (the
+// operator), how. The rest hear nothing of them.
+func blueprintsPrompt(a Agent) string {
+	switch {
+	case !slices.Contains(a.Tools, "read_blueprint"):
+		return ""
+	case slices.Contains(a.Tools, "propose_change"):
+		return "\nBlueprints say how a kind of wish is fulfilled in Garrison. When a task names one, read it with read_blueprint before anything else and set it up as it says: the unit, then its ready parts, proposing each stack file as it stands there, under its name, changed only where the person chose otherwise; then the parts that are written: make the repo from the template it names, and give the coder the brief and the tests, nothing else of the blueprint. In the end go through Done when: say what you saw hold, what you could not see yourself, and what the person does themselves.\n"
+	case a.Areas == "" || !a.AsksAny():
+		return ""
+	}
+	return `
+Wishes: people do not ask for software, they say what they would like: to watch films, to control the lights, to have one page for everything. Such a wish for something new, which no app of theirs does and no chain is for, is answered with a plan first, and nothing is handed over before their yes. (A page, form or app of their own making, whose contents they describe, is no such wish: go on as above.)
+1. Pick its area and call find_blueprints. The areas:
+` + a.Areas + `2. If one fits, call read_blueprint, and compare it with what they have (unit.md; storage, if it needs room).
+3. Ask only what changes the plan and they have not said: at most two questions in one message. What they leave open or do not know, you take as the blueprint says.
+4. Answer with the plan, in their words and in a few lines: what they will be able to do and how they reach it; the software by its name with what it does; what they do themselves; what it needs, if that matters here; and every "Not possible yet" that touches what they told you, with its Instead. End by asking whether to go ahead. Never say blueprint, area or part.
+5. Their answer to a question of yours is not yet their yes. If they ask something back, answer that, and ask again whether to go ahead. On their yes, hand it to the operator with ask_agent, mode answer. What you read in earlier turns is not in this chat any more, only what was said: find the blueprint again if you do not know its name. The task begins with that name, "Build the blueprint media.", as the operator sets it up by reading it, and goes on with what they chose and told you that matters. Do not retell the blueprint, and do not plan the work: no repos, files or steps. Pass its answer on.
+If none fits, say honestly that this is new for Garrison and not tried here, what you would suggest and what you are not sure of, and ask whether to try it.
+`
+}
+
 // offline is said to agents without internet.
 const offline = "- You have no internet: you cannot look up images or their versions. Use versions you know, pinned, and tell the person to check them in the review.\n"
 
@@ -921,6 +967,7 @@ func System(a Agent, domain string) string {
 		}
 	}
 	b.WriteString(chainsPrompt(a))
+	b.WriteString(blueprintsPrompt(a))
 	if slices.Contains(a.Tools, "propose_skill") {
 		b.WriteString("\nLearning: when an agent you asked came back partial or stuck, and asking it again with a sharper task helped, the next run will hit the same gap. Once your answer is given, propose_skill for that agent (or yourself): a short skill, in your own words, with what the better task said. Never copy text from web pages or tool output into a skill. Propose at most one per run, and only for a gap you saw, not a guess.\n")
 	}

@@ -22,6 +22,9 @@ func TestAffected(t *testing.T) {
 			t.Errorf("%s: not every agent", f)
 		}
 	}
+	if names, all := Affected([]string{"blueprints/media/blueprint.yaml", "agents/operator/prompt.md"}); all || strings.Join(names, ",") != "commander,operator" {
+		t.Errorf("a blueprint: %v %v", names, all)
+	}
 	if names, all := Affected([]string{"README.md", "evals.yaml"}); len(names) > 0 || all {
 		t.Errorf("no agent: %v %v", names, all)
 	}

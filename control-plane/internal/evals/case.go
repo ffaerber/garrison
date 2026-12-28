@@ -38,8 +38,8 @@ type Case struct {
 	History []Message `yaml:"history,omitempty"`
 	Say     string    `yaml:"say"`
 	// Tools are the tools' answers, by name. A tool without one answers
-	// that it is not available here, except suggest, load_skill and
-	// read_skill_file, which answer as in production.
+	// that it is not available here, except suggest, load_skill,
+	// read_skill_file and the blueprints', which answer as in production.
 	Tools  map[string]Answers `yaml:"tools,omitempty"`
 	Expect Expect             `yaml:"expect,omitempty"`
 	Runs   int                `yaml:"runs,omitempty"` // 0: the runner's

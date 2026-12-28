@@ -413,6 +413,12 @@ func Affected(files []string) (names []string, all bool) {
 			} else if !strings.Contains(strings.TrimPrefix(f, agents.Dir+"/"), "/") {
 				all = true // a file of agents/ itself: the culture, say
 			}
+		case strings.HasPrefix(f, "blueprints/"):
+			for _, n := range []string{agents.CommanderName, agents.OperatorName} {
+				if !slices.Contains(names, n) {
+					names = append(names, n)
+				}
+			}
 		case f == agents.CultureFile, f == agents.ConventionsFile, strings.HasPrefix(f, "skills/"), strings.HasPrefix(f, "chains/"), strings.HasPrefix(f, "llm/"):
 			all = true
 		}

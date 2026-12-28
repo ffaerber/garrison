@@ -43,7 +43,7 @@ const (
 // Blueprint is how one kind of wish is fulfilled.
 type Blueprint struct {
 	Name     string     `yaml:"-"`
-	Area     string     `yaml:"area"`
+	Areas    []string   `yaml:"areas"` // where someone may look for it
 	For      []string   `yaml:"for"`   // the wishes, in people's words
 	Gives    string     `yaml:"gives"` // what the person can then do
 	Unit     string     `yaml:"unit"`  // the unit it goes in; empty: the one it serves
@@ -122,7 +122,7 @@ func ParseAreas(data []byte) (map[string]string, error) {
 }
 
 // Parse reads the blueprint name from its file. What needs the other files
-// (its area, its stacks) Load checks.
+// (its areas, its stacks) Load checks.
 func Parse(name string, data []byte) (Blueprint, error) {
 	var b Blueprint
 	if !label.MatchString(name) {
@@ -151,7 +151,7 @@ func Parse(name string, data []byte) (Blueprint, error) {
 			text(fmt.Sprintf("%s[%d]", at, i), s)
 		}
 	}
-	text("area", b.Area)
+	list("areas", b.Areas, true)
 	list("for", b.For, true)
 	text("gives", b.Gives)
 	if b.Unit != "" && !label.MatchString(b.Unit) {
@@ -271,8 +271,10 @@ func Load(files map[string]string) (all []Blueprint, areas map[string]string, pr
 			continue
 		}
 		var why []string
-		if _, ok := areas[b.Area]; !ok {
-			why = append(why, fmt.Sprintf("area %q is not in %s", b.Area, AreasFile))
+		for _, a := range b.Areas {
+			if _, ok := areas[a]; !ok {
+				why = append(why, fmt.Sprintf("area %q is not in %s", a, AreasFile))
+			}
 		}
 		b.Stacks = map[string]string{}
 		for _, part := range b.Parts {

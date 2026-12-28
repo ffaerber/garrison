@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -13,6 +14,9 @@ import (
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/gateway"
 )
+
+// sortedKeys are m's keys in order.
+func sortedKeys[V any](m map[string]V) []string { return slices.Sorted(maps.Keys(m)) }
 
 // Call is one tool call of a turn.
 type Call struct {
@@ -99,6 +103,14 @@ func (f *fake) answer(c Case, agent, name string, raw json.RawMessage) (text str
 	case "load_skill", "read_skill_file":
 		text, isErr := f.skill(agent, name, args)
 		return text, isErr, true
+	case "find_blueprints", "read_blueprint":
+		if a, found := f.agents(agent); found {
+			out, err := gateway.AnswerBlueprint(f.files, &a, name, args["area"], args["name"])
+			if err != nil {
+				return "error: " + err.Error(), true, true
+			}
+			return out, false, true
+		}
 	case "read_unit":
 		if c.UnitMD != "" {
 			return c.UnitMD, false, true

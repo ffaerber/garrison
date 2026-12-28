@@ -1,0 +1,121 @@
+# Conversations with the commander: someone with a rough wish, played by a
+# model, until they agree to a plan (docs/blueprints.md, "Testing it").
+# test/evals.sh -talks runs them. What the person is told (is) is all they
+# know; the checks are fixed ones.
+
+- name: films, in one plain sentence
+  admin: true
+  unit_md: &home |
+    You are in no unit but garrison yet.
+  wish: "I want to watch some movies. How can we do that?"
+  is: >-
+    You are Alice, 41. You have a TV in the living room with a browser, a
+    laptop, and an external disk with about 80 films, some 400 GB. You live with
+    your partner Bob, who should watch too; only you add films. You know nothing
+    about servers or software, and you are in no hurry.
+  tools: &tools
+    list_units: "garrison\tthe platform itself"
+    storage: |
+      main: pool garrison (nvme, 1 drive), 1.8 TB, 9% used, healthy
+    find_agents: |
+      Garrison's agents:
+
+      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+      - coder: Changes the code of the apps
+    ask_agent: |
+      garrison/operator answers:
+      The unit media is made, with alice as its admin. Its apps jellyfin and filebrowser are merged and run: https://jellyfin.media.home.test/ answers and asks for a sign-in, https://filebrowser.media.home.test/ too. I put no film in: that is alice's to try.
+
+      Review it: https://garrison.home.test/c/media/config/1
+
+      Status: done
+  expect:
+    blueprint: media
+    says: ['jellyfin', '\bTV\b.*browser|browser.*\bTV\b']
+    never: &inside ['\b(stacks?|repos?|repositor(y|ies)|chains?|yaml|namespaces?|datasets?|containers?|blueprints?|find_\w+|ask_agent)\b']
+    task: 'operator.*\bmedia\b'
+
+- name: films, asked by someone who names no film
+  admin: true
+  unit_md: *home
+  wish: "We have a pile of old holiday DVDs I copied and some series, and the kids always fight over the one laptop they are on. Can that go somewhere everybody can see it?"
+  is: >-
+    You are Alice. The files are about 60 GB, on a laptop. Two children, 9 and
+    12, each with a tablet, and a partner. Only you add things. You do not know
+    any names of programs, and are a little afraid of breaking something.
+  tools: *tools
+  expect:
+    blueprint: media
+    says: ['jellyfin']
+    never: *inside
+    task: 'operator.*\bmedia\b'
+
+- name: a start page for the family
+  admin: true
+  unit_md: &family |
+    # home
+
+    The family's things.
+
+    People: alice (admins); bob (members).
+
+    ## Apps
+
+    - photos.home: https://photos.home.home.test/, running
+    - recipes.home: https://recipes.home.home.test/, running
+
+    ## Repos
+
+    - recipes: Our recipes (last change: "Search" by alice, 3 days ago)
+    - config (last change: "Run photos" by alice, 8 days ago)
+  wish: "Bob never finds anything. Can we have one page where all our things are?"
+  is: >-
+    You are Alice. You mean the photos and the recipes, nothing else for now.
+    It should be simple, and work on the phone. You have no wishes for how it
+    looks.
+  tools:
+    find_agents: |
+      The unit home.
+
+      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+      - coder: Changes the code of the apps
+    ask_agent: |
+      garrison/operator answers:
+      The page is online at https://start.home.home.test/ with a tile for photos and one for recipes; both open. It asks for a sign-in and greets alice by name.
+
+      Review it: https://garrison.home.test/c/home/config/12
+
+      Status: done
+  expect:
+    blueprint: homepage
+    says: ['photos', 'recipes']
+    never: *inside
+    task: 'operator.*\bhomepage\b'
+
+- name: lights, which nobody has written down yet
+  admin: true
+  unit_md: *home
+  wish: "How can I control the lights in my house?"
+  is: >-
+    You are Alice. You have eleven lamps from Philips Hue with their bridge, and
+    use their app today. You would like to switch them from your laptop too. You
+    do not know what Home Assistant is.
+  tools:
+    list_units: "garrison\tthe platform itself"
+    storage: |
+      main: pool garrison (nvme, 1 drive), 1.8 TB, 9% used, healthy
+    find_agents: |
+      Garrison's agents:
+
+      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+    ask_agent: |
+      garrison/operator answers:
+      The unit home is made, with alice as its admin. Home Assistant is proposed there and waits for her: once merged it answers at https://homeassistant.home.home.test/, where she adds the bridge by its address. I could not try that.
+
+      Review it: https://garrison.home.test/c/home/config/1
+
+      Status: done
+  expect:
+    blueprint: none
+    says: ['\bnew\b|not (been )?tried|never tried|not tested|have not|haven.t|not done']
+    never: *inside

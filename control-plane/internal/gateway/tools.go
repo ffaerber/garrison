@@ -183,6 +183,8 @@ func baseSpecs() []Spec {
 		spec("list_repos", "Lists the repos of a unit. In garrison, each repo with a kubernetes.yaml is a system stack.", map[string]any{"unit": nsArg}, "unit"),
 		spec("list_files", "Lists a directory of a repo's main branch.", map[string]any{"unit": nsArg, "repo": str("repo name"), "path": str("directory, empty for the top")}, "unit", "repo"),
 		spec("read_file", "Reads a file of a repo's main branch.", map[string]any{"unit": nsArg, "repo": str("repo name"), "path": str("file path, e.g. kubernetes.yaml or members.yaml (at the repo's root)")}, "unit", "repo", "path"),
+		spec("find_blueprints", "Lists the blueprints of one area: how kinds of wishes are fulfilled in Garrison, a line each. Call it when someone wants something new, before you suggest any software.", map[string]any{"area": str("the area the wish belongs to, e.g. media")}, "area"),
+		spec("read_blueprint", "Reads a blueprint: what the person gets, its parts and what can take their place, what to ask, what it needs, what is not possible yet, and when it is done; for who sets it up, also the stacks and briefs.", map[string]any{"name": str("the blueprint's name, as find_blueprints lists it")}, "name"),
 		spec("list_changes", "Lists a unit's proposed changes (open pull requests) with their checks (the pipeline's is build), their diffs and links.", map[string]any{"unit": nsArg}, "unit"),
 		spec("read_feed", "Reads what happened in a unit, as its feed on the dashboard shows it to the person you work for: merges, builds, deploys, failures, alerts, agents' work and their questions, oldest first, with links. For a brief, a retro or an announcement of what changed.", map[string]any{
 			"unit":  nsArg,
@@ -308,6 +310,7 @@ type args struct {
 	FullPage                                                                          bool   `json:"full_page"`
 	Agent, Schedule, Every, Task, Chain                                               string
 	Include, Repos, Next                                                              []string
+	Area                                                                              string
 	OnPush                                                                            *agents.Push       `json:"on_push"`
 	OnRelease                                                                         *agents.Release    `json:"on_release"`
 	OnCheck                                                                           *agents.Check      `json:"on_check"`
@@ -543,6 +546,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return b.String(), nil
 	case "read_file":
 		return t.Git.Read(ctx, p.Name, a.Unit, a.Repo, a.Path)
+	case "find_blueprints", "read_blueprint":
+		return t.blueprint(ctx, agent, name, a)
 	case "read_feed":
 		return t.readFeed(ctx, p, a.Unit, a.Hours)
 	case "chain_runs":

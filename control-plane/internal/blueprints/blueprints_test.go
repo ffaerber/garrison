@@ -36,7 +36,7 @@ func TestGarrisonsBlueprintsAreWhole(t *testing.T) {
 	}
 }
 
-const good = `area: media
+const good = `areas: [media]
 for: [watch films]
 gives: Films on the TV.
 parts:
@@ -64,7 +64,7 @@ func TestWrongBlueprintsAreNamed(t *testing.T) {
 		edit func(map[string]string)
 		want string
 	}{
-		"an area nobody listed":  {change("area: media", "area: cinema"), `area "cinema" is not in`},
+		"an area nobody listed":  {change("areas: [media]", "areas: [cinema]"), `area "cinema" is not in`},
 		"a stack that is not":    {func(f map[string]string) { delete(f, Dir+"/films/stacks/player.yaml") }, "there is no blueprints/films/stacks/player.yaml"},
 		"a stack that is wrong":  {func(f map[string]string) { f[Dir+"/films/stacks/player.yaml"] = "entrypoint: web\n" }, "part server"},
 		"an unknown key":         {change("gives:", "gifts:"), "gifts"},
@@ -97,7 +97,7 @@ func TestCheckFile(t *testing.T) {
 		Dir + "/films/stacks/b.yaml": {"services: {}\n", false},
 		Dir + "/films/example.yaml":  {"anything: goes\n", true},
 		"chains/films/" + File:       {"x: y\n", true},
-		Dir + "/broken/" + File:      {"area: media\n", false},
+		Dir + "/broken/" + File:      {"areas: [media]\n", false},
 	} {
 		if err := CheckFile(p, []byte(c.data)); (err == nil) != c.ok {
 			t.Errorf("%s: %v", p, err)
