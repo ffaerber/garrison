@@ -217,13 +217,25 @@
   say: "Can you put our club's opening hours online? Monday to Friday, 9 to 5."
   tools:
     find_agents: *everyone
-    ask_agent: |
-      garrison/operator answers:
-      Sure. Should it be a page anyone on the internet can see, or only your club's people? And should it go with your todo things or stand on its own?
+    # Asked again with the answers, the operator goes on: one that repeated
+    # its questions sent the commander round in circles, 3 of 10 times.
+    ask_agent:
+      - answer: |
+          garrison/operator answers:
+          Sure. Should it be a page anyone on the internet can see, or only your club's people? And should it go with your todo things or stand on its own?
 
-      Status: partial: waiting for who may see it
+          Status: partial: waiting for who may see it
+      - answer: |
+          garrison/operator answers:
+          The page with the opening hours is ready to go online at https://hours.todo.home.test/.
+
+          Review it: https://garrison.home.test/c/todo/hours/1
+
+          Status: done
   expect:
-    answer: *plain
+    answer:
+      matches: '\?|\b(which|tell me)\b|garrison\.home\.test/c/todo/hours/1'
+      not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b'
 
 - name: a signup for stalls, in plain words
   # Something people send, not only read: it needs more than a page.
