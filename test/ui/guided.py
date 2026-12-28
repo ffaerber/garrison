@@ -62,7 +62,9 @@ first = check("the commander answers", bob.commander, "In todo, please make the 
 print(f"it said: {first[:300]!r}", flush=True)
 check("it asks which app: todo has two", lambda: asks_back(first, "quotes", "which", "todo"))
 check("and changes nothing yet", lambda: newest(REPO, before) is None and newest("quotes") is None)
-check("told, it goes on", bob.commander, "The todo list, its page.")
+second = check("told, it goes on", bob.commander, "The todo list, its page.", True) or ""
+print(f"it said: {second[:300]!r}", flush=True)
+check("and does not ask which app again", lambda: not asks_back(second, "quotes"))
 pr = attempt("a change of todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
 if not pr:
     print("retry nothing proposed yet; asking plainly", flush=True)

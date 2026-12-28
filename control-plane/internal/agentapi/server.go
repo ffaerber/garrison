@@ -83,6 +83,7 @@ type Server struct {
 	Units     UnitDescriber // unit.md for each turn; nil: none
 	sent      sentUnits
 	next      nextSteps
+	askedApp  sync.Map        // by chat and unit: whichApp had the person asked, and their answer is awaited
 	Events    events.Recorder // the feed, which gets the routines' runs; nil: none
 	Questions *Questions      // what routines asked people (ask_person); nil: they cannot ask
 	// Chats are the app's chats, whose turns run here (appchat.go); nil:

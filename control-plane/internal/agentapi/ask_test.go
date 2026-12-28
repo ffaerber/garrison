@@ -784,6 +784,27 @@ func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
 		t.Errorf("told twice in a turn: %q", got)
 	}
+	// Handed over in the turn it was told in: nobody was asked, so the next
+	// vague request is refused again; what follows that is the answer.
+	c = turn()
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got == "" {
+		t.Error("a new vague request is handed over")
+	}
+	other := turn()
+	other.Chat = AppChatPrefix + "2"
+	if got := s.whichApp(ctx, other, "garrison", "todo"); got == "" {
+		t.Error("another chat's question counts as asked in this one")
+	}
+	c = turn()
+	c.Run.Task = "The list, its page."
+	for range 2 {
+		if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+			t.Errorf("asked again after the answer: %q", got)
+		}
+	}
+	if got := s.whichApp(ctx, turn(), "garrison", "todo"); got == "" {
+		t.Error("a vague request after the answered one is handed over")
+	}
 	c = turn()
 	for _, task := range []string{"Make todo/app blue", "Can the Quotes app run at its own address?"} {
 		c.Run.Task = task

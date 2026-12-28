@@ -145,18 +145,27 @@ func (s *Server) whichUnit(c sandbox.Caller, home, named string) string {
 // name none of them: once a turn, which there are beside what the person
 // wrote, so that it asks which is meant. "" when nothing is to be said. The
 // commander's prompt and find_agents tell it to ask too, but having read
-// both it still took the app that seems to fit for the one meant.
+// both it still took the app that seems to fit for the one meant. What the
+// person writes next in that chat is their answer, in whatever words ("the
+// todo list, its page"), and is not refused: they are asked once.
 func (s *Server) whichApp(ctx context.Context, c sandbox.Caller, home, ns string) string {
 	if c.Run.Unattended || ns == home || !strings.HasPrefix(c.Chat, AppChatPrefix) {
 		return ""
 	}
 	apps, ok := s.appRepos(ctx, c.Person, ns)
-	if !ok || len(apps) < 2 || slices.ContainsFunc(apps, func(app string) bool {
-		name, _, _ := strings.Cut(app, " ")
-		return namesApp(c.Run.Task, ns, name)
-	}) || c.Run.Asks.See(ns) {
+	if !ok || len(apps) < 2 {
 		return ""
 	}
+	named := slices.ContainsFunc(apps, func(app string) bool {
+		name, _, _ := strings.Cut(app, " ")
+		return namesApp(c.Run.Task, ns, name)
+	})
+	told := c.Run.Asks.See(ns)
+	asked := c.Chat + "\x00" + ns
+	if _, answers := s.askedApp.LoadAndDelete(asked); named || told || answers {
+		return ""
+	}
+	s.askedApp.Store(asked, true)
 	return fmt.Sprintf("not handed over yet: %s has several app repos: %s, and %s's message names none of them: %q. If this is a change and %s did not say earlier in this chat which one, end your turn now by asking which, naming them all, even if only one runs, has code or seems to fit: that is not yours to decide. Only if they said it already, or this only looks, or it is about none of them, call ask_agent again as you did.", ns, strings.Join(apps, ", "), c.Person, shorten(strings.TrimSpace(c.Run.Task), 300), c.Person)
 }
 

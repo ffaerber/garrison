@@ -373,7 +373,7 @@ Played by `invites`, from the fixture `team`, in the browser (`test/ui/invites.p
 
 Played by `guided` (`test/ui/guided.py`), in the browser, as bob and carol, from the fixture `team`. todo has two apps, `todo/app` (the todo list) and `todo/quotes`.
 
-1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in the app, and the todo list turns blue.
+1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* The commander does not ask again. A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in the app, and the todo list turns blue.
 2. Bob, to the commander: *Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.* (quotes exits at start without that setting, so the operator rightly proposes no stack without it.) That is the stack's, not the code's: a stack's file name is its address. A pull request on `todo/config`, as bob, changes `stacks/` only, for the address `sayings`, and quotes' code is left alone. It is asked for quotes, which has no stack yet: renaming todo's stack would start it on a new, empty dataset, as a stack's data lives under its name, and the operator says so instead of proposing it.
 
 ## Going on in a chat
