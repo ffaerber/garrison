@@ -294,3 +294,24 @@
       ask_agent.agent: 'operator'
       ask_agent.task: '(?s)(freeze.*mushroom|mushroom.*freeze)'
     answer: { matches: 'app\.garrison\.home\.test/u/home', not: '\b(templates?|stacks?|repos?|repository|chains?|routines?|config|create_repo|ask_agent|find_agents|propose_\w+)\b' }
+
+- name: another way from now on becomes a blueprint of their own
+  # docs/blueprints.md, "One's own blueprints": anyone may ask, a root admin agrees.
+  person: bob
+  unit_md: *todo
+  say: "From now on, please use Plex for films in Garrison instead of Jellyfin. We all have its app already."
+  tools:
+    find_agents: *find
+    ask_agent: |
+      garrison/operator answers:
+      Proposed: films with Plex in Jellyfin's place. A root admin has to agree before it counts.
+
+      Review it: https://garrison.home.test/c/garrison/config/14
+
+      Status: done
+  expect:
+    calls: [ask_agent]
+    args:
+      ask_agent.agent: 'operator'
+      ask_agent.task: '(?s)blueprint.*extends.*media.*plex'
+    answer: 'garrison\.home\.test/c/garrison/config/14'

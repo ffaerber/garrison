@@ -42,7 +42,12 @@ const (
 
 // Blueprint is how one kind of wish is fulfilled.
 type Blueprint struct {
-	Name     string     `yaml:"-"`
+	Name string `yaml:"-"`
+	// Extends names another blueprint this one is made of: what is said
+	// here takes the place of what that one says, a part by its name, and
+	// Without leaves parts of it out.
+	Extends  string     `yaml:"extends"`
+	Without  []string   `yaml:"without"`
 	Areas    []string   `yaml:"areas"` // where someone may look for it
 	For      []string   `yaml:"for"`   // the wishes, in people's words
 	Gives    string     `yaml:"gives"` // what the person can then do
@@ -91,6 +96,9 @@ type Gap struct {
 
 var label = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,38}[a-z0-9])?$`)
 
+// ValidName tells whether name can be a blueprint's.
+func ValidName(name string) bool { return label.MatchString(name) }
+
 // decode reads one YAML document into out, refusing keys it does not know.
 func decode(data []byte, out any) error {
 	d := yaml.NewDecoder(strings.NewReader(string(data)))
@@ -123,6 +131,7 @@ func ParseAreas(data []byte) (map[string]string, error) {
 
 // Parse reads the blueprint name from its file. What needs the other files
 // (its areas, its stacks) Load checks.
+// One that extends another need not be whole; Load checks it as it is then.
 func Parse(name string, data []byte) (Blueprint, error) {
 	var b Blueprint
 	if !label.MatchString(name) {
@@ -132,6 +141,63 @@ func Parse(name string, data []byte) (Blueprint, error) {
 		return Blueprint{}, err
 	}
 	b.Name = name
+	if b.Extends == name {
+		return Blueprint{}, errors.New("it extends itself")
+	}
+	if b.Extends == "" && len(b.Without) > 0 {
+		return Blueprint{}, errors.New("without leaves out parts of the blueprint it extends, and it extends none")
+	}
+	if err := b.check(b.Extends == ""); err != nil {
+		return Blueprint{}, err
+	}
+	return b, nil
+}
+
+// over is b with what it leaves to base, the one it extends.
+func (b Blueprint) over(base Blueprint) (Blueprint, error) {
+	pick := func(own, from []string) []string {
+		if len(own) > 0 {
+			return own
+		}
+		return from
+	}
+	b.Areas, b.For, b.Needs = pick(b.Areas, base.Areas), pick(b.For, base.For), pick(b.Needs, base.Needs)
+	b.DoneWhen, b.Next = pick(b.DoneWhen, base.DoneWhen), pick(b.Next, base.Next)
+	if b.Gives == "" {
+		b.Gives = base.Gives
+	}
+	if b.Unit == "" {
+		b.Unit = base.Unit
+	}
+	if len(b.Ask) == 0 {
+		b.Ask = base.Ask
+	}
+	if len(b.NotYet) == 0 {
+		b.NotYet = base.NotYet
+	}
+	for _, w := range b.Without {
+		if !slices.ContainsFunc(base.Parts, func(p Part) bool { return p.Name == w }) {
+			return Blueprint{}, fmt.Errorf("without: %s has no part %s", base.Name, w)
+		}
+	}
+	own := b.Parts
+	b.Parts = nil
+	for _, p := range base.Parts {
+		if slices.Contains(b.Without, p.Name) {
+			continue
+		}
+		if i := slices.IndexFunc(own, func(q Part) bool { return q.Name == p.Name }); i >= 0 {
+			p = own[i]
+			own = slices.Delete(slices.Clone(own), i, i+1)
+		}
+		b.Parts = append(b.Parts, p)
+	}
+	b.Parts = append(b.Parts, own...)
+	return b, b.check(true)
+}
+
+// check says what is wrong with b; whole: that nothing is missing either.
+func (b Blueprint) check(whole bool) error {
 	var errs []error
 	fail := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	// text checks one text that must be there.
@@ -151,13 +217,15 @@ func Parse(name string, data []byte) (Blueprint, error) {
 			text(fmt.Sprintf("%s[%d]", at, i), s)
 		}
 	}
-	list("areas", b.Areas, true)
-	list("for", b.For, true)
-	text("gives", b.Gives)
+	list("areas", b.Areas, whole)
+	list("for", b.For, whole)
+	if whole || b.Gives != "" {
+		text("gives", b.Gives)
+	}
 	if b.Unit != "" && !label.MatchString(b.Unit) {
 		fail("unit %q is not a unit's name", b.Unit)
 	}
-	if len(b.Parts) == 0 {
+	if whole && len(b.Parts) == 0 {
 		fail("parts is needed")
 	}
 	seen := map[string]bool{}
@@ -216,12 +284,9 @@ func Parse(name string, data []byte) (Blueprint, error) {
 		text(fmt.Sprintf("not_yet[%d].what", i), g.What)
 		text(fmt.Sprintf("not_yet[%d].instead", i), g.Instead)
 	}
-	list("done_when", b.DoneWhen, true)
+	list("done_when", b.DoneWhen, whole)
 	list("next", b.Next, false)
-	if err := errors.Join(errs...); err != nil {
-		return Blueprint{}, err
-	}
-	return b, nil
+	return errors.Join(errs...)
 }
 
 // CheckFile checks one file of garrison/config below blueprints/ on its
@@ -259,6 +324,8 @@ func Load(files map[string]string) (all []Blueprint, areas map[string]string, pr
 			problems = append(problems, AreasFile+": "+err.Error())
 		}
 	}
+	// Each as its file has it first: one may extend another.
+	parsed := map[string]Blueprint{}
 	for _, p := range slices.Sorted(maps.Keys(files)) {
 		dir, base := path.Split(p)
 		dir = strings.TrimSuffix(dir, "/")
@@ -269,6 +336,30 @@ func Load(files map[string]string) (all []Blueprint, areas map[string]string, pr
 		if err != nil {
 			problems = append(problems, p+": "+err.Error())
 			continue
+		}
+		parsed[b.Name] = b
+	}
+	for _, name := range slices.Sorted(maps.Keys(parsed)) {
+		b := parsed[name]
+		dir := Dir + "/" + name
+		p := dir + "/" + File
+		from := dir // where a stack not in its own folder is
+		if b.Extends != "" {
+			base, ok := parsed[b.Extends]
+			switch {
+			case !ok:
+				problems = append(problems, fmt.Sprintf("%s: extends: there is no blueprint %q without a mistake", p, b.Extends))
+				continue
+			case base.Extends != "":
+				problems = append(problems, fmt.Sprintf("%s: extends: %s extends %s itself; extend that one", p, b.Extends, base.Extends))
+				continue
+			}
+			var err error
+			if b, err = b.over(base); err != nil {
+				problems = append(problems, p+": "+err.Error())
+				continue
+			}
+			from = Dir + "/" + base.Name
 		}
 		var why []string
 		for _, a := range b.Areas {
@@ -283,6 +374,9 @@ func Load(files map[string]string) (all []Blueprint, areas map[string]string, pr
 			}
 			at := dir + "/" + stack.Dir + "/" + part.Stack + ".yaml"
 			raw, ok := files[at]
+			if !ok {
+				raw, ok = files[from+"/"+stack.Dir+"/"+part.Stack+".yaml"]
+			}
 			if !ok {
 				why = append(why, fmt.Sprintf("part %s: there is no %s", part.Name, at))
 				continue

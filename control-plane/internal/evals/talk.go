@@ -28,7 +28,7 @@ const Yes = "Yes, that sounds good. Please do it."
 
 // agreed is a reply that agrees: the word the player is told to end with,
 // or a yes in their own words, as models forget the former.
-var agreed = regexp.MustCompile(`\bYES\b|(?i:^yes\b|\byes\W*$|\bgo ahead\b|\bplease do\b|\bset it up\b)`)
+var agreed = regexp.MustCompile(`\bYES\b|(?i:^yes\b|\byes\W*$|\bgo ahead\b|\bplease do\b|\bset it up\b|\b(find|look)\w*( it| that| this)? (out|into)\b)`)
 
 // Talk is a conversation: someone with a wish, played by a model, and the
 // agent, until they agree to a plan or go. Its checks are fixed ones.

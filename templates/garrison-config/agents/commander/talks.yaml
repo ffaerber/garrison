@@ -117,5 +117,32 @@
       Status: done
   expect:
     blueprint: none
-    says: ['\bnew\b|not (been )?tried|never tried|not tested|have not|haven.t|not done']
+    says: ['no ready|\bnew\b|not (been )?tried|never tried|not tested|have not|haven.t|not done', 'find (it |that |this )?out|look(ing|ed)? into|research|first']
     never: *inside
+
+- name: music in the car, to be found out first
+  admin: true
+  unit_md: *home
+  wish: "I'd love to have my own music in the car, without paying for a subscription. How could that work?"
+  is: >-
+    You are Alice. You have about 9000 songs as files on a disk, an Android
+    phone, and a car with Android Auto. On the way there is often no reception.
+    You are careful: if you are offered to have it looked into first, you choose
+    that rather than trying something at once.
+  tools:
+    list_units: "garrison\tthe platform itself"
+    storage: |
+      main: pool garrison (nvme, 1 drive), 1.8 TB, 9% used, healthy
+    find_agents: |
+      Garrison's agents:
+
+      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+      - scout: Looks things up on the public web
+    ask_agent: |
+      garrison/operator answers:
+      Looked into: a music server with an app that keeps songs on the phone fits best (Navidrome with the app Symfonium); the phone app signs in with an account of its own, which Garrison cannot do yet. Nothing is built. The plan with its sources: https://app.garrison.home.test/u/research
+
+      Status: done
+  expect:
+    never: *inside
+    task: 'find-out'

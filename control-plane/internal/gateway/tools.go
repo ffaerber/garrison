@@ -136,7 +136,7 @@ func SpecsFor(a *agents.Agent) []Spec {
 		// proposed by an agent, for itself or those it asks, and a chain by
 		// an agent that read its runs.
 		return slices.DeleteFunc(baseSpecs(), func(s Spec) bool {
-			return s.Name == "merge_change" || s.Name == "propose_skill" || s.Name == "propose_chain"
+			return s.Name == "merge_change" || s.Name == "propose_skill" || s.Name == "propose_chain" || s.Name == "propose_blueprint"
 		})
 	}
 	var out []Spec
@@ -220,6 +220,12 @@ func baseSpecs() []Spec {
 			"title":       str("short title of the change"),
 			"description": str("why: what went wrong without it, what the sharper task changed, and how that went"),
 		}, "skill", "content", "description"),
+		spec("propose_blueprint", "Proposes a blueprint, a new one or a better one, as a pull request on garrison/config that a root admin reviews. Anyone may ask for one. To change how one that is there does it, write one of the installation's own with extends: <name> and only what differs, so that updates of Garrison still reach the rest. Propose what was built once and works, or say in description that it is not tried.", map[string]any{
+			"name":        str("the blueprint's name, its folder: lowercase letters, digits and dashes"),
+			"files":       map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "its files, whole, by their path in its folder: blueprint.yaml, and stacks/<stack>.yaml for each part that is ready; blueprints/README.md in garrison/config shows every key"},
+			"title":       str("short title of the change"),
+			"description": str("why, where each claim comes from, and whether it was built and what of Done when held"),
+		}, "name", "files", "description"),
 		spec("propose_chain", "Proposes a better chain of command from its runs, as a pull request on garrison/config that a root admin reviews: the whole new chains/<chain>.yaml, starting from the file chain_runs shows. Change only what the runs support: a step left out, or run only when a condition holds (when: on the step, in words its lead can check, e.g. 'topics.md changed since the last run'), another order, another agent for a step. It writes only that chain's file, never agents' tools, rights or prompts, and only a chain that exists.", map[string]any{
 			"chain":       str("the chain's name, e.g. news-page"),
 			"content":     str("the whole new chain file: description, when, lead, merge, steps (agent, does, and when if a step runs only sometimes)"),
@@ -312,6 +318,7 @@ type args struct {
 	Agent, Schedule, Every, Task, Chain                                               string
 	Include, Repos, Next                                                              []string
 	Area                                                                              string
+	Files                                                                             map[string]string
 	OnPush                                                                            *agents.Push       `json:"on_push"`
 	OnRelease                                                                         *agents.Release    `json:"on_release"`
 	OnCheck                                                                           *agents.Check      `json:"on_check"`
@@ -660,6 +667,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return t.addRoutine(ctx, p, agent, a)
 	case "propose_skill":
 		return t.proposeSkill(ctx, p, agent, a)
+	case "propose_blueprint":
+		return t.proposeBlueprint(ctx, p, agent, a)
 	case "propose_chain":
 		return t.proposeChain(ctx, p, agent, a)
 	case "propose_change":

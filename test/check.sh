@@ -51,7 +51,14 @@ if [ "${GO:-}" = go ]; then gofmt_out=$(gofmt -l control-plane templates schemas
   gofmt_out=$(docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/src" -w /src golang:1.27-alpine gofmt -l control-plane templates schemas)
 fi
 [ -z "$gofmt_out" ] || fail "gofmt: $gofmt_out"
-make --no-print-directory test >/dev/null 2>"$(mktemp)" || fail "go vet or go test (make test)"
+# What failed is shown: a test that fails only now and then is not seen
+# again by running it once more.
+go_out=$(mktemp)
+make --no-print-directory test >"$go_out" 2>&1 || {
+  fail "go vet or go test (make test)"
+  grep -vE '^(ok|\?) ' "$go_out" | cut -c1-600 | tail -n 60
+}
+rm -f "$go_out"
 
 echo
 if [ $failed = 0 ]; then echo "all checks passed"; else echo "$failed check(s) failed"; fi

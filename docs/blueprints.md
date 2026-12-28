@@ -1,6 +1,6 @@
 # Blueprints: how things are done in Garrison
 
-**Built so far:** the conventions (`conventions.md` of garrison/config, in every agent's prompt), the format with its check, and the first two blueprints, `media` and `homepage` (`templates/garrison-config/blueprints/`, read by `control-plane/internal/blueprints`); and the commander finds and uses them (`find_blueprints`, `read_blueprint`), with played conversations to test it (`test/evals.sh -talks`). The operator is told how to build from one, which no machine has seen yet: step 3 of the order at the end.
+**Built so far:** the conventions (`conventions.md` of garrison/config, in every agent's prompt), the format with its check, and the first two blueprints, `media` and `homepage` (`templates/garrison-config/blueprints/`, read by `control-plane/internal/blueprints`); and the commander finds and uses them (`find_blueprints`, `read_blueprint`), with played conversations to test it (`test/evals.sh -talks`). The operator builds from one: the scenario `films` goes from "I want to watch some movies" to a film that plays, on a real install. Where there is none, the commander offers to try it or to find out first (the chain `find-out`), and anyone can have one of their own proposed (`propose_blueprint`, `extends`).
 
 Someone says what they want in their own words: "I want to watch some movies." The commander answers with a plan that fits Garrison and what is already there. For that it needs more than what its model happens to know: it needs to know how such a thing is done *here*.
 
@@ -101,7 +101,7 @@ One Garrison account for everything, on the phone and the TV too. Each ready par
 The commander says so in plain words: "Garrison has no ready plan for this yet." ("Blueprint" is a word for those who want to write one.) Then it offers two ways, and the person chooses:
 
 - **Try it now.** It suggests a way by the conventions, says that it is not tried here and what it is not sure of, and has it built after a yes. For small wishes with well-known software.
-- **Find out first.** For wishes where the way is unclear, or that cost money, time or data when they go wrong. A research topic in the unit `research`, as for any topic someone follows; no new kind of unit. The scout looks for software that does it: whether it is maintained, its licence, how people sign in, where it keeps its data, what others say of it. The operator holds that against what Garrison can do and what it cannot yet. What comes out is a *draft* of a blueprint in the topic's repo, with each claim's source, and what nobody could answer.
+- **Find out first** (the chain `find-out`; tried in played conversations, not yet with the real web on a machine). For wishes where the way is unclear, or that cost money, time or data when they go wrong. A research topic in the unit `research`, as for any topic someone follows; no new kind of unit. The scout looks for software that does it: whether it is maintained, its licence, how people sign in, where it keeps its data, what others say of it. The operator holds that against what Garrison can do and what it cannot yet. What comes out is a *draft* of a blueprint in the topic's repo, with each claim's source, and what nobody could answer.
 
 A draft becomes a blueprint only after it was built once and its *Done when* held: a plan nobody tried is a guess in good clothes. Then the operator proposes it for `garrison/config`, with what was learnt while building.
 
@@ -109,9 +109,9 @@ A draft becomes a blueprint only after it was built once and its *Done when* hel
 
 All blueprints are files in `garrison/config`, so changing one is a change like any other: proposed, checked by `garrison/files`, and merged by a root admin. In words, too: "for films, use Plex instead of Jellyfin from now on."
 
-- **Who may propose:** everyone, by asking the commander or the operator; a root admin merges. Today only root admins can, as nobody else writes to `garrison/config`. A tool `propose_blueprint` is to open the change for them, as `propose_chain` does for chains: it may change files below `blueprints/` and nothing else, and is never merged by an agent.
+- **Who may propose:** everyone, by asking the commander or the operator; a root admin merges. Nobody but root admins writes to `garrison/config`, so the operator's tool `propose_blueprint` opens the change for them, as `propose_chain` does for chains: it changes the files of that one blueprint and nothing else, is checked as a whole first, and is never merged by an agent.
 - **A new one** is a folder of its own beside ours. An update of Garrison never touches it.
-- **Extending one of ours** should not mean copying it, as a copy misses every later improvement. A blueprint of one's own says `extends: media` and holds only what differs: another part in a place, one more part, another answer to a question. The commander sees one plan, the own one before ours. To be built.
+- **Extending one of ours** should not mean copying it, as a copy misses every later improvement. A blueprint of one's own says `extends: media` and holds only what differs: another part in a place, one more part, another answer to a question. `without` leaves parts out. The commander sees one plan, the own one in place of ours.
 - **Changing ours in place** works as well. An update then comes as a change that merges both, and shows a conflict where both changed the same lines ([releases.md](releases.md)).
 - **Giving one back:** one that works well at home may help everyone: a pull request to Garrison's repository on GitHub. A person does that, never an agent by itself, and reads it first for names, addresses and anything else private. It comes with every release once it is tested here.
 
@@ -142,6 +142,5 @@ The first wishes: those of the table above, photos from the phone, a homepage, a
 
 1. The conventions in one place, and the format, with `media` and `homepage` as the first two. Built.
 2. The commander finds and uses them; conversations as evals. Built: of 40 conversations on a local model of 35 billion parameters, 34 held every check (28 December 2026), and none handed over before a yes. What it still does at times: ask four questions at once, and leave the blueprint's name out of the hand-over.
-3. The operator builds from them; a part *written here*.
-   Then: when there is none, the two ways; `propose_blueprint`; `extends`.
+3. The operator builds from them (built: `films`); a part *written here* (`homepage`, not yet tried on a machine). When there is none, the two ways; `propose_blueprint`; `extends` (built).
 4. How an app signs people in: `oidc` first, as many apps have it, tried with one such app and its phone app; then Jellyfin's for TVs. An MCP server run as an app; the scenario.

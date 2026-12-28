@@ -19,6 +19,7 @@ var skillConfig = map[string]string{
 	"agents/sentry/agent.yaml": "description: Watch\ntools: [read_file]\n",
 	"agents/sentry/prompt.md":  "You watch.\n",
 	"skills/find/SKILL.md":     "---\nname: find\ndescription: Finding things.\n---\nLook.\n",
+	"blueprints/areas.yaml":    "home: the house\n",
 	"chains/news.yaml":         newsChain,
 }
 

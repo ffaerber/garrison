@@ -764,6 +764,15 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 				problems = append(problems, why)
 			}
 		}
+		if ns == PlatformUnit && strings.HasPrefix(pr.Head, BlueprintBranch) {
+			files, err := g.pullFiles(ctx, ns, ConfigRepo, number)
+			if err != nil {
+				return err
+			}
+			if why := blueprintOnly(pr.Head, files); why != "" {
+				problems = append(problems, why)
+			}
+		}
 		if ns == PlatformUnit && strings.HasPrefix(pr.Head, ChainBranch) {
 			files, err := g.pullFiles(ctx, ns, ConfigRepo, number)
 			if err != nil {

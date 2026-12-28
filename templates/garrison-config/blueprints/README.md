@@ -37,4 +37,23 @@ done_when: [what a person can then do]
 next: [what people often want after it]
 ```
 
+## One of your own
+
+A new blueprint is a new folder here; updates of Garrison never touch it. To do something another way than one that is there, extend it and write only what differs, so that later improvements of the rest still reach you:
+
+```yaml
+extends: media              # everything not said here is as there
+parts:                      # a part with the same name takes its place, another is added
+  - name: server
+    place: shows the library and plays it
+    kind: ready
+    software: Plex
+    stack: plex             # stacks/plex.yaml of this folder; one not here is the other's
+without: []                 # parts of the other to leave out
+```
+
+The commander then offers yours in place of the one it extends. One that extends cannot be extended itself.
+
+Anyone can ask for one in words ("use Plex for films from now on"): the operator writes it and proposes it with `propose_blueprint`; a root admin merges. Read one that comes from elsewhere as you would read code: people trust a plan Garrison suggests.
+
 The check `garrison/files` refuses a blueprint with a mistake, and a stack in it that the deployer would not take.

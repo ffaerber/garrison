@@ -68,17 +68,28 @@ func Find(files map[string]string, area string) (string, error) {
 	}
 	var b strings.Builder
 	for _, x := range all {
-		if slices.Contains(x.Areas, area) {
+		if slices.Contains(x.Areas, area) && extendedBy(all, x.Name) == "" {
 			fmt.Fprintf(&b, "- %s: %s For: %s.\n", x.Name, strings.TrimSpace(x.Gives), strings.Join(x.For, "; "))
 		}
 	}
 	if b.Len() == 0 {
 		return "No blueprint in " + area + " yet: nobody has written down how this is done here. " + noneFits, nil
 	}
-	return b.String() + "\nRead the one that fits with read_blueprint. If none does: " + noneFits, nil
+	return b.String() + "\nRead the one that fits with read_blueprint. If none does: " + strings.ToLower(noneFits[:1]) + noneFits[1:], nil
 }
 
-const noneFits = "say that this is new for Garrison and that what you suggest is not tried here. Suggest a way by the conventions, with well-known software that is maintained where some fits, and say what you are not sure of."
+const noneFits = "Say that Garrison has no ready plan for this yet, and offer both ways: to try it now, with what you would suggest (well-known software that is maintained, where some fits), not tried here, and what you are not sure of; or to find out first, which looks at what there is, checks it against what Garrison can do, and comes back with a plan. Say which of the two you would take for this wish and why: finding out first where the way is unclear, or trying costs money, time or data. Do nothing before they choose."
+
+// extendedBy is the blueprint of this installation's own made of name, which
+// stands in its place; "" if there is none.
+func extendedBy(all []Blueprint, name string) string {
+	for _, b := range all {
+		if b.Extends == name {
+			return b.Name
+		}
+	}
+	return ""
+}
 
 // Show answers read_blueprint. With build it holds what is needed to set
 // it up: the stacks, and the briefs and tests of what is written.
@@ -101,6 +112,12 @@ func Show(files map[string]string, name string, build bool) (string, error) {
 		}
 	}
 	line("Blueprint %s", b.Name)
+	if own := extendedBy(all, b.Name); own != "" {
+		line("\nHere %s stands in its place, made of this one: read that, unless they ask for this.", own)
+	}
+	if b.Extends != "" {
+		line("\nMade of %s, as this installation wants it.", b.Extends)
+	}
 	line("\nWhat they get: %s", strings.TrimSpace(b.Gives))
 	if b.Unit != "" {
 		line("\nThe unit it goes in: %s, unless one of theirs is for this already.", b.Unit)

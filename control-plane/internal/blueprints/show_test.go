@@ -43,7 +43,7 @@ func TestFind(t *testing.T) {
 	if got, err := Find(files, "media"); err != nil || !strings.Contains(got, "- media: ") || strings.Contains(got, "- homepage: ") {
 		t.Errorf("%q %v", got, err)
 	}
-	if got, err := Find(files, "health"); err != nil || !strings.Contains(got, "new for Garrison") {
+	if got, err := Find(files, "health"); err != nil || !strings.Contains(got, "no ready plan for this yet") {
 		t.Errorf("%q %v", got, err)
 	}
 	if _, err := Find(files, "gardens"); err == nil || !strings.Contains(err.Error(), "media") {

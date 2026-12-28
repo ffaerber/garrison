@@ -85,6 +85,52 @@ func TestWrongBlueprintsAreNamed(t *testing.T) {
 	}
 }
 
+// One's own blueprint holds only what differs from the one it extends, and
+// stands in its place.
+func TestExtends(t *testing.T) {
+	base := Dir + "/films/"
+	files := map[string]string{AreasFile: "media: films\n", base + File: good, base + "stacks/player.yaml": player}
+	own := func(content string) ([]Blueprint, string) {
+		f := map[string]string{Dir + "/ours/" + File: content, Dir + "/ours/stacks/other.yaml": strings.Replace(player, "player:1.2", "other:3.4", 1)}
+		for p, c := range files {
+			f[p] = c
+		}
+		all, _, problems := Load(f)
+		if len(problems) == 0 {
+			if got, err := Find(f, "media"); err != nil || strings.Contains(got, "- films:") || !strings.Contains(got, "- ours:") {
+				t.Errorf("find: %q %v", got, err)
+			}
+			if got, _ := Show(f, "films", false); !strings.Contains(got, "ours stands in its place") {
+				t.Errorf("show: %q", got)
+			}
+		}
+		return all, strings.Join(problems, "; ")
+	}
+	all, problems := own("extends: films\nparts:\n  - {name: server, place: plays them, kind: ready, software: Other, stack: other}\n  - {name: disc, place: a shelf, kind: there, how: on the wall}\n")
+	if problems != "" || len(all) != 2 {
+		t.Fatalf("%d, %s", len(all), problems)
+	}
+	b := all[1]
+	if b.Name != "ours" || b.Gives != "Films on the TV." || len(b.Parts) != 2 || b.Parts[0].Software != "Other" || !strings.Contains(b.Stacks["other"], "other:3.4") {
+		t.Errorf("%+v", b)
+	}
+	// What it does not change, its stack included, is the other's.
+	if all, problems = own("extends: films\ngives: Films, in the garden.\n"); problems != "" || all[1].Stacks["player"] != player || all[1].Gives != "Films, in the garden." {
+		t.Errorf("%s %+v", problems, all)
+	}
+	for content, want := range map[string]string{
+		"extends: opera\n":                    "there is no blueprint \"opera\"",
+		"extends: ours\n":                     "extends itself",
+		"extends: films\nwithout: [cellar]\n": "films has no part cellar",
+		"extends: films\nwithout: [server]\n": "parts is needed",
+		"without: [server]\n":                 "extends none",
+	} {
+		if all, problems := own(content); len(all) != 1 || !strings.Contains(problems, want) {
+			t.Errorf("%q: %d, %s", content, len(all), problems)
+		}
+	}
+}
+
 func TestCheckFile(t *testing.T) {
 	for p, c := range map[string]struct {
 		data string
