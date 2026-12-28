@@ -385,6 +385,7 @@ Bob, on todo's page, to the coder: *Which files are in the repo todo/app?* It na
 - Bob goes on: *Of those, which one is the web page?* It answers page.html, from what it said before.
 - Opened again, the chat holds both questions and both answers.
 - A new chat starts afresh beside it; the page lists both.
+- With the list of chats held back, bob presses New and begins to write: when the list comes, his new chat stays open with his words.
 
 ## A channel of animal shorts
 

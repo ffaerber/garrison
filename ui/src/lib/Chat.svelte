@@ -133,8 +133,9 @@
     live = turnState();
     scroll();
     let answer = ''; // a new answer, to read aloud
+    let had = false; // there was a turn to read
     try {
-      const had = await stream(method, path, body, (kind, data) => {
+      had = await stream(method, path, body, (kind, data) => {
         live = applyTurn(live, kind, data);
         scroll();
       });

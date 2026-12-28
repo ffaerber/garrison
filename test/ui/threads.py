@@ -47,4 +47,28 @@ def two_chats():
 
 check("the page lists both chats", until, 60, two_chats)
 
+
+def begun_before_the_list():
+    """The list of chats comes only after bob pressed New and began to
+    write: his new chat stays, with his words, instead of an earlier one
+    opened over it."""
+    p, held = bob.page, []
+    lists = "**/v1/chats?agent=*"
+    p.route(lists, lambda r: held.append(r))
+    try:
+        p.reload()
+        p.get_by_role("button", name="+ New chat", exact=True).click()
+        p.get_by_test_id("chat-input").fill("half a thought")
+        until(15, lambda: held, every=0.5)
+    finally:
+        p.unroute(lists)
+        for r in held:
+            r.continue_()
+    p.locator("nav.chats button").nth(2).wait_for(timeout=30_000)
+    p.wait_for_timeout(500)
+    return p.get_by_test_id("chat-input").input_value() == "half a thought" and p.get_by_test_id("said").count() == 0
+
+
+check("a chat begun before the list of chats came stays open", begun_before_the_list)
+
 done()
