@@ -80,6 +80,22 @@ Only the commander knows the collection, and of that only the areas; it opens on
 3. **The sentry** gets only *Done when*, goes through it, and says what is not so.
 4. No blueprint fits: see the next section.
 
+## How an app signs people in
+
+One Garrison account for everything, on the phone and the TV too. Each ready part is to say which of these its app can do, the best first (not built, but for `gate`):
+
+| `signin` | How | Good for | Today |
+|---|---|---|---|
+| `oidc` | the app itself offers "sign in with Garrison", through Keycloak | the browser, and phone apps that support it; no second login | not built |
+| `ldap` | the app asks for name and password and checks them against Garrison's accounts | apps on a TV or phone without `oidc`; typed once per device | not built; Keycloak does not speak LDAP to apps, so it needs a small service beside it, or a plugin of the app: which one is maintained is to be checked |
+| `gate` | Garrison's sign-in stands in front of the app | every app in the browser; one with a login of its own asks twice | what `private: true` does |
+| `own` | only the app's own accounts | the last resort, chosen openly by a person | possible without `private` |
+
+- **Garrison makes the connection.** For `oidc` the deployer makes the client in Keycloak, for that app's address alone, and gives the app its ID and secret as a secret of its environment, as it makes database passwords. Nobody copies them by hand, and no agent sees them.
+- **An app that signs people in itself has no gate before it,** as its phone app could not pass one. It then faces the network by itself: only software that is maintained and watched for known vulnerabilities, and a person agrees to it.
+- **Who may come in** stays Garrison's to say: the unit's people or everyone signed in, checked by Keycloak before the app hears of them. Someone who leaves loses the app as well; whether a phone still signed in is cut off at once differs by app, and the blueprint says so.
+- **When the sign-in is down,** every app would be shut. Each app that has one keeps a local admin account, its password made by the deployer and shown to root admins only. Keycloak's database is in the platform's backups, and a restore of it is to be tested.
+
 ## When there is none: finding out how
 
 The commander says so in plain words: "Garrison has no ready plan for this yet." ("Blueprint" is a word for those who want to write one.) Then it offers two ways, and the person chooses:
@@ -107,7 +123,7 @@ What a blueprint may do is no more than what its stacks and briefs could do with
 
 Open points it shows:
 
-- **A TV's app cannot pass Garrison's sign-in.** Jellyfin needs an address with its own login instead, chosen openly by a person.
+- **A TV's app cannot pass Garrison's sign-in.** Jellyfin has no `oidc` of its own: `ldap`, or a plugin ("How an app signs people in").
 - **Fetching films:** a BitTorrent client the agents use through MCP, for what may be shared freely. It must reach the internet through its own tunnel, with a key the person gives, and never past it. Agents cannot use an MCP server that runs as an app of a unit yet: which agents may, with whose rights, is to be designed.
 - **Incoming connections** other than HTTPS cannot be published by an app; downloads work without them, slower.
 
@@ -128,4 +144,4 @@ The first wishes: those of the table above, photos from the phone, a homepage, a
 2. The commander finds and uses them; conversations as evals. Built: of 40 conversations on a local model of 35 billion parameters, 34 held every check (28 December 2026), and none handed over before a yes. What it still does at times: ask four questions at once, and leave the blueprint's name out of the hand-over.
 3. The operator builds from them; a part *written here*.
    Then: when there is none, the two ways; `propose_blueprint`; `extends`.
-4. Jellyfin's own login for TVs; an MCP server run as an app; the scenario.
+4. How an app signs people in: `oidc` first, as many apps have it, tried with one such app and its phone app; then Jellyfin's for TVs. An MCP server run as an app; the scenario.
