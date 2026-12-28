@@ -73,9 +73,7 @@ type Config struct {
 	ScanOff bool
 	scan    scanState
 
-	// Host is the machine's system, GARRISON_HOST in install.env; on
-	// apply.HostTalos the deployer updates it (machine.go).
-	Host    string
+	// machine is how far an update of the machine's Talos is (machine.go).
 	machine machineState
 
 	password string

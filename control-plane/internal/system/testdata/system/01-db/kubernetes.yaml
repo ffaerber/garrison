@@ -27,7 +27,7 @@ spec:
             - { name: backup, mountPath: /backup, readOnly: true }
             - { name: files, mountPath: /docker-entrypoint-initdb.d }
       volumes:
-        - { name: data, hostPath: { path: /garrison/system/db, type: Directory } }
-        - { name: backup, hostPath: { path: /garrison/system/db-backup/ } }
+        - { name: data, hostPath: { path: /var/garrison/system/db, type: Directory } }
+        - { name: backup, hostPath: { path: /var/garrison/system/db-backup/ } }
         - { name: sock, hostPath: { path: /var/run/docker.sock } }
         - { name: files, configMap: { name: db-files } }

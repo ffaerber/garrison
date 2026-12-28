@@ -7,13 +7,14 @@ import (
 	"sync"
 )
 
-// The machines of an installation: the main one, k3s's server, holds the
-// platform; others joined it (installer/join.sh). An environment's data is
+// The machines of an installation: the main one holds the
+// platform; others joined it (docs/nodes.md). An environment's data is
 // on one of them, in its ZFS pool. Commands on data (zfs, rsync, mount) run
 // on that machine, which the context names (WithNode), through the zfs
 // DaemonSet's pod there (garrison/openebs); without a name, on the main one.
 
-// MainNodeLabel is the label k3s gives its server, the main machine.
+// MainNodeLabel is the label Kubernetes gives its control plane, the main
+// machine; it has no value.
 const MainNodeLabel = "node-role.kubernetes.io/control-plane"
 
 // ZFSPods selects the pods of the DaemonSet zfs, one per machine, in the
@@ -36,17 +37,14 @@ func NodeOf(ctx context.Context) string {
 // onHost are the commands that run on the machine of the data.
 var onHost = map[string]bool{"zfs": true, "zpool": true, "rsync": true, "mount": true, "umount": true, "mkdir": true, "sh": true}
 
-// HostTalos is GARRISON_HOST in install.env on Talos (docs/talos.md).
-const HostTalos = "talos"
-
 // NodeExec returns a Runner that runs zfs, zpool, rsync, mount, umount, mkdir
 // and sh (MakePool's script) on
-// the machine the context names (WithNode), or on the main one, in the host's
-// namespaces: `kubectl exec` into the zfs pod there, then nsenter into the
-// host's first process. Talos (host: HostTalos) has only ZFS's own commands
-// there: the others run in the zfs pod itself, which has them, and whose
-// mounts are its own. Everything else runs with run.
-func NodeExec(run Runner, host string) Runner {
+// the machine the context names (WithNode), or on the main one: `kubectl exec`
+// into the zfs pod there. ZFS's own commands are the machine's, by nsenter
+// into its first process: they are of its kernel module's version. Talos has no
+// others: those run in the pod itself, which has them, and whose mounts are
+// its own. Everything else runs with run.
+func NodeExec(run Runner) Runner {
 	var mu sync.Mutex
 	pods := map[string]string{} // by node, "" the main one
 	pod := func(ctx context.Context, node string) (string, error) {
@@ -88,7 +86,7 @@ func NodeExec(run Runner, host string) Runner {
 				return nil, err
 			}
 			at := []string{"exec", "--namespace", "garrison", "-i", p, "--container", "zfs", "--"}
-			if host != HostTalos || name == "zfs" || name == "zpool" {
+			if name == "zfs" || name == "zpool" {
 				at = append(at, "nsenter", "-t", "1", "-m", "-u", "-i", "-n", "--")
 			}
 			out, err = run(ctx, env, stdin, "kubectl", append(append(at, name), args...)...)
@@ -104,7 +102,7 @@ func NodeExec(run Runner, host string) Runner {
 	}
 }
 
-// MainNode is the name of the main machine, k3s's server.
+// MainNode is the name of the main machine.
 func MainNode(ctx context.Context, run Runner) (string, error) {
 	out, err := run(ctx, nil, nil, "kubectl", "get", "nodes", "--selector", MainNodeLabel, "--output", "jsonpath={.items[0].metadata.name}")
 	if err != nil {
@@ -119,7 +117,7 @@ func MainNode(ctx context.Context, run Runner) (string, error) {
 // MainAddress is the main machine's own address on the pod network, the
 // first of its pod range, as a CIDR of one address (10.42.0.0/32): where its
 // host's traffic, Traefik's, comes from to pods on other machines. "" if
-// k3s does not say (render.Options.MainAddress).
+// Kubernetes does not say (render.Options.MainAddress).
 func MainAddress(ctx context.Context, run Runner) string {
 	out, err := run(ctx, nil, nil, "kubectl", "get", "nodes", "--selector", MainNodeLabel, "--output", "jsonpath={.items[0].spec.podCIDR}")
 	if err != nil {

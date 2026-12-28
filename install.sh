@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Garrison installer. See docs/spec.md, "Installation".
+# Installs Garrison, the platform, on a machine that runs Talos Linux with its
+# Kubernetes. It runs there, in a privileged pod in the machine's namespaces:
+# installer/talos/install.sh sets the machine up, makes the pod and runs this in
+# it (docs/talos.md; docs/spec.md, "Installation").
 #
-#   sudo ./install.sh --answers FILE [--name NAME]
-#                                      NAME: this machine's name (catterick), its
-#                                      host name too; by default its host name
-#   sudo ./install.sh --join-command   on this machine: how another one joins
-#   sudo ./install.sh --join ...       on another machine (installer/join.sh, docs/nodes.md)
+#   install.sh --answers FILE
+#
+# POOL_DISK, in the environment, is the disk for the ZFS pool, the end of its
+# name in /dev/disk/by-id; without it, the pool's partition of the system's
+# disk.
 #
 # Safe to run again: every step checks what already exists.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-case ${1:-} in --join|--join-command) exec "$ROOT/installer/join.sh" "$@" ;; esac
 ETC=/etc/garrison
 POOL=garrison
 
@@ -19,37 +21,20 @@ say()  { printf '\n==> [%dm%02ds] %s\n' $((SECONDS / 60)) $((SECONDS % 60)) "$*"
 fail() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 
 # ---------- arguments and answers ----------
-ANSWERS= NAME_ARG=
+ANSWERS=
 while [ $# -gt 0 ]; do
   case $1 in
     --answers) ANSWERS=${2:-}; shift 2 ;;
-    --name)    NAME_ARG=${2:-}; shift 2 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
 
-[ "$(id -u)" = 0 ] || fail "run as root (sudo)"
-# On Talos this runs in a pod (installer/talos/install.sh), the machine set up
-# already.
-HOST=${GARRISON_HOST:-ubuntu}
-if [ "$HOST" = ubuntu ]; then
-  . /etc/os-release
-  [ "${ID:-}" = ubuntu ] || fail "only Ubuntu is supported here; for Talos see installer/talos/install.sh"
-fi
-# Without an answers file, the setup screen asks for them on the console
-# (installer/setup.sh), as Proxmox's installer does.
-if [ -z "$ANSWERS" ]; then
-  [ -t 0 ] || fail "pass --answers FILE (see test/answers), or run on a terminal for the setup screen"
-  mkdir -p /etc/garrison && chmod 700 /etc/garrison
-  ANSWERS=/etc/garrison/answers.env
-  bash "$ROOT/installer/setup.sh" --out "$ANSWERS" || fail "the setup was left; nothing was changed"
-fi
+[ -e /run/containerd/containerd.sock ] && [ "$(id -u)" = 0 ] ||
+  fail "this runs in the installer's pod on a machine with Talos: run installer/talos/install.sh, on another computer"
+[ -n "$ANSWERS" ] || fail "pass --answers FILE (see test/answers)"
 [ -r "$ANSWERS" ] || fail "cannot read answers file $ANSWERS"
 
-DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= POOL_DEVICE= POOL_SIZE=20G REGISTRY_MIRROR=
-# POOL_ERASE: POOL_DEVICE's stable name, typed in the setup screen to erase
-# what it holds; without it, a disk that holds anything is not used.
-POOL_ERASE=
+DOMAIN= TLS_MODE=selfsigned ADMIN_USER=admin ADMIN_EMAIL= ADMIN_PASSWORD= REGISTRY_MIRROR=
 # Let's Encrypt (TLS_MODE=letsencrypt), by DNS challenge, through Traefik
 # (garrison/traefik): ACME_DNS_PROVIDER is the DNS provider's name as
 # Traefik knows it (e.g. namecheap), ACME_DNS_ENV a file of its credentials
@@ -67,8 +52,6 @@ ACME_DNS_PROVIDER= ACME_DNS_ENV= ACME_SERVER= ACME_ROOTS= ACME_DNS_RESOLVERS= AC
 # starttls, ssl or none; SMTP_PASSWORD is kept only as the Secret
 # smtp-password. Without SMTP_HOST, Garrison sends no mail.
 SMTP_HOST= SMTP_PORT=587 SMTP_FROM= SMTP_USER= SMTP_PASSWORD= SMTP_TLS=starttls
-# MACHINE_NAME: this machine's name, as --name gives it (the flag wins).
-MACHINE_NAME=
 # The LLM: optional. Without it, the setup in the browser adds the providers.
 LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 # SCAN_IMAGES: what runs is looked through for known vulnerabilities once a
@@ -76,10 +59,8 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 SCAN_IMAGES=on
 # shellcheck disable=SC1090
 . "$ANSWERS"
-# The time zone routines' schedules are read in; the machine's by default.
-[ -n "$TIMEZONE" ] || TIMEZONE=$(timedatectl show -p Timezone --value 2>/dev/null || true)
+# The time zone routines' schedules are read in.
 [ -n "$TIMEZONE" ] || TIMEZONE=UTC
-[ -z "$NAME_ARG" ] || MACHINE_NAME=$NAME_ARG
 [ -n "$DOMAIN" ] || fail "answers file must set DOMAIN"
 [ -n "$ADMIN_EMAIL" ] || ADMIN_EMAIL="$ADMIN_USER@$DOMAIN"
 [ -n "$SMTP_FROM" ] || SMTP_FROM="garrison@$DOMAIN"
@@ -97,50 +78,19 @@ case $TLS_MODE in
   *) fail "unknown TLS_MODE: $TLS_MODE" ;;
 esac
 
-# ---------- packages ----------
-# Where things are on the machine, for the stacks (internal/system).
-HOST_ETC=$ETC POOL_ROOT=/$POOL MAIN_NODE=true TOOLS_IMAGE=busybox:1.38 TOOLS_PACKAGES= SNAPSHOTS=host
-. "$ROOT/installer/node.sh"
-if [ "$HOST" = talos ]; then
-  . "$ROOT/installer/talos/host.sh"
-else
-say "Installing ZFS and gVisor"
-[ -z "$MACHINE_NAME" ] || machine_name "$MACHINE_NAME"
-extra=()
-command -v git     >/dev/null || extra+=(git)
-command -v age-keygen >/dev/null || extra+=(age)   # the secrets' recovery key
-node_packages "${extra[@]}"
-# An installation from before ran the builds in Docker: what Garrison had
-# there goes. Docker itself stays, for whatever else the machine does.
-if [ -e /etc/systemd/system/garrison-buildkit.service ]; then
-  systemctl disable --now garrison-buildkit >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/garrison-buildkit.service /usr/local/lib/garrison/buildkit.sh
-  systemctl daemon-reload
-  ! command -v docker >/dev/null || docker network rm garrison-builds >/dev/null 2>&1 || true
-fi
-
-# ---------- Kubernetes ----------
-# k3s, a Kubernetes in one binary, runs the platform and the apps, in its
-# own containerd (installer/node.sh). Other machines join as k3s agents
-# (installer/join.sh).
-export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
-k3s_node server "$DOMAIN" "$ETC/trust.crt"
-fi
+# ---------- the machine ----------
+. "$ROOT/installer/talos/host.sh"
 say "Waiting for Kubernetes"
 deadline=$((SECONDS + 300))
 until kubectl get --raw /readyz >/dev/null 2>&1 && kubectl wait --for=condition=Ready node --selector node-role.kubernetes.io/control-plane --timeout=10s >/dev/null 2>&1; do
-  [ $SECONDS -lt $deadline ] || fail "Kubernetes did not become ready within 5 minutes (on Ubuntu: journalctl -u k3s)"
+  [ $SECONDS -lt $deadline ] || fail "Kubernetes did not become ready within 5 minutes"
   sleep 3
 done
 kubectl get namespace garrison >/dev/null 2>&1 || kubectl create namespace garrison >/dev/null
 
 # ---------- storage ----------
 say "Setting up the ZFS pool"
-if [ "$HOST" = talos ]; then
-  talos_pool "$POOL" "$POOL_DISK"
-else
-  zfs_pool "$POOL" "$POOL_DEVICE" "$POOL_SIZE" "$POOL_ERASE"
-fi
+make_pool "$POOL" "${POOL_DISK:-}"
 for ds in system system/postgres system/git system/registry system/traefik; do
   zfs list "$POOL/$ds" >/dev/null 2>&1 || zfs create "$POOL/$ds"
 done
@@ -151,8 +101,6 @@ for r in system/postgres:1G system/git:2G; do
   [ "$(zfs get -Hp -o value reservation "$POOL/${r%%:*}")" != 0 ] || zfs set reservation="${r#*:}" "$POOL/${r%%:*}"
 done
 every_headroom
-# On Talos a pod takes the snapshots (garrison/openebs).
-[ "$HOST" = talos ] || sanoid_datasets "$POOL/system" "$POOL/ns"
 
 # ---------- secrets ----------
 say "Generating secrets"
@@ -203,7 +151,7 @@ has_secret setup-token || put_secret setup-token < "$ETC/setup-token"
 # CA had a self-signed tls.crt: it is made again, signed.
 #
 # With Let's Encrypt, tls.crt names none of the domain's names: Traefik
-# serves it to a client that names no host (joining, installer/join.sh)
+# serves it to a client that names no host
 # and asks the ACME server for no name a certificate it holds covers, its
 # default one included. It is made again when the mode changes.
 mkdir -p "$ETC/ca"
@@ -214,7 +162,7 @@ if [ ! -s "$ETC/ca/ca.key" ]; then
     -keyout "$ETC/ca/ca.key" -out "$ETC/ca/ca.crt" 2>/dev/null)
   rm -f "$ETC/tls.crt" "$ETC/tls.key"
 fi
-names_domain() { openssl x509 -in "$ETC/tls.crt" -noout -ext subjectAltName 2>/dev/null | grep -q "DNS:\*\.garrison\.$DOMAIN"; }
+names_domain() { [[ $(openssl x509 -in "$ETC/tls.crt" -noout -ext subjectAltName 2>/dev/null) == *"DNS:*.garrison.$DOMAIN"* ]]; }
 if [ -s "$ETC/tls.crt" ]; then
   want=yes has=no
   [ "$TLS_MODE" != letsencrypt ] || want=no
@@ -239,7 +187,7 @@ fi
 # What the installation's parts trust (trust.crt): its own certificate and
 # CA, and with Let's Encrypt the roots it issues under, as Traefik then
 # serves those certificates. Let's Encrypt's (ISRG Root *) are in the store of
-# ca-certificates, on Ubuntu and in the installer's pod on Talos.
+# ca-certificates, in this pod.
 trust=$(cat "$ETC/tls.crt")
 if [ "$TLS_MODE" = letsencrypt ]; then
   if [ -n "$ACME_ROOTS" ]; then
@@ -271,13 +219,8 @@ fi
 # changes, as with another TLS_MODE.
 cat > "$ETC/install.env" <<ENV
 DOMAIN=$DOMAIN
-GARRISON_HOST=$HOST
 HOST_ETC=$HOST_ETC
 POOL_ROOT=$POOL_ROOT
-MAIN_NODE=$MAIN_NODE
-TOOLS_IMAGE=$TOOLS_IMAGE
-TOOLS_PACKAGES=$TOOLS_PACKAGES
-SNAPSHOTS=$SNAPSHOTS
 TLS_MODE=$TLS_MODE
 TRUST_HASH=$(sha256sum "$ETC/trust.crt" | cut -c1-12)
 ACME_SERVER=$ACME_SERVER
@@ -326,27 +269,6 @@ if [ ! -s "$ETC/sops/recovery.pub" ]; then
   (umask 077; age-keygen -pq=false -o "$ETC/sops/recovery-key.txt" 2>/dev/null ||
     age-keygen -o "$ETC/sops/recovery-key.txt" 2>/dev/null)
   age-keygen -y "$ETC/sops/recovery-key.txt" > "$ETC/sops/recovery.pub"
-fi
-
-if [ "$HOST" = ubuntu ]; then
-registry_hosts "$ROOT"
-# Earlier versions repaired Swarm's tasks at boot.
-if [ -e /etc/systemd/system/garrison-repair.service ]; then
-  systemctl disable garrison-repair >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/garrison-repair.service /usr/local/lib/garrison/repair-services.sh
-fi
-# What runs on the machine itself trusts the installation: its CA, or an ACME
-# server's own roots (ACME_ROOTS), are in the system's store.
-store=
-if [ "$TLS_MODE" = selfsigned ] && ! cmp -s "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt; then
-  install -D -m 644 "$ETC/ca/ca.crt" /usr/local/share/ca-certificates/garrison.crt
-  store=new
-fi
-if [ "$TLS_MODE" = letsencrypt ] && [ -n "$ACME_ROOTS" ] && ! cmp -s "$ACME_ROOTS" /usr/local/share/ca-certificates/garrison-acme.crt; then
-  install -D -m 644 "$ACME_ROOTS" /usr/local/share/ca-certificates/garrison-acme.crt
-  store=new
-fi
-[ -z "$store" ] || update-ca-certificates >/dev/null 2>&1
 fi
 
 # BuildKit's settings (garrison/buildkit). It pushes to the registry at its
@@ -413,9 +335,8 @@ wait_stack() {
 # plane's image, the first one below included.
 BOOTSTRAP="platform openebs postgres traefik keycloak sso buildkit"
 
-# The host has the CLI too: it applies these stacks as the deployer later
-# does, and stays for admins (garrison applied, apply, ...).
-# Interim: it is built into bin/ before installing; it will ship as a release binary.
+# The CLI applies these stacks as the deployer later does. It is built into
+# bin/ before installing (make build).
 if [ -x "$ROOT/bin/garrison" ]; then
   install -m 755 "$ROOT/bin/garrison" /usr/local/bin/garrison
 fi
@@ -536,13 +457,7 @@ done
 echo "  built $(grep -oE 'garrison/control-plane:[A-Za-z0-9._-]+' "$work/body" | head -n1)"
 
 say "Handing over to the deployer"
-# The deployer deploys once here, from the host, so that failures stop the install.
-# Earlier versions ran the deployer as a host service; it now runs in Swarm.
-if [ -e /etc/systemd/system/garrison-controller.service ]; then
-  systemctl disable --now garrison-controller >/dev/null 2>&1 || true
-  rm -f /etc/systemd/system/garrison-controller.service
-  systemctl daemon-reload
-fi
+# The deployer deploys once here, so that failures stop the install.
 mkdir -p -m 700 /var/lib/garrison/deployer
 garrison deploy -once
 for name in $(garrison applied | awk '{ print $1 }'); do
@@ -560,7 +475,7 @@ cat <<MSG
   Grafana   https://grafana.garrison.$DOMAIN
   Platform  $ADMIN_USER, Garrison's own account (password in $ETC/admin-password);
             people get accounts of their own, the first one in the setup
-  TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER); $ETC/tls.crt, without names, for joining" || echo "self-signed; certificate in $ETC/tls.crt")
+  TLS       $( [ "$TLS_MODE" = letsencrypt ] && echo "from $ACME_SERVER, by DNS challenge ($ACME_DNS_PROVIDER)" || echo "self-signed; certificate in $ETC/tls.crt")
 
   Complete the setup in your browser: the first root admin, the AI providers
   and the default model. Until then, the agents have no model to think with.

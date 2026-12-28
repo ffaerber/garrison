@@ -227,7 +227,7 @@ STT_URL=$(server_setting STT_URL)
 inputs() {
   local shared="test/e2e/smoke.sh test/e2e/lib.sh test/e2e/ready.sh test/e2e/scenarios/$1.sh"
   case $1 in
-    base)     echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host "$ANSWERS" test/vm/vm.sh test/vm/box.yaml test/ui/Dockerfile test/ui/install.py ;;
+    base)     echo install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum "$ANSWERS" test/vm/vm.sh test/vm/box.yaml test/ui/Dockerfile test/ui/install.py ;;
     install)  echo test/e2e/add-test-users.sh test/e2e/scenarios/setup.sh test/e2e/lib.sh ;;
     login)    echo "$shared" test/e2e/scenarios/system.sh ;;
     platform) echo "$shared" test/e2e/stacks ;;

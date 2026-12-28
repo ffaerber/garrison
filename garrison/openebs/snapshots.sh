@@ -1,9 +1,6 @@
 #!/bin/sh
-# snapshots.sh pod|host: with pod, takes and prunes the scheduled snapshots
-# with Sanoid, every 15 minutes, on a machine without a package of it (Talos).
-# With host, the machine's own timer does (installer/node.sh, whose settings
-# these are), and this only waits. Runs in the zfs DaemonSet's pod.
-[ "$1" = pod ] || exec sleep infinity
+# snapshots.sh: takes and prunes the scheduled snapshots with Sanoid, every 15
+# minutes. Runs in the zfs DaemonSet's pod.
 until apk add --no-cache sanoid >/dev/null; do sleep 10; done
 # The machine's own zfs, whose version is its kernel module's.
 for c in zfs zpool; do

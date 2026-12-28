@@ -37,7 +37,7 @@ BY_NAME=" animalfacts nodes "
 touched_by() {
   local s
   case $1 in
-    docs/*|experiments/*|installer/join.sh|installer/node.sh|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
+    docs/*|experiments/*|test/vm/talos*|test/ui/machine.py|test/evals.sh|test/README.md|.github/*|*.md.tmpl) ;;
     test/e2e/scenarios/*.sh|test/ui/*.py)
       s=$(basename "${1%.*}")
       case $s in setup|system|login) echo system ;; models) echo agents ;; deploy) echo apps ;; team) echo people ;; lib|pod|see|walkthrough) echo app ;; live_ready) echo =live ;; join) echo =nodes ;; *) echo "=$s" ;; esac ;;
@@ -73,7 +73,7 @@ touched_by() {
     control-plane/internal/system/*|control-plane/internal/dashboards/*|control-plane/internal/kube/*) echo system ;;
     garrison/buildkit/*|garrison/registry/*) echo apps ;;
     garrison/openebs/*) echo machines ;;
-    garrison/*|install.sh|installer/*|host/*|files/*) echo system machines ;;
+    garrison/*|install.sh|installer/*|files/*) echo system machines ;;
     *.md|LICENSE|.gitignore|.env.example) ;;
     *) echo all ;;
   esac

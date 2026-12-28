@@ -44,7 +44,7 @@ set -euo pipefail
 IMAGE_PART=${IMAGE_PART:-}
 
 TALOS_VERSION=${TALOS_VERSION:-v1.15.0}
-LOCAL_PATH_VERSION=v0.0.39   # rancher/local-path-provisioner, as k3s brings one along
+LOCAL_PATH_VERSION=v0.0.39   # rancher/local-path-provisioner
 # What the machine's image has besides Talos: the pool, the agents' sandboxes,
 # and tools for disks. The Image Factory builds it and names it by its content.
 # panic=10: a kernel that dies restarts the machine, which leads back from an
@@ -262,7 +262,7 @@ fi
 
 until_true 300 kubectl --namespace kube-system rollout status deployment coredns --timeout 60s || fail "the cluster's DNS does not start"
 
-# ---------- what k3s brings along and Talos does not ----------
+# ---------- storage for what has no volume on the pool ----------
 say "The storage class local-path, below /var"
 kubectl get storageclass local-path >/dev/null 2>&1 || {
   curl -fsSL "https://raw.githubusercontent.com/rancher/local-path-provisioner/$LOCAL_PATH_VERSION/deploy/local-path-storage.yaml" |
@@ -275,7 +275,7 @@ kubectl get storageclass local-path >/dev/null 2>&1 || {
 
 # ---------- Garrison ----------
 # The installer's pod: install.sh in the machine's namespaces, with the
-# tools Ubuntu would have. Its settings and keys are below /var, the only
+# tools it needs. Its settings and keys are below /var, the only
 # place of Talos that keeps anything.
 say "The installer's pod"
 # One of an earlier run may be going still.
@@ -313,7 +313,7 @@ kubectl --namespace garrison-installer wait --for=condition=Ready pod/installer 
 pod() { kubectl --namespace garrison-installer exec -i installer -- "$@"; }
 # This checkout, without what is built or fetched here, and its secrets.
 tar -C "$ROOT" --exclude=.git --exclude='.env*' --exclude=node_modules --exclude='bin/*.log' --exclude=bin/iso --exclude=bin/traces --exclude=bin/ui-shots -cf - \
-    install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host bin/garrison |
+    install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum bin/garrison |
   pod sh -ec 'rm -rf /root/garrison; mkdir -p /root/garrison; tar -C /root/garrison -xf -'
 # The `:` keeps the shell there: Kubernetes ends the connection once a program
 # closes its own output, as `cat > FILE` does, and the file may be empty.
@@ -333,7 +333,7 @@ gone() {
   return 0
 }
 trap gone EXIT
-pod env GARRISON_HOST=talos POOL_DISK="$POOL_DISK" KEEP_RECOVERY_KEY="${IMAGE_PART:+1}" /root/garrison/install.sh --answers /root/answers.env --name "$NAME"
+pod env POOL_DISK="$POOL_DISK" KEEP_RECOVERY_KEY="${IMAGE_PART:+1}" /root/garrison/install.sh --answers /root/answers.env
 pod rm -f /root/answers.env /root/acme-dns.env /root/acme-roots.pem
 if [ -n "$IMAGE_PART" ]; then
   say "What is to be kept, for the download"

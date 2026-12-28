@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/machineos"
 	"garrison/control-plane/internal/stack"
@@ -30,7 +29,7 @@ type talosRig struct {
 
 func newTalosRig(t *testing.T, file string) *talosRig {
 	r := &talosRig{seen: &feed{}, runs: "v1.15.0", commit: "c1", dir: t.TempDir()}
-	r.c = &Config{Org: "garrison", Host: apply.HostTalos, WorkDir: t.TempDir(), Events: r.seen}
+	r.c = &Config{Org: "garrison", WorkDir: t.TempDir(), Events: r.seen}
 	r.c.Run = func(_ context.Context, _ []string, in []byte, name string, args ...string) ([]byte, error) {
 		call := name + " " + strings.Join(args, " ")
 		r.calls = append(r.calls, call)
@@ -140,13 +139,6 @@ func TestMachineUpdateNotNow(t *testing.T) {
 		if c.says == "" && len(r.seen.events) != 0 || c.says != "" && (len(r.seen.events) != 1 || !strings.Contains(r.seen.events[0].Detail, c.says)) {
 			t.Errorf("%s: the feed: %+v", name, r.seen.events)
 		}
-	}
-	// On Ubuntu nothing is asked, whatever the file says.
-	r := newTalosRig(t, "talos: v1.15.1\n")
-	r.c.Host = ""
-	r.sync(1)
-	if len(r.calls) != 0 {
-		t.Errorf("on Ubuntu: %v", r.calls)
 	}
 }
 

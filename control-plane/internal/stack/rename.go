@@ -25,7 +25,7 @@ type Rename struct {
 
 // MachineName is what may name a machine: a host name of lowercase
 // letters, digits and hyphens, starting with a letter, at most 63 long
-// (installer/node.sh, machine_name_ok).
+// (installer/talos/install.sh, name_ok).
 var MachineName = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // ParseRename reads a rename request and checks its names; whether the

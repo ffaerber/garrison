@@ -52,20 +52,18 @@
 set -u
 OUT=${OUT:-/metrics}
 host() { nsenter -t 1 -m -- "$@"; }
-# host_sh SCRIPT: runs SCRIPT on the machine, or, where that has no shell
-# (Talos), here, with the machine's zfs and zpool; its /dev is mounted here,
-# and /sys is its own.
-if host sh -c true 2>/dev/null; then
-  host_sh() { host sh -c "$1"; }
-else
+# host_sh SCRIPT: runs SCRIPT here, as the machine has no shell, with its zfs
+# and zpool; its /dev is mounted here, and /sys is its own.
+# Not for the tests, which source this (ZFS_METRICS_LIB) on any computer.
+if [ -z "${ZFS_METRICS_LIB:-}" ]; then
   for c in zfs zpool; do
     printf '#!/bin/sh\nexec nsenter -t 1 -m -- %s "$@"\n' "$c" > "/usr/local/bin/$c"
     chmod 755 "/usr/local/bin/$c"
   done
   export PATH=/usr/local/bin:$PATH
   command -v smartctl >/dev/null || until apk add --no-cache smartmontools blkid >/dev/null; do sleep 10; done
-  host_sh() { sh -c "$1"; }
 fi
+host_sh() { sh -c "$1"; }
 
 # family NAME HELP: a gauge's header, then its lines from stdin.
 family() {

@@ -108,9 +108,6 @@ func (c *Config) nodeBy(ctx context.Context, flag, value string) (r MachineRepor
 
 // updateMachine takes the update garrison/config asks for a step on.
 func (c *Config) updateMachine(ctx context.Context, cfgDir string, now time.Time) {
-	if c.Host != apply.HostTalos {
-		return
-	}
 	err := c.machineStep(ctx, cfgDir, now)
 	if err == nil {
 		c.machine.failed = ""
@@ -337,7 +334,7 @@ func (c *Config) endUpdate(ctx context.Context) error {
 // offersDue looks once a day which versions of Talos are out. It asks
 // GitHub, and says nothing about this installation.
 func (c *Config) offersDue(ctx context.Context, now time.Time) {
-	if c.Host != apply.HostTalos || now.Sub(c.machine.looked) < offersEvery {
+	if now.Sub(c.machine.looked) < offersEvery {
 		return
 	}
 	c.machine.looked = now

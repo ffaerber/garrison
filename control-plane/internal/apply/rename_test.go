@@ -17,11 +17,17 @@ type cluster struct {
 	pvcs    map[string]map[string]any // by namespace/name
 	zfsOwn  map[string]string         // ZFSVolume to its owner
 	ran     []string
-	scripts []string
+	told    []string // the machines told a new name: from to
 	created []map[string]any
 	pods    []map[string]any // on every node, with spec.nodeName
 	deleted []string         // pods, namespace/name
 	lost    []string         // volumes whose data went with their claim
+}
+
+// tell is the cluster's Teller.
+func (c *cluster) tell(_ context.Context, from, to string) error {
+	c.told = append(c.told, from+" "+to)
+	return nil
 }
 
 func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, args ...string) ([]byte, error) {
@@ -46,10 +52,6 @@ func (c *cluster) run(_ context.Context, _ []string, stdin []byte, name string, 
 		nd := c.nodes[n]
 		nd.renaming = strings.TrimPrefix(args[4], RenamingAnnotation+"=")
 		c.nodes[n] = nd
-	case strings.HasPrefix(line, "kubectl get pods --namespace garrison --selector app=zfs"):
-		return []byte("zfs-abc"), nil
-	case strings.HasPrefix(line, "kubectl exec"):
-		c.scripts = append(c.scripts, args[len(args)-1])
 	case strings.HasPrefix(line, "kubectl get persistentvolumes"):
 		var items []any
 		for _, pv := range c.pvs {
@@ -142,10 +144,10 @@ func podOn(ns, name, node, ip string, host bool) map[string]any {
 func TestRenameMachine(t *testing.T) {
 	ctx := context.Background()
 	c := &cluster{
-		nodes: map[string]node{"garrison-k3s": {ready: true}, "node2": {ready: true}},
+		nodes: map[string]node{"main": {ready: true}, "node2": {ready: true}},
 		pvs: map[string]map[string]any{
 			"pvc-db":    pvOn("pvc-db", "node2", "app-todo-desk", "data-db"),
-			"pvc-other": pvOn("pvc-other", "garrison-k3s", "app-lab-x", "data-x"),
+			"pvc-other": pvOn("pvc-other", "main", "app-lab-x", "data-x"),
 		},
 		pvcs: map[string]map[string]any{"app-todo-desk/data-db": {
 			"apiVersion": "v1", "kind": "PersistentVolumeClaim",
@@ -154,30 +156,28 @@ func TestRenameMachine(t *testing.T) {
 			"spec":   map[string]any{"volumeName": "pvc-db"},
 			"status": map[string]any{"phase": "Bound"},
 		}},
-		zfsOwn: map[string]string{"pvc-db": "node2", "pvc-other": "garrison-k3s"},
+		zfsOwn: map[string]string{"pvc-db": "node2", "pvc-other": "main"},
 	}
 	now := time.Unix(1_800_000_000, 0)
 
-	step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now)
-	if err != nil || step != RenameStarted || len(c.scripts) != 1 {
-		t.Fatalf("first: %s %v %d", step, err, len(c.scripts))
+	step, err := RenameMachine(ctx, c.run, c.tell, "node2", "catterick", now)
+	if err != nil || step != RenameStarted || len(c.told) != 1 {
+		t.Fatalf("first: %s %v %d", step, err, len(c.told))
 	}
-	for _, want := range []string{`from=node2 to=catterick`, `hostnamectl set-hostname "$to"`, `node-name: $to/`, "systemd-run"} {
-		if !strings.Contains(c.scripts[0], want) {
-			t.Errorf("the script lacks %q:\n%s", want, c.scripts[0])
-		}
+	if c.told[0] != "node2 catterick" {
+		t.Errorf("told %q", c.told[0])
 	}
 	if c.nodes["node2"].renaming != "catterick 1800000000" {
 		t.Errorf("not marked: %q", c.nodes["node2"].renaming)
 	}
 
 	// The machine restarts: not told again while it may still come back.
-	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.scripts) != 1 {
-		t.Fatalf("waiting: %s %v %d", step, err, len(c.scripts))
+	if step, err := RenameMachine(ctx, c.run, c.tell, "node2", "catterick", now.Add(time.Minute)); err != nil || step != RenameWaiting || len(c.told) != 1 {
+		t.Fatalf("waiting: %s %v %d", step, err, len(c.told))
 	}
 	// Back under its new name, not ready yet.
 	c.nodes["catterick"] = node{}
-	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
+	if step, err := RenameMachine(ctx, c.run, c.tell, "node2", "catterick", now.Add(2*time.Minute)); err != nil || step != RenameWaiting {
 		t.Fatalf("not ready: %s %v", step, err)
 	}
 	c.nodes["catterick"] = node{ready: true}
@@ -187,15 +187,15 @@ func TestRenameMachine(t *testing.T) {
 		podOn("garrison", "node-exporter-old", "catterick", "10.42.0.190", false),
 		podOn("garrison", "prometheus-ok", "catterick", "10.42.1.60", false),
 		podOn("garrison", "traefik-host", "catterick", "192.168.1.5", true),
-		podOn("garrison", "elsewhere", "garrison-k3s", "10.42.0.7", false),
+		podOn("garrison", "elsewhere", "main", "10.42.0.7", false),
 	}
-	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
+	if step, err := RenameMachine(ctx, c.run, c.tell, "node2", "catterick", now.Add(3*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("done: %s %v\n%s", step, err, strings.Join(c.ran, "\n"))
 	}
 	if _, ok := c.nodes["node2"]; ok {
 		t.Error("the old node is still there")
 	}
-	if c.zfsOwn["pvc-db"] != "catterick" || c.zfsOwn["pvc-other"] != "garrison-k3s" {
+	if c.zfsOwn["pvc-db"] != "catterick" || c.zfsOwn["pvc-other"] != "main" {
 		t.Errorf("owners: %v", c.zfsOwn)
 	}
 	pv := c.pvs["pvc-db"]
@@ -210,11 +210,11 @@ func TestRenameMachine(t *testing.T) {
 	if pvc == nil || str(pvc, "spec", "volumeName") != "pvc-db" || ann["pv.kubernetes.io/bind-completed"] != nil || ann["garrison.io/keep"] != "1" {
 		t.Errorf("claim made again: %v", pvc)
 	}
-	if !pinnedTo(c.pvs["pvc-other"], "garrison-k3s") {
+	if !pinnedTo(c.pvs["pvc-other"], "main") {
 		t.Error("another machine's volume was touched")
 	}
 	ran := strings.Join(c.ran, "\n")
-	for _, want := range []string{"delete pods --all-namespaces --field-selector spec.nodeName=node2 --force", "delete secret --namespace kube-system node2.node-password.k3s", "delete zfsnodes.zfs.openebs.io --namespace garrison node2"} {
+	for _, want := range []string{"delete pods --all-namespaces --field-selector spec.nodeName=node2 --force", "delete zfsnodes.zfs.openebs.io --namespace garrison node2"} {
 		if !strings.Contains(ran, want) {
 			t.Errorf("not run: %s", want)
 		}
@@ -223,13 +223,10 @@ func TestRenameMachine(t *testing.T) {
 	if strings.Join(c.deleted, " ") != "garrison/node-exporter-old" {
 		t.Errorf("stray pods deleted: %v", c.deleted)
 	}
-	if !strings.Contains(c.scripts[0], "ip link delete cni0") || !strings.Contains(c.scripts[0], "rm -f /run/flannel/subnet.env") {
-		t.Errorf("the script leaves the old pod network:\n%s", c.scripts[0])
-	}
 
 	// Again, as after a deployer restart: nothing more to do.
 	c.ran = nil
-	if step, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "node2", "catterick", now.Add(4*time.Minute)); err != nil || step != RenameDone {
+	if step, err := RenameMachine(ctx, c.run, c.tell, "node2", "catterick", now.Add(4*time.Minute)); err != nil || step != RenameDone {
 		t.Fatalf("again: %s %v", step, err)
 	}
 	if strings.Contains(strings.Join(c.ran, "\n"), "create") {
@@ -242,16 +239,16 @@ func TestRenameMachine(t *testing.T) {
 func TestRenameRefusals(t *testing.T) {
 	ctx := context.Background()
 	c := &cluster{nodes: map[string]node{"a": {ready: true}, "b": {ready: true}}, pvs: map[string]map[string]any{}, pvcs: map[string]map[string]any{}, zfsOwn: map[string]string{}}
-	if _, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "b", time.Now()); err == nil || !strings.Contains(err.Error(), "called b already") {
+	if _, err := RenameMachine(ctx, c.run, c.tell, "a", "b", time.Now()); err == nil || !strings.Contains(err.Error(), "called b already") {
 		t.Errorf("taken name: %v", err)
 	}
-	if _, err := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "x", "y", time.Now()); err == nil || !strings.Contains(err.Error(), "no machine x") {
+	if _, err := RenameMachine(ctx, c.run, c.tell, "x", "y", time.Now()); err == nil || !strings.Contains(err.Error(), "no machine x") {
 		t.Errorf("no machine: %v", err)
 	}
 	now := time.Now()
-	RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "c", now)
-	if step, _ := RenameMachine(ctx, c.run, TellByZFSPod(c.run), "a", "c", now.Add(RenameWait+time.Second)); step != RenameStarted || len(c.scripts) != 2 {
-		t.Errorf("told again: %s %d", step, len(c.scripts))
+	RenameMachine(ctx, c.run, c.tell, "a", "c", now)
+	if step, _ := RenameMachine(ctx, c.run, c.tell, "a", "c", now.Add(RenameWait+time.Second)); step != RenameStarted || len(c.told) != 2 {
+		t.Errorf("told again: %s %d", step, len(c.told))
 	}
 }
 

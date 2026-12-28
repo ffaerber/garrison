@@ -63,12 +63,12 @@ mkdir -p "$work/tools/garrison/image" "$work/setup/rootfs/usr/local/etc/containe
 cp bin/garrison-setup "$work/tools/garrison-setup"
 # What install.sh takes along (installer/talos/install.sh): tracked and new
 # files, never ignored ones such as .env.
-{ git ls-files -co --exclude-standard -- install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum host |
+{ git ls-files -co --exclude-standard -- install.sh installer garrison control-plane schemas templates files sandbox ui go.mod go.sum |
     while read -r f; do [ -e "$f" ] && echo "$f"; done; echo bin/garrison; } | tar -cf - -T - | tar -C "$work/tools/garrison" -xf -
 printf '%s' "$version" > "$work/tools/garrison/image/version"
 printf '%s' "$schematic" > "$work/tools/garrison/image/schematic"
 [ -z "$code" ] || printf '%s' "$code" > "$work/tools/garrison/image/code"
-[ -z "$defaults" ] || grep -vE '^(#|$|(DOMAIN|ADMIN_EMAIL|TIMEZONE|POOL_DEVICE)=)' "$defaults" > "$work/tools/garrison/image/defaults.env"
+[ -z "$defaults" ] || grep -vE '^(#|$|(DOMAIN|ADMIN_EMAIL|TIMEZONE)=)' "$defaults" > "$work/tools/garrison/image/defaults.env"
 docker build -q -t garrison-setup-tools --build-arg TALOS_VERSION="$version" --build-arg KUBERNETES_VERSION="$KUBERNETES_VERSION" \
   -f installer/image/Dockerfile "$work/tools" >/dev/null
 manifest garrison-setup "$(git describe --always --dirty)" "Garrison's setup page" > "$work/setup/manifest.yaml"

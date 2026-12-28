@@ -15,12 +15,12 @@ import (
 var ErrPoolRefused = errors.New("refused")
 
 // MakePool makes the pool p on its machine, unless one of its name is
-// there: made is false then. The script runs on the machine: in the host's
-// namespaces, or on Talos in the zfs pod, which has the commands and the
-// machine's /dev (NodeExec, garrison/openebs). It checks every disk first and changes nothing
+// there: made is false then. The script runs in the zfs pod of the machine,
+// which has the commands and the machine's /dev (NodeExec, garrison/openebs). It checks every disk first and changes nothing
 // unless all pass; then it makes the pool, its dataset ns for apps'
-// data, its headroom (<pool>/reserved, a tenth, as the installer's
-// headroom) and its Sanoid entry (docs/storage.md, "Pools by kind of disk").
+// data and its headroom (<pool>/reserved, a tenth, as the installer's
+// headroom). The pod's Sanoid finds it by itself (docs/storage.md, "Pools by
+// kind of disk").
 func MakePool(ctx context.Context, run Runner, p stack.PoolSpec) (made bool, err error) {
 	ctx = WithNode(ctx, p.Machine)
 	if _, err := run(ctx, nil, nil, "zpool", "list", "-H", "-o", "name", p.Name); err == nil {
@@ -110,8 +110,5 @@ zfs create -o mountpoint=none "$pool/ns"
 size=$(( $(zpool list -Hp -o size "$pool") / 10 ))
 [ "$size" -ge 1073741824 ] || size=1073741824
 zfs create -o canmount=off -o mountpoint=none -o refreservation="$size" "$pool/reserved"
-if [ -f /etc/sanoid/sanoid.conf ] && ! grep -qF "[$pool/ns]" /etc/sanoid/sanoid.conf; then
-  printf '\n[%s]\n  use_template = garrison\n  recursive = yes\n' "$pool/ns" >> /etc/sanoid/sanoid.conf
-fi
 echo "made $pool"
 `

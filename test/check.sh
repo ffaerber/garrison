@@ -30,9 +30,6 @@ done
 echo "# every scenario has its module, and changes choose theirs"
 bash test/vm/modules_test.sh || fail "test/vm/modules_test.sh"
 
-echo "# the setup screen, on a fake machine"
-bash test/setup_test.sh || fail "test/setup_test.sh"
-
 echo "# the install image's part of Talos's configuration"
 bash test/image_test.sh || fail "test/image_test.sh"
 

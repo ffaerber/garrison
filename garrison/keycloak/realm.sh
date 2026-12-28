@@ -18,6 +18,14 @@ kc update "realms/$realm" -s ssoSessionIdleTimeout=604800 -s ssoSessionMaxLifesp
   kc create groups -r "$realm" -s name=root-admins >/dev/null
 group=$(id_of groups -q search=root-admins -q exact=true)
 
+# has_mapper NAME: the client $id has the mapper NAME. The list is read whole:
+# grep -q would close the pipe at its hit, and pipefail call it a miss.
+has_mapper() {
+  local names
+  names=$(kc get "clients/$id/protocol-mappers/models" -r "$realm" --fields name --format csv --noquotes)
+  grep -qx -- "$1" <<<"$names"
+}
+
 # client ID SECRET_NAME REDIRECT_URI
 # Each client's tokens carry the person's groups in a `groups` claim. After
 # signing out, a client may send people back to any of its redirect URIs.
@@ -33,7 +41,7 @@ client() {
   else
     kc update "clients/$id" -r "$realm" "${args[@]}"
   fi
-  if ! kc get "clients/$id/protocol-mappers/models" -r "$realm" --fields name --format csv --noquotes | grep -qx groups; then
+  if ! has_mapper groups; then
     kc create "clients/$id/protocol-mappers/models" -r "$realm" -s name=groups -s protocol=openid-connect \
       -s protocolMapper=oidc-group-membership-mapper -s 'config."claim.name"=groups' -s 'config."full.path"=false' \
       -s 'config."id.token.claim"=true' -s 'config."access.token.claim"=true' -s 'config."userinfo.token.claim"=true' >/dev/null
@@ -51,7 +59,7 @@ done
 audience() {
   local id
   id=$(id_of clients -q "clientId=$1")
-  kc get "clients/$id/protocol-mappers/models" -r "$realm" --fields name --format csv --noquotes | grep -qx "audience-$2" ||
+  has_mapper "audience-$2" ||
     kc create "clients/$id/protocol-mappers/models" -r "$realm" -s "name=audience-$2" -s protocol=openid-connect \
       -s protocolMapper=oidc-audience-mapper -s "config.\"included.client.audience\"=$2" \
       -s 'config."access.token.claim"=true' -s 'config."id.token.claim"=false' >/dev/null

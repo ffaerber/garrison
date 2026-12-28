@@ -67,7 +67,6 @@ spec:
         - name: box
           image: alpine:3.25
           command: [sh, /box/start.sh]
-          env: [{ name: GARRISON_HOST, value: talos }]
           readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 2 }
           securityContext: { privileged: true }
           volumeMounts:

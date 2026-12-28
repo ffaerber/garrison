@@ -39,7 +39,7 @@ def change(kind, pattern, new):
 # The disk Talos goes on, by its id: sda and sdb change places.
 change("UnattendedInstallConfig", r"^( +)match: .*$", f"        match: \"disk.symlinks.exists(l, l.startsWith('/dev/disk/by-id/') && l.endsWith('{disk}'))\"")
 change("HostnameConfig", r"^auto: .*$", f"hostname: {name}")
-# k3s's ranges, which the platform's NetworkPolicies and DNS settings know.
+# The ranges, which the platform's NetworkPolicies and DNS settings know.
 change("KubeNetworkConfig", r"^ +- 10\.244\.0\.0/16$", "    - 10.42.0.0/16")
 change("KubeNetworkConfig", r"^ +- 10\.96\.0\.0/12$", "    - 10.43.0.0/16")
 i = doc("KubeNodeConfig")
@@ -52,7 +52,7 @@ else:
 if not pool_disk:
     i = doc("KubeFlannelCNIConfig")
     docs[i] = docs[i].rstrip("\n") + "\nkubeNetworkPoliciesEnabled: true\n"
-# As with k3s: the platform's own admission policies say what may run where
+# The platform's own admission policies say what may run where
 # strangers' code does (garrison/platform); its system pods need the machine.
 if not pool_disk:
     change("KubeAdmissionControlConfig", r"^ +enforce: baseline$", "        enforce: privileged")
@@ -64,7 +64,7 @@ if not pool_disk:
 # settings. Without them no pod may mount a folder there that has to exist
 # (hostPath, type Directory), which keeps a database from starting on an empty
 # one while the pool is away. Images are pulled side by side, and unused ones
-# go in time (installer/node.sh).
+# go in time.
 i = doc("KubeletConfig")
 image = re.search(r"(?m)^image: (\S+)", docs[i])
 if not image:

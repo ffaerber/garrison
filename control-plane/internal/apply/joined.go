@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// A machine that joins on Talos (docs/nodes.md) comes without a pool: its
+// A machine that joins (docs/nodes.md) comes without a pool: its
 // configuration says on which disk it goes, as the node's annotation
 // PoolDiskAnnotation, and the deployer makes it through the zfs pod there.
 

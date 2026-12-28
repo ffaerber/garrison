@@ -1,5 +1,5 @@
 # Who may reach which pod of the platform, in the namespace garrison. These
-# NetworkPolicies take the place of Swarm's separate networks; k3s enforces
+# NetworkPolicies take the place of Swarm's separate networks; the cluster enforces
 # them (kube-router).
 #
 # Nothing reaches a pod here unless a policy below lets it. Two kinds of
@@ -179,17 +179,17 @@ metadata:
   name: gvisor
 handler: runsc
 ---
-# NVIDIA's runtime, which k3s adds to containerd where the installer put
-# NVIDIA's container toolkit (installer/node.sh, nvidia_gpu): apps whose
-# services ask for a GPU (devices: [gpu]) run with it.
+# NVIDIA's runtime: apps whose services ask for a GPU (devices: [gpu]) run with
+# it. containerd has it once Talos brings NVIDIA's extensions, which the image
+# does not yet (docs/status.md).
 apiVersion: node.k8s.io/v1
 kind: RuntimeClass
 metadata:
   name: nvidia
 handler: nvidia
 ---
-# NVIDIA's device plugin, on the machines with a GPU (the installer labels
-# them garrison.io/gpu=nvidia): it offers each GPU as nvidia.com/gpu, which
+# NVIDIA's device plugin, on the machines with a GPU, labelled
+# garrison.io/gpu=nvidia: it offers each GPU as nvidia.com/gpu, which
 # such services ask for. Elsewhere it runs nothing.
 apiVersion: apps/v1
 kind: DaemonSet

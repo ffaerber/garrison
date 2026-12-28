@@ -26,7 +26,7 @@ func TestNodeExec(t *testing.T) {
 		}
 		return nil, nil
 	}
-	ex := NodeExec(run, "")
+	ex := NodeExec(run)
 	ctx := context.Background()
 
 	if _, err := ex(WithNode(ctx, "node-2"), nil, nil, "zfs", "create", "-p", "garrison/ns/x"); err != nil {
@@ -38,7 +38,7 @@ func TestNodeExec(t *testing.T) {
 	if _, err := ex(ctx, nil, nil, "rsync", "-a", "a/", "b/"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(calls[len(calls)-1], "-i zfs-a --container zfs -- nsenter") {
+	if !strings.Contains(calls[len(calls)-1], "-i zfs-a --container zfs -- rsync") {
 		t.Errorf("without a machine, not on the main one: %s", calls[len(calls)-1])
 	}
 	n := len(calls)
@@ -59,9 +59,9 @@ func TestNodeExec(t *testing.T) {
 	}
 }
 
-// On Talos, whose machine has ZFS's commands and nothing else, the others
-// run in the zfs pod.
-func TestNodeExecOnTalos(t *testing.T) {
+// The machine has ZFS's commands and nothing else: the others run in the zfs
+// pod.
+func TestNodeExecInThePod(t *testing.T) {
 	var last string
 	run := func(_ context.Context, _ []string, _ []byte, name string, args ...string) ([]byte, error) {
 		last = name + " " + strings.Join(args, " ")
@@ -70,7 +70,7 @@ func TestNodeExecOnTalos(t *testing.T) {
 		}
 		return []byte("a"), nil
 	}
-	ex := NodeExec(run, HostTalos)
+	ex := NodeExec(run)
 	for cmd, want := range map[string]string{
 		"zfs":   "kubectl exec --namespace garrison -i zfs-a --container zfs -- nsenter -t 1 -m -u -i -n -- zfs x",
 		"rsync": "kubectl exec --namespace garrison -i zfs-a --container zfs -- rsync x",

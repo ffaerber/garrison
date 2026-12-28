@@ -28,13 +28,11 @@ metadata:
   annotations:
     garrison.io/files: zfs-metrics.sh snapshots.sh tools.sh
 ---
-# The deployer's hands on each machine: it runs `kubectl exec` here, and
-# nsenter into the host's namespaces, for zfs, rsync and mount on the
-# machine that holds an environment's data (apply.NodeExec). Nothing else
-# uses it; the deployer itself runs without privileges. On Talos, whose
-# machine has only ZFS's own commands, the pod brings the others and takes
-# the scheduled snapshots, which on Ubuntu Sanoid's timer takes
-# (installer/node.sh): TOOLS_* and SNAPSHOTS of internal/system's settings.
+# The deployer's hands on each machine: it runs `kubectl exec` here, for zfs,
+# rsync and mount on the machine that holds an environment's data
+# (apply.NodeExec). Nothing else uses it; the deployer itself runs without
+# privileges. The machine, Talos, has only ZFS's own commands: the pod brings
+# the others, and takes the scheduled snapshots.
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -53,8 +51,8 @@ spec:
       tolerations: [{ operator: Exists }]
       containers:
         - name: zfs
-          image: "${TOOLS_IMAGE}"
-          command: [sh, /files/tools.sh, "${TOOLS_PACKAGES}"]
+          image: alpine:3.25
+          command: [sh, /files/tools.sh, "rsync,smartmontools,lsblk,blkid,wipefs"]
           readinessProbe: { exec: { command: [test, -e, /ready] }, periodSeconds: 5 }
           securityContext: { privileged: true }
           resources:
@@ -63,13 +61,13 @@ spec:
           volumeMounts:
             - { name: files, mountPath: /files, readOnly: true }
             # The machine's disks, for the script that makes a pool, which
-            # runs here on Talos (apply.MakePool).
+            # runs here (apply.MakePool).
             - { name: dev, mountPath: /dev }
         # Sanoid: hourly, daily and monthly snapshots of the platform's and
         # the units' data, every 15 minutes the ones that are due.
         - name: snapshots
-          image: "${TOOLS_IMAGE}"
-          command: [sh, /files/snapshots.sh, "${SNAPSHOTS}"]
+          image: alpine:3.25
+          command: [sh, /files/snapshots.sh]
           securityContext: { privileged: true }
           resources:
             requests: { cpu: 1m, memory: 4Mi }
@@ -79,7 +77,7 @@ spec:
         # node-exporter's textfile collector (garrison/prometheus) and the
         # Grafana dashboard Storage.
         - name: metrics
-          image: "${TOOLS_IMAGE}"
+          image: alpine:3.25
           command: [sh, /files/zfs-metrics.sh]
           env:
             - { name: OUT, value: /metrics }

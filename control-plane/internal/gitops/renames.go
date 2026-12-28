@@ -39,15 +39,11 @@ func (c *Config) renameMachines(ctx context.Context, cfgDir string) {
 			c.renameFailed(ctx, ev, key, fmt.Errorf("%s/config/%s: %w", c.Org, rel, err))
 			continue
 		}
-		tell := apply.TellByZFSPod(c.Run)
-		if c.Host == apply.HostTalos {
-			if u, err := machineos.Read(c.machineFile(updateFile)); err == nil && u.Phase != "" && !u.Over() {
-				continue // its system is being updated: afterwards
-			}
-			tell = c.tellTalos
+		if u, err := machineos.Read(c.machineFile(updateFile)); err == nil && u.Phase != "" && !u.Over() {
+			continue // its system is being updated: afterwards
 		}
-		step, err := apply.RenameMachine(ctx, c.Run, tell, r.From, r.To, time.Now())
-		if err == nil && step == apply.RenameDone && c.Host == apply.HostTalos {
+		step, err := apply.RenameMachine(ctx, c.Run, c.tellTalos, r.From, r.To, time.Now())
+		if err == nil && step == apply.RenameDone {
 			err = c.endRename(ctx)
 		}
 		if err != nil {
@@ -75,9 +71,7 @@ func (c *Config) renameMachines(ctx context.Context, cfgDir string) {
 					details = append(details, fmt.Sprintf("%s still names %s: change it to %s.", f, r.From, r.To))
 				}
 			}
-			if c.Host == apply.HostTalos {
-				details = append(details, fmt.Sprintf("So does the file machine.yaml among the machine's keys, which you keep: change its hostname to %s there, should you ever set the machine up from it again.", r.To))
-			}
+			details = append(details, fmt.Sprintf("The file machine.yaml among the machine's keys, which you keep, still names %s: change its hostname to %s there, should you ever set the machine up from it again.", r.From, r.To))
 			ev.Detail = strings.Join(details, "\n\n")
 			c.record(ctx, ev)
 		}

@@ -13,15 +13,13 @@ import (
 
 // Renaming a machine (docs/nodes.md, "Names"): Kubernetes cannot rename a
 // node, so the machine leaves under its old name and comes back under the
-// new one. The deployer tells the machine its new name (Teller): on Ubuntu
-// through its zfs pod, its host name and k3s's node-name, then k3s restarts
-// and registers it as a new node; on Talos through Talos, and the machine
-// restarts (machineos.Rename). Its pods stop. Once the new node is ready, every
+// new one. The deployer tells the machine its new name (Teller) through
+// Talos, and the machine restarts (machineos.Rename). Its pods stop. Once the new node is ready, every
 // volume on the machine is pointed at it: its ZFSVolume names the new
 // owner, and its PersistentVolume, whose machine cannot change, and its
 // claim are made again, bound as before, over the same dataset (with the
 // reclaim policy Retain deleting them keeps the data). Then the old
-// node goes, with what k3s and OpenEBS kept of it, and the pods start on
+// node goes, with what OpenEBS kept of it, and the pods start on
 // the new one.
 //
 // A rename is a few steps apart in time, so RenameMachine does the next
@@ -32,7 +30,7 @@ import (
 type RenameStep string
 
 const (
-	RenameStarted RenameStep = "started" // the machine was told its new name and restarts k3s
+	RenameStarted RenameStep = "started" // the machine was told its new name and restarts
 	RenameWaiting RenameStep = "waiting" // it has not come back under its new name yet
 	RenameDone    RenameStep = "done"
 )
@@ -91,19 +89,6 @@ func nodes(ctx context.Context, run Runner) (map[string]node, error) {
 // Teller tells the machine from that it is called to from now on, and has it
 // come back as such.
 type Teller func(ctx context.Context, from, to string) error
-
-// TellByZFSPod is the Teller of a machine with Ubuntu and k3s.
-func TellByZFSPod(run Runner) Teller {
-	return func(ctx context.Context, from, to string) error {
-		pod, err := zfsPod(ctx, run, from)
-		if err != nil {
-			return err
-		}
-		_, err = run(ctx, nil, nil, "kubectl", "exec", "--namespace", "garrison", pod, "--",
-			"nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", renameScript(from, to))
-		return err
-	}
-}
 
 // RenameMachine takes the rename of the machine from to to one step on.
 func RenameMachine(ctx context.Context, run Runner, tell Teller, from, to string, now time.Time) (RenameStep, error) {
@@ -221,53 +206,10 @@ func StrayPods(ctx context.Context, run Runner, name string) (int, error) {
 	return n, nil
 }
 
-// forgetNode deletes what k3s and OpenEBS keep of a node that is gone: its
-// node password and its ZFSNode.
+// forgetNode deletes what OpenEBS keeps of a node that is gone: its ZFSNode.
 func forgetNode(ctx context.Context, run Runner, name string) error {
-	var errs []error
-	if _, err := run(ctx, nil, nil, "kubectl", "delete", "secret", "--namespace", "kube-system", name+".node-password.k3s", "--ignore-not-found"); err != nil {
-		errs = append(errs, err)
-	}
-	if _, err := run(ctx, nil, nil, "kubectl", "delete", "zfsnodes.zfs.openebs.io", "--namespace", ZFSVolumes, name, "--ignore-not-found"); err != nil {
-		errs = append(errs, err)
-	}
-	return errors.Join(errs...)
-}
-
-// renameScript is what the machine from runs, in the host's namespaces, to
-// be called to: its host name, /etc/hosts and k3s's node-name; then k3s
-// restarts, a few seconds later and apart from the zfs pod, which stops
-// with it. On the main machine, k3s's server, it
-// also deletes the pods bound to the old name once the new one is there,
-// as the deployer, one of them, is stopped until then.
-func renameScript(from, to string) string {
-	return fmt.Sprintf(`set -e
-from=%[1]s to=%[2]s
-hostnamectl set-hostname "$to"
-if grep -q '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
-  sed -i -E "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1 $to/" /etc/hosts
-else
-  printf '127.0.1.1 %%s\n' "$to" >> /etc/hosts
-fi
-sed -i "s/^node-name: .*/node-name: $to/" /etc/rancher/k3s/config.yaml
-unit=k3s-agent
-systemctl is-enabled --quiet k3s 2>/dev/null && unit=k3s
-cat > /run/garrison-rename.sh <<EOF
-systemctl stop $unit
-# The old node's pod network: k3s makes it again for the new node's range;
-# left, pods started before it had were given old addresses (StrayPods).
-rm -f /run/flannel/subnet.env
-ip link delete cni0 2>/dev/null || true
-ip link delete flannel.1 2>/dev/null || true
-rm -rf /var/lib/cni/networks/cbr0
-systemctl start $unit
-if [ $unit = k3s ]; then
-  for i in \$(seq 120); do k3s kubectl get node $to >/dev/null 2>&1 && break; sleep 5; done
-  k3s kubectl delete pods --all-namespaces --field-selector spec.nodeName=$from --force --grace-period=0 --ignore-not-found
-fi
-EOF
-systemd-run --quiet --collect --unit "garrison-rename-$(date +%%s)" --on-active=3 sh /run/garrison-rename.sh
-`, from, to)
+	_, err := run(ctx, nil, nil, "kubectl", "delete", "zfsnodes.zfs.openebs.io", "--namespace", ZFSVolumes, name, "--ignore-not-found")
+	return err
 }
 
 // RepointVolumes points every PersistentVolume pinned to the machine from

@@ -1,18 +1,11 @@
-# What install.sh needs of the machine, on Talos (docs/talos.md), where it runs
-# in a privileged pod in the machine's namespaces (installer/talos/install.sh)
-# and the machine has no shell. Sourced after installer/node.sh, some of whose
-# functions it replaces.
+# What install.sh needs of the machine (docs/talos.md): it runs in a privileged
+# pod in the machine's namespaces (installer/talos/install.sh), and the machine
+# has no shell. Sourced by install.sh.
 
 # Where things are on the machine: Talos keeps only /var. The pool's datasets
 # are mounted below POOL_ROOT.
 HOST_ETC=/var/lib/garrison/etc
 POOL_ROOT=/var/garrison
-MAIN_NODE=
-# The zfs pod brings what else the deployer runs on data, and takes the
-# scheduled snapshots (garrison/openebs).
-TOOLS_IMAGE=alpine:3.25
-TOOLS_PACKAGES=rsync,smartmontools,lsblk,blkid,wipefs
-SNAPSHOTS=pod
 
 # zfs, zpool: the machine's own, of Talos's extension, whose version is that of
 # its kernel module; commands of this pod too, for install.sh and garrison.
@@ -21,12 +14,10 @@ for c in zfs zpool; do
   chmod 755 "/usr/local/bin/$c"
 done
 
-machine_name() { :; }    # Talos has it from its configuration
-
-# talos_pool POOL ID: makes the pool POOL on the disk whose name in
+# make_pool POOL ID: makes the pool POOL on the disk whose name in
 # /dev/disk/by-id ends with ID, or without one on the partition of the
 # system's disk that is the pool's (config.py), mounted below /var.
-talos_pool() {
+make_pool() {
   local pool=$1 id=$2 disk
   if ! zpool list "$pool" >/dev/null 2>&1; then
     # Made before, on a machine whose system was installed anew: its data stay.
@@ -44,6 +35,28 @@ talos_pool() {
     }
   fi
   zfs list "$pool/ns" >/dev/null 2>&1 || zfs create "$pool/ns"
+}
+
+# headroom POOL: an empty dataset POOL/reserved holding a tenth of the pool,
+# at least 1G, so nothing fills it to the last byte: ZFS needs room even to
+# delete. To get out of a full pool, a root admin lowers it (zfs set
+# refreservation=1G POOL/reserved), deletes, and sets it back; the
+# installer sets it again only where none is (docs/storage.md, "Space").
+headroom() {
+  local pool=$1 size
+  zfs list "$pool/reserved" >/dev/null 2>&1 && return 0
+  size=$(( $(zpool list -Hp -o size "$pool") / 10 ))
+  [ "$size" -ge 1073741824 ] || size=1073741824
+  zfs create -o canmount=off -o mountpoint=none -o refreservation="$size" "$pool/reserved"
+}
+
+# every_headroom: headroom on every pool of the machine that holds apps' data
+# (docs/storage.md).
+every_headroom() {
+  local pool
+  for pool in $(zpool list -H -o name 2>/dev/null); do
+    if zfs list "$pool/ns" >/dev/null 2>&1; then headroom "$pool"; fi
+  done
 }
 
 # import_image: gives the machine's containerd the image on stdin.

@@ -72,7 +72,7 @@ for s in "${@:-setup login crud}"; do for s in $s; do
     done
   fi
   echo "==> [$(date +%T)] $s (log: bin/talos/$s.log)"
-  pod env GARRISON_HOST=talos SETUP_PROVIDERS="$providers" SETUP_DEFAULT="$default" WAIT_READY=600 \
+  pod env SETUP_PROVIDERS="$providers" SETUP_DEFAULT="$default" WAIT_READY=600 \
     bash -c 'cd /root/garrison && test/e2e/smoke.sh "$0"' "$s" > "$WORK/$s.log" 2>&1 || rc=1
   [ "$s" != setup ] || pod bash -c 'cd /root/garrison && test/e2e/add-test-users.sh' >> "$WORK/$s.log" 2>&1 || { echo "FAIL  the test people were not added" >> "$WORK/$s.log"; rc=1; }
   grep -E "^FAIL" -A3 "$WORK/$s.log"

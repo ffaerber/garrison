@@ -32,14 +32,38 @@ status_is() {
   echo "https://$host.$DOMAIN$path returned $got, want $want"; return 1
 }
 
-# curl with every hostname of the installation pointed at this machine. Its
-# error 23 (it cannot write) counts as none: `web URL | grep -q X` closes the
-# pipe at the first hit, and with pipefail a hit counted as a miss, and as a
-# pass where X must not be there.
+# grep ARGS: grep, which with -q reads its input to the end all the same. It
+# would stop at its first hit and close the pipe; what writes into that fails
+# then, and with pipefail (smoke.sh) `COMMAND | grep -q X` counted a hit as a
+# miss, and as a pass where X must not be there. Its output goes to cat, as GNU
+# grep stops at the first hit too when that is /dev/null.
+grep() {
+  local a args=() quiet= options=1 value=
+  for a in "$@"; do
+    if [ -n "$value" ]; then value= # of the -e before it
+    elif [ -n "$options" ]; then
+      case $a in
+        --quiet|--silent) quiet=1; continue ;;
+        --|"") options= ;;
+        --*) ;;
+        -*q*) quiet=1 a=${a//q/}; [ "$a" != - ] || continue; [[ $a != *e ]] || value=1 ;;
+        -*e) value=1 ;;
+        -*) ;;
+        *) options= ;;
+      esac
+    fi
+    args+=("$a")
+  done
+  [ -n "$quiet" ] || { command grep "$@"; return; }
+  command grep "${args[@]}" | cat >/dev/null
+  return "${PIPESTATUS[0]}"
+}
+
+# curl with every hostname of the installation pointed at this machine.
 web() {
   # Every name of the installation is this machine, at any depth: the
   # platform's (git.garrison.<domain>) and the apps' (<name>.<unit>.<domain>).
-  curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@" || { local rc=$?; [ $rc -eq 23 ] || return $rc; }
+  curl -sS --max-time 20 --cacert "$TRUST" --connect-to "::127.0.0.1:" "$@"
 }
 
 # sso_login JAR URL PASSWORD OUT [USER]: open URL, fill in the Keycloak login form
@@ -897,7 +921,7 @@ check_namespace() {
 # in a pod of the sandbox image in garrison-check, or with -a of AGENT's own,
 # under gVisor with -g, with the folder HOST read-only at PATH with -v. It prints the output and is gone
 # after, or with -d is left running in the background.
-# On Talos the pod gets a copy of HOST: a mount made here, as the scenarios'
+# The pod gets a copy of HOST: a mount made here, as the scenarios'
 # of a library, is in the box alone, and the pod found an empty folder.
 image_pod() {
   local name=$1 runtime= detach= vol= image= overrides copy=; shift
@@ -908,7 +932,7 @@ image_pod() {
   shift
   [ -n "$image" ] || image=$(sandbox_image)
   check_namespace
-  if [ -n "$vol" ] && [ "${GARRISON_HOST:-}" = talos ]; then
+  if [ -n "$vol" ]; then
     copy=/var/tmp/pod-$name
     rm -rf "$copy" && cp -r "${vol%%:*}" "$copy" || return 1
     vol=/var/lib/garrison-tests/tmp/pod-$name:${vol#*:}

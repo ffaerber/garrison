@@ -18,9 +18,6 @@ const poolRootTalos = "/var/garrison"
 // tells the feed: then apps and their data may go there. A refusal is told
 // once, and tried again at every sync, as somebody may empty the disk.
 func (c *Config) joinMachines(ctx context.Context) {
-	if c.Host != apply.HostTalos {
-		return
-	}
 	joining, err := apply.JoiningMachines(ctx, c.Run)
 	if err != nil {
 		log.Printf("machines: %v", err)
