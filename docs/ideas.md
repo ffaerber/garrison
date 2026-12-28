@@ -361,3 +361,12 @@ A unit's cases run when its config changes (grants, routines, `evals.yaml`), and
 **Order:** first by hand in this repo (`garrison eval -files` per variant, a table of their rates); then `garrison eval -tune PART` writing the variants and the table; then the pull request on an installation, after the check `garrison/evals`.
 
 **Built:** the comparison: `garrison eval -compare DIR,DIR -target REGEXP` (`test/evals.sh`) runs the same cases on garrison/config as `-files` gives it (or the built-in one) and on each variant folder, prints a table of each case's runs passed, marked ↑ or ↓ where a variant moved it by more than chance (one run, or a tenth of them), and names the best variant: the one that raises the targeted cases, together, by more than chance and lowers no other (`evals.Best`, `TestBest`). Not yet: writing the variants (`-tune`), cases held aside, and the pull request on an installation. Related: the commander's chain review above, which proposes better chains from their runs the same way.
+
+## A shared session with an agent, and small tools without a repo
+
+**Where it comes from:** [Pi Roam](https://pi.dev/roam) (open source, an alpha in December 2026), by the makers of Pi, the coding agent in Garrison's sandboxes: a server on one's own machine where people and agents work together from a browser, nearly all of it plugins. Its aim is another one, a workspace to craft in; Garrison is closer to a software factory: it plans, builds, ships and maintains, through Git, with checks and people's approval. Read about, not tried. Two of its ideas would fit here:
+
+1. **Several people in one session with an agent.** Today a chat is private to its person. A person could invite others of the unit into one: all see it, and any of them can write. To settle first: whose rights the agent acts with. Each turn runs as the person who wrote that message, as now, so nobody gains rights by joining, and what a tool showed one person must not be shown to others who may not see it.
+2. **Small tools made in the app itself.** Today even a small tool (a counter, a form, a view of some data) is an app, with a repo, a build and a stack. A small one could be a page an agent writes into the unit, shown in the app: a file in Git, changed by reviewed changes like all else, kept apart from the app's own page and its sign-in, and reading only what its viewer may see.
+
+Not scheduled.
