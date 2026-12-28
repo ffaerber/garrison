@@ -85,7 +85,24 @@ check "Jellyfin is healthy"                until_true 180 jf_healthy
 in_app "$st.$unit" server sh -c '/usr/lib/jellyfin-ffmpeg/ffmpeg -loglevel error -y -f lavfi -i testsrc2=duration=10:size=640x360:rate=24 -f lavfi -i sine=duration=10 -c:v libx264 -pix_fmt yuv420p -c:a aac -movflags +faststart /tmp/film.mp4 && cat /tmp/film.mp4' </dev/null > "$tmp/film.mp4"
 want=$(sha256sum < "$tmp/film.mp4")
 check "there is a film to try"             test "$(stat -c %s "$tmp/film.mp4")" -gt 100000
-check "it goes into the library"           in_app "filebrowser.$unit" web sh -c 'mkdir -p "/srv/films/Test Card (2026)" && cat > "/srv/films/Test Card (2026)/Test Card (2026).mp4"' < "$tmp/film.mp4"
+# Into the library as people do it, on the file browser's page: a file
+# piped into the pod by kubectl exec was cut off at 192 KB.
+fb=https://filebrowser.$unit.$DOMAIN/api/files
+films_login() {
+  sso_login "$tmp/films-$1.jar" "https://filebrowser.$unit.$DOMAIN/" "$TEST_PASSWORD" "$tmp/films-$1.html" "$1" >/dev/null 2>&1
+  web -b "$tmp/films-$1.jar" "https://filebrowser.$unit.$DOMAIN/api/me" | grep -q "\"username\":\"$1\""
+}
+# films_put WHO FILE: WHO uploads the film as FILE; prints the status.
+films_put() {
+  web -b "$tmp/films-$1.jar" -H 'X-Requested-With: XMLHttpRequest' -o /dev/null -w '%{http_code}' -X POST --data-binary "@$tmp/film.mp4" "$fb/upload?path=films/Test%20Card%20(2026)/$2"
+}
+check "alice opens the file browser"       until_true 120 films_login alice
+for d in films 'films/Test%20Card%20(2026)'; do
+  web -b "$tmp/films-alice.jar" -H 'X-Requested-With: XMLHttpRequest' -o /dev/null -X POST "$fb/mkdir?path=$d"
+done
+check "she uploads the film"               test "$(films_put alice 'Test%20Card%20(2026).mp4')" = 201
+check "bob opens it too"                   until_true 120 films_login bob
+check "but only she adds films"            test "$(films_put bob 'Bobs%20film.mp4')" = 403
 cannot_write() { ! in_app "$st.$unit" server sh -c 'touch /media/x' </dev/null 2>/dev/null; }
 check "the player cannot write there"      cannot_write
 # What alice does on Jellyfin's first page.
