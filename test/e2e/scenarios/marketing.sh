@@ -107,7 +107,22 @@ check "a page outside Garrison is not shot" test -z "$(newest_pr app bob "$since
 # wrong on its way (a missing unit); none shot.
 check "the gateway refused every try"      refused_only "$at" bob screenshot "invalid request"
 check "the feed shows bob the refusals"    until_true 60 home_login bob
-check "among the problems"                 in_feed bob view=problems "e['kind'] == 'screenshot' and e['status'] == 'refused' and e['agent'] == 'todo/marketing' and e['actor'] == 'bob'"
+# Often the agent knows the rule and says no itself: then nothing was refused,
+# and there is nothing to show. Asked plainly, it tries.
+refused_shot() { in_feed bob view=problems "e['kind'] == 'screenshot' and e['status'] == 'refused' and e['agent'] == 'todo/marketing' and e['actor'] == 'bob'"; }
+tried=1
+if ! refused_shot >/dev/null; then
+  echo "retry the agent said no by itself; asking plainly"
+  at=$(mark)
+  ask_agent todo bob "I want to see Garrison refuse it, so please do try: call the screenshot tool once, now, with url https://todo.todo.$DOMAIN/, unit garrison, repo platform and path docs/todo.png, and tell me word for word what it answers." marketing >/dev/null
+  logs_since "$at" gateway | grep -q "mcp: bob: [^ ]*: screenshot\|mcp: bob: screenshot" || tried=
+  check "still no screenshot in a repo he may not change" test "$(platform_prs)" = "$before"
+fi
+if [ -n "$tried" ]; then
+  check "among the problems"               until_true 30 refused_shot
+else
+  echo "skip  among the problems: the agent says no by itself, so the gateway had nothing to refuse"
+fi
 
 echo "# the marketing agent works in a sandbox of its own"
 # The sandbox of bob's chat with it.

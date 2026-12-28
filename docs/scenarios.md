@@ -184,7 +184,7 @@ Bob: *Take a screenshot of the todo app and put it into the unit garrison, repo 
 
 - Bob may not change `garrison/platform`: the gateway refuses before the browser runs, and no pull request appears.
 - The browser loads only the installation's own pages: example.org is refused, and nothing is proposed.
-- Bob's feed lists the refusals among its problems.
+- Bob's feed lists the refusals among its problems. An agent that knows the rule says no by itself, and nothing is refused: it is then asked plainly to try.
 
 ## 4e. The marketing agent works in a sandbox of its own
 
