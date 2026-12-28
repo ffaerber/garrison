@@ -23,6 +23,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `nodes` | More machines (no agents). Runs only by name, as it needs a second VM |
 | `agents` | Garrison's operator, asked in the app (from the fixture `models`) |
 | `onboarding` | Someone new, who does not know Garrison: the commander gets to know them, their home becomes a unit with their situation and inventory, their curiosity a research topic (from the fixture `models`) |
+| `films` | A rough wish, "I want to watch some movies": the commander answers with a plan from the blueprint `media` and builds nothing before the yes; the operator makes the unit, Jellyfin and the file browser from it; a film put into the library is found and played back (from the fixture `models`) |
 | `research` | A research topic agents keep current: news, notes and a plan |
 | `transfer` | An app moving to another unit (no agents) |
 | `vms` | A virtual machine as a service of a stack (no agents) |
@@ -79,6 +80,7 @@ The modules are those of `test/vm/modules.sh`: a change runs the ones it touches
 | An app its agents write as asked (`test/apps/todo.md`), from its repo: pipeline, deploy, dev, a failing test, snapshots and restore, the user runner's limits, addresses `<name>.<unit>`, an environment taken down, the feed, secrets, alerts (told live to todo's people, never to bob; every event alice was told of well-formed), a running build followed live as its page does (its output as it comes, its state, its end) | `deploy` | core |
 | The agents in the chat, with each person's rights, an LLM provider through the chat, the check garrison/evals on a pull request that adds an agent, their turns counted in Prometheus, the scout's browser | `agents` | agents |
 | Getting to know someone new: what they live in and have, set up as a unit with its role, situation and inventory, and research on what they are curious about, all in their words | `onboarding` | agents |
+| A rough wish becomes a plan and then running software, from a blueprint (`docs/blueprints.md`) | `films` | journeys |
 | Roles: nobody raises their own, nobody approves their own role change, no grant on config | `roles` | people |
 | Changes through agents, Git, dev, previews, packages | `change` | agents |
 | Screenshots, skills, a sandbox of its own, a routine behind the sign-in, snapshots on request | `marketing` | agents |
