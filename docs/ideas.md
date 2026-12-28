@@ -110,7 +110,7 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 ## Devices: other hardware, sensors and switches
 
-**Problem:** Garrison runs on Ubuntu machines only. A Raspberry Pi, an ESP32 with a sensor, or the smart devices already in a home or office (air conditioning, smart plugs) are outside it, and agents cannot read a sensor or switch anything.
+**Problem:** Garrison runs on PCs with Talos Linux only. A Raspberry Pi, an ESP32 with a sensor, or the smart devices already in a home or office (air conditioning, smart plugs) are outside it, and agents cannot read a sensor or switch anything.
 
 **Idea:** small Linux boards join as machines (arm64 images, hardware as node labels, devices for pods without privilege); microcontrollers and smart devices become devices that Garrison discovers by listening, and that a person decides about in `devices.yaml`: **owned** (Garrison installs its firmware with ESPHome, once over USB, then over Wi-Fi, from a repo), **allied** (used through the interface it has, firmware untouched), or **ignored**. Agents then read sensors and, where people allow it, switch things. The whole design: [devices.md](devices.md).
 

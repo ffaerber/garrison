@@ -38,7 +38,7 @@ Any web server laid out the same way does: `<from>/latest/download/release.json`
 3. **A pull request from `upstream` into `main`** in each repo that changed, titled "Garrison v0.14.0". The Git server merges the release into the machine's own history, so a dashboard changed there stays; where both changed the same lines, the pull request shows the conflict, to be resolved there. A later release before this one is merged moves the same pull request on.
 4. **A root admin approves and merges**, in the app. The feed tells of the release and of each pull request. Merged, the deployer deploys as for any change, with a ZFS snapshot of the apps' data before; the control plane is built first. Reverting the merge goes back.
 
-What only the installer does is not in Git and stays as installed: the host's packages, k3s, ZFS, gVisor, AppArmor (`installer/node.sh`). A release that needs it says so in its notes: run `sudo ./install.sh` again from that version. With the install image (appliance.md) the machine's system becomes a release too.
+What only the installer does is not in Git and stays as installed: the machine's Talos configuration, its pool, the first secrets (`installer/`). A release that needs it says so in its notes: run `installer/talos/install.sh` again from that version, with the folder of the machine's keys. Talos itself is updated from the app ([talos.md](talos.md), "Updating Talos").
 
 ## Not yet
 

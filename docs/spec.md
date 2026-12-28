@@ -2,6 +2,8 @@
 
 A home cloud you run by talking to it, with Git underneath. This spec defines the first buildable version: a single Ubuntu machine running Docker Swarm, set up by one command, managed through a dashboard with a team chat where agents propose changes as pull requests.
 
+It has moved on since: Garrison runs on Kubernetes on Talos Linux ([talos.md](talos.md)), and what differs from this page is in [status.md](status.md).
+
 ## Goals
 
 1. Install on a fresh Ubuntu machine with one command and a setup wizard.
@@ -41,18 +43,18 @@ A home cloud you run by talking to it, with Git underneath. This spec defines th
                                LLM provider          gateway ──acts as you──> Git server: changes
                                                                                  │ you merge
                                                                                  v
-                          Kubernetes (k3s) <──deploys── deployer <──events── Git server (main)
+                          Kubernetes       <──deploys── deployer <──events── Git server (main)
 ```
 
 - **Everything is a file in Git**, in Garrison's own Git server on the machine (docs/git.md): each app (`<unit>/config/stacks/<name>.yaml`, answering at `https://<name>.<unit>.<domain>`, a branch such as `dev` at `dev-<name>.<unit>.<domain>`, pull requests with previews), each unit's people (`config/members.yaml`, changed only with someone else's approval), the agents' rights and routines, secrets (SOPS-encrypted), restores and moves. Nothing changes behind Git's back.
 - **A change travels** from a chat to an agent in its sandbox, to a gateway tool acting with the person's own rights, to a pull request; a person approves and merges it; the Git server's event wakes the deployer, which makes the cluster match `main`. The dashboard's feed records each step.
-- **The control plane** (Go, `control-plane/`) is one binary with several roles: the **deployer** applies Git to Kubernetes (k3s); the **gateway** gives agents their tools and keeps units, members and chat in sync; the **agent service** runs each chat in a gVisor sandbox, holds the LLM keys and proxies the internet per agent; **home** serves the dashboard.
+- **The control plane** (Go, `control-plane/`) is one binary with several roles: the **deployer** applies Git to Kubernetes; the **gateway** gives agents their tools and keeps units, members and chat in sync; the **agent service** runs each chat in a gVisor sandbox, holds the LLM keys and proxies the internet per agent; **home** serves the dashboard.
 - **Agents** (`@operator`, `@coder`, `@sentry`, `@scout`, `@designer`, `@commander`) are defined once in `garrison/config` and work in every unit, for whoever mentions them, with that person's rights; a unit gives them more only by a reviewed grant. They run routines (on a schedule, when a branch moves, on an alert, on a release), ask people when they need an answer, and follow chains of command for jobs with several steps.
 - **Safety nets:** ZFS snapshots of all data (hourly, daily, monthly, and before every deploy), restores and moves by pull request, and monitoring with Grafana, Prometheus and Loki, whose alerts reach the feed and can start a routine.
 
 ### After the install
 
-The installer (`sudo ./install.sh --answers my.env`; the answers file sets at least `DOMAIN`, see `test/answers/selfsigned.env` and `install.sh` for every setting) ends with a link, valid until the setup is done (also in `/etc/garrison/setup-link`, root only):
+The installer (a page on the machine itself, or `installer/talos/install.sh` with an answers file; [talos.md](talos.md), and installer/README.md for every setting) ends with a link, valid until the setup is done (also in `/etc/garrison/setup-link`, root only):
 
 1. **The first root admin:** username, email and password, for signing in everywhere.
 2. **The AI providers:** each OpenAI-compatible API the agents think with (an inference server on the network, Ollama's cloud, OpenRouter, Anthropic), with its key, tested by listing its models.

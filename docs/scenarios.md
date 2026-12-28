@@ -29,7 +29,6 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
-| `iso` | A machine set up from the install image, as from a USB stick: Ubuntu installs by itself, and the first boot installs Garrison (no agents). Not on Talos yet, so not run |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |

@@ -1,6 +1,6 @@
 # Garrison on Kubernetes
 
-Garrison runs on k3s, a complete Kubernetes in one binary. This page explains how Garrison uses Kubernetes, and how what it did on Docker Swarm maps to Kubernetes. It is meant for learning: each section names the files to read.
+Garrison runs on the Kubernetes that Talos Linux brings along ([talos.md](talos.md)). This page explains how Garrison uses Kubernetes, and how what it did on Docker Swarm maps to Kubernetes. It is meant for learning: each section names the files to read.
 
 The platform, the agents' sandboxes and the apps run on Kubernetes; it used to be Docker Swarm. Other machines can join it, for apps and sandboxes (see "More machines"; how to join one: [nodes.md](nodes.md)).
 
@@ -19,10 +19,10 @@ The platform, the agents' sandboxes and the apps run on Kubernetes; it used to b
 | **ServiceAccount**, **Role**, **ClusterRole**, **…Binding** | Who in the cluster may do what with the Kubernetes API | The deployer may do everything; the gateway only reads pods and logs; Traefik reads Ingresses; Prometheus reads node metrics |
 | **NetworkPolicy** | Which pods may reach which | Replaces Swarm's separate networks |
 | **RuntimeClass** | Which runtime runs a pod | `gvisor`: the agents' sandboxes, under gVisor's kernel |
-| **PersistentVolumeClaim** | A request for storage, which a provisioner fills | Each chat's sandbox workspace, on k3s's local-path |
+| **PersistentVolumeClaim** | A request for storage, which a provisioner fills | Each chat's sandbox workspace, on `local-path` |
 | **ValidatingAdmissionPolicy** | Rules (in CEL) the API server checks every object against before accepting it | What a pod in `garrison-sandboxes` must be: a sandbox |
 
-`kubectl` is the command-line client: `kubectl -n garrison get pods`, `kubectl -n garrison logs deploy/git`, `kubectl -n garrison describe pod <name>` (why a pod does not start), `kubectl -n garrison exec -it deploy/postgres -- sh`. On the machine, as root, it works as is.
+`kubectl` is the command-line client: `kubectl -n garrison get pods`, `kubectl -n garrison logs deploy/git`, `kubectl -n garrison describe pod <name>` (why a pod does not start), `kubectl -n garrison exec -it deploy/postgres -- sh`. With the `kubeconfig` among the keys the installation gave you, it works from any computer on the network.
 
 ## A system stack is a manifest
 
@@ -65,8 +65,8 @@ Images of `garrison/*` are in the registry beside the Git server (`git.garrison.
 ## The agents' sandboxes
 
 Each chat with an agent runs in a pod of its own in the namespace `garrison-sandboxes`, which the agent service starts (`control-plane/internal/sandbox/kube.go`):
-- **Runtime:** `runtimeClassName: gvisor`. containerd knows gVisor as the runtime `runsc`, which `install.sh` adds to k3s's containerd template. The agent is root inside gVisor's kernel, so it can install what a task needs.
-- **Workspace:** a PersistentVolumeClaim named like the pod, on k3s's `local-path` storage. It stays when the pod goes, idle or replaced.
+- **Runtime:** `runtimeClassName: gvisor`. containerd knows gVisor as the runtime `runsc`, which Talos's gVisor extension adds. The agent is root inside gVisor's kernel, so it can install what a task needs.
+- **Workspace:** a PersistentVolumeClaim named like the pod, on `local-path` storage, which the installer sets up below `/var`. It stays when the pod goes, idle or replaced.
 - **Talking to Pi:** Pi's RPC goes over the container's stdin and stdout. The pod has `stdin: true`, and the agent service runs `kubectl attach --stdin` to it.
 - **No zombies:** `shareProcessNamespace: true` makes the pod's pause process PID 1, which reaps what Pi leaves behind, as Docker's init did.
 - **Labels:** values such as `todo/developer` are not valid label values. Labels get `todo_developer`; annotations keep the real values.
@@ -100,21 +100,18 @@ Garrison uses no Docker. The tests' machines have one, for the tests.
 
 ## Traps found
 
-- **AppArmor on Ubuntu 26.04.** The runc that k3s ships (1.4.2) puts containers under the AppArmor label `cri-containerd.apparmor.d//&unconfined`, which the profile does not let signal its own processes: Postgres could not start, and `gosu` hung. Ubuntu's runc and crun apply the profile as it is. k3s runs pods with crun (`default-runtime: crun` in `/etc/rancher/k3s/config.yaml`).
-- **Single names went to the machine's DNS server.** A lookup of `git` or `db` tries the search domains, and for an address the name lacks (IPv6) goes on to `git.` itself, which CoreDNS forwarded to the machine's server; in the test VMs that server never answered, and each such lookup waited five seconds, thousands an hour. CoreDNS now answers single names itself (`template` in `coredns-custom`, `install.sh`), with `fallthrough`: without it, `template` answers every other name SERVFAIL, the cluster's own included, and the sign-in broke at once.
+- **Single names went to the machine's DNS server.** A lookup of `git` or `db` tries the search domains, and for an address the name lacks (IPv6) goes on to `git.` itself, which CoreDNS forwarded to the machine's server; in the test VMs that server never answered, and each such lookup waited five seconds, thousands an hour. CoreDNS now answers single names itself (`template` in its Corefile, `install.sh`), with `fallthrough`: without it, `template` answers every other name SERVFAIL, the cluster's own included, and the sign-in broke at once.
 - **A reboot is no failure.** Every container of a machine that went down ends with the reason `Unknown` (exit code 255); counted as failures, a pod with five containers raised ServiceFailing after every boot. The deployer's health counts only ends in an error of the container's own (`health.failedEnd`).
 - **A StatefulSet does not replace a pod that never became ready** when its template changes: it waits for it. One pod on a host directory needs no StatefulSet. Postgres is a Deployment with `strategy: Recreate`.
-- **A new hostname is a new node.** k3s names its node after the hostname; a clone with a new hostname would register a second node, with every pod stuck on the old one. The installer pins `node-name`.
 - **The service-account token and `/run/secrets`:** see Secrets above.
 - **A pull secret works only in its own namespace.** The sandboxes' namespace needs its own copy of `registry-pull` (`installer/git.sh`).
-- **The registry's `/etc/hosts` entry is lost at boot**: cloud-init writes the file again. `garrison-hosts.service` (`host/hosts.sh`) puts it back before k3s starts; without it no app image could be pulled after a reboot.
 - **On the host's network, every port is on the machine's address.** Traefik's metrics port 8082 was open to the world. Its router `metrics` (`garrison/traefik/dynamic.yaml`) answers only the pod network, 10.42.0.0/16.
 - **Deleting a namespace deletes its Secrets.** See Apps above.
 - **`kubectl run -i` loses the output of a short command**, which may end before kubectl attaches. The tests read a finished pod's log instead (`image_pod` in `test/e2e/lib.sh`).
 
 ## More machines
 
-Other machines join as k3s agents with a ZFS pool of their own (`install.sh --join`, `installer/join.sh`; what every machine needs is `installer/node.sh`). App data moves to **OpenEBS ZFS LocalPV** (`zfs.csi.openebs.io`): a `ZFSVolume` object names a dataset and its machine, the agent of OpenEBS on that machine creates the dataset, and the PersistentVolume's node affinity sends the pods there.
+Other machines join as workers with a ZFS pool of their own (`installer/talos/install.sh --join`; the deployer makes the pool, `apply.JoinPool`). App data moves to **OpenEBS ZFS LocalPV** (`zfs.csi.openebs.io`): a `ZFSVolume` object names a dataset and its machine, the agent of OpenEBS on that machine creates the dataset, and the PersistentVolume's node affinity sends the pods there.
 
 What a spike on two VMs found (OpenEBS ZFS LocalPV 2.11.2):
 - **Static volumes keep Garrison's layout.** A ZFSVolume's dataset is `<poolName>/<its name>`, and `poolName` may be a dataset deep in the pool, such as `garrison/ns/<unit>/stacks/<stack>`. OpenEBS does not create that parent: whoever writes the ZFSVolume creates it first. Names are unique among ZFSVolumes, so a volume is named `<name>.<unit>.<volume>`, after the environment's address.
@@ -122,20 +119,19 @@ What a spike on two VMs found (OpenEBS ZFS LocalPV 2.11.2):
 - **A share is one ZFSVolume with `shared: "yes"`**, and a PersistentVolume of its own (the same `volumeHandle`) in each namespace that mounts it. Without `shared`, the second mount fails with "device already mounted".
 - **Snapshots are mounted by themselves.** ZFS's hidden `.zfs/snapshot/<name>` stays empty, without an error, inside a pod and on a machine without a `mount` program (Talos): the kernel has one mounted on demand by the machine's own. A restore reading it would copy emptiness over the data. So `apply/snapshots.go` mounts `<dataset>@<snapshot>` read-only beside the dataset, which works or fails, and both on the machine that holds the data.
 - **Traefik and NetworkPolicies across machines.** On one machine the host's traffic to its pods always passes. To a pod on another machine it arrives from the main machine's flannel address, the first address of its pod range (`10.42.0.0` for `10.42.0.0/24`), which a policy must admit as an `ipBlock`.
-- **Images:** the joined machine pulls the installation's images from the main machine's registry, with `git.garrison.<domain>` pointing there in `/etc/hosts` (`host/hosts.sh`) and the CA in `registries.yaml`.
+- **Images:** the joined machine pulls the installation's images from the main machine's registry, whose name and CA are in its Talos configuration (`installer/talos/config.py`).
 
 How the deployer uses it (`control-plane/internal/apply/volumes.go`, `nodes.go`):
 - **Volumes are static.** For each of an environment's volumes the deployer creates its parent dataset, a `ZFSVolume` (`<stack>.<dataset>`, in the namespace `garrison`), and a PersistentVolume bound to the claim `data-<dataset>` that the rendered stack holds. A share is one shared ZFSVolume `<unit>.shares.<share>` with a PV per namespace that mounts it; the media share's claim in `garrison-sandboxes` is `media-<unit>`.
 - **Which machine:** the machine of the environment's existing volumes; otherwise that of a share it mounts; otherwise the one whose pool has the most free space (OpenEBS's `ZFSNode`s). Its volumes then stay there. If its volumes and the shares it mounts are on different machines, the deploy fails before anything changes, naming each and its machine: a pod would wait forever for a volume its machine does not have. The approval check (`garrison/approval`) asks the same of every stack a config pull request changes, so such a change fails its check before anyone merges it.
 - **Sizes** live on the ZFSVolume and the PV. A changed size is set there and as the dataset's quota, larger or smaller; claims ask for 1Mi, since Kubernetes never lets a claim shrink.
-- **Commands on data** (`zfs`, `rsync`, `mount`) run on the data's machine, through the privileged DaemonSet `zfs` there: `kubectl exec` and `nsenter` into the host (`apply.NodeExec`). The deployer itself has no privileges.
+- **Commands on data** (`zfs`, `rsync`, `mount`) run on the data's machine, through the privileged DaemonSet `zfs` there: `kubectl exec` into its pod, which has them, with ZFS's own by `nsenter` from the machine (`apply.NodeExec`). The deployer itself has no privileges.
 - **The platform stays on the main machine:** `garrison system` gives every Deployment and StatefulSet of `garrison/*` the node selector `node-role.kubernetes.io/control-plane`. DaemonSets run everywhere.
 - **A dataset from before OpenEBS** is adopted at the next deploy: renamed to its volume's name, its mountpoint made legacy, its size set as quota.
 
 Traps found:
 - **`"yes"` loses its quotes.** `garrison system` re-encodes manifests with yaml.v3 (YAML 1.2), which writes `yes` and `no` bare; kubectl reads YAML 1.1, where they are booleans, so OpenEBS's CRDs allowed `true`/`false` and refused a shared volume. Such strings stay quoted (`system.plain`).
 - **A claim cannot shrink**, and OpenEBS changes a dataset's size only through its claim: see Sizes above.
-- **A fresh machine's apt is busy.** cloud-init holds the package lists' lock for minutes; the join waits for cloud-init and retries `apt-get update` (`installer/node.sh`).
 
 ## Still to move
 

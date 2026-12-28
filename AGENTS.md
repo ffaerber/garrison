@@ -4,9 +4,9 @@ A guide for people and coding agents changing this repository: how the system fi
 
 ## The system in one page
 
-Garrison runs on a machine with Talos Linux, its Kubernetes and ZFS (docs/talos.md). The earlier installation on Ubuntu with k3s, where other machines can join for apps and sandboxes (docs/nodes.md), is still in the repo but no longer tested; its parts go once Talos can do the same. **Git is the source of truth**, in Garrison's own Git server (docs/git.md): everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
+Garrison runs on a machine with Talos Linux, its Kubernetes and ZFS (docs/talos.md). Other machines can join it, for apps and sandboxes (docs/nodes.md). **Git is the source of truth**, in Garrison's own Git server (docs/git.md): everything that runs is described in a repo, and the control plane makes the machine match `main`. How it uses Kubernetes, for learning: [docs/kubernetes.md](docs/kubernetes.md).
 
-Garrison moved from Docker Swarm to k3s: the platform, the agents' sandboxes (pods under gVisor) and the apps (a namespace per environment) run on it. Apps' data are OpenEBS ZFS LocalPV volumes on the machine that runs them (docs/kubernetes.md, "More machines").
+Everything runs on Kubernetes: the platform, the agents' sandboxes (pods under gVisor) and the apps (a namespace per environment) run on it. Apps' data are OpenEBS ZFS LocalPV volumes on the machine that runs them (docs/kubernetes.md, "More machines").
 
 - **Units** are the Git server's units: groups of repos with their admins and members. `garrison` is the platform's own: one repo per system stack (`garrison/<stack>` in this repo, with a `kubernetes.yaml` each: Kubernetes manifests, applied in the namespace `garrison`), plus `garrison/config`, which holds **the agents** (`agents/<name>/agent.yaml`, `prompt.md`, skills), the chains of command (`chains/`) and the LLM providers and models (`llm/`). Every other unit has a `config` repo (`members.yaml`, `stacks/<name>.yaml`, `grants.yaml`, `routines.yaml`, `secrets/`, `restores/`) and app repos holding only code.
 - **The control plane** (`control-plane/`) is one Go binary, `garrison`, with one role per subcommand (`control-plane/cmd/garrison/main.go`):
@@ -40,7 +40,7 @@ How a change travels: chat → agent (sandbox) → gateway tool, as the person �
 | A system stack | `garrison/<stack>/kubernetes.yaml` | Pushed at install; on a running machine, `test/vm/push-repos.sh`. `garrison system -render DIR` shows what is applied |
 | Who may reach which pod | `garrison/platform/kubernetes.yaml` | NetworkPolicies, deny by default; checked by the scenario `system` |
 | New repos' starting contents | `templates/` | `unit-config`, `garrison-config`, `app/web` |
-| The installer | `installer/talos/install.sh` (the machine, from another computer), then `install.sh` (the platform) in a pod on it | Safe to run again: every step checks what exists. Ubuntu only: `installer/node.sh`, what every machine needs, and `installer/join.sh`, which joins another |
+| The installer | `installer/talos/install.sh` (the machine, from another computer), then `install.sh` (the platform) in a pod on it, with what it needs of the machine in `installer/talos/host.sh` | Safe to run again: every step checks what exists. Another machine joins with `--join`; the install image (`installer/image/`) runs the same scripts on the machine |
 | Where an app's data goes, its volumes | `control-plane/internal/apply/volumes.go`, `nodes.go` | ZFSVolumes, PVs, the choice of machine; commands on data run there through the `zfs` DaemonSet |
 
 ## Build and test
@@ -78,17 +78,14 @@ What reruns: a scenario's own file reruns only it; `test/e2e/lib.sh` or `smoke.s
 
 - **gVisor:** a sandbox has no Docker DNS. Reach containers by IP, or through the agent service's proxy, which looks names up.
 - **The test VMs (Incus):**
-  - A clone keeps its fixture's `/etc/machine-id`, and DHCP's client ID is made of it: two clones got the same address. `test/vm/vm.sh` has each VM ask by its MAC (`dhcp-identifier: mac` in its cloud-init network config), which Incus makes anew for every copy.
   - A VM takes its memory as its guest first touches it, cache included, up to its limit (8 GB, a scenario's too), and keeps it. Too many at once ran the host out of memory and crashed it, and four booted while memory was free came down to 3 GB free as they grew. `steps.sh` stops leftover VMs first, lowers `JOBS` to what the free memory holds and boots a VM only while `FREE_GB` is free besides what the running VMs may still take.
   - Saving a fixture's snapshot is instant; shutting the VM down for it takes most of two minutes.
-- **A cloned VM** gets a new address and hostname. k3s keeps its node name (`node-name` in `/etc/rancher/k3s/config.yaml`, set by the installer); `settle` in `steps.sh` waits for the rollouts.
-- **k3s:**
-  - Its own runc puts containers under a stacked AppArmor label on Ubuntu 26.04 that cannot signal its own processes (Postgres never started). Pods run with crun (`default-runtime: crun`).
+- **Kubernetes:**
   - A pod's API token is mounted below `/var/run/secrets`, which is our read-only `/run/secrets`: pods set `automountServiceAccountToken: false`, or get the token inside their projected secrets volume (docs/kubernetes.md, Secrets).
   - A StatefulSet does not replace a pod that never became ready; one pod on a host directory is a Deployment with `strategy: Recreate`.
   - Liveness probes kill slow starters after a reboot: the Git server, Keycloak and Postgres have startup probes. Containers that exit while what they need is away fall into a growing crash-loop backoff: they wait for it in an init container.
   - Kubernetes's container metrics name only namespace, pod and container: join with `garrison_pod_info` (the deployer's) for stack and service.
   - `garrison system` re-encodes manifests as YAML 1.2, where `yes` and `no` are strings; kubectl reads YAML 1.1, where they are booleans. Such strings stay quoted (`system.plain`); OpenEBS's CRDs need it.
   - A claim can never shrink: app claims request 1Mi, and a volume's size lives on its ZFSVolume and PV (docs/kubernetes.md, "More machines").
-- **Bash:** `set -e` is ignored inside anything run after `&&`, `||` or in an `if`, subshells included. `steps.sh` runs steps as plain statements and checks `$?` after.
+- **Bash:** `set -e` is ignored inside anything run after `&&`, `||` or in an `if`, subshells included. `steps.sh` runs steps as plain statements and checks `$?` after. `COMMAND | grep -q X` under `pipefail` fails on a hit, as grep closes the pipe and COMMAND breaks: the tests' `grep` (`test/e2e/lib.sh`) reads to the end; elsewhere read the output into a variable first.
 - **The LLM:** a check that needs a vague request to be clarified first depends on the prompts' rule to ask back (commander, operator, coder). Keep those rules when editing prompts.

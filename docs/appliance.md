@@ -1,8 +1,8 @@
 # Garrison as a system of its own (plan)
 
-Not built: what comes next, in order. First two experiments, then virtual machines, then the install image. Today Garrison installs onto an Ubuntu machine someone set up (`install.sh`), and other machines join it by hand ([nodes.md](nodes.md)). The goal is the experience of Proxmox: flash an image to a USB stick, install it on a machine, answer a few questions, and the machine is a Garrison. More machines join it into a cluster, Garrison runs virtual machines as well as apps, and the agents manage all of it through Git, as they manage apps now.
+The plan, in order: first two experiments, then virtual machines, then the install image, all built by now; what is left is under "Steps". The goal is the experience of Proxmox: flash an image to a USB stick, install it on a machine, answer a few questions, and the machine is a Garrison. More machines join it into a cluster, Garrison runs virtual machines as well as apps, and the agents manage all of it through Git, as they manage apps now.
 
-The system is to be Talos; the steps there are in [talos.md](talos.md).
+The system is Talos ([talos.md](talos.md)).
 
 ## What exists, and what is missing
 
@@ -11,8 +11,8 @@ The system is to be Talos; the steps there are in [talos.md](talos.md).
 | An image on a USB stick | The install image ([talos.md](talos.md), "The install image") | Container images on it, for an install without internet |
 | An installer screen: disk, network, hostname, domain, root password | The image's page, in a browser: disks, name, domain, email | A fixed address without DHCP |
 | Admin, AI providers and their keys, the model | The setup in the browser, at the link `install.sh` ends with | The link shown on the machine's console after boot, as Proxmox shows `https://IP:8006` |
-| Everything set up at first boot | `install.sh --answers FILE` | Run once at first boot, with the answers the installer screen wrote |
-| Machines in a cluster | `install.sh --join-command` and `--join` | "Join an existing Garrison" on the installer screen; "Add a machine" in the app |
+| Everything set up at first boot | The image's page: from the stick, then from the disk | — |
+| Machines in a cluster | "One more machine" on the image's page, with the main machine's keys | "Add a machine" in the app |
 | Virtual machines | A service of a stack with `vm:` (KubeVirt), its disks on ZFS, its screen in the app | Its serial console in the app, start and stop |
 | Managed by the agents through Git | The core of Garrison: repos, proposals, approvals, the deployer | Machines and VMs as files in Git, with tools for the agents |
 
@@ -56,22 +56,22 @@ Devices, whatever the system: ESPHome updates over the network from a pod, and t
 
 ## Which operating system
 
-Garrison's machines are servers without a screen, run through the browser and the API, as Proxmox's are. Today that is Ubuntu Server, set up by `install.sh` with `apt`, and Garrison needs from it: ZFS (apps' data, Sanoid, OpenEBS), Docker (BuildKit, the pipelines' guard), k3s and gVisor.
+Garrison's machines are servers without a screen, run through the browser and the API, as Proxmox's are. Until December 2026 that was Ubuntu Server. Garrison needs from a system: ZFS (apps' data, Sanoid, OpenEBS), Kubernetes and gVisor. What was weighed:
 
 | System | What it is | For Garrison |
 | --- | --- | --- |
-| Ubuntu Server (now) | A general Linux, changed in place | Everything works; the host can drift from what Git says, and updates happen package by package |
-| Talos Linux | Only Kubernetes: no shell, no SSH, no packages; run through an API, its whole setup one YAML file; read-only, updated by swapping the image | The closest to Garrison's pattern: a machine is a file in Git (`garrison/config/machines/`) the agents propose changes to. Costs a large rewrite: the installer becomes a machine config, BuildKit and Sanoid move into pods, k3s becomes Talos's Kubernetes |
+| Ubuntu Server (before) | A general Linux, changed in place | Everything works; the host can drift from what Git says, and updates happen package by package |
+| Talos Linux (now) | Only Kubernetes: no shell, no SSH, no packages; run through an API, its whole setup one YAML file; read-only, updated by swapping the image | The closest to Garrison's pattern: a machine is a file in Git (`garrison/config/machines/`) the agents propose changes to. Costs a large rewrite: the installer becomes a machine config, BuildKit and Sanoid move into pods, k3s becomes Talos's Kubernetes |
 | Kairos | Ubuntu made read-only, with k3s and A/B updates | Keeps most of what exists, but not the API-only model |
 | Flatcar, Fedora CoreOS | Small read-only container systems | ZFS is awkward on them |
 
-If the Talos experiment works, the install image is Talos's with Garrison's config, and much of step 2 goes away; if not, the image installs Ubuntu as now.
+The Talos experiment worked, so the install image is Talos's with Garrison's configuration.
 
 ## Steps
 
 ### 1. Virtual machines
 
-KubeVirt in k3s: a VM is a Kubernetes object, so it fits what Garrison is.
+KubeVirt: a VM is a Kubernetes object, so it fits what Garrison is.
 
 - **Built:** a VM is a service of a stack, `vm:` in place of `image:` (docs/spec.md, Stack format), so it reuses what apps have: datasets on ZFS as its disks (snapshotted before deploys, restored, moved like an app's data), the unit's NetworkPolicies, its hostname and Ingress, environments. The deployer applies it like an app; the agents propose VMs and changes to them as pull requests, people approve them as now (or not, where the unit's agents decide). `garrison/kubevirt` installs KubeVirt and CDI on every installation; a machine without hardware virtualization runs no VMs. Tested in `vms`.
 - **Built:** the Apps page shows each VM's state and opens its screen in the browser (noVNC; KubeVirt's VNC subresource through the API, for the unit's people and root admins).
@@ -83,27 +83,19 @@ The stack holds the VM's description; its disks' contents are data, like an app'
 
 ### 2. The install image
 
-An ISO that installs Garrison on the system the second experiment chose (Ubuntu 26.04 as now, or Talos), from a USB stick, with no internet needed for the installer itself.
-
-- Ubuntu's autoinstall (subiquity) with a Garrison profile: the disk layout (root, and the rest for the ZFS pool, or a second disk for it), the network, the hostname. The screen asks only what cannot be found out: disk, network if there is no DHCP, hostname and domain, the root password.
-- Proxmox VE's installer (9.x) is the model for the screens, in order: the target disk, with the filesystem behind "Options" (ext4 by default; ZFS with RAID levels across two or more disks; it cannot change without reinstalling); country, time zone and keyboard, guessed from the network; the root password and an administrator's email, where alerts about disks and backups go; the management network, prefilled from DHCP: a fully qualified host name (`pve01.example.com`, whose first part becomes the node's name), a static address, gateway, DNS and the interface (bonds and a VLAN under advanced options); then a summary and install. For Garrison: the system disk, and the disks for the ZFS pool, each shown with its model, kind and size as the Storage page shows them, with the pool's layout (one disk, mirror, RAIDZ) and its name by kind (`nvme`, `ssd`, `hdd`); the machine's name and the domain (`catterick`, `home.example`); the first admin's email. The screen writes the answers file, `MACHINE_NAME` included (`install.sh --name`, docs/nodes.md "Names"). Proxmox calls renaming a node later painful and has no way to; in Garrison it is a request in Git (`machines/renames/`).
-- The repo and the binaries on the image; at first boot a systemd unit runs `install.sh --answers` once with what the screen collected, and writes its progress to the console.
-- When the install is done, the console shows the setup's link (`https://garrison.<domain>/setup?token=…` and the address), and the setup in the browser goes on as now: the first admin, the AI providers and their keys, the default model.
-- Later: the container images on the image too, for an install without internet; the image built by Garrison's own pipeline.
-
-Tested here: Incus boots ISOs, so a fixture `iso` boots the image in an empty VM with the answers given, and the scenarios that follow check the platform as `install` does now.
-- **Built: the install image** (`installer/image/build.sh`), on Talos: a page on the machine itself, in any browser on the network, in place of a screen like Proxmox's ([talos.md](talos.md), "The install image"). Every test run installs its machine with it. An earlier one with Ubuntu's autoinstall is gone.
-- The setup screen (`installer/setup.sh`) is Ubuntu's: what `sudo ./install.sh` without `--answers` asks on a terminal. It goes with the rest of Ubuntu's installer. Not yet on the image's page: more than one disk for the data (a mirror).
+- **Built** (`installer/image/build.sh`): a page on the machine itself, in any browser on the network, in place of a screen like Proxmox's ([talos.md](talos.md), "The install image"). Every test run installs its machine with it.
+- Not yet: more than one disk for the data (a mirror), a fixed address without DHCP, the container images on the image too for an install without internet, and the image built by Garrison's own pipeline.
 
 ### 3. Joining from the installer
 
-The same image's screen offers "Install a new Garrison" or "Join an existing one". Joining asks for the main machine's address and the join code, which the app shows on a machine page for root admins ("Add a machine"); first boot runs the join (`installer/join.sh`). The machine appears in the app, with its pool, CPUs, memory and GPUs. Tested with two VMs, as the scenario `nodes` does.
+- **Built:** the same image's page offers it, and asks for the zip of the main machine's keys ([nodes.md](nodes.md)). Tested with two VMs, in the scenario `nodes`.
+- Not yet: a join code from the app ("Add a machine") in place of the keys, which command the whole installation.
 
 ### 4. Later
 
 - The platform on more than one machine, so it survives one failing (today it runs on the main machine only).
 - Machines described in Git (`garrison/config/machines/`): their roles, labels, which units may use them, so an agent can propose moving work.
-- Updates of the system itself from the app: Ubuntu's, k3s's, Garrison's, one machine at a time.
+- Updates of the system itself from the app: Talos's are built for the main machine ([talos.md](talos.md)); to do: the other machines', and Kubernetes's own version.
 
 ## Compared with Harvester
 
@@ -124,4 +116,4 @@ What to take from it, at the steps that need it:
 
 ## Not planned
 
-Proxmox or Incus inside Garrison: either would be a second system next to k3s, outside what Git describes. Garrison's own test VMs stay on Incus, on the computer that runs the tests.
+Proxmox or Incus inside Garrison: either would be a second system next to Kubernetes, outside what Git describes. Garrison's own test VMs stay on Incus, on the computer that runs the tests.

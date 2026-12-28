@@ -6,12 +6,12 @@ An idea, not planned yet (see [ideas.md](ideas.md)): Garrison working with hardw
 
 | Hardware | Runs | In Garrison |
 | --- | --- | --- |
-| Raspberry Pi and other boards with Linux (arm64) | Ubuntu, k3s | a **machine**: joins with `install.sh --join` like any other |
+| Raspberry Pi and other small boards (arm64) | Talos Linux | a **machine**: joins like any other ([nodes.md](nodes.md)) |
 | ESP32 and other microcontrollers, smart plugs, air conditioning, sensors | firmware, no Linux, too small for Kubernetes | a **device**: Kubernetes cannot run on it, but Garrison manages or talks to it |
 
 ## Small Linux boards as machines
 
-A Raspberry Pi 4 or 5 runs Ubuntu and k3s, so it joins as a machine. What is missing:
+Talos runs on a Raspberry Pi 4 (an image of its own from its Image Factory), so it could join as a machine. What is missing:
 
 1. **Images for arm64.** Pipelines build for the main machine's architecture. BuildKit builds both (`linux/amd64,linux/arm64`) into one image, and each machine pulls its own. Testable with an arm64 VM.
 2. **Data.** ZFS runs on a Pi, but an SD card is slow and wears out: a Pi runs apps without data (sensors, switches, small services), or has a USB SSD for its pool.

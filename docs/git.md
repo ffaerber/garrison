@@ -64,7 +64,7 @@ Left out: issues, wikis, projects, stars, forks, releases as objects of their ow
 
 ## Install
 
-1. The installer has BuildKit (`garrison/buildkit`, a pod) build the control plane's image and hands it to k3s (tag `bootstrap`), so the Git server, its registry and the platform's runner start without a build.
+1. The installer has BuildKit (`garrison/buildkit`, a pod) build the control plane's image and hands it to the machine's containerd (tag `bootstrap`), so the Git server, its registry and the platform's runner start without a build.
 2. Bootstrap order: platform, openebs, postgres, traefik, keycloak, sso, then the stack `control-plane`'s bootstrap part (`git`, `registry`, `runner`); `installer/git.sh` makes the unit `garrison` with a repo per system stack and the account the cluster pulls images with.
 3. Pushing `garrison/control-plane` starts its build, which pushes the images and sets their tag; the deployer then takes over.
 
