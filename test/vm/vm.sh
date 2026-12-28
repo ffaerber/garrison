@@ -356,6 +356,8 @@ vm_freezable() {
 vm_freeze() {
   local rc=0
   vm_exec "$1" -- sudo sh -c 'echo $(($(date +%s) - $(cut -d. -f1 /proc/uptime))) > /run/garrison-booted
+    dmesg | grep -c "rendered updated static pod" > /run/garrison-rendered
+    pgrep "^kube-(apiserver|controller|scheduler)" > /run/garrison-control-plane
     sync; echo 3 > /proc/sys/vm/drop_caches' </dev/null
   ic pause "$1" </dev/null || return 1
   ic snapshot create "$1" "$2" --stateful </dev/null || rc=1
@@ -366,7 +368,32 @@ vm_freeze() {
 # vm_jump NAME SNAP: the VM, running or stopped, as it was at the snapshot
 # SNAP of vm_freeze: running, its programs in the middle of what they did. It
 # takes half a minute, most of it reading the memory.
-vm_jump() { vm_claim "$1" && ic snapshot restore "$1" "$2" --stateful </dev/null && vm_agent "$1" && vm_clock "$1"; }
+vm_jump() { vm_claim "$1" && ic snapshot restore "$1" "$2" --stateful </dev/null && vm_agent "$1" && vm_clock "$1" && vm_control "$1"; }
+# vm_control NAME: waits, after a jump, until the control plane is the one
+# that stays. Talos looks at the time by itself, and when it is first to set a
+# clock more than 15 minutes behind, it makes new certificates, and the API
+# server, the controller manager and the scheduler start again half a minute
+# later: a scenario lost its connection in the middle. Each look is a command
+# of its own, as they end with the API server.
+vm_control() {
+  local end=$((SECONDS + 300)) out
+  sleep 2
+  while [ $SECONDS -lt $end ]; do
+    out=$(vm_exec "$1" -- sudo sh -c '
+      [ "$(dmesg | grep -c "rendered updated static pod")" -gt "$(cat /run/garrison-rendered)" ] || { echo same; exit; }
+      now=$(pgrep "^kube-(apiserver|controller|scheduler)")
+      [ "$(echo "$now" | wc -l)" = 3 ] || exit
+      for p in $now; do ! grep -qx "$p" /run/garrison-control-plane || exit; done
+      kubectl get --raw /readyz >/dev/null 2>&1 && echo new' </dev/null 2>/dev/null)
+    case $out in
+      same) return 0 ;;
+      new) echo "Talos set $1's clock itself: waited for the control plane it started again"; return 0 ;;
+    esac
+    sleep 3
+  done
+  echo "the control plane of $1 did not start again after its clock was set" >&2
+  return 1
+}
 # vm_clock NAME: the VM's clock is this computer's: one that was paused, or
 # jumped back, goes on from the time it had.
 vm_clock() { vm_exec "$1" -- sudo date -s "@$(date +%s)" </dev/null >/dev/null; }
