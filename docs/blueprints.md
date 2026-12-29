@@ -64,6 +64,7 @@ First wishes, and how far Garrison is; what is not built is said to the person, 
 | Watch films | Jellyfin on the media library | its own login for TVs |
 | Music in the car | a music server; an app on the phone that keeps songs for the way | the same login for phone apps |
 | Edit my videos | the designer cuts shorts already; longer work on one's own computer, the files in the library | an editor in the browser: to try are OpenCut and Omniclip (MIT, both being rewritten, December 2026), and mcpcut and Videola, which say agents can use them too |
+| A place for our family's files | the blueprint `files`, below: in the browser, as a network drive, as a synced folder | ports other than HTTPS, passwords per device, a folder per person |
 | Share a video with a friend | a link to one file that ends by itself | such links, for people without an account |
 | Control the lights | Home Assistant, with the lamps' bridge by its address | finding devices by itself (an app hears no broadcasts of the home's network), and USB radios; not tried |
 | Sell my potatoes | a public page with what there is, orders to one's inbox | taking payments ([ideas.md](ideas.md), "Selling") |
@@ -126,6 +127,38 @@ Open points it shows:
 - **A TV's app cannot pass Garrison's sign-in.** Jellyfin has no `oidc` of its own: `ldap`, or a plugin ("How an app signs people in").
 - **Fetching films:** a BitTorrent client the agents use through MCP, for what may be shared freely. It must reach the internet through its own tunnel, with a key the person gives, and never past it. Agents cannot use an MCP server that runs as an app of a unit yet: which agents may, with whose rights, is to be designed.
 - **Incoming connections** other than HTTPS cannot be published by an app; downloads work without them, slower.
+
+## Planned: files, Garrison as a NAS
+
+"I want a place for our family's files." Nothing of this is built but the browser's way. Three ways to the same kind of files, and the commander asks one question: a drive that is only there at home, files that are on the laptop too, or both.
+
+| Way | What it is like | Good for | Part |
+|---|---|---|---|
+| Browser | a web page | a quick look, uploads from the phone | Garrison's file browser: there today, on the unit's library |
+| Network drive (SMB) | a drive in Finder, Explorer or Linux; the files stay on the server | large files, video editing, the home's network | Samba |
+| Synced folder | the files are on the laptop and the phone too, and work offline | documents, travel | OpenCloud first; Nextcloud and Syncthing as others to swap in |
+
+What Garrison needs for it:
+
+1. **Ports other than HTTPS.** An app has only web addresses today. A stack would name the port and who reaches it, and a port like SMB's is open to the home's network and a VPN, never to the internet. The same is missing for a BitTorrent client's incoming connections.
+2. **Passwords per device.** A network drive cannot show Keycloak's sign-in page. A person makes a password for one device on their own page in the app, sees it once, and can take it back; it opens files only, never Garrison. Someone who leaves the unit loses theirs.
+3. **A folder per person,** beside the unit's shared one. A share belongs to a whole unit today.
+
+Snapshots are there already. Samba can show them in Windows as "Previous Versions", so people get an old file back by themselves; to be tried on ZFS.
+
+**To try before OpenCloud is chosen.** It is under Apache 2.0, signs people in through OpenID Connect, with apps for the computer and the phone, and keeps plain files in folders. But by [its documentation](https://docs.opencloud.eu/docs/admin/configuration/storage/storage-posix) (read December 2026) it is not simply one more app on a library:
+
+- The folders are laid out its way, in one tree on one file system, and its notes on each file are in extended attributes, which other programs must not lose.
+- Others may change files there only in its "collaborative" mode, to be used "with caution"; all files need the same owner; a file moved from one space to another is not recognised. ZFS and Samba are not mentioned.
+- Its web, desktop, Android and iOS apps are each a client of their own in Keycloak, without a secret. The deployer's `oidc` has to be able to make such clients.
+
+So the first version keeps them apart: the network drive on the unit's library, the synced folder in data of its own. One set of files for all three ways comes after a test that writes from each side at once and loses nothing.
+
+**WebDAV** would need no new port and could be added to the file browser, but it is an extra, not a drive for everyone: Microsoft has deprecated the client in Windows, and it takes files of 4 GB at most.
+
+Order: after the sign-in ways, as the synced folder needs `oidc`. First the network drive with its port and passwords, then a folder per person, then the synced folder.
+
+Done when: a file saved on the drive from another computer is in the browser; a password taken back opens nothing; the port does not answer from the internet; an old version comes back from a snapshot; a file changed offline on a laptop arrives once it is online again.
 
 ## Testing it
 
