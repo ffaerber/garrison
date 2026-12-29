@@ -18,7 +18,7 @@ check "alice merges it"                    merges config alice "$rpr" carol
 sleep 90
 mainmoved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf 'Notes.\n' > "$tmp/notes.md"
-check "a change lands on app's main"       to_main web NOTES.md "$tmp/notes.md" "Notes"
+check "a change lands on web's main"       to_main web NOTES.md "$tmp/notes.md" "Notes"
 
 echo "# a routine runs when main moves, with nobody watching"
 # routine_post: the developer's report of its run, a post in todo's feed.
@@ -51,7 +51,7 @@ check "alice merges it"                    test "$(merge config alice "$rpr")" =
 asker_seen() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/asker/colour'" | grep -q .; }
 check "the routine sees main"              until_true 180 asker_seen
 printf 'More notes.\n' > "$tmp/notes2.md"
-check "another change lands on app's main" to_main web NOTES2.md "$tmp/notes2.md" "More notes"
+check "another change lands on web's main" to_main web NOTES2.md "$tmp/notes2.md" "More notes"
 # question_post: the asker's question to bob: a chat of his with it that the
 # asker started, asking; prints the chat's id.
 question_post() {

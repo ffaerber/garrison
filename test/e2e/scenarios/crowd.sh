@@ -82,7 +82,7 @@ bid=$(chat_start bob todo/scout)
 local bw=crowd$RANDOM$RANDOM
 ask_bg 8 bob "$bid" "Say only the word $bw, nothing else. Use no tools."
 printf 'Crowd.\n' > "$tmp/crowd.md"
-check "a change lands on app's main meanwhile" to_main web CROWD.md "$tmp/crowd.md" "Crowd"
+check "a change lands on web's main meanwhile" to_main web CROWD.md "$tmp/crowd.md" "Crowd"
 routine_post() { in_feed bob ns=todo "e['kind'] == 'post' and e['agent'] == 'todo/scout' and 'crowd-moved' in e['detail'] and '$word' in e['detail'].lower()"; }
 check "the routine's answer is posted in todo's feed" until_true 600 routine_post
 until_true 900 test -s "$tmp/crowd-8.secs"
@@ -93,7 +93,7 @@ check "neither the routine's"              bash -c '! grep -qi "$0" "$1" "$2"' "
 
 echo "# two agents change one repo at once, for alice and for bob"
 local before
-before=$(last_pr app)
+before=$(last_pr web)
 id=$(chat_start alice todo/coder)
 ask_bg 9 alice "$id" "In the repo todo/web, propose a new file CROWD-A.md with the one line: by the coder, for alice. Only that file; use propose_patch now, do not ask back."
 bid=$(chat_start bob todo/developer)

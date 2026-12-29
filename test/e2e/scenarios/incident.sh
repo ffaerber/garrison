@@ -44,7 +44,7 @@ check "the app has its main.go"            grep -q '^func main() {' <<<"$main_go
 # code after it that never runs, which go vet, and so the build, refuses.
 sed '0,/^func main() {/s//func main() {\n\tif limit := 0; limit == 0 {\n\t\tpanic("todo: QUOTA_LIMIT is not set")\n\t}/' <<<"$main_go" > "$tmp/main.go"
 check "it panics at its start now"         grep -q 'panic("todo: QUOTA_LIMIT is not set")' "$tmp/main.go"
-before=$(last_pr app)
+before=$(last_pr web)
 check "alice's change lands, carol approved it" to_main web main.go "$tmp/main.go" "Check the quota limit at the start"
 # head_built: main's head of todo/web is what the deployer applied.
 head_built() { local sha; sha=$(branch_sha "$hp/web" main) && [ -n "$sha" ] && garrison applied | grep -q "^app todo/web@main web.todo ${sha:0:12}"; }
@@ -52,7 +52,7 @@ check "it is built and deployed"           until_true 1200 head_built
 broken() { app_crashes web.todo web; }
 check "the app fails"                      until_true 900 broken
 check "an alert fires: it keeps failing"   until_true 600 todo_alert
-before=$(last_pr app)
+before=$(last_pr web)
 
 echo "# the operator looks, and the coder proposes the fix"
 # fix_pr: a change of todo/web since the alert whose main.go has no such
@@ -82,8 +82,8 @@ check "the coder was asked by the operator" bash -c '[ "$(kubectl --namespace ga
 local fix
 fix=$(fix_pr)
 if [ "$(git_api "" "$hp/web/changes/${fix:-0}" | jval 'd["state"]')" = open ]; then
-  check "carol approves the fix"           test "$(review app carol "${fix:-0}")" = 201
-  check "and merges it"                    merges app carol "${fix:-0}" carol
+  check "carol approves the fix"           test "$(review web carol "${fix:-0}")" = 201
+  check "and merges it"                    merges web carol "${fix:-0}" carol
 fi
 
 echo "# the app runs again"

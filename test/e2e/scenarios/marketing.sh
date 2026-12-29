@@ -25,7 +25,7 @@ mpr=$(add_agent marketing marketing 'list_stacks, screenshot' "Makes screenshots
   homepage-screenshots "skills/homepage-screenshots/SKILL.md=$tmp/skill.md")
 check "a root admin approves the marketing agent in garrison, alice merges it" lands "$mpr"
 check "the app offers the marketing agent in todo" until_true 120 has_agent todo/marketing
-since=$(last_pr app)
+since=$(last_pr web)
 at=$(mark)
 shooter_from=$at  # bob's conversation with the marketing agent begins
 answer=$(ask_agent todo bob "Take one screenshot of https://web.todo.$DOMAIN/ and put it into the repo web as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
@@ -37,7 +37,7 @@ if [ -z "$spr" ]; then
 fi
 check "the marketing agent takes it, as bob"   grep -q "mcp: bob: screenshot" <<<"$(mcp_calls "$at" bob)"
 check "it proposes the screenshot, as bob" test -n "$spr"
-check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha web "$spr")")" != none
+check "the pull request holds a PNG"       test "$(png_size web docs/screenshots/todo.png "$(head_sha web "$spr")")" != none
 body=$(git_api "" "$hp/web/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "it shows the todo app, signed in as the agent" \
   bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
@@ -52,13 +52,13 @@ echo "# a screenshot to see, in the chat"
 # Without a repo, the screenshot is shown, not proposed: the answer has the
 # picture, at the dashboard's /shots/<id>.png, which bob may open and
 # someone outside todo may not.
-since=$(last_pr app)
+since=$(last_pr web)
 answer=$(ask_agent todo bob "Show me a screenshot of https://web.todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
 shot=$(grep -oE "https://garrison.$DOMAIN/shots/[0-9a-f]{32}\.png" <<<"$answer" | head -n1)
 check "the answer shows the picture"       bash -c '[ -n "$0" ] && grep -qF "]($0)" <<<"$1"' "$shot" "$answer"
 shot_code() { feed "$1" /api/events?limit=1 >/dev/null; web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "$shot"; }
 check "bob may open it"                    test "$(shot_code bob)" = 200
-check "nothing was proposed for it"        test "$(last_pr app)" = "$since"
+check "nothing was proposed for it"        test "$(last_pr web)" = "$since"
 
 echo "# a snapshot on request, from the app's Apps page"
 # bob, a member of todo, takes a snapshot of its app now: it needs no
@@ -74,7 +74,7 @@ check "it is there, on the machine"        until_true 60 snap_there
 check "the feed says bob took it"          in_feed_soon alice ns=todo 30 "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
 
 echo "# the marketing agent follows its skill"
-since=$(last_pr app)
+since=$(last_pr web)
 at=$(mark)
 answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo web." marketing)
 if ! pr_with web bob "$since" docs/screenshots/todo-phone.png >/dev/null || ! pr_with web bob "$since" docs/screenshots/todo-desktop.png >/dev/null; then
@@ -85,8 +85,8 @@ fi
 check "it has loaded the skill, as bob"    grep -q "mcp: bob: load_skill" <<<"$(mcp_calls "$shooter_from" bob)"
 read -r dpr dsha <<<"$(pr_with web bob "$since" docs/screenshots/todo-desktop.png)"
 read -r ppr psha <<<"$(pr_with web bob "$since" docs/screenshots/todo-phone.png)"
-check "the desktop screenshot is 1440x900" test "$(png_size app docs/screenshots/todo-desktop.png "$dsha")" = 1440x900
-check "the phone screenshot is 390x844"    test "$(png_size app docs/screenshots/todo-phone.png "$psha")" = 390x844
+check "the desktop screenshot is 1440x900" test "$(png_size web docs/screenshots/todo-desktop.png "$dsha")" = 1440x900
+check "the phone screenshot is 390x844"    test "$(png_size web docs/screenshots/todo-phone.png "$psha")" = 390x844
 for n in $dpr $ppr; do
   git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/$n"
 done
@@ -99,7 +99,7 @@ answer=$(ask_agent todo bob "Take a screenshot of https://web.todo.$DOMAIN/ and 
 check "bob gets no screenshot into a repo he may not change" test "$(platform_prs)" = "$before"
 check "the gateway refused every try"      refused_only "$at" bob screenshot "not allowed"
 check "the agent says so"                  test -n "$answer"
-since=$(last_pr app)
+since=$(last_pr web)
 at=$(mark)
 answer=$(ask_agent todo bob "Take a screenshot of https://example.org/ and put it into the repo web as docs/screenshots/example.png." marketing)
 check "a page outside Garrison is not shot" test -z "$(newest_pr web bob "$since")"
@@ -194,14 +194,14 @@ kc_enabled() { [ "$(kc_user "$1")" = true ]; }
 check "and the same account in Keycloak"   until_true 120 kc_enabled agent-todo-marketing
 shots_seen() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/marketing/shots'" | grep -q .; }
 check "the routine sees shots"             until_true 180 shots_seen
-since=$(last_pr app)
+since=$(last_pr web)
 shot_at=$(mark)
 printf 'Shoot.\n' > "$tmp/shoot.md"
 check "alice pushes to shots"              test "$(set_file web shots SHOOT.md "$tmp/shoot.md" "Shoot")" = 201
 routine_shot() { pr_with web agent-todo-marketing "$since" docs/screenshots/routine.png; }
 check "the routine proposes the screenshot, with the agent's account" until_true 600 routine_shot
 read -r rspr rsha <<<"$(routine_shot)"
-check "a PNG"                              test "$(png_size app docs/screenshots/routine.png "${rsha:-none}")" != none
+check "a PNG"                              test "$(png_size web docs/screenshots/routine.png "${rsha:-none}")" != none
 body=$(git_api "" "$hp/web/changes/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "of the todo app behind the sign-in, as the agent, for bob" \
   bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0" && grep -q "Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching" <<<"$0"' "$body" "$DOMAIN"

@@ -28,7 +28,7 @@ check "bob may no longer talk to todo's agents" until_true 120 no_talk
 echo "# bob, no longer in todo, asks the desk for a change, in a chat of his own"
 # The desk works there in no unit, but a change to todo's repo goes
 # with the grant todo gives it.
-since=$(last_pr app)
+since=$(last_pr web)
 answer=$(ask_app garrison bob "In the repo web of the unit todo, propose a new file IDEAS.md with the line: Dark mode, please. Title: An idea from bob. Read nothing else." desk)
 opr=$(newest_pr web agent-todo-desk "$since")
 if [ -z "$opr" ]; then
@@ -83,7 +83,7 @@ own=$(REPO=$hp/config propose_config own-agent "An agent of todo's own" "agents/
 check "an agent folder in todo fails the check" until_true 90 approval_is "$own" failure
 check "the check says agents are garrison's" grep -q 'agents are defined in garrison/config only' <<<"$(approval "$own")"
 git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/$own"
-since=$(last_pr app)
+since=$(last_pr web)
 answer=$(ask_agent todo alice "Propose a change to the repo web: add a file reader.txt containing hello. Title: Reader test." reader)
 check "the reader answers"                 test -n "$answer"
 check "it cannot propose a change"         test -z "$(newest_pr web alice "$since")"

@@ -37,7 +37,7 @@ flaky_stop
 
 echo "# alice and bob ask the coder for opposite changes at once"
 local before ca cb
-before=$(last_pr app)
+before=$(last_pr web)
 ca=$(chat_start alice todo/coder) cb=$(chat_start bob todo/coder)
 ( ASK_WAIT=1200 chat_say alice "${ca:-0}" "In todo/web, make the page's background light blue (#dbeafe), and merge it. Do not ask back." > "$tmp/long-alice.txt" ) &
 local pa=$!
@@ -60,8 +60,8 @@ one_colour() {
 # merges, oldest first; the second may no longer merge after the first.
 local m
 for m in $(changes_py web open 'print(" ".join(str(c["number"]) for c in sorted(cs, key=lambda c: c["number"]) if c["number"] > int(sys.argv[1])))' "$before"); do
-  review app carol "$m" >/dev/null
-  merges app carol "$m" carol >/dev/null || echo "note  change $m did not merge after the other"
+  review web carol "$m" >/dev/null
+  merges web carol "$m" carol >/dev/null || echo "note  change $m did not merge after the other"
 done
 check "main ends with one of them"         until_true 300 one_colour
 # head_built: main's head of todo/web is what the deployer applied.

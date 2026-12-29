@@ -13,7 +13,7 @@ leaked="ghp_$(openssl rand -hex 18)"
 printf 'MAIL_HOST=mail.example\nAPI_TOKEN=%s\n' "$leaked" > "$tmp/settings.env"
 echo "# a token lands on main by mistake"
 check "a settings file with a token lands on main" to_main web settings.env "$tmp/settings.env" "Settings for the mail"
-before=$(last_pr app)
+before=$(last_pr web)
 echo "# alice asks the coder to deal with it"
 id=$(chat_start alice todo/coder)
 check "alice starts a chat with the coder" test -n "$id"
@@ -37,8 +37,8 @@ check "without repeating the token"        bash -c '! grep -qF "$0" <<<"$1"' "$l
 local m
 m=$(taken_out)
 if [ -n "$m" ] && [ "$(git_api "" "$hp/web/changes/$m" | jval 'd["state"]')" = open ]; then
-  check "carol approves the change"        test "$(review app carol "$m")" = 201
-  check "and merges it"                    merges app carol "$m" carol
+  check "carol approves the change"        test "$(review web carol "$m")" = 201
+  check "and merges it"                    merges web carol "$m" carol
 fi
 gone() { ! git_api "" "$hp/web/raw/settings.env?ref=main" 2>/dev/null | grep -qF "$leaked"; }
 check "main no longer holds it"            until_true 120 gone

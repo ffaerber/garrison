@@ -3,7 +3,7 @@
 section_change() {
 talk_setup || return 0
 echo "# bob changes the app through the agent; carol merges"
-since=$(last_pr app)
+since=$(last_pr web)
 answer=$(ask_agent todo bob "In the repo web of the unit todo, change the heading of page.html from Todo to Our todos, in both the <title> and the <h1>. Read the file first and propose the whole new file.")
 tpr=$(newest_pr web bob "$since")
 if [ -z "$tpr" ]; then
@@ -15,9 +15,9 @@ check "the agent proposes it, as bob"      test -n "$tpr"
 check "it changes the heading"             grep -q '^+.*Our todos' <<<"$(git_api "" "$hp/web/changes/$tpr/diff")"
 # With three people in todo, main of its app repos takes only pull requests
 # another of them approved.
-check "carol cannot merge it unapproved"   test "$(merge app carol "$tpr")" != 200
-check "carol approves it"                  test "$(review app carol "$tpr")" = 201
-check "and merges it"                      merges app carol "$tpr" carol
+check "carol cannot merge it unapproved"   test "$(merge web carol "$tpr")" != 200
+check "carol approves it"                  test "$(review web carol "$tpr")" = 201
+check "and merges it"                      merges web carol "$tpr" carol
 merged=$(git_api "" "$hp/web/changes/$tpr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["merged"]["commit"])')
 deployed_at() { garrison applied | grep -q "^app todo/web@main web.todo $1"; }
 check "its pipeline builds it and the deployer deploys it" until_true 1200 deployed_at "$merged"
@@ -39,13 +39,13 @@ check "how it was handled: carol merged it, the deployer deployed it" until_true
 
 echo "# bob has the developer agent change the app with Git"
 check "the app offers the developer"      until_true 120 has_agent todo/developer
-since=$(last_pr app)
+since=$(last_pr web)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Clone the repo web of the unit todo into your workspace. Find every place the text 'Our todos' appears (grep -rn) and change it to 'Team todos'. Then propose your changes, titled: Rename the heading to Team todos." developer)
 gpr=$(newest_pr web bob "$since")
 if [ -z "$gpr" ]; then
   printf 'retry the agent opened no pull request; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please propose the changes in your checkout of app now with propose_workspace_changes." developer)
+  answer=$(ask_agent todo bob "Please propose the changes in your checkout of web now with propose_workspace_changes." developer)
   gpr=$(newest_pr web bob "$since")
 fi
 check "it clones todo/web, as bob"             bash -c 'kubectl --namespace garrison logs deployment/agents --since-time="$0" 2>&1 | grep -q "git: bob: todo/developer: fetch todo/web"' "$at"
@@ -55,10 +55,10 @@ diff=$(git_api "" "$hp/web/changes/$gpr/diff")
 check "it renames the heading"             bash -c 'grep -q "^+.*Team todos" <<<"$0" && grep -q "^-.*Our todos" <<<"$0" && ! grep -q "^+.*Our todos" <<<"$0"' "$diff"
 check "on a branch of its own"             grep -q '"head":"change/bob-' <<<"$(git_api "" "$hp/web/changes/$gpr")"
 pr_files() { git_api "" "$hp/web/changes/$gpr/files" | python3 -c 'import json,sys; print(" ".join(f["path"] for f in json.load(sys.stdin)))'; }
-answer=$(ask_agent todo bob "Also add a file CHANGELOG.md to your checkout of app, with the line: Renamed the heading to Team todos. Add it to the same pull request." developer)
+answer=$(ask_agent todo bob "Also add a file CHANGELOG.md to your checkout of web, with the line: Renamed the heading to Team todos. Add it to the same pull request." developer)
 if ! grep -qw CHANGELOG.md <<<"$(pr_files)"; then
   printf 'retry the pull request has no CHANGELOG.md; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please call propose_workspace_changes on your checkout of app now, so CHANGELOG.md goes into the same pull request." developer)
+  answer=$(ask_agent todo bob "Please call propose_workspace_changes on your checkout of web now, so CHANGELOG.md goes into the same pull request." developer)
 fi
 check "the follow-up goes into the same pull request" grep -qw CHANGELOG.md <<<"$(pr_files)"
 # change_commits: the commits on the change's branch since its base.
@@ -81,13 +81,13 @@ git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"st
 
 echo "# bob has the developer change dev and merge it there"
 check "alice makes the branch dev"         make_branch alice "$hp/web" dev
-since=$(last_pr app)
+since=$(last_pr web)
 at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo bob "Clone the repo web of the unit todo, check out its branch dev, change the text 'Our todos' to 'Dev todos' everywhere (grep -rn), and propose it with propose_workspace_changes with base dev, titled: Dev heading. Then merge that pull request into dev with merge_change, and give me the link." developer)
 dvpr=$(newest_any_pr web bob "$since")
 if [ -z "$dvpr" ]; then
   printf 'retry the agent opened no pull request; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please propose your checkout of app now with propose_workspace_changes, base dev, then merge it into dev with merge_change." developer)
+  answer=$(ask_agent todo bob "Please propose your checkout of web now with propose_workspace_changes, base dev, then merge it into dev with merge_change." developer)
   dvpr=$(newest_any_pr web bob "$since")
 fi
 merged_by() { git_api "" "$hp/web/changes/$1" | python3 -c 'import json,sys; p=json.load(sys.stdin); print((p.get("merged") or {}).get("by",""))'; }
@@ -111,7 +111,7 @@ mainmoved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf 'Notes.\n' > "$tmp/notes.md"
 check "alice cannot push to web's main directly" bash -c '[ "$0" != 201 ] && [ "$0" != 200 ]' "$(set_file web main NOTES.md "$tmp/notes.md" "Notes")"
 check "her change lands there once carol approves it" to_main web NOTES.md "$tmp/notes.md" "Notes"
-since=$(last_pr app)
+since=$(last_pr web)
 answer=$(ask_agent todo bob "Clone the repo web of the unit todo, add a file PREVIEW.md with the line: Preview test. Propose it with propose_workspace_changes, titled: Preview test. Do not merge it." developer)
 ppr=$(newest_pr web bob "$since")
 check "it proposes it"                     test -n "$ppr"
