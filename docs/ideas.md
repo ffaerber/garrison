@@ -50,19 +50,22 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 
 | What | Name | Address |
 |---|---|---|
-| The unit's main app | `web` | `todo.<domain>` |
-| Its back end | `api`, in the same stack | `todo.<domain>/api` |
-| Its copy to try changes | the environment `dev` | `dev.todo.<domain>` |
-| A proposed change | a preview | `pr-7.todo.<domain>` |
-| Any other app of a unit | what it is, such as `filebrowser` | `filebrowser.media.<domain>` |
+| The page people see | `web` | `web.todo.<domain>`, and `todo.<domain>` as an alias |
+| The back end | `api` | `api.todo.<domain>` |
+| Their copies to try changes | the environment `dev` | `dev-web.todo.<domain>`, `dev-api.todo.<domain>` |
+| A proposed change | a preview | `pr-7-web.todo.<domain>`, `pr-7-api.todo.<domain>` |
+| Any other app of a unit | what it is, such as `jellyfin` | `jellyfin.media.<domain>` |
 
+- **One name, one part; never a path.** Each part that people or programs reach has an address of its own, as Garrison's own `app.` and `api.` have. The key `path` of a stack's service (`/api` on the page's address) goes away, and a stack that has it is refused with a word on what to write instead.
 - `create_repo`, and the check of a stack, refuse the unit's own name, and say to take `web`, or a plain word for what it is.
-- `dev`, `pr-<n>` and the names of environments cannot be apps, as their addresses are taken.
-- `web.todo.<domain>` forwards to `todo.<domain>`, so nobody has to know it.
+- The alias is only for `web` on main: both names answer, and neither sends people to the other. Agents and the app give the short one.
 - A small app keeps one repo, `web`, with the page and the logic behind it; `api` comes when it is worth one of its own.
-- A unit without an app `web` has nothing at its own name yet; its homepage, where it has one, is the natural `web`.
+- A unit without an app `web` has nothing at its own name; its homepage, where it has one, is the natural `web`.
+- `web` and `api` still deploy as one: one stack, the same environment, so a page never meets an API of another version.
 
-Touches: `stack.Hostname` and `Short`, the claims of hostnames, certificates (`*.<unit>.<domain>` covers all of it), `validRepo`, the conventions and the prompts, the templates' READMEs, the test app (`todo/app` with the stack `todo` becomes `todo/web` with the stack `web`), docs and the walkthrough. Every scenario runs again.
+**What separate addresses ask for.** To a browser, the page and its API are then two sites, so the page may only call the API if the API allows it, and the sign-in must hold for both. Neither is left to each app: the deployer tells Traefik to allow the app's own page (under both its names on main), with the person's sign-in, and nobody else's page; the browser's question before a call (preflight) passes the sign-in gate, as it carries none. The front end gets its API's address from its environment, so the same image works on main, dev and in previews. To be tested: a call from another app's page is refused, the live feed (SSE) works across the two, and someone signed out sees the sign-in, not a silent error.
+
+Touches: `stack.Hostname`, `ServiceHostname` and `Short`, `path` in the schema and the renderer, the claims of hostnames, certificates (`*.<unit>.<domain>` covers all of it), `validRepo`, the conventions and the prompts, the skill `web-app` with its templates `go-api` and `svelte-web`, the test app (`todo/app` with the stack `todo` becomes `todo/web` with the stack `web`), the scenario `webapp`, docs and the walkthrough. Every scenario runs again.
 
 ## A unit for monitoring
 
