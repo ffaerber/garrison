@@ -139,6 +139,29 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 
 **Idea:** small Linux boards join as machines (arm64 images, hardware as node labels, devices for pods without privilege); microcontrollers and smart devices become devices that Garrison discovers by listening, and that a person decides about in `devices.yaml`: **owned** (Garrison installs its firmware with ESPHome, once over USB, then over Wi-Fi, from a repo), **allied** (used through the interface it has, firmware untouched), or **ignored**. Agents then read sensors and, where people allow it, switch things. The whole design: [devices.md](devices.md).
 
+## Apps on the home's networks: who may see and reach devices
+
+**Idea for later (December 2026), to be planned before anything is built.**
+
+**Problem:** an app such as Home Assistant should find the devices of the home by itself. But a home often has several networks (VLANs), kept apart by its router, for instance a UniFi one: devices that may use the internet, devices that stay inside the home, and devices that may only call out. An app on the wrong one finds nothing, and an app on all of them undoes what the router keeps apart.
+
+**Who decides what:**
+
+- *The router* stays in charge of the networks: which there are, who reaches the internet, what may cross from one to another. Garrison does not configure it, and gives no app a way around it.
+- *A root admin* tells Garrison which of the networks its machine is on, with a name and a word on what each is for ("devices", "cameras, no internet").
+- *An app* asks for a network by its name in its stack. The unit's admin approves the app; a root admin approves the network, on a card that says what it means: "Home Assistant will see all devices of the network devices." An agent may propose it and never approves it, also where a unit's agents decide by themselves.
+
+**Two levels:** *see*, the app hears which devices announce themselves, which Garrison listens for and passes on, so the app needs no place on that network ([devices.md](devices.md), "Discovery"); and *reach*, it may talk to devices, best only to those a person picked. Reading a temperature is less than opening a door.
+
+**To find out:**
+
+- how the machine gets onto several networks: one cable that carries them all (tagged VLANs, which Talos can set up), and what happens to the machine's own address;
+- whether passing announcements on (mDNS, SSDP) is enough for Home Assistant, or whether it needs an address of its own on the network, as some devices answer only within theirs;
+- how a device on a network that is closed to Garrison calls it, a sensor that reports by itself;
+- how to try it in the tests: two networks of virtual devices, one that must not be reached.
+
+**To check on its own, before that:** by the code, an app's incoming connections are closed but its outgoing ones are not, so an app may be able to talk to any device of the home whose address it knows, as an agent's sandbox cannot. If a test confirms it, the rule becomes: no app reaches the home's networks unless a root admin allows it.
+
 ## A bookkeeper: costs, books, taxes and payments
 
 **Problem:** nobody in the crew keeps track of money: what Garrison itself costs (the models' tokens, power, hardware), what the units spend and earn, receipts, taxes, and payments. People do it by hand, outside Garrison.
