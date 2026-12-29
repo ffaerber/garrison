@@ -36,7 +36,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
 | `webapp` | The pattern web-app: a unit's API and front end from the templates `go-api` and `svelte-web`, built, deployed as one stack (the API at `/api` in two copies), its migrations before and end-to-end tests after the deploy, the sign-in in front of both, live events through either copy, and a push to the front end alone deploying it again (no agents) |
-| `reboot` | The machine losing its power, and everything coming back by itself (no agents) |
+| `reboot` | The machine losing its power, and everything coming back by itself; then short of memory (no agents) |
 | `stories` | The user stories of [stories.md](stories.md), in the browser |
 | `autonomy` | The human in the loop off, on and off again, and changes merged in the app at `app.garrison.<domain>` (stories S9, S4), in the browser |
 | `crew` | The agents as a crew: the herald's public post waiting for a person, the commander's morning brief from the feed |
@@ -101,7 +101,7 @@ The modules are those of `test/vm/modules.sh`: a change runs the ones it touches
 | An agent's throwaway VM: the operator starts a fresh Ubuntu, runs commands in it over SSH and throws it away | `vmwork` | agents |
 | Releases: a new version as pull requests from each repo's branch `upstream`, a repo made for a new stack, the version tagged, the feed told, merged with the machine's own change and deployed, taken once | `releases` | system |
 | A VM in a stack: KubeVirt and CDI up, its image copied into its boot disk, its disks datasets, booted to a login, its screen and serial console through the API, stopped and started from the app and kept stopped across a deploy; gone with its stack, its disks kept | `vms` | apps |
-| A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot | `reboot` | machines |
+| A power loss: the platform, the pages, the runners, a build, the app and its database back by themselves, no alert for the boot; short of memory, Talos kills a sandbox first, then an app, never the platform | `reboot` | machines |
 | News asked for in plain words; work cut off by a restart, and the person told (S2, S8) | `stories` | app |
 | A new unit building itself (the human in the loop off), members still waiting for a person (in the inbox, counted in the header), the switch on its page, changes approved and merged in the app, their lines read there first (S9, S4) | `autonomy` | people |
 | The crew: the herald's posts always merged by a person, even where agents decide; briefs from the feed (`read_feed`) | `crew` | agents |
@@ -579,6 +579,7 @@ Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, 
 2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/app, and its pipeline builds it with BuildKit.
 3. **The app:** todo answers, alice opens it, its database answers.
 4. **No alert for the boot:** neither ServiceFailing nor ServiceDown fires.
+5. **Short of memory:** a small pod marked as an agent's sandbox, then an app that eats memory without end. Talos kills the sandbox, then the app; no pod of the platform is killed or restarted ([talos.md](talos.md), "Short of memory").
 
 ## A research topic agents keep current
 

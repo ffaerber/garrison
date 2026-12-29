@@ -4,7 +4,8 @@
 # platform's pods, the pages, the runners, a pipeline's build, the app and
 # its database, and no alert for the boot itself. steps.sh does not settle
 # the VM after the reset, as it does after a snapshot: a machine at home
-# gets no such help.
+# gets no such help. Last, the machine is made short of memory, and Talos kills
+# a sandbox before an app, and nothing of the platform.
 section_reboot() {
 echo "# after a power loss"
 check "the machine was reset just now"     test "$(cut -d. -f1 /proc/uptime)" -lt 600
@@ -78,4 +79,46 @@ quiet() {
   grep -q '"result":\[\]' <<<"$r" || { echo "$r" | cut -c1-400; return 1; }
 }
 check "no ServiceFailing or ServiceDown fires" quiet
+
+echo "# short of memory: a sandbox goes first, then an app, never the platform"
+# eater NAME LIMIT MIB: a pod in garrison-tests with the memory LIMIT, in
+# bytes, that fills MIB of memory, about 40 a second, and keeps it.
+eater() {
+  kubectl apply -f - >/dev/null <<YAML
+apiVersion: v1
+kind: Pod
+metadata: { name: $1, namespace: garrison-tests }
+spec:
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: eater
+      image: alpine:3.25
+      command: [awk, 'BEGIN { while (1) { if (i < $3) for (j = 0; j < 12; j++) s[i++] = sprintf("%1048576s", "x"); system("sleep 0.3") } }']
+      resources: { requests: { memory: 64Mi }, limits: { memory: "$2" } }
+YAML
+}
+# ended NAME: when that pod's container ended, killed (exit code 137).
+ended() { kubectl --namespace garrison-tests get pod "$1" -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode} {.status.containerStatuses[0].state.terminated.finishedAt}' 2>/dev/null | sed -n 's/^137 //p'; }
+was_killed() { [ -n "$(ended "$1")" ]; }
+# lives: the platform's pods without a memory limit, with their restarts.
+lives() {
+  kubectl --namespace garrison get pods -o json | python3 -c '
+import json,sys
+for p in json.load(sys.stdin)["items"]:
+    if p["status"]["phase"] == "Running" and p["status"].get("qosClass") == "BestEffort":
+        print(p["metadata"]["name"], sum(c["restartCount"] for c in p["status"].get("containerStatuses", [])))' | sort
+}
+lives > "$tmp/lives.before"
+# The sandbox's limit is marked as the agent service marks them (sandbox/kube.go).
+eater small-sandbox $((1024 * 1024 * 1024 + 4096)) 200
+full() { [ "$(kubectl --namespace garrison-tests get pod small-sandbox -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]; }
+until_true 120 full
+sleep 10
+eater big-app $((64 * 1024 * 1024 * 1024)) 100000
+check "the app is killed in the end"       until_true 600 was_killed big-app
+check "the sandbox was, before it, small as it is" test -n "$(ended small-sandbox)" -a "$(ended small-sandbox)" '<' "$(ended big-app)"
+lives > "$tmp/lives.after"
+check "nothing of the platform was"        diff "$tmp/lives.before" "$tmp/lives.after"
+kubectl --namespace garrison-tests delete pod small-sandbox big-app --wait=false >/dev/null
 }

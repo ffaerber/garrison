@@ -42,6 +42,16 @@ How it holds together:
 
 It needs the internet: the platform's images are fetched while it installs. UEFI with Secure Boot off.
 
+## Short of memory
+
+Talos kills a pod when the machine runs so short of memory that it stalls. By default it spares every pod with a memory limit, so the agents and the apps, and takes the largest without one, which here is Keycloak or another part of the platform. Garrison's configuration (`OOMConfig`, from `installer/talos/config.py`) turns that around:
+
+1. the agents' sandboxes, the largest first: they may take far more than they reserve, and their work is tried again;
+2. then the largest other pod with a limit: an app, or one of the platform's browsers;
+3. never a pod without a limit: Keycloak, Postgres, the Git server, the control plane, Kubernetes itself.
+
+Talos sees a pod's limit but not its name, so a sandbox's limit is 4096 bytes above a whole MiB (`control-plane/internal/sandbox/kube.go`). What it killed: `talosctl get oomactions -o yaml`.
+
 ## Certificates from Let's Encrypt
 
 Chosen on the install image's page, or later, on a machine that runs, with the installer from another computer (Linux, with this checkout built by `make build`). The folder is the one the page gave to download, with its keys and `answers.env`. Add to that file

@@ -71,7 +71,7 @@ func TestKubernetesPod(t *testing.T) {
 		t.Errorf("pull secrets %+v", pod.Spec.ImagePullSecrets)
 	case !c.Stdin || c.SecurityContext.RunAsUser == nil || *c.SecurityContext.RunAsUser != 0:
 		t.Errorf("container %+v", c)
-	case c.Resources.Limits["memory"] != "2147483648" || c.Resources.Limits["cpu"] != "1500m":
+	case c.Resources.Limits["memory"] != "2147487744" || c.Resources.Limits["cpu"] != "1500m":
 		t.Errorf("limits %v", c.Resources.Limits)
 	case c.Env[1].Name != "GARRISON_PROMPT" || c.Env[1].Value != "a=b":
 		t.Errorf("env %+v", c.Env)

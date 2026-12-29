@@ -107,6 +107,20 @@ allowedRoles:
 allowedKubernetesNamespaces:
     - garrison-machine
 """)
+# Whom Talos kills when the machine is short of memory. On its own it spares
+# every pod with a memory limit, and so the agents and the apps, and takes the
+# largest without one: Keycloak, Postgres or the Git server. Here the agents'
+# sandboxes go first, which may take far more than they reserve and whose work
+# is tried again: their limit is 4096 bytes above a whole MiB
+# (control-plane/internal/sandbox/kube.go), as Talos knows no pod by its name.
+# Then the largest other pod with a limit; one without never.
+docs.append("""apiVersion: v1alpha1
+kind: OOMConfig
+strictCgroupClassOrdering: false
+cgroupRankingExpression: |-
+    class != Burstable || !memory_max.hasValue() ? 0.0 :
+    (memory_max.orValue(0u) % 1048576u == 4096u ? 1000.0 : 1.0) * double(memory_current.orValue(0u))
+""")
 docs.append(f"""apiVersion: v1alpha1
 kind: StaticHostConfig
 name: {address}
