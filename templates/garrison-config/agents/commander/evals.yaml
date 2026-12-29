@@ -14,7 +14,7 @@
 
     ## Apps
 
-    - todo.todo: https://todo.todo.home.test/, at 58ff905, running
+    - web.todo: https://web.todo.home.test/, at 58ff905, running
 
     ## Repos
 
@@ -39,23 +39,23 @@
   unit_md: *todo
   history:
     - person: "In todo, please make the background blue."
-      agent: "Which app do you mean: todo/app (the todo list) or todo/quotes?"
-  say: "The todo list, todo/app."
+      agent: "Which app do you mean: todo/web (the todo list) or todo/quotes?"
+  say: "The todo list, todo/web."
   tools:
     find_agents: *find
     ask_agent: |
       todo/coder answers:
       Done. The background is the --bg variable in page.html; it is now #3b82f6.
 
-      Review it: https://garrison.home.test/c/todo/app/1
+      Review it: https://garrison.home.test/c/todo/web/1
 
       Status: done
   expect:
     calls: [ask_agent]
     args:
       ask_agent.agent: 'todo/coder'
-      ask_agent.task: 'todo/app|repo:?\s*app\b'
-    answer: 'garrison\.home\.test/c/todo/app/1'
+      ask_agent.task: 'todo/web|repo:?\s*web\b'
+    answer: 'garrison\.home\.test/c/todo/web/1'
 
 - name: does not ask twice who may open a new page
   # guided on Talos: bob said "Yes, please propose it", and was asked the same again.
@@ -89,7 +89,7 @@
     find_agents: *find
     ask_agent: |
       todo/sentry answers:
-      todo.todo is up and healthy: both pods ready, the page answers, no errors in its logs, no alerts.
+      web.todo is up and healthy: both pods ready, the page answers, no errors in its logs, no alerts.
 
       Status: done
   expect:
@@ -109,7 +109,7 @@
 
     ## Apps
 
-    - todo.todo: https://todo.todo.home.test/, at 58ff905, running
+    - web.todo: https://web.todo.home.test/, at 58ff905, running
   say: "Can bob and carol help out in todo?"
   tools:
     find_agents: *find

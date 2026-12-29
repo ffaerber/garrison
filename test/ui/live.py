@@ -19,7 +19,7 @@ import time
 
 from lib import OUT, Person, browser, check, done, section, until, url
 
-APP = url("todo.todo").rstrip("/")
+APP = url("web.todo").rstrip("/")
 SIZE = (900, 760)
 b = browser()
 alice = Person(b, "alice", video=True, size=SIZE)

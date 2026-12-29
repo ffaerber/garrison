@@ -21,13 +21,13 @@ from lib import (APP, DOMAIN, Person, approval, browser, change, change_files, c
 # (test/apps/todo.md): the repo REPO, deployed as the stack STACK of the
 # unit, at https://STACK.<unit>.<domain> (HOST). Garrison has no example app.
 NS = os.environ.get("UI_UNIT", "todo")
-REPO, STACK = os.environ.get("UI_REPO", "app"), os.environ.get("UI_STACK", "todo")
+REPO, STACK = os.environ.get("UI_REPO", "web"), os.environ.get("UI_STACK", "web")
 HOST = f"{STACK}.{NS}"  # the app's name below the domain: <stack>.<unit>
 HEADING = "<h1>Todo</h1>"
 GREEN = "rgb(46, 125, 50)"  # #2e7d32
 GREY = "rgb(246, 247, 249)"  # #f6f7f9, the --bg alice asks for
 # What alice asks for, but the branch dev, which she makes herself below.
-BRIEF = open("/apps/todo.md").read().replace("; and the branch dev of todo/app, made from main once the app is there", "")
+BRIEF = open("/apps/todo.md").read().replace("; and the branch dev of todo/web, made from main once the app is there", "")
 ZONE = ZoneInfo(os.environ.get("TIMEZONE") or "UTC")
 
 b = browser()

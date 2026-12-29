@@ -78,6 +78,16 @@ func ParseTransfer(data []byte, from string) (*Transfer, error) {
 	return &t, errors.Join(why...)
 }
 
+// Named is what the repo or stack name is called in the unit it goes to:
+// the same, but web where it would have that unit's own name (PartName), as
+// a topic has that became a project of its own.
+func (t *Transfer) Named(name string) string {
+	if name == t.To {
+		return WebApp
+	}
+	return name
+}
+
 // What says what a transfer moves, for messages: "the repo x, the stack y,
 // 2 routines and 1 secret".
 func (t *Transfer) What() string {

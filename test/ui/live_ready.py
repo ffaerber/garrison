@@ -12,7 +12,7 @@ import time
 
 from lib import Person, browser, until, url
 
-APP = url("todo.todo").rstrip("/")
+APP = url("web.todo").rstrip("/")
 TITLE = "main form input[name=title]"
 # A name of this look's own: the lists of earlier looks are still in the navs.
 LIST = f"Browser check {int(time.time())}"

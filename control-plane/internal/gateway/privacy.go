@@ -595,10 +595,10 @@ func (g *Git) transferProblems(ctx context.Context, f configFiles, ns string, st
 					out = append(out, fmt.Sprintf("%s: %s mounts the shares %s, which stay with %s: take them out of the stack first", path, t.Stack, strings.Join(shares, ", "), ns))
 				}
 			}
-			if ok, err := fileExists(t.To, ConfigRepo, stack.Dir+"/"+t.Stack+".yaml"); err != nil {
+			if ok, err := fileExists(t.To, ConfigRepo, stack.Dir+"/"+t.Named(t.Stack)+".yaml"); err != nil {
 				return nil, err
 			} else if ok {
-				out = append(out, fmt.Sprintf("%s: %s has a stack %s already", path, t.To, t.Stack))
+				out = append(out, fmt.Sprintf("%s: %s has a stack %s already", path, t.To, t.Named(t.Stack)))
 			}
 		}
 		if t.Repo != "" {
@@ -607,10 +607,10 @@ func (g *Git) transferProblems(ctx context.Context, f configFiles, ns string, st
 			} else if !ok {
 				out = append(out, fmt.Sprintf("%s: there is no repo %s/%s", path, ns, t.Repo))
 			}
-			if ok, err := repoExists(t.To, t.Repo); err != nil {
+			if ok, err := repoExists(t.To, t.Named(t.Repo)); err != nil {
 				return nil, err
 			} else if ok {
-				out = append(out, fmt.Sprintf("%s: %s has a repo %s already", path, t.To, t.Repo))
+				out = append(out, fmt.Sprintf("%s: %s has a repo %s already", path, t.To, t.Named(t.Repo)))
 			}
 		}
 		for _, r := range t.Routines {

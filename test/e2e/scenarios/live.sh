@@ -11,14 +11,14 @@
 # takes from one person's click to the other's screen.
 
 # as WHO ARGS...: a request of WHO to todo's app, signed in (live_login).
-as() { local who=$1; shift; web -b "$tmp/live-$who.jar" -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
+as() { local who=$1; shift; web -b "$tmp/live-$who.jar" -H "Origin: https://web.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
 live_login() {
-  sso_login "$tmp/live-$1.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/live-$1.html" "$1" >/dev/null 2>&1
-  [ "$(as "$1" -o /dev/null -w '%{http_code}' "https://todo.todo.$DOMAIN/api/lists")" = 200 ]
+  sso_login "$tmp/live-$1.jar" "https://web.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/live-$1.html" "$1" >/dev/null 2>&1
+  [ "$(as "$1" -o /dev/null -w '%{http_code}' "https://web.todo.$DOMAIN/api/lists")" = 200 ]
 }
 # listen_live WHO: WHO's stream of events, in the background, to $tmp/events-WHO.
 listen_live() {
-  web -N --max-time 600 -b "$tmp/live-$1.jar" "https://todo.todo.$DOMAIN/events" > "$tmp/events-$1" 2>/dev/null &
+  web -N --max-time 600 -b "$tmp/live-$1.jar" "https://web.todo.$DOMAIN/events" > "$tmp/events-$1" 2>/dev/null &
 }
 # heard WHO TEXT: WHO's stream has carried TEXT.
 heard() { grep -qF "$2" "$tmp/events-$1"; }
@@ -73,9 +73,9 @@ sent() {
 # line each; succeeds once they are there.
 shared_ready() {
   local miss=0
-  garrison applied | grep -q "^app todo/todo@main " || { echo "main is not deployed as todo"; return 1; }
+  garrison applied | grep -q "^app todo/web@main " || { echo "main is not deployed as web"; return 1; }
   live_login alice || { echo "GET /api/lists does not answer 200"; return 1; }
-  web -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/" > "$tmp/ready-page.html"
+  web -b "$tmp/live-alice.jar" "https://web.todo.$DOMAIN/" > "$tmp/ready-page.html"
   python3 - "$tmp/ready-page.html" <<'PY' || { echo 'the page has no <form method="post" action="/lists"> with <input name="name"> in <nav>'; miss=1; }
 import re, sys
 page = open(sys.argv[1]).read()
@@ -85,7 +85,7 @@ sys.exit(0 if form and re.search(r"<input\b[^>]*name=\"name\"", form.group(0), r
 PY
   # The stream stays open: curl ends at its --max-time, failing, and under
   # pipefail a pipe into grep would fail with it. What it read is kept.
-  local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://todo.todo.$DOMAIN/events" 2>/dev/null)
+  local stream; stream=$(web -N --max-time 3 -b "$tmp/live-alice.jar" "https://web.todo.$DOMAIN/events" 2>/dev/null)
   # A browser's EventSource drops an event with empty data: hello needs some.
   grep -A1 '^event: hello' <<<"$stream" | grep -q '^data: *[^ ]' ||
     { echo "GET /events sends no event: hello with data (data: {}); one with empty data never reaches the page"; miss=1; }
@@ -95,47 +95,47 @@ PY
   # it, and that she removed him. Once per
   # deployed commit, as each try makes a list: its answer is kept for the
   # next calls until the agents deploy again.
-  local deployed; deployed=$(garrison applied | grep "^app todo/todo@main ")
+  local deployed; deployed=$(garrison applied | grep "^app todo/web@main ")
   if [ "$deployed" = "$(head -n 1 "$tmp/ready-probe" 2>/dev/null)" ]; then
     tail -n +2 "$tmp/ready-probe"
     [ "$(wc -l < "$tmp/ready-probe")" -le 1 ]; return
   fi
   live_login bob || { echo "bob cannot sign in to the app"; return 1; }
-  web -N --max-time 8 -b "$tmp/live-bob.jar" "https://todo.todo.$DOMAIN/events" > "$tmp/ready-bob" 2>/dev/null &
+  web -N --max-time 8 -b "$tmp/live-bob.jar" "https://web.todo.$DOMAIN/events" > "$tmp/ready-bob" 2>/dev/null &
   local listener=$! list change=ready-$RANDOM
   sleep 1
   # send ARGS...: a request of alice's, its body to $tmp/sent, its status
   # to $tmp/sent.code, for sent.
   send() { as alice -o "$tmp/sent" -w '%{http_code}' "$@" > "$tmp/sent.code"; }
   : > "$tmp/sent.errors"
-  send -X POST -d '{"name":"Ready check"}' "https://todo.todo.$DOMAIN/api/lists"
+  send -X POST -d '{"name":"Ready check"}' "https://web.todo.$DOMAIN/api/lists"
   sent 'POST /api/lists {"name":"Ready check"}' 201 200
   list=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/sent" 2>/dev/null)
-  send -X POST -d '{"name":"bob"}' "https://todo.todo.$DOMAIN/api/lists/$list/members"
+  send -X POST -d '{"name":"bob"}' "https://web.todo.$DOMAIN/api/lists/$list/members"
   sent "POST /api/lists/$list/members {\"name\":\"bob\"}" 204 200 201
   sleep 2
-  send -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://todo.todo.$DOMAIN/api/todos"
+  send -X POST -H "X-Change: $change" -d "{\"title\":\"Ready\",\"list\":${list:-0}}" "https://web.todo.$DOMAIN/api/todos"
   sent "POST /api/todos {\"title\":\"Ready\",\"list\":${list:-0}}" 201 200
   local todo; todo=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$tmp/sent" 2>/dev/null)
   # The list as each of them reads it: bob, in the API, alice's todo with
   # its maker; alice, the list's page.
-  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/api/todos?list=${list:-0}" > "$tmp/sent.code"
+  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://web.todo.$DOMAIN/api/todos?list=${list:-0}" > "$tmp/sent.code"
   sent "GET /api/todos?list=${list:-0} for bob, on the list" 200
   has_todo "$tmp/sent" Ready alice ||
     echo "GET /api/todos?list=${list:-0} for bob, on the list, does not hold alice's todo {\"title\": \"Ready\", \"done\": false, \"created_by\": \"alice\"}" >> "$tmp/sent.errors"
-  send "https://todo.todo.$DOMAIN/?list=${list:-0}"
+  send "https://web.todo.$DOMAIN/?list=${list:-0}"
   sent "GET /?list=${list:-0}, the page of alice's own list shared with bob" 200
   # bob ticks it as his page does: its form, sent by fetch with FormData,
   # which is multipart/form-data, not the encoding of a plain form.
-  web -b "$tmp/live-bob.jar" -H "Origin: https://todo.todo.$DOMAIN" -H "X-Change: $change-tick" -F "list=${list:-0}" \
-    -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/todos/${todo:-0}/toggle" > "$tmp/sent.code"
+  web -b "$tmp/live-bob.jar" -H "Origin: https://web.todo.$DOMAIN" -H "X-Change: $change-tick" -F "list=${list:-0}" \
+    -o "$tmp/sent" -w '%{http_code}' "https://web.todo.$DOMAIN/todos/${todo:-0}/toggle" > "$tmp/sent.code"
   sent "bob's tick of alice's todo on the shared list, as his page sends it (POST /todos/${todo:-0}/toggle, multipart/form-data with list=${list:-0}, as fetch with FormData)" 200 204 303
   sleep 1
-  send -X DELETE "https://todo.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
+  send -X DELETE "https://web.todo.$DOMAIN/api/lists/${list:-0}/members/bob"
   sent "DELETE /api/lists/${list:-0}/members/bob" 204 200
   # The list's page, for bob now: 404, and still the whole page, with its
   # nav, where the list shows again if it is shared with him again.
-  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://todo.todo.$DOMAIN/?list=${list:-0}" > "$tmp/sent.code"
+  web -b "$tmp/live-bob.jar" -o "$tmp/sent" -w '%{http_code}' "https://web.todo.$DOMAIN/?list=${list:-0}" > "$tmp/sent.code"
   sent "GET /?list=${list:-0} for bob, no longer on the list" 404
   grep -qi '<nav' "$tmp/sent" ||
     echo "GET /?list=${list:-0} for bob, no longer on the list, answers 404 without the page's <nav> and its stream: shared with him again, the list could not show at once" >> "$tmp/sent.errors"
@@ -175,7 +175,7 @@ PY
 }
 
 section_live() {
-  local app=https://todo.todo.$DOMAIN list
+  local app=https://web.todo.$DOMAIN list
   echo "# alice has the agents add shared lists, live"
   check "alice signs in to the app"         until_true 120 home_login alice
   # Its agents merge and deploy it by themselves meanwhile, as in a new unit.
@@ -209,7 +209,7 @@ section_live() {
   as bob "$app/api/todos?list=$list" > "$tmp/bob-todos.json"
   check "and reads it"                      has_todo "$tmp/bob-todos.json" Nails alice
   check "carol, not on the list, may not"   test "$(as carol -o /dev/null -w '%{http_code}' "$app/api/todos?list=$list")" = 404
-  check "the app logs the change's way" bash -c 'kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=200 | grep -q "change live-1: told bob"'
+  check "the app logs the change's way" bash -c 'kubectl --namespace app-todo-web logs --selector garrison.io/service=web --tail=200 | grep -q "change live-1: told bob"'
   kill %% 2>/dev/null || true
   # The browser scenario asks for the app's restart with a file in its
   # out/ (it has no kubectl): the app's pod is deleted, and its
@@ -218,8 +218,8 @@ section_live() {
   ( for _ in $(seq 1800); do
       if [ -f "$out/restart-app" ]; then
         rm -f "$out/restart-app"
-        kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=-1 > "$tmp/app-before.log" 2>/dev/null
-        kubectl --namespace app-todo-todo delete pod --selector garrison.io/service=web --wait=false >/dev/null
+        kubectl --namespace app-todo-web logs --selector garrison.io/service=web --tail=-1 > "$tmp/app-before.log" 2>/dev/null
+        kubectl --namespace app-todo-web delete pod --selector garrison.io/service=web --wait=false >/dev/null
         break
       fi
       sleep 1
@@ -229,7 +229,7 @@ section_live() {
   # Each change's way, with the app's times: stored (the app, after
   # Postgres committed) and told (the app wrote the event to the other's
   # stream), between the click (made) and the other's screen (shown).
-  kubectl --namespace app-todo-todo logs --selector garrison.io/service=web --tail=-1 2>/dev/null | cat "$tmp/app-before.log" - > "$tmp/app.log" 2>/dev/null || true
+  kubectl --namespace app-todo-web logs --selector garrison.io/service=web --tail=-1 2>/dev/null | cat "$tmp/app-before.log" - > "$tmp/app.log" 2>/dev/null || true
   [ -s "$out/changes.json" ] && python3 - "$out/changes.json" "$tmp/app.log" <<'PY' || true
 import datetime, json, re, sys
 changes = json.load(open(sys.argv[1]))

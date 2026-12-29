@@ -26,7 +26,7 @@ check "the commander is for all of Garrison" grep -qw commander <<<"$(names bob)
 
 id=$(chat_start bob todo/coder)
 check "bob starts a chat with todo's coder" test -n "$id"
-answer=$(chat_say bob "${id:-0}" "Which files are in the repo todo/app? Only list them; change nothing.")
+answer=$(chat_say bob "${id:-0}" "Which files are in the repo todo/web? Only list them; change nothing.")
 check "it answers, as it comes"            test -n "$answer"
 check "naming the app's files"             grep -qiE 'main\.go|go\.mod|page\.html|Dockerfile' <<<"$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
@@ -34,7 +34,7 @@ check "naming the app's files"             grep -qiE 'main\.go|go\.mod|page\.htm
 roles() { python3 -c 'import json,sys; print(" ".join(m["role"] for m in json.load(open(sys.argv[1]))["messages"]))' "$tmp/api-$1.json"; }
 code=$(api_send bob GET "/v1/chats/${id:-0}")
 check "the chat keeps both messages"       test "$(roles bob)" = "person agent"
-see bob "/u/todo/coder?chat=${id:-0}" "Which files are in the repo todo/app?"
+see bob "/u/todo/coder?chat=${id:-0}" "Which files are in the repo todo/web?"
 check "only bob's: alice cannot read it"   test "$(api_send alice GET "/v1/chats/${id:-0}")" = 404
 check "nor talk in it"                     test "$(api_send alice POST "/v1/chats/${id:-0}/messages" '{"text":"hi"}')" = 404
 
@@ -48,10 +48,10 @@ echo "# a hand-over goes on in bob's own chat with the agent"
 # coder_chats: how many chats bob has with todo's coder.
 coder_chats() { api_send bob GET "/v1/chats?agent=todo/coder" >/dev/null; python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$tmp/api-bob.json"; }
 before=$(coder_chats)
-ask="Hand this over to todo's coder, so that I go on with it there: in todo/app, propose a new file NOTES.md with the line: Chats work. Call ask_agent with mode hand_over."
+ask="Hand this over to todo's coder, so that I go on with it there: in todo/web, propose a new file NOTES.md with the line: Chats work. Call ask_agent with mode hand_over."
 answer=$(chat_say bob "${cid:-0}" "$ask")
 if ! grep -q "app.garrison.$DOMAIN/u/todo/coder?chat=" <<<"$answer"; then
-  answer=$(chat_say bob "${cid:-0}" "Please call ask_agent now: agent todo/coder, mode hand_over, task: in todo/app, propose a new file NOTES.md with the line: Chats work.")
+  answer=$(chat_say bob "${cid:-0}" "Please call ask_agent now: agent todo/coder, mode hand_over, task: in todo/web, propose a new file NOTES.md with the line: Chats work.")
 fi
 check "it links bob's new chat with the coder" grep -q "app.garrison.$DOMAIN/u/todo/coder?chat=" <<<"$answer"
 [ $failed -eq 0 ] || printf 'note  it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"

@@ -13,7 +13,7 @@ bob = Person(b, "bob")
 section("bob asks todo's coder, on its page")
 check("bob signs in to the app", bob.sign_in_home)
 first = check("the coder answers", bob.talk, NS, "coder",
-              "Which files are in the repo todo/app? Only their names, in one line. Change nothing.", True) or ""
+              "Which files are in the repo todo/web? Only their names, in one line. Change nothing.", True) or ""
 print(f"it said: {first[:200]!r}", flush=True)
 check("naming the app's files", lambda: "page.html" in first or "main.go" in first)
 

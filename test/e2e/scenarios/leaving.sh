@@ -19,7 +19,7 @@ check "alice merges it"                    test "$(merge config alice "$rpr")" =
 gone_from_members() { ! team_has members bob; }
 check "bob leaves the members"             until_true 90 gone_from_members
 check "bob may no longer push"             until_true 60 cannot_push bob
-check "bob can still read everything"      test "$(git_api bob -o /dev/null -w '%{http_code}' "$hp/app")" = 200
+check "bob can still read everything"      test "$(git_api bob -o /dev/null -w '%{http_code}' "$hp/web")" = 200
 
 # The app follows the members within a minute.
 no_talk() { [ "$(api_send bob GET "/v1/chats/agents?unit=todo")" = 404 ]; }
@@ -29,17 +29,17 @@ echo "# bob, no longer in todo, asks the desk for a change, in a chat of his own
 # The desk works there in no unit, but a change to todo's repo goes
 # with the grant todo gives it.
 since=$(last_pr app)
-answer=$(ask_app garrison bob "In the repo app of the unit todo, propose a new file IDEAS.md with the line: Dark mode, please. Title: An idea from bob. Read nothing else." desk)
-opr=$(newest_pr app agent-todo-desk "$since")
+answer=$(ask_app garrison bob "In the repo web of the unit todo, propose a new file IDEAS.md with the line: Dark mode, please. Title: An idea from bob. Read nothing else." desk)
+opr=$(newest_pr web agent-todo-desk "$since")
 if [ -z "$opr" ]; then
   printf 'retry the agent opened no pull request; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_app garrison bob "Please propose that IDEAS.md for todo/app now with propose_change: unit todo, repo app, path IDEAS.md, content: Dark mode, please." desk)
-  opr=$(newest_pr app agent-todo-desk "$since")
+  answer=$(ask_app garrison bob "Please propose that IDEAS.md for todo/web now with propose_change: unit todo, repo web, path IDEAS.md, content: Dark mode, please." desk)
+  opr=$(newest_pr web agent-todo-desk "$since")
 fi
 check "the desk proposes it with its own account" test -n "$opr"
-check "it says for whom"                   grep -q 'Asked by bob (not in todo) through todo/desk' <<<"$(git_api "" "$hp/app/changes/${opr:-0}")"
-check "on a branch of the desk's"          grep -q '"head":"agent/desk/bob-' <<<"$(git_api "" "$hp/app/changes/${opr:-0}")"
-[ -n "$opr" ] && git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$opr"
+check "it says for whom"                   grep -q 'Asked by bob (not in todo) through todo/desk' <<<"$(git_api "" "$hp/web/changes/${opr:-0}")"
+check "on a branch of the desk's"          grep -q '"head":"agent/desk/bob-' <<<"$(git_api "" "$hp/web/changes/${opr:-0}")"
+[ -n "$opr" ] && git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/$opr"
 
 echo "# a private repo has a private agent"
 check "alice makes a private repo secret"  test "$(git_api alice -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' -d '{"private":true}' "$api/repos/todo/secret")" = 201
@@ -84,8 +84,8 @@ check "an agent folder in todo fails the check" until_true 90 approval_is "$own"
 check "the check says agents are garrison's" grep -q 'agents are defined in garrison/config only' <<<"$(approval "$own")"
 git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/$own"
 since=$(last_pr app)
-answer=$(ask_agent todo alice "Propose a change to the repo app: add a file reader.txt containing hello. Title: Reader test." reader)
+answer=$(ask_agent todo alice "Propose a change to the repo web: add a file reader.txt containing hello. Title: Reader test." reader)
 check "the reader answers"                 test -n "$answer"
-check "it cannot propose a change"         test -z "$(newest_pr app alice "$since")"
+check "it cannot propose a change"         test -z "$(newest_pr web alice "$since")"
 
 }

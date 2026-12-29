@@ -102,7 +102,7 @@ refused_ns() { refused_only "$since" bob create_unit "only root admins may"; }
 check "the gateway refused every try"      refused_ns
 
 echo "# alice has the operator bring todo's data back"
-todo_ds=garrison/ns/todo/stacks/todo
+todo_ds=garrison/ns/todo/stacks/web
 was=$(zfs get -H -o value garrison:restored "$todo_ds")
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 answer=$(ask_agent todo alice "I deleted todos in the todo app by mistake. Bring todo's data on main back to the newest snapshot taken before a deploy. Propose it; I know newer data gets lost. Do not ask back.")
@@ -116,7 +116,7 @@ restore_pr() {
 }
 if ! restore_pr >/dev/null; then
   printf 'retry the operator proposed no restore; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo alice "Please go ahead now: list_snapshots for the stack todo in todo, take the newest deploy-… one, and propose restores/todo.yaml in todo/config with propose_change (stack: todo, environment: main, snapshot: <its name>).")
+  answer=$(ask_agent todo alice "Please go ahead now: list_snapshots for the stack todo in todo, take the newest deploy-… one, and propose restores/web.yaml in todo/config with propose_change (stack: web, environment: main, snapshot: <its name>).")
 fi
 # Looked at again for a while, and what the log held is said: one look missed
 # a call that was in it, and nothing told why.
@@ -143,7 +143,7 @@ check "the approval check passes"          until_true 120 restore_approved
 check "alice merges it"                    test "$(git_api alice -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' "$hp/config/changes/${rpr:-0}/merge")" = 200
 restored_again() { v=$(zfs get -H -o value garrison:restored "$todo_ds"); [ "$v" != - ] && [ "$v" != "$was" ]; }
 check "the deployer restores it"           until_true 300 restored_again
-todo_back() { status_is 302 todo.todo / 5; }
+todo_back() { status_is 302 web.todo / 5; }
 check "todo answers again"                 until_true 180 todo_back
 
 }

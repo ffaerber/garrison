@@ -20,12 +20,19 @@ import (
 // from one unit's config to the other's, and takes itself out; run again,
 // it writes nothing twice.
 func TestTransfer(t *testing.T) {
+	t.Run("lab", func(t *testing.T) { testTransfer(t, "lab", "fd") })
+	// A unit of its own, which has its name: there it is the unit's web.
+	t.Run("fd", func(t *testing.T) { testTransfer(t, "fd", "web") })
+}
+
+// testTransfer moves research's fd to the unit unit, where it is called is.
+func testTransfer(t *testing.T, unit, is string) {
 	// As the template writes it: the unit's name in its image.
 	stackFile := "source: fd\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/research/fd:{{commit}}\", port: 8080 }\n  cache: { image: \"redis:8\" }\nenvironments:\n  main: {}\n"
 	config := map[string]map[string]string{ // unit -> path -> content, on main
-		"research": {"stacks/fd.yaml": stackFile, "transfers/fd.yaml": "repo: fd\nstack: fd\nto: lab\nroutines: [fd-news]\n",
-			"routines.yaml": "- name: daily\n  agent: sentry\n  every: 24h\n- name: fd-news\n  chain: news-page\n  every: 24h\n"},
-		"lab": {"routines.yaml": "- name: weekly\n  agent: coder\n  every: 168h\n"},
+		"research": {"stacks/fd.yaml": stackFile, "transfers/fd.yaml": "repo: fd\nstack: fd\nto: " + unit + "\nroutines: [fd-news]\n",
+			"routines.yaml": "- name: daily\n  agent: sentry\n  every: 24h\n- name: fd-news\n  chain: news-page\n  repo: fd\n  every: 24h\n"},
+		unit: {"routines.yaml": "- name: weekly\n  agent: coder\n  every: 168h\n"},
 	}
 	repos := map[string]bool{"research/fd": true}
 	registry := map[string]string{} // repo:ref and repo@digest -> content
@@ -72,12 +79,15 @@ func TestTransfer(t *testing.T) {
 				return
 			}
 			io.WriteString(w, b)
-		case p == "/v1/units/lab":
+		case p == "/v1/units/"+unit:
 			io.WriteString(w, "{}")
 		case p == "/v1/repos/research/fd/move":
 			delete(repos, "research/fd")
-			repos["lab/fd"] = true
+			repos[unit+"/"+is] = true
 			log = append(log, "transfer "+string(body))
+			if !strings.Contains(string(body), `"`+is+`"`) {
+				t.Errorf("moved as %s", body)
+			}
 			io.WriteString(w, "{}")
 		case strings.Contains(p, "/config/raw/"):
 			unit, path, _ := strings.Cut(strings.TrimPrefix(p, "/v1/repos/"), "/config/raw/")
@@ -134,14 +144,14 @@ func TestTransfer(t *testing.T) {
 	if err := c.transfer(ctx, "research", cfgDir, "transfers/fd.yaml", tr, deployed); err != nil {
 		t.Fatalf("%v\n%s", err, strings.Join(log, "\n"))
 	}
-	if registry["lab/fd:abcdef123456"] == "" || registry["lab/fd@sha256:l"] != "layer" || registry["lab/fd@sha256:c"] != "config" {
+	if registry[unit+"/"+is+":abcdef123456"] == "" || registry[unit+"/"+is+"@sha256:l"] != "layer" || registry[unit+"/"+is+"@sha256:c"] != "config" {
 		t.Errorf("images: %v", registry)
 	}
-	if !repos["lab/fd"] {
+	if !repos[unit+"/"+is] {
 		t.Error("the repo stayed")
 	}
-	if config["lab"]["stacks/fd.yaml"] != strings.Replace(stackFile, "{{registry}}/research/", "{{registry}}/lab/", 1) || strings.Join(stackNames(config["lab"]["routines.yaml"]), " ") != "weekly fd-news" {
-		t.Errorf("lab's config: %v", config["lab"])
+	if config[unit]["stacks/"+is+".yaml"] != strings.NewReplacer("{{registry}}/research/fd:", "{{registry}}/"+unit+"/"+is+":", "source: fd", "source: "+is).Replace(stackFile) || strings.Join(stackNames(config[unit]["routines.yaml"]), " ") != "weekly fd-news" || !strings.Contains(config[unit]["routines.yaml"], "repo: "+is+"\n") {
+		t.Errorf("the new unit's config: %v", config[unit])
 	}
 	if _, ok := config["research"]["stacks/fd.yaml"]; ok || config["research"]["transfers/fd.yaml"] != "" || strings.Join(stackNames(config["research"]["routines.yaml"]), " ") != "daily" {
 		t.Errorf("research's config: %v", config["research"])
@@ -150,7 +160,7 @@ func TestTransfer(t *testing.T) {
 		t.Errorf("not stopped: %v", ran)
 	}
 	// The new unit's config is written before the old one's.
-	lab := slices.IndexFunc(log, func(l string) bool { return strings.HasPrefix(l, "commit lab:") })
+	lab := slices.IndexFunc(log, func(l string) bool { return strings.HasPrefix(l, "commit "+unit+":") })
 	research := slices.IndexFunc(log, func(l string) bool { return strings.HasPrefix(l, "commit research:") })
 	if lab < 0 || research < lab || !strings.Contains(log[lab], "comes from research") {
 		t.Errorf("commits:\n%s", strings.Join(log, "\n"))
@@ -161,7 +171,7 @@ func TestTransfer(t *testing.T) {
 		t.Log("resumed")
 	}
 	for _, l := range log {
-		if strings.HasPrefix(l, "transfer") || strings.HasPrefix(l, "manifest") || strings.HasPrefix(l, "commit lab") {
+		if strings.HasPrefix(l, "transfer") || strings.HasPrefix(l, "manifest") || strings.HasPrefix(l, "commit "+unit) {
 			t.Errorf("again: %s", l)
 		}
 	}

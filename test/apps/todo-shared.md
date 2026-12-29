@@ -1,4 +1,4 @@
-Our todo app, todo/app, needs lists we share, and to show every change at once. Please have the coder add this to it, keeping what it does now (everyone's own list, its page and its API).
+Our todo app, todo/web, needs lists we share, and to show every change at once. Please have the coder add this to it, keeping what it does now (everyone's own list, its page and its API).
 
 Lists:
 - Anyone may make a list, with a name; whoever made it is its owner. The owner shares it with someone by the name they sign in with, or by an invite link; everyone on a list may add, tick and delete its todos; only the owner shares it, removes people, renames or deletes it. Someone may leave a list. Deleting a list deletes its todos. Someone not on a list gets 404 for it.

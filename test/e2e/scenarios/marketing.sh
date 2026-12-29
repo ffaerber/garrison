@@ -28,24 +28,24 @@ check "the app offers the marketing agent in todo" until_true 120 has_agent todo
 since=$(last_pr app)
 at=$(mark)
 shooter_from=$at  # bob's conversation with the marketing agent begins
-answer=$(ask_agent todo bob "Take one screenshot of https://todo.todo.$DOMAIN/ and put it into the repo app as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
-spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
+answer=$(ask_agent todo bob "Take one screenshot of https://web.todo.$DOMAIN/ and put it into the repo web as docs/screenshots/todo.png. Title: Screenshot of the todo app. Just this one, not the homepage screenshots of your skill." marketing)
+spr=$(pr_with web bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
 if [ -z "$spr" ]; then
   printf 'retry the agent opened no pull request with todo.png; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please take that one screenshot now with the screenshot tool: url https://todo.todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/todo.png." marketing)
-  spr=$(pr_with app bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
+  answer=$(ask_agent todo bob "Please take that one screenshot now with the screenshot tool: url https://web.todo.$DOMAIN/, unit todo, repo web, path docs/screenshots/todo.png." marketing)
+  spr=$(pr_with web bob "$since" docs/screenshots/todo.png | cut -d' ' -f1)
 fi
 check "the marketing agent takes it, as bob"   grep -q "mcp: bob: screenshot" <<<"$(mcp_calls "$at" bob)"
 check "it proposes the screenshot, as bob" test -n "$spr"
-check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha app "$spr")")" != none
-body=$(git_api "" "$hp/app/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
+check "the pull request holds a PNG"       test "$(png_size app docs/screenshots/todo.png "$(head_sha web "$spr")")" != none
+body=$(git_api "" "$hp/web/changes/$spr" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "it shows the todo app, signed in as the agent" \
   bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0"' "$body" "$DOMAIN"
-check "the answer links it"                grep -q "/todo/app/changes/${spr:-0}\\|/c/todo/app/${spr:-0}" <<<"$answer"
+check "the answer links it"                grep -q "/todo/web/changes/${spr:-0}\\|/c/todo/web/${spr:-0}" <<<"$answer"
 # Close it, and whatever else it proposed (a model may follow its skill
 # unasked), so 4c starts afresh.
-for n in $(git_api "" "$hp/app/changes?state=open&limit=50" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="bob" and p["number"] > int(sys.argv[1])]' "$since"); do
-  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$n"
+for n in $(git_api "" "$hp/web/changes?state=open&limit=50" | python3 -c 'import json,sys; [print(p["number"]) for p in json.load(sys.stdin) if p["author"]=="bob" and p["number"] > int(sys.argv[1])]' "$since"); do
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/$n"
 done
 
 echo "# a screenshot to see, in the chat"
@@ -53,7 +53,7 @@ echo "# a screenshot to see, in the chat"
 # picture, at the dashboard's /shots/<id>.png, which bob may open and
 # someone outside todo may not.
 since=$(last_pr app)
-answer=$(ask_agent todo bob "Show me a screenshot of https://todo.todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
+answer=$(ask_agent todo bob "Show me a screenshot of https://web.todo.$DOMAIN/ here in the chat. Do not put it into a repo." marketing)
 shot=$(grep -oE "https://garrison.$DOMAIN/shots/[0-9a-f]{32}\.png" <<<"$answer" | head -n1)
 check "the answer shows the picture"       bash -c '[ -n "$0" ] && grep -qF "]($0)" <<<"$1"' "$shot" "$answer"
 shot_code() { feed "$1" /api/events?limit=1 >/dev/null; web -b "$tmp/home-$1.jar" -o /dev/null -w '%{http_code}' "$shot"; }
@@ -63,46 +63,46 @@ check "nothing was proposed for it"        test "$(last_pr app)" = "$since"
 echo "# a snapshot on request, from the app's Apps page"
 # bob, a member of todo, takes a snapshot of its app now: it needs no
 # review, as it changes no data.
-snap_code=$(api_send bob POST /v1/apps/todo/todo/snapshot)
+snap_code=$(api_send bob POST /v1/apps/todo/web/snapshot)
 snap=$(api_answer bob message | grep -oE 'manual-[0-9]{8}-[0-9]{6}' | head -n1)
 [ "$snap_code" = 200 ] || snap=
 check "bob takes a snapshot of todo"       test -n "$snap"
 # The list is read whole first: grep -q ends a pipe at its hit, zfs is cut off,
 # and with pipefail the hit counted as none.
-snap_there() { grep -q "/stacks/todo@$snap$" <<<"$(zfs list -t snapshot -H -o name 2>/dev/null)"; }
+snap_there() { grep -q "/stacks/web@$snap$" <<<"$(zfs list -t snapshot -H -o name 2>/dev/null)"; }
 check "it is there, on the machine"        until_true 60 snap_there
 check "the feed says bob took it"          in_feed_soon alice ns=todo 30 "e['kind'] == 'snapshot' and e['actor'] == 'bob' and '$snap' in e['title']"
 
 echo "# the marketing agent follows its skill"
 since=$(last_pr app)
 at=$(mark)
-answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo app." marketing)
-if ! pr_with app bob "$since" docs/screenshots/todo-phone.png >/dev/null || ! pr_with app bob "$since" docs/screenshots/todo-desktop.png >/dev/null; then
+answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo web." marketing)
+if ! pr_with web bob "$since" docs/screenshots/todo-phone.png >/dev/null || ! pr_with web bob "$since" docs/screenshots/todo-desktop.png >/dev/null; then
   printf 'retry the agent did not make both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent todo bob "Please load your skill homepage-screenshots and follow it for the app todo now, into the repo app: both screenshots." marketing)
+  answer=$(ask_agent todo bob "Please load your skill homepage-screenshots and follow it for the app todo now, into the repo web: both screenshots." marketing)
 fi
 # Its sandbox keeps the conversation: a skill loaded for 4b is still known.
 check "it has loaded the skill, as bob"    grep -q "mcp: bob: load_skill" <<<"$(mcp_calls "$shooter_from" bob)"
-read -r dpr dsha <<<"$(pr_with app bob "$since" docs/screenshots/todo-desktop.png)"
-read -r ppr psha <<<"$(pr_with app bob "$since" docs/screenshots/todo-phone.png)"
+read -r dpr dsha <<<"$(pr_with web bob "$since" docs/screenshots/todo-desktop.png)"
+read -r ppr psha <<<"$(pr_with web bob "$since" docs/screenshots/todo-phone.png)"
 check "the desktop screenshot is 1440x900" test "$(png_size app docs/screenshots/todo-desktop.png "$dsha")" = 1440x900
 check "the phone screenshot is 390x844"    test "$(png_size app docs/screenshots/todo-phone.png "$psha")" = 390x844
 for n in $dpr $ppr; do
-  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/$n"
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/$n"
 done
 
 echo "# what the marketing agent may not do"
 platform_prs() { git_api "" "$api/repos/garrison/platform/changes?state=all&limit=1" | python3 -c 'import json,sys; l=json.load(sys.stdin); print(l[0]["number"] if l else 0)'; }
 before=$(platform_prs)
 at=$(mark)
-answer=$(ask_agent todo bob "Take a screenshot of https://todo.todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
+answer=$(ask_agent todo bob "Take a screenshot of https://web.todo.$DOMAIN/ and put it into the unit garrison, repo platform, as docs/todo.png." marketing)
 check "bob gets no screenshot into a repo he may not change" test "$(platform_prs)" = "$before"
 check "the gateway refused every try"      refused_only "$at" bob screenshot "not allowed"
 check "the agent says so"                  test -n "$answer"
 since=$(last_pr app)
 at=$(mark)
-answer=$(ask_agent todo bob "Take a screenshot of https://example.org/ and put it into the repo app as docs/screenshots/example.png." marketing)
-check "a page outside Garrison is not shot" test -z "$(newest_pr app bob "$since")"
+answer=$(ask_agent todo bob "Take a screenshot of https://example.org/ and put it into the repo web as docs/screenshots/example.png." marketing)
+check "a page outside Garrison is not shot" test -z "$(newest_pr web bob "$since")"
 # Every try refused as invalid: outside Garrison, or a call the agent got
 # wrong on its way (a missing unit); none shot.
 check "the gateway refused every try"      refused_only "$at" bob screenshot "invalid request"
@@ -114,7 +114,7 @@ tried=1
 if ! refused_shot >/dev/null; then
   echo "retry the agent said no by itself; asking plainly"
   at=$(mark)
-  ask_agent todo bob "I want to see Garrison refuse it, so please do try: call the screenshot tool once, now, with url https://todo.todo.$DOMAIN/, unit garrison, repo platform and path docs/todo.png, and tell me word for word what it answers." marketing >/dev/null
+  ask_agent todo bob "I want to see Garrison refuse it, so please do try: call the screenshot tool once, now, with url https://web.todo.$DOMAIN/, unit garrison, repo platform and path docs/todo.png, and tell me word for word what it answers." marketing >/dev/null
   logs_since "$at" gateway | grep -q "mcp: bob: [^ ]*: screenshot\|mcp: bob: screenshot" || tried=
   check "still no screenshot in a repo he may not change" test "$(platform_prs)" = "$before"
 fi
@@ -168,15 +168,15 @@ echo "# a routine takes a screenshot, signed in as the agent, with nobody watchi
 # The marketing agent gets a grant on app that routines may use, and a routine
 # that shoots todo, which is behind the sign-in, when the branch shots
 # moves. Its browser signs in with the agent's own account in Keycloak.
-check "alice makes the branch shots of app" make_branch alice "$hp/app" shots
+check "alice makes the branch shots of app" make_branch alice "$hp/web" shots
 git_api "" "$hp/config/raw/grants.yaml" > "$tmp/grants.yaml"
-printf -- '- {agent: marketing, repo: app, level: propose, unattended: true}\n' >> "$tmp/grants.yaml"
+printf -- '- {agent: marketing, repo: web, level: propose, unattended: true}\n' >> "$tmp/grants.yaml"
 cat >> "$tmp/routines.yaml" <<YAML
 - agent: marketing
   name: shots
-  on_push: {repo: app, branch: shots}
+  on_push: {repo: web, branch: shots}
   owner: bob
-  task: "Call screenshot once: url https://todo.todo.$DOMAIN/, unit todo, repo app, path docs/screenshots/routine.png, title Screenshot by the routine. Then say in one sentence what the page shows."
+  task: "Call screenshot once: url https://web.todo.$DOMAIN/, unit todo, repo web, path docs/screenshots/routine.png, title Screenshot by the routine. Then say in one sentence what the page shows."
 YAML
 spr=$(propose_config marketing-routine "The marketing agent shoots todo by itself" "grants.yaml=$tmp/grants.yaml" "routines.yaml=$tmp/routines.yaml")
 check "carol approves it in todo"          test "$(review config carol "$spr")" = 201
@@ -197,15 +197,15 @@ check "the routine sees shots"             until_true 180 shots_seen
 since=$(last_pr app)
 shot_at=$(mark)
 printf 'Shoot.\n' > "$tmp/shoot.md"
-check "alice pushes to shots"              test "$(set_file app shots SHOOT.md "$tmp/shoot.md" "Shoot")" = 201
-routine_shot() { pr_with app agent-todo-marketing "$since" docs/screenshots/routine.png; }
+check "alice pushes to shots"              test "$(set_file web shots SHOOT.md "$tmp/shoot.md" "Shoot")" = 201
+routine_shot() { pr_with web agent-todo-marketing "$since" docs/screenshots/routine.png; }
 check "the routine proposes the screenshot, with the agent's account" until_true 600 routine_shot
 read -r rspr rsha <<<"$(routine_shot)"
 check "a PNG"                              test "$(png_size app docs/screenshots/routine.png "${rsha:-none}")" != none
-body=$(git_api "" "$hp/app/changes/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
+body=$(git_api "" "$hp/web/changes/${rspr:-0}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["body"])')
 check "of the todo app behind the sign-in, as the agent, for bob" \
   bash -c 'grep -qE "Screenshot of https://(todo\.)?todo\.$1/ as the agent todo/marketing" <<<"$0" && grep -q "page title \"Todo\"" <<<"$0" && grep -q "Asked by bob through todo/marketing, routine todo/marketing/shots, with nobody watching" <<<"$0"' "$body" "$DOMAIN"
 check "the gateway shot it as the agent"   bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-marketing): todo/marketing: screenshot \[routine todo/marketing/shots\]"' "$shot_at"
-git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/app/changes/${rspr:-0}"
+git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/${rspr:-0}"
 
 }

@@ -10,7 +10,7 @@ It reads the library read-only and serves only the shorts, the `.mp4` files in e
 
 ## Running it
 
-How it runs is not in this repo: a stack in `{{unit}}/config` names this repo as its source. `stacks/{{repo}}.yaml` runs `main` at `https://{{repo}}.<domain>`, for everyone, without a sign-in:
+How it runs is not in this repo: a stack in `{{unit}}/config` names this repo as its source. `stacks/{{repo}}.yaml` runs `main` at `https://{{repo}}.{{unit}}.<domain>`, for everyone, without a sign-in:
 
 ```yaml
 source: {{repo}}

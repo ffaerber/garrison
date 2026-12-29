@@ -13,7 +13,7 @@ case ${PART:-} in before|after) "rename_$PART" ;; *) bad "PART is before or afte
 main_machine() { kubectl get nodes --selector node-role.kubernetes.io/control-plane --output jsonpath='{.items[0].metadata.name}'; }
 # sql QUERY: QUERY in the todo app's database, as its own user and database
 # (POSTGRES_USER, POSTGRES_DB in the db container: the agents name them).
-sql() { in_app todo.todo db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -tAc "$1"' sh "$1" 2>/dev/null | tr -d '[:space:]'; }
+sql() { in_app web.todo db sh -c 'psql -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -tAc "$1"' sh "$1" 2>/dev/null | tr -d '[:space:]'; }
 # todos: how many rows the todo app's table holds. The agents wrote the
 # app, so the table is the one whose name has "todo" in it, in their database.
 todos() {
@@ -71,7 +71,7 @@ check "todo has the same todos"            until_true 300 same_rows
 check "the chats' workspaces are still there" diff "$kept/workspaces" <(workspaces)
 tools_gone() { ! kubectl get namespace garrison-machine >/dev/null 2>&1 && ! kubectl get clusterrole garrison-machine >/dev/null 2>&1; }
 check "what renamed it is gone, with its rights over the machine" until_true 180 tools_gone
-check "todo answers"                       status_is 302 todo.todo / 300
+check "todo answers"                       status_is 302 web.todo / 300
 on_new() { api_as alice /v1/storage | python3 -c '
 import json,sys
 d=json.load(sys.stdin)

@@ -39,9 +39,9 @@ echo "# alice and bob ask the coder for opposite changes at once"
 local before ca cb
 before=$(last_pr app)
 ca=$(chat_start alice todo/coder) cb=$(chat_start bob todo/coder)
-( ASK_WAIT=1200 chat_say alice "${ca:-0}" "In todo/app, make the page's background light blue (#dbeafe), and merge it. Do not ask back." > "$tmp/long-alice.txt" ) &
+( ASK_WAIT=1200 chat_say alice "${ca:-0}" "In todo/web, make the page's background light blue (#dbeafe), and merge it. Do not ask back." > "$tmp/long-alice.txt" ) &
 local pa=$!
-( ASK_WAIT=1200 chat_say bob "${cb:-0}" "In todo/app, make the page's background light green (#dcfce7), and merge it. Do not ask back." > "$tmp/long-bob.txt" ) &
+( ASK_WAIT=1200 chat_say bob "${cb:-0}" "In todo/web, make the page's background light green (#dcfce7), and merge it. Do not ask back." > "$tmp/long-bob.txt" ) &
 local pb=$!
 wait "$pa" "$pb"
 check "alice is answered"                  test -s "$tmp/long-alice.txt"
@@ -51,22 +51,22 @@ for who in alice bob; do printf 'note  %s: %s\n' "$who" "$(head -c 300 "$tmp/lon
 # colours, not both.
 one_colour() {
   local f pages=""
-  for f in $(git_api "" "$hp/app/tree?ref=main" | python3 -c 'import json,sys; [print(e["path"]) for e in json.load(sys.stdin) if e["type"] == "file" and e["path"].endswith((".html", ".css"))]'); do
-    pages+=$(git_api "" "$hp/app/raw/$f?ref=main")
+  for f in $(git_api "" "$hp/web/tree?ref=main" | python3 -c 'import json,sys; [print(e["path"]) for e in json.load(sys.stdin) if e["type"] == "file" and e["path"].endswith((".html", ".css"))]'); do
+    pages+=$(git_api "" "$hp/web/raw/$f?ref=main")
   done
   grep -qiE '#dbeafe|#dcfce7' <<<"$pages" && ! { grep -qi '#dbeafe' <<<"$pages" && grep -qi '#dcfce7' <<<"$pages"; }
 }
 # What waits for a person (the human in the loop) carol approves and
 # merges, oldest first; the second may no longer merge after the first.
 local m
-for m in $(changes_py app open 'print(" ".join(str(c["number"]) for c in sorted(cs, key=lambda c: c["number"]) if c["number"] > int(sys.argv[1])))' "$before"); do
+for m in $(changes_py web open 'print(" ".join(str(c["number"]) for c in sorted(cs, key=lambda c: c["number"]) if c["number"] > int(sys.argv[1])))' "$before"); do
   review app carol "$m" >/dev/null
   merges app carol "$m" carol >/dev/null || echo "note  change $m did not merge after the other"
 done
 check "main ends with one of them"         until_true 300 one_colour
-# head_built: main's head of todo/app is what the deployer applied.
-head_built() { local sha; sha=$(branch_sha "$hp/app" main) && [ -n "$sha" ] && garrison applied | grep -q "^app todo/todo@main todo.todo ${sha:0:12}"; }
+# head_built: main's head of todo/web is what the deployer applied.
+head_built() { local sha; sha=$(branch_sha "$hp/web" main) && [ -n "$sha" ] && garrison applied | grep -q "^app todo/web@main web.todo ${sha:0:12}"; }
 check "which is built and deployed"        until_true 1200 head_built
-check "the app is up"                      kubectl --namespace app-todo-todo rollout status deployment/web --timeout 300s
+check "the app is up"                      kubectl --namespace app-todo-web rollout status deployment/web --timeout 300s
 check "no turn is left running"            until_true 300 nothing_running
 }

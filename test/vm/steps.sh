@@ -328,7 +328,7 @@ step_wishes() { scenario wishes; }
 
 # A unit with an app of its own, which its agents write as alice asks
 # (test/apps/todo.md), built by its pipeline on the user runner and
-# deployed by the deployer: todo/app, left running.
+# deployed by the deployer: todo/web, left running.
 step_deploy() {
   sync_repo
   put_llm_key

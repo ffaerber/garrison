@@ -1,5 +1,5 @@
 """Vague requests to the commander, beside every page of the app, and the
-agents guiding the person to what they mean. todo has two apps, todo/app (the todo list) and todo/quotes,
+agents guiding the person to what they mean. todo has two apps, todo/web (the todo list) and todo/quotes,
 so "the background" is ambiguous: the commander asks which, and the change
 goes to the app's code, not its stack. An address for an app is the
 opposite: its stack, in todo/config, not its code. It is asked for quotes,
@@ -13,7 +13,7 @@ import re
 
 from lib import Person, attempt, browser, change_files, changes, check, done, git, newest_change, section, until
 
-NS, REPO, STACK = "todo", "app", "todo"
+NS, REPO, STACK = "todo", "web", "web"
 HOST = f"{STACK}.{NS}"  # its address below the domain
 b = browser()
 bob, carol = Person(b, "bob"), Person(b, "carol")
@@ -65,11 +65,11 @@ check("and changes nothing yet", lambda: newest(REPO, before) is None and newest
 second = check("told, it goes on", bob.commander, "The todo list, its page.") or ""
 print(f"it said: {second[:300]!r}", flush=True)
 check("and does not ask which app again", lambda: not asks_back(second, "quotes"))
-pr = attempt("a change of todo/app, as bob", until, 900, lambda: newest(REPO, before), every=10)
+pr = attempt("a change of todo/web, as bob", until, 900, lambda: newest(REPO, before), every=10)
 if not pr:
     print("retry nothing proposed yet; asking plainly", flush=True)
-    bob.commander("Please propose it now: in todo/app, set the page's background colour (--bg in page.html) to a blue.")
-    pr = check("asked plainly, a change of todo/app", until, 900, lambda: newest(REPO, before), every=10)
+    bob.commander("Please propose it now: in todo/web, set the page's background colour (--bg in page.html) to a blue.")
+    pr = check("asked plainly, a change of todo/web", until, 900, lambda: newest(REPO, before), every=10)
 diff = (git(f"/repos/{NS}/{REPO}/changes/{pr}/diff") if pr else "") or ""
 def sets_blue():
     if not any(blue(c) for c in bg_of(diff)):

@@ -15,7 +15,7 @@ Each merge builds the page again and deploys it. The scout reads the web but can
 
 ## Running it
 
-How it runs is not in this repo: a stack in `{{unit}}/config` names this repo as its source. `stacks/{{repo}}.yaml` runs `main` at `https://{{repo}}.<domain>`, behind the installation's sign-in:
+How it runs is not in this repo: a stack in `{{unit}}/config` names this repo as its source. `stacks/{{repo}}.yaml` runs `main` at `https://{{repo}}.{{unit}}.<domain>`, behind the installation's sign-in:
 
 ```yaml
 source: {{repo}}

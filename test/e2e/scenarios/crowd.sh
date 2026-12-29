@@ -50,7 +50,7 @@ done
 echo "# a second message while the coder still answers"
 id=$(cat "$tmp/crowd-4.chat")
 # A turn that takes a while: the second message comes while it runs.
-ask_bg 6 bob "$id" "In your workspace, run the command sleep 40 with bash, then list the files of the repo todo/app. Change nothing."
+ask_bg 6 bob "$id" "In your workspace, run the command sleep 40 with bash, then list the files of the repo todo/web. Change nothing."
 working() { api_send bob GET "/v1/chats/$id" >/dev/null && python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["chat"]["working"] else 1)' "$tmp/api-bob.json"; }
 check "it works on the first"              until_true 30 working
 code=$(api_as bob "/v1/chats/$id/messages" --max-time 60 -o "$tmp/crowd-second.json" -w '%{http_code}' -X POST \
@@ -65,7 +65,7 @@ local word=routine$RANDOM rpr
 cat >> "$tmp/routines.yaml" <<YAML
 - agent: scout
   name: crowd-moved
-  on_push: {repo: app, branch: main}
+  on_push: {repo: web, branch: main}
   owner: bob
   task: Say only the word $word, nothing else. Use no tools.
 YAML
@@ -82,7 +82,7 @@ bid=$(chat_start bob todo/scout)
 local bw=crowd$RANDOM$RANDOM
 ask_bg 8 bob "$bid" "Say only the word $bw, nothing else. Use no tools."
 printf 'Crowd.\n' > "$tmp/crowd.md"
-check "a change lands on app's main meanwhile" to_main app CROWD.md "$tmp/crowd.md" "Crowd"
+check "a change lands on app's main meanwhile" to_main web CROWD.md "$tmp/crowd.md" "Crowd"
 routine_post() { in_feed bob ns=todo "e['kind'] == 'post' and e['agent'] == 'todo/scout' and 'crowd-moved' in e['detail'] and '$word' in e['detail'].lower()"; }
 check "the routine's answer is posted in todo's feed" until_true 600 routine_post
 until_true 900 test -s "$tmp/crowd-8.secs"
@@ -95,18 +95,18 @@ echo "# two agents change one repo at once, for alice and for bob"
 local before
 before=$(last_pr app)
 id=$(chat_start alice todo/coder)
-ask_bg 9 alice "$id" "In the repo todo/app, propose a new file CROWD-A.md with the one line: by the coder, for alice. Only that file; use propose_patch now, do not ask back."
+ask_bg 9 alice "$id" "In the repo todo/web, propose a new file CROWD-A.md with the one line: by the coder, for alice. Only that file; use propose_patch now, do not ask back."
 bid=$(chat_start bob todo/developer)
-ask_bg 10 bob "$bid" "In the repo todo/app, propose a new file CROWD-B.md with the one line: by the developer, for bob. Only that file; use propose_patch now, do not ask back."
+ask_bg 10 bob "$bid" "In the repo todo/web, propose a new file CROWD-B.md with the one line: by the developer, for bob. Only that file; use propose_patch now, do not ask back."
 until_true 900 test -s "$tmp/crowd-9.secs"
 until_true 900 test -s "$tmp/crowd-10.secs"
-# files_of N: the files of todo/app's change N, one per line.
-files_of() { git_api "" "$hp/app/changes/$1/files" | python3 -c 'import json,sys; [print(f["path"]) for f in json.load(sys.stdin) or []]'; }
-# change_with FILE: a change of todo/app since this section holds FILE, and
+# files_of N: the files of todo/web's change N, one per line.
+files_of() { git_api "" "$hp/web/changes/$1/files" | python3 -c 'import json,sys; [print(f["path"]) for f in json.load(sys.stdin) or []]'; }
+# change_with FILE: a change of todo/web since this section holds FILE, and
 # no CROWD file but it.
 change_with() {
   local m files
-  for m in $(changes_py app all 'print(" ".join(str(c["number"]) for c in cs if c["number"] > int(sys.argv[1])))' "$before"); do
+  for m in $(changes_py web all 'print(" ".join(str(c["number"]) for c in cs if c["number"] > int(sys.argv[1])))' "$before"); do
     files=$(files_of "$m")
     grep -qx "$1" <<<"$files" || continue
     [ "$(grep -c '^CROWD-' <<<"$files")" = 1 ] && return 0

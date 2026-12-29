@@ -2,13 +2,13 @@
 # routines: a routine runs when main moves, with nobody watching, and asks its person.
 section_routines() {
 talk_setup || return 0
-echo "# the developer gets a routine for when main of app moves"
+echo "# the developer gets a routine for when main of web moves"
 cat >> "$tmp/routines.yaml" <<'YAML'
 - agent: developer
   name: main-moved
-  on_push: {repo: app, branch: main}
+  on_push: {repo: web, branch: main}
   owner: bob
-  task: Call read_file on stacks/todo.yaml of the repo config of the unit todo, then say in one sentence which environments it has. Change nothing.
+  task: Call read_file on stacks/web.yaml of the repo config of the unit todo, then say in one sentence which environments it has. Change nothing.
 YAML
 rpr=$(propose_config main-moved "The developer's routine" "routines.yaml=$tmp/routines.yaml")
 check "carol approves the routine"         test "$(review config carol "$rpr")" = 201
@@ -18,7 +18,7 @@ check "alice merges it"                    merges config alice "$rpr" carol
 sleep 90
 mainmoved=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf 'Notes.\n' > "$tmp/notes.md"
-check "a change lands on app's main"       to_main app NOTES.md "$tmp/notes.md" "Notes"
+check "a change lands on app's main"       to_main web NOTES.md "$tmp/notes.md" "Notes"
 
 echo "# a routine runs when main moves, with nobody watching"
 # routine_post: the developer's report of its run, a post in todo's feed.
@@ -27,7 +27,7 @@ check "its answer is posted in todo's feed" until_true 600 routine_post
 routine_post >/dev/null ||
   for s in agents gateway; do kubectl --namespace garrison logs "deployment/$s" --since=15m 2>&1 | grep -E 'main-moved|post: ' | tail -8 | sed 's/^/      /'; done
 check "it read as its own account, for bob" bash -c 'kubectl --namespace garrison logs deployment/gateway --since-time="$0" 2>&1 | grep -q "mcp: bob (nobody watching, as agent-todo-developer): todo/developer: [a-z_]* \[routine todo/developer/main-moved\]"' "$mainmoved"
-head_kept() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/developer/main-moved'")" = "$(branch_sha "$hp/app" "main")" ]; }
+head_kept() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/developer/main-moved'")" = "$(branch_sha "$hp/web" "main")" ]; }
 check "the commit it saw is kept, for after a restart" head_kept
 check "the feed has the run, for todo's people" in_feed carol ns=todo "e['kind'] == 'routine' and e['agent'] == 'todo/developer' and e['actor'] == 'bob' and e['status'] == 'ok' and e['detail'] != ''"
 
@@ -39,7 +39,7 @@ check "a root admin approves the asker, alice merges it" lands "$apr"
 cat >> "$tmp/routines.yaml" <<'YAML'
 - agent: asker
   name: colour
-  on_push: {repo: app, branch: main}
+  on_push: {repo: web, branch: main}
   owner: bob
   task: "Call ask_person with exactly this question: Which colour should the header of todo be, blue or green? Then end your turn. When you have the answer, reply with one sentence that names the colour chosen."
 YAML
@@ -51,7 +51,7 @@ check "alice merges it"                    test "$(merge config alice "$rpr")" =
 asker_seen() { kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'todo/asker/colour'" | grep -q .; }
 check "the routine sees main"              until_true 180 asker_seen
 printf 'More notes.\n' > "$tmp/notes2.md"
-check "another change lands on app's main" to_main app NOTES2.md "$tmp/notes2.md" "More notes"
+check "another change lands on app's main" to_main web NOTES2.md "$tmp/notes2.md" "More notes"
 # question_post: the asker's question to bob: a chat of his with it that the
 # asker started, asking; prints the chat's id.
 question_post() {
@@ -101,7 +101,7 @@ not_waiting() { api_as bob /v1/inbox >/dev/null && ! asked_in_inbox bob; }
 check "bob's inbox no longer lists it"    until_true 60 not_waiting
 
 echo "# another unit's routine starts on todo's releases, once todo publishes them"
-# A unit site, whose sentry reports each release of todo/app. todo's
+# A unit site, whose sentry reports each release of todo/web. todo's
 # releases reach it only once todo's publishes.yaml names site.
 code=$(make_unit site "Our website")
 check "alice makes the unit site"          test "$code" = 200
@@ -110,34 +110,34 @@ check "site has its config"                until_true 120 site_config
 cat > "$tmp/site-routines.yaml" <<'YAML'
 - agent: sentry
   name: todo-news
-  on_release: {unit: todo, repo: app}
+  on_release: {unit: todo, repo: web}
   owner: alice
   task: In one or two sentences, say which version of the todo app was released and what it brings, from its release notes. Change nothing.
 YAML
 check "site gets a routine on todo's releases" set_config site routines.yaml "$tmp/site-routines.yaml"
-# release TAG NOTES: alice releases todo/app's main as TAG, an annotated tag with NOTES.
-release() { test "$(git_post alice "$hp/app/tags" "$(json_obj "name=$1" ref=main "message=$2")")" = 201; }
+# release TAG NOTES: alice releases todo/web's main as TAG, an annotated tag with NOTES.
+release() { test "$(git_post alice "$hp/web/tags" "$(json_obj "name=$1" ref=main "message=$2")")" = 201; }
 seen_tag() { [ "$(kubectl --namespace garrison exec -i deployment/postgres -- psql -U postgres -d garrison -tAc "SELECT head FROM routine_state WHERE key = 'site/sentry/todo-news'")" = "$1" ]; }
 # news_runs: the finished runs of site's routine on todo's releases, as
 # "status<TAB>title<TAB>detail" lines.
 news_runs() { feed alice "/api/events?limit=200&ns=site" | python3 -c '
 import json,sys
 for e in json.load(sys.stdin):
-    if e.get("kind") == "routine" and "todo/app released" in e.get("title","") and e.get("status") != "running":
+    if e.get("kind") == "routine" and "todo/web released" in e.get("title","") and e.get("status") != "running":
         print(e["status"], e["title"], (e.get("detail") or "").replace("\n", " "), sep="\t")'; }
 not_told() { ! seen_tag v0.9.0 && [ -z "$(news_runs)" ]; }
-check "todo releases 0.9 of app"           release v0.9.0 "The first release."
+check "todo releases 0.9 of web"           release v0.9.0 "The first release."
 sleep 90
 check "site's routine is not told: todo publishes nothing to it" not_told
-printf -- '- releases: app\n  to: [site]\n' > "$tmp/publishes.yaml"
-check "todo publishes app's releases to site" set_config todo publishes.yaml "$tmp/publishes.yaml"
+printf -- '- releases: web\n  to: [site]\n' > "$tmp/publishes.yaml"
+check "todo publishes web's releases to site" set_config todo publishes.yaml "$tmp/publishes.yaml"
 check "site's routine sees 0.9, and starts nothing for it" until_true 150 seen_tag v0.9.0
-publishes_shown() { feed alice /u/todo.md | grep -q "the releases of app, to site"; }
+publishes_shown() { feed alice /u/todo.md | grep -q "the releases of web, to site"; }
 check "todo's unit.md says what it publishes" publishes_shown
 check "todo releases 1.0, with notes"      release v1.0.0 "Due dates for todos, and a dark mode."
-news_ran() { news_runs | grep -q "^ok	.*todo/app released v1.0.0"; }
+news_ran() { news_runs | grep -q "^ok	.*todo/web released v1.0.0"; }
 check "site's routine runs on it"          until_true 600 news_ran
-from_notes() { news_runs | grep "todo/app released v1.0.0" | grep -qiE "due|dark"; }
+from_notes() { news_runs | grep "todo/web released v1.0.0" | grep -qiE "due|dark"; }
 check "it tells of the release, from its notes" from_notes
 check "it ran once, on 1.0 alone"          test "$(news_runs | wc -l)" = 1
 [ $failed -eq 0 ] || news_runs | sed 's/^/      /' | cut -c1-300

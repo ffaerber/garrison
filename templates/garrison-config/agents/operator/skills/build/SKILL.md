@@ -57,12 +57,12 @@ add_routine also takes on_push (a repo, a branch, and paths: the files whose cha
 - Its browser signs in as the agent's own account, so screenshot and browse work, also on private environments. propose_change, create_unit and create_repo need a person and are refused.
 - The agent must have the tools the task needs, and no more: pick the one whose role fits: the sentry reads logs and metrics, tries apps in the browser and takes screenshots (good for checks and `on_alert`), the coder proposes code with propose_patch. find_agents shows each agent's tools.
 
-A daily screenshot of the app todo into its repo app, for example, is add_routine with agent sentry, schedule "0 9 * * *", repos [app] and the task below; it writes a grant and a routine in `todo/config`:
+A daily screenshot of the app todo into its repo web, for example, is add_routine with agent sentry, schedule "0 9 * * *", repos [web] and the task below; it writes a grant and a routine in `todo/config`:
 
 ```yaml
 # grants.yaml
 - agent: sentry
-  repo: app
+  repo: web
   level: propose
   for: members
   unattended: true
@@ -72,7 +72,7 @@ A daily screenshot of the app todo into its repo app, for example, is add_routin
   name: daily-screenshot
   schedule: "0 9 * * *"
   owner: alice
-  task: "Take a screenshot of https://todo.<domain>/ at 1280x800 and propose it as docs/screenshots/todo.png in the repo app of todo."
+  task: "Take a screenshot of https://todo.<domain>/ at 1280x800 and propose it as docs/screenshots/todo.png in the repo web of todo."
 ```
 - Write the task as you would ask the agent yourself: what to look at, what to do, what to say.
 

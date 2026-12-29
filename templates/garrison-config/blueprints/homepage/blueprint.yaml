@@ -12,7 +12,8 @@ parts:
     kind: written
     template: web
     how: >-
-      In the unit whose people use it, named home. It has no data of its own:
+      In the unit whose people use it, named web, so that it answers at the
+      unit's own address; named home where the unit has a web already. It has no data of its own:
       its links are in the code, so a new link is a small change.
     brief: >-
       One page that greets the person by name and shows a tile per link: a name,

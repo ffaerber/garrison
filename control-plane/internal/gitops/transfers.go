@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func (c *Config) transfers(ctx context.Context, units []string, deployed map[str
 				ev.Status = events.StatusOK
 				ev.Title = fmt.Sprintf("moved %s from %s to %s in %s", t.What(), ns, t.To, time.Since(started).Round(time.Second))
 				if t.Stack != "" {
-					ev.Link = "https://" + stack.Short(t.Stack+"."+t.To) + "." + c.Domain
+					ev.Link = "https://" + stack.Short(t.Named(t.Stack)+"."+t.To) + "." + c.Domain
 				}
 			}
 			c.record(ctx, ev)
@@ -103,8 +104,8 @@ func (c *Config) transfer(ctx context.Context, ns, cfgDir, rel string, t *stack.
 			}
 			// Its images of the registry are named after the unit: the
 			// stack names them after the new one.
-			data = renameImages(data, c.Domain, ns, t.To)
-			to, err := stack.ParseIn(data, t.To, t.Stack)
+			data = renameRepo(renameImages(data, c.Domain, ns, t.To), c.Domain, t)
+			to, err := stack.ParseIn(data, t.To, t.Named(t.Stack))
 			if err != nil {
 				return err
 			}
@@ -120,17 +121,17 @@ func (c *Config) transfer(ctx context.Context, ns, cfgDir, rel string, t *stack.
 					return fmt.Errorf("the data of %s: %w", app.Stack, err)
 				}
 			}
-			files[path], gone[path] = data, nil
+			files[stack.Dir+"/"+t.Named(t.Stack)+".yaml"], gone[path] = data, nil
 		}
 	}
 	// The repo, with its history: the Git server moves it, and
 	// redirects the old address.
 	if t.Repo != "" {
 		if _, err := c.Git.Repo(ctx, ns, t.Repo); err == nil {
-			if _, err := c.Git.MoveRepo(ctx, ns, t.Repo, t.To, t.Repo); err != nil {
+			if _, err := c.Git.MoveRepo(ctx, ns, t.Repo, t.To, t.Named(t.Repo)); err != nil {
 				return err
 			}
-		} else if _, err := c.Git.Repo(ctx, t.To, t.Repo); err != nil {
+		} else if _, err := c.Git.Repo(ctx, t.To, t.Named(t.Repo)); err != nil {
 			return fmt.Errorf("the repo %s is neither in %s nor in %s", t.Repo, ns, t.To)
 		}
 	}
@@ -145,6 +146,9 @@ func (c *Config) transfer(ctx context.Context, ns, cfgDir, rel string, t *stack.
 			return fmt.Errorf("%s is not a list of routines", routinesFile)
 		}
 		if taken != "" {
+			if is := t.Named(t.Repo); is != t.Repo {
+				taken = regexp.MustCompile(`\brepo: *`+regexp.QuoteMeta(t.Repo)+`\b`).ReplaceAllString(taken, "repo: "+is)
+			}
 			have, err := c.file(ctx, t.To, routinesFile)
 			if err != nil {
 				return err
@@ -285,4 +289,18 @@ func (c *Config) commit(ctx context.Context, ns, message string, files map[strin
 func renameImages(data []byte, domain, from, to string) []byte {
 	r := strings.NewReplacer("{{registry}}/"+from+"/", "{{registry}}/"+to+"/", render.Registry(domain)+"/"+from+"/", render.Registry(domain)+"/"+to+"/")
 	return []byte(r.Replace(string(data)))
+}
+
+// renameRepo has a stack file, whose images are the new unit's already
+// (renameImages), name its repo as it is called there (Transfer.Named).
+func renameRepo(data []byte, domain string, t *stack.Transfer) []byte {
+	is := t.Named(t.Repo)
+	if t.Repo == "" || is == t.Repo {
+		return data
+	}
+	out := regexp.MustCompile(`(?m)^source: *["']?`+regexp.QuoteMeta(t.Repo)+`["']? *$`).ReplaceAllString(string(data), "source: "+is)
+	for _, registry := range []string{"{{registry}}", render.Registry(domain)} {
+		out = strings.ReplaceAll(out, registry+"/"+t.To+"/"+t.Repo+":", registry+"/"+t.To+"/"+is+":")
+	}
+	return []byte(out)
 }

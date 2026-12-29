@@ -313,7 +313,7 @@ check "it waits for a root admin's approval" until_true 90 approval_has "${skill
 # alice acts through the API, as the front end at app.garrison.<domain> does.
 in_inbox() { python3 -c 'import json,sys; sys.exit(0 if any(c["unit"] == "garrison" and c["repo"] == "config" and c["number"] == int(sys.argv[1]) for c in json.load(sys.stdin)["changes"]) else 1)' "$1"; }
 check "it is in alice's inbox, from the API" in_inbox "${skill_pr:-0}" <<<"$(api_as alice /v1/inbox)"
-check "no other site's page may approve it for her" grep -q '^403$' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -o /dev/null -w '%{http_code}' -H "Origin: https://todo.todo.$DOMAIN")"
+check "no other site's page may approve it for her" grep -q '^403$' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -o /dev/null -w '%{http_code}' -H "Origin: https://web.todo.$DOMAIN")"
 check "alice approves it from the app: she did not write it" grep -q '"approved":true' <<<"$(api_as alice "/v1/changes/garrison/config/${skill_pr:-0}/approve" -X POST -H "Origin: https://app.garrison.$DOMAIN")"
 check "the approval counts"                until_true 60 approval_has "${skill_pr:-0}" "^success"
 check "alice merges it from the app"       until_true 60 api_merged alice garrison config "${skill_pr:-0}"
@@ -483,5 +483,5 @@ check "the people, for a root admin"       grep -q '"username":"bob"' <<<"$(api_
 check "the secrets' names, never values"   grep -q '"names"' <<<"$(api_as alice "/v1/secrets?ns=todo")"
 roots_only() { [ "$(api_as alice /v1/models -o /dev/null -w '%{http_code}')" = 200 ] && [ "$(api_as bob /v1/models -o /dev/null -w '%{http_code}')" = 403 ]; }
 check "the models, for root admins only"   roots_only
-check "a secret is not set from another site's page" test "$(api_as alice /v1/secrets/todo/e2e-never -X PUT -H 'Content-Type: application/json' -H "Origin: https://todo.todo.$DOMAIN" -d '{"value":"x"}' -o /dev/null -w '%{http_code}')" = 403
+check "a secret is not set from another site's page" test "$(api_as alice /v1/secrets/todo/e2e-never -X PUT -H 'Content-Type: application/json' -H "Origin: https://web.todo.$DOMAIN" -d '{"value":"x"}' -o /dev/null -w '%{http_code}')" = 403
 }

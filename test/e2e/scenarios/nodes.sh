@@ -73,7 +73,7 @@ ip=$(kubectl --namespace app-todo-notes get pods --selector garrison.io/service=
 cat > "$tmp/probe.yaml" <<YAML
 apiVersion: v1
 kind: Pod
-metadata: { name: probe, namespace: app-todo-todo }
+metadata: { name: probe, namespace: app-todo-web }
 spec:
   restartPolicy: Never
   automountServiceAccountToken: false
@@ -81,10 +81,10 @@ spec:
   containers: [{ name: probe, image: busybox:1.38, command: [sh, -c, "wget -q -T 5 -O - http://$ip/ && echo REACHED || echo BLOCKED"] }]
 YAML
 kubectl apply -f "$tmp/probe.yaml" >/dev/null
-probe_done() { [ "$(kubectl --namespace app-todo-todo get pod probe -o jsonpath='{.status.phase}')" = Succeeded ]; }
+probe_done() { [ "$(kubectl --namespace app-todo-web get pod probe -o jsonpath='{.status.phase}')" = Succeeded ]; }
 until_true 120 probe_done
-check "another app cannot reach it"        bash -c "kubectl --namespace app-todo-todo logs probe | grep -qx BLOCKED"
-kubectl --namespace app-todo-todo delete pod probe --wait=false >/dev/null 2>&1
+check "another app cannot reach it"        bash -c "kubectl --namespace app-todo-web logs probe | grep -qx BLOCKED"
+kubectl --namespace app-todo-web delete pod probe --wait=false >/dev/null 2>&1
 
 echo "# its snapshots and a restore, on the second machine"
 put_notes second
@@ -143,17 +143,17 @@ echo "# the todo app moves to the second machine, with its Postgres database"
 # todo runs since deploy on the main machine, its database (Postgres) on
 # the dataset todo-db, with alice's todo of then. It must stop cleanly and
 # start from the copy, with every row.
-todo_api() { web -b "$tmp/todo.jar" -H "Origin: https://todo.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
+todo_api() { web -b "$tmp/todo.jar" -H "Origin: https://web.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
 todo_login() {
-  sso_login "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
-  [ "$(todo_api -o /dev/null -w '%{http_code}' "https://todo.todo.$DOMAIN/api/todos")" = 200 ]
+  sso_login "$tmp/todo.jar" "https://web.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
+  [ "$(todo_api -o /dev/null -w '%{http_code}' "https://web.todo.$DOMAIN/api/todos")" = 200 ]
 }
 check "alice opens todo"                   until_true 120 todo_login
-add_todo() { todo_api -X POST -d "{\"title\":\"$1\"}" "https://todo.todo.$DOMAIN/api/todos" | grep -q created_by; }
-has_todo() { todo_api "https://todo.todo.$DOMAIN/api/todos" | grep -qF "\"title\":\"$1\""; }
+add_todo() { todo_api -X POST -d "{\"title\":\"$1\"}" "https://web.todo.$DOMAIN/api/todos" | grep -q created_by; }
+has_todo() { todo_api "https://web.todo.$DOMAIN/api/todos" | grep -qF "\"title\":\"$1\""; }
 check "her todo of before is there"        has_todo 'Water the plants'
 check "she adds one just before the move"  add_todo 'Move the database'
-db_node() { kubectl --namespace app-todo-todo get pods --selector garrison.io/service=db --field-selector status.phase=Running --output jsonpath='{.items[0].spec.nodeName}'; }
+db_node() { kubectl --namespace app-todo-web get pods --selector garrison.io/service=db --field-selector status.phase=Running --output jsonpath='{.items[0].spec.nodeName}'; }
 check "its database runs on the main machine" test "$(db_node)" = "$main"
 
 echo "# data on two machines: refused in review, and by the deployer"
@@ -169,7 +169,7 @@ check "it answers at its own address, behind the sign-in" status_is 302 filebrow
 fbds=garrison/ns/todo/stacks/filebrowser
 check "its database, named for what it holds, is on the second machine" on_node zfs list "$fbds/filebrowser.todo.database"
 check "and so is todo's media library"     on_node zfs list garrison/ns/todo/shares/todo.shares.media
-git_api "" "$hp/config/raw/stacks/todo.yaml" > "$tmp/todo-before.yaml"
+git_api "" "$hp/config/raw/stacks/web.yaml" > "$tmp/todo-before.yaml"
 # The stack is the agents' (deploy): its database's service is the one
 # with the dataset todo-db, however they wrote it.
 python3 - "$tmp/todo-before.yaml" > "$tmp/todo-media.yaml" <<'PY'
@@ -182,14 +182,14 @@ for svc in st["services"].values():
 print(yaml.safe_dump(st, sort_keys=False), end="")
 PY
 check "the change mounts the media library in todo's database" grep -q 'share: media' "$tmp/todo-media.yaml"
-twopr=$(propose_config todo-media "todo's database reads the media library" "stacks/todo.yaml=$tmp/todo-media.yaml")
+twopr=$(propose_config todo-media "todo's database reads the media library" "stacks/web.yaml=$tmp/todo-media.yaml")
 check "alice proposes it"                  test -n "$twopr"
 two_status() { check_of "$hp/config" "$twopr" garrison/approval; }
-two_refused() { two_status | grep -q "^failure .*stacks/todo.yaml: [a-z.-]*todo would mount data of more than one machine"; }
+two_refused() { two_status | grep -q "^failure .*stacks/web.yaml: [a-z.-]*todo would mount data of more than one machine"; }
 check "its approval check fails, before anyone merges it" until_true 120 two_refused
 check "naming both machines"               bash -c 'grep -q "the share media on '"$node"'" <<<"$0" && grep -q "its own data on '"$main"'" <<<"$0"' "$(two_status)"
 [ $failed -eq 0 ] || echo "      the check said: $(two_status | head -c 400)"
-two_comment() { comments_of "$hp/config" "$twopr" | grep -q "moves/todo.yaml with stack: todo, environment: main, to: $node"; }
+two_comment() { comments_of "$hp/config" "$twopr" | grep -q "moves/web.yaml with stack: web, environment: main, to: $node"; }
 check "and comments it in full, with the way out: todo to the second machine first" until_true 120 two_comment
 # Not even a root admin merges past the check: the Git server holds every
 # merge to main's rule, the platform's too (members.go).
@@ -201,23 +201,23 @@ check "not even a root admin can merge it past the check" unmergeable
 # Should such a stack reach main anyway, the deployer's own code refuses
 # it, before it changes anything: garrison apply runs the deploy of one
 # stack as the deployer does; a file on its own names its stack and unit.
-{ printf 'stack: todo\nunit: todo\n'; cat "$tmp/todo-media.yaml"; } > "$tmp/todo-media-alone.yaml"
+{ printf 'stack: web\nunit: todo\n'; cat "$tmp/todo-media.yaml"; } > "$tmp/todo-media-alone.yaml"
 garrison apply --domain "$DOMAIN" "$tmp/todo-media-alone.yaml" > "$tmp/apply-two.out" 2>&1
 check "the deployer's code refuses it too" grep -q "todo would mount data of more than one machine" "$tmp/apply-two.out"
-check "and names the way out: todo to the second machine first" grep -q "moves/todo.yaml with stack: todo, environment: main, to: $node" "$tmp/apply-two.out"
+check "and names the way out: todo to the second machine first" grep -q "moves/web.yaml with stack: web, environment: main, to: $node" "$tmp/apply-two.out"
 check "todo's database still runs on the main machine" test "$(db_node)" = "$main"
-check "without the media library"          bash -c "! kubectl --namespace app-todo-todo get deployment db -o yaml | grep -q 'claimName: share-media'"
+check "without the media library"          bash -c "! kubectl --namespace app-todo-web get deployment db -o yaml | grep -q 'claimName: share-media'"
 check "and alice's todos are there"        has_todo 'Move the database'
 check "alice closes the pull request"     git_api alice -f -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/config/changes/$twopr"
 # As before the change, the deployer has nothing to do and nothing to refuse.
 back=$(date -u +%Y-%m-%dT%H:%M:%SZ); sleep 60
 check "and the deployer refuses nothing any more" bash -c "! kubectl --namespace garrison logs deployment/deployer --since-time=$back 2>&1 | grep -q 'more than one machine'"
-tds=garrison/ns/todo/stacks/todo
+tds=garrison/ns/todo/stacks/web
 # The way out the refusal named, in one change: a migration moves todo's
 # own data to the media library's machine, then deploys the stack that
 # mounts it; the deployer holds the stack back until the move is done.
-printf 'steps:\n  - move: { stack: todo, environment: main, to: %s }\n  - apply: { stack: todo, environment: main }\n' "$node" > "$tmp/migration.yaml"
-migpr=$(propose_config todo-media-migration "todo's database moves to the media library, and reads it" "stacks/todo.yaml=$tmp/todo-media.yaml" "migrations/todo-media.yaml=$tmp/migration.yaml")
+printf 'steps:\n  - move: { stack: web, environment: main, to: %s }\n  - apply: { stack: web, environment: main }\n' "$node" > "$tmp/migration.yaml"
+migpr=$(propose_config todo-media-migration "todo's database moves to the media library, and reads it" "stacks/web.yaml=$tmp/todo-media.yaml" "migrations/todo-media.yaml=$tmp/migration.yaml")
 check "alice proposes the move and the library in one change, as the refusal said" test -n "$migpr"
 status_of() { check_of "$hp/config" "$1" garrison/approval; }
 mig_not_refused() { ! status_of "$migpr" | grep -q "more than one machine" && status_of "$migpr" | grep -qE '^(pending|success)'; }
@@ -231,15 +231,15 @@ migrated_ok() { in_feed alice ns=todo "e['kind'] == 'migration' and e['status'] 
 check "the feed says the migration is done, both steps" until_true 600 migrated_ok
 db_there() { [ "$(db_node)" = "$node" ]; }
 check "its database runs there"            until_true 300 db_there
-check "its dataset is on that machine's pool" on_node zfs list "$tds/todo.todo.todo-db"
-check "not on the main machine's any more" bash -c "! zfs list $tds/todo.todo.todo-db >/dev/null 2>&1"
+check "its dataset is on that machine's pool" on_node zfs list "$tds/web.todo.todo-db"
+check "not on the main machine's any more" bash -c "! zfs list $tds/web.todo.todo-db >/dev/null 2>&1"
 check "every todo came along"              until_true 180 has_todo 'Water the plants'
 check "the last one too"                   has_todo 'Move the database'
 check "she adds one there"                 add_todo 'Settled in'
 check "and it is kept"                     has_todo 'Settled in'
-check "with the media library mounted now"  bash -c "kubectl --namespace app-todo-todo get deployment db -o yaml | grep -q 'claimName: share-media'"
+check "with the media library mounted now"  bash -c "kubectl --namespace app-todo-web get deployment db -o yaml | grep -q 'claimName: share-media'"
 check "and the deployer refuses nothing"   bash -c "! kubectl --namespace garrison logs deployment/deployer --since=5m 2>&1 | grep -q 'more than one machine'"
-check "Postgres started cleanly from the copy" bash -c "! kubectl --namespace app-todo-todo logs deployment/db --tail=200 2>&1 | grep -qiE 'PANIC|corrupt|invalid record length|could not locate a valid checkpoint'"
+check "Postgres started cleanly from the copy" bash -c "! kubectl --namespace app-todo-web logs deployment/db --tail=200 2>&1 | grep -qiE 'PANIC|corrupt|invalid record length|could not locate a valid checkpoint'"
 
 echo "# shares between units: cinema reads todo's media library"
 # A unit offers a share to others in its publishes.yaml, read-only unless
@@ -287,12 +287,12 @@ check "another root admin approves; she merges" lands "$copypr"
 copied_ok() { in_feed alice "" "e['kind'] == 'copy' and e['status'] == 'ok' and e['title'].startswith('copied $1\'s data to $2')"; }
 check "the feed says the main machine's data was copied" until_true 300 copied_ok "$main" "$node"
 check "and the second machine's"           until_true 300 copied_ok "$node" "$main"
-check "todo's database is in the main machine's pool now too, as a copy" until_true 60 zfs list "garrison/copies/$node/ns/todo/stacks/todo/todo.todo.todo-db"
-check "with its snapshots"                 bash -c "zfs list -H -t snapshot -o name garrison/copies/$node/ns/todo/stacks/todo/todo.todo.todo-db | grep -q '@copy-'"
-check "never mounted there"                test "$(zfs get -H -o value mounted "garrison/copies/$node/ns/todo/stacks/todo/todo.todo.todo-db")" = no
+check "todo's database is in the main machine's pool now too, as a copy" until_true 60 zfs list "garrison/copies/$node/ns/todo/stacks/web/web.todo.todo-db"
+check "with its snapshots"                 bash -c "zfs list -H -t snapshot -o name garrison/copies/$node/ns/todo/stacks/web/web.todo.todo-db | grep -q '@copy-'"
+check "never mounted there"                test "$(zfs get -H -o value mounted "garrison/copies/$node/ns/todo/stacks/web/web.todo.todo-db")" = no
 check "and so is notes' page"              zfs list "garrison/copies/$node/ns/todo/stacks/notes/notes.todo.html"
 check "the platform's data too: the Git server, Postgres, Keycloak" on_node zfs list "garrison/copies/$main/system"
-check "todo's dev database, on the main machine, is on the second as a copy" until_true 60 on_node zfs list "garrison/copies/$main/ns/todo/stacks/dev-todo/dev-todo.todo.todo-db"
+check "todo's dev database, on the main machine, is on the second as a copy" until_true 60 on_node zfs list "garrison/copies/$main/ns/todo/stacks/dev-web/dev-web.todo.todo-db"
 
 echo "# off-site: every machine's data, encrypted, in a restic repository"
 # A restic REST server in the cluster stands in for the other place.
@@ -334,7 +334,7 @@ three() { [ "$(restic_in snapshots --json | python3 -c 'import json,sys; print(l
 check "one stream per machine and dataset: main's units and platform, the second's units" three
 restore() { restic_in dump --host "$main" --path "/$main/ns.zfs" latest "/$main/ns.zfs" | zfs receive -u -x mountpoint -o canmount=off garrison/offsite-restore; }
 check "brought back from there, the main machine's data" restore
-check "has todo's dev database"            zfs list garrison/offsite-restore/todo/stacks/dev-todo/dev-todo.todo.todo-db
+check "has todo's dev database"            zfs list garrison/offsite-restore/todo/stacks/dev-web/dev-web.todo.todo-db
 zfs destroy -r garrison/offsite-restore >/dev/null 2>&1
 kubectl delete namespace e2e-offsite --wait=false >/dev/null 2>&1
 
@@ -343,15 +343,15 @@ echo "# a repo kept in step with a copy elsewhere"
 # the Git server, with the token from the unit's secret, which it keeps.
 # GitHub is not reached here (the token is made up): the mirror is checked.
 check "alice sets a token for GitHub as a secret of todo" test "$(set_secret alice todo github-todo ghp_e2e_made_up)" = 200
-printf 'mirrors:\n  - repo: app\n    to: https://github.com/garrison-e2e/todo-app.git\n    token: github-todo\n' > "$tmp/mirrors.yaml"
-check "and asks for todo/app to be copied there" set_config todo mirrors.yaml "$tmp/mirrors.yaml"
-mirrored() { git_api "" "$hp/app" | grep -q '"url":"https://github.com/garrison-e2e/todo-app.git"'; }
-check "the Git server pushes todo/app there after every push" until_true 120 mirrored
-token_hidden() { ! git_api "" "$hp/app" | grep -q ghp_e2e; }
+printf 'mirrors:\n  - repo: web\n    to: https://github.com/garrison-e2e/todo-app.git\n    token: github-todo\n' > "$tmp/mirrors.yaml"
+check "and asks for todo/web to be copied there" set_config todo mirrors.yaml "$tmp/mirrors.yaml"
+mirrored() { git_api "" "$hp/web" | grep -q '"url":"https://github.com/garrison-e2e/todo-app.git"'; }
+check "the Git server pushes todo/web there after every push" until_true 120 mirrored
+token_hidden() { ! git_api "" "$hp/web" | grep -q ghp_e2e; }
 check "with the token, which nobody reads back" token_hidden
 printf 'mirrors: []\n' > "$tmp/mirrors.yaml"
 check "she takes it out"                   set_config todo mirrors.yaml "$tmp/mirrors.yaml"
-unmirrored() { ! git_api "" "$hp/app" | grep -q 'todo-app.git'; }
+unmirrored() { ! git_api "" "$hp/web" | grep -q 'todo-app.git'; }
 check "and the mirror is gone"             until_true 120 unmirrored
 
 echo "# the Storage dashboard: every machine's pool and data"
@@ -363,7 +363,7 @@ prom() { grafana_api "" "$g/api/datasources/proxy/uid/prometheus/api/v1/query?qu
 prom_has() { prom "$1" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["data"]["result"] else 1)'; }
 check "Prometheus has the main machine's pool size" until_true 240 prom_has "garrison_zfs_pool_size_bytes{machine=\"$main\",pool=\"garrison\"} > 0"
 check "and the second machine's"           until_true 240 prom_has "garrison_zfs_pool_size_bytes{machine=\"$node\",pool=\"garrison\"} > 0"
-check "todo's database, on the second machine, with its quota" until_true 240 prom_has "garrison_zfs_dataset_quota_bytes{machine=\"$node\",dataset=\"$tds/todo.todo.todo-db\",unit=\"todo\",kind=\"app\"} > 0"
+check "todo's database, on the second machine, with its quota" until_true 240 prom_has "garrison_zfs_dataset_quota_bytes{machine=\"$node\",dataset=\"$tds/web.todo.todo-db\",unit=\"todo\",kind=\"app\"} > 0"
 check "the old copy from the move, on the main machine" until_true 240 prom_has "garrison_zfs_dataset_used_bytes{machine=\"$main\",kind=\"moved\",unit=\"todo\"}"
 check "the copies are on the dashboard, by unit" until_true 240 prom_has "garrison_zfs_dataset_used_bytes{machine=\"$main\",kind=\"copy\",unit=\"todo\"}"
 check "the pools are healthy"              prom_has "min(garrison_zfs_pool_healthy) == 1"

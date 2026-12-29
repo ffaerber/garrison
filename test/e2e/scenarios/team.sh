@@ -25,8 +25,8 @@ tools: [list_repos, read_file, propose_patch, merge_change]
 agents: [tester]
 YAML
 cat > "$tmp/grants.yaml" <<'YAML'
-- {agent: developer, repo: app, branch: dev, level: autonomous}
-- {agent: desk, repo: app, level: propose, for: everyone}
+- {agent: developer, repo: web, branch: dev, level: autonomous}
+- {agent: desk, repo: web, level: propose, for: everyone}
 YAML
 cat > "$tmp/tester.yaml" <<'YAML'
 description: Tries the unit's apps in the browser
@@ -54,7 +54,7 @@ check "the developer gets an account"      until_true 120 has_account agent-todo
 # collaborates AGENT REPO: AGENT's account may write to todo/REPO.
 collaborates() { git_api "" "$hp/$2" | jval 'd.get("access",{}).get(sys.argv[2],"")' "$1" | grep -qx 'write\|admin'; }
 cannot_write() { ! collaborates "$@"; }
-check "it may write to app"               until_true 60 collaborates agent-todo-developer app
+check "it may write to web"               until_true 60 collaborates agent-todo-developer web
 check "and to nothing else"                cannot_write agent-todo-developer config
 check "the app offers the developer in todo" until_true 120 has_agent todo/developer
 check "the tester, without grants, gets none" test "$(git_api "" -o /dev/null -w '%{http_code}' "$api/accounts/agent-todo-tester")" = 404

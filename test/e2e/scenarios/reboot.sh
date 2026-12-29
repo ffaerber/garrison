@@ -35,22 +35,22 @@ runners_up() {
 check "both runners run"                   until_true "$(left)" runners_up
 
 echo "# the app and its database"
-check "todo is up again"                   status_is 302 todo.todo / "$(left)"
+check "todo is up again"                   status_is 302 web.todo / "$(left)"
 todo_open() {
-  sso_login "$tmp/todo.jar" "https://todo.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
-  [ "$(web -b "$tmp/todo.jar" -o /dev/null -w '%{http_code}' "https://todo.todo.$DOMAIN/healthz")" = 200 ]
+  sso_login "$tmp/todo.jar" "https://web.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo.html" alice >/dev/null 2>&1
+  [ "$(web -b "$tmp/todo.jar" -o /dev/null -w '%{http_code}' "https://web.todo.$DOMAIN/healthz")" = 200 ]
 }
 check "alice opens todo"                   until_true 120 todo_open
-check "its database answers"               until_true 120 in_app todo.todo db pg_isready -q
+check "its database answers"               until_true 120 in_app web.todo db pg_isready -q
 
 echo "# a build after the reset"
-# A change on a branch of todo/app: its pipeline runs on the user runner
+# A change on a branch of todo/web: its pipeline runs on the user runner
 # and builds with BuildKit, which runs in Docker beside the cluster.
-local repo=$api/repos/todo/app branch=after-reset sha
+local repo=$api/repos/todo/web branch=after-reset sha
 hp=$api/repos/todo
 make_branch alice "$repo" "$branch" >/dev/null
 date > "$tmp/reset.txt"
-pushed() { [ "$(set_file app "$branch" RESET.txt "$tmp/reset.txt" "After a reset")" = 201 ]; }
+pushed() { [ "$(set_file web "$branch" RESET.txt "$tmp/reset.txt" "After a reset")" = 201 ]; }
 check "alice pushes a change to a branch" pushed
 tip() { branch_sha "$repo" "$1"; }
 sha=$(tip "$branch")

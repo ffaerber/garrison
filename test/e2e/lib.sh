@@ -557,7 +557,7 @@ set_stack() { set_config "$1" "stacks/$2.yaml" "$3" "${4:-}"; }
 # applied_app UNIT/APP@ENV: the deployer has that environment deployed.
 applied_app() { garrison applied | grep -q "^app $1 "; }
 # app_ns STACK: the namespace of the environment STACK, <name>.<unit> (as
-# todo.todo, dev-todo.todo), as render.NamespaceOf makes it.
+# web.todo, dev-web.todo), as render.NamespaceOf makes it.
 app_ns() { case $1 in *.*) echo "app-${1#*.}-${1%%.*}" ;; *) echo "app-$1" ;; esac; }
 # app_up STACK: whether the environment's namespace has its Deployments.
 app_up() { [ -n "$(kubectl --namespace "$(app_ns "$1")" get deployments --output name 2>/dev/null)" ]; }
@@ -858,7 +858,7 @@ has_agent() {
   [ "$(api_send "$who" GET "/v1/chats/agents?unit=${1%%/*}")" = 200 ] && grep -q "\"id\":\"$1\"" "$tmp/api-$who.json" && return 0
   [ "$(api_send "$who" GET /v1/chats/agents)" = 200 ] && grep -q "\"name\":\"${1#*/}\"" "$tmp/api-$who.json"
 }
-can_push() { git_api "$1" "$hp/app" | jval 'd["level"]' | grep -qx 'write\|admin'; }
+can_push() { git_api "$1" "$hp/web" | jval 'd["level"]' | grep -qx 'write\|admin'; }
 cannot_push() { ! can_push "$1"; }
 
 # set_file REPO BRANCH PATH FILE MESSAGE: alice writes FILE to PATH on BRANCH

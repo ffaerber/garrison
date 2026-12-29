@@ -42,7 +42,7 @@ done
 
 echo "# 10 with tools: the coder's files, the commander's units"
 for round in 1 2 3 4 5; do
-  item tools coder "${chat[coder]:-0}" "Which files are in the repo todo/app? Only list them; change nothing." 'main\.go|page\.html|go\.mod|Dockerfile'
+  item tools coder "${chat[coder]:-0}" "Which files are in the repo todo/web? Only list them; change nothing." 'main\.go|page\.html|go\.mod|Dockerfile'
   item tools commander "${chat[commander]:-0}" "Which units am I a person of? Only their names." '\btodo\b'
 done
 

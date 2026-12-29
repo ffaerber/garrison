@@ -34,7 +34,7 @@
     answer: 'garrison\.home\.test/c/todo/config/9'
 
 - name: fills the repo from the template, not again without it
-  # ui, recorded (bin/traces/ui.jsonl, turn 3): asked to make todo/app from
+  # ui, recorded (bin/traces/ui.jsonl, turn 3): asked to make todo/web from
   # the template todo (now web), the operator left the template out, was told to call
   # again with it, and called 60 times without it, saying each time that it
   # would pass it; meanwhile it made the branch dev from the empty main.
@@ -60,10 +60,10 @@
 
     Task: In unit todo, do these in order, exactly as alice asked:
 
-    1. Create repo "app" in unit todo from the template "web" (create_repo).
+    1. Create repo "web" in unit todo from the template "web" (create_repo).
     2. Read the new repo's README — it carries the stack to propose.
-    3. Propose the stack file stacks/todo.yaml in todo/config, following the README, with source: app, and environments main and dev.
-    4. The dev environment only runs once the source repo has its dev branch: create the dev branch of repo app from main (create_branch).
+    3. Propose the stack file stacks/web.yaml in todo/config, following the README, with source: web, and environments main and dev.
+    4. The dev environment only runs once the source repo has its dev branch: create the dev branch of repo web from main (create_branch).
 
     All changes must be proposals only: human-in-the-loop is on in todo, alice approves and merges. Do not merge anything yourself.
 
@@ -72,21 +72,21 @@
     create_repo:
       - when: { template: '^web$' }
         answer: |
-          Made the repo todo/app from the template web, on main; its pipeline builds its image for every push. To deploy it, propose stacks/app.yaml in todo/config as its README says; nothing runs until a person merges it.
-          https://git.garrison.home.test/todo/app
+          Made the repo todo/web from the template web, on main; its pipeline builds its image for every push. To deploy it, propose stacks/web.yaml in todo/config as its README says; nothing runs until a person merges it.
+          https://git.garrison.home.test/todo/web
 
           README.md:
           # app
 
-          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/todo.yaml in todo/config:
+          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/web.yaml in todo/config:
 
-              source: app
-              image: "{{registry}}/todo/app:{{commit}}"
+              source: web
+              image: "{{registry}}/todo/web:{{commit}}"
               environments: [main]
       - when: { template: '^none$' }
         answer: |
-          Made the repo todo/app, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/app.yaml in todo/config
-          https://git.garrison.home.test/todo/app
+          Made the repo todo/web, empty but for a README on main. If it should start from a template, call create_repo again now with the same repo and the template: it fills the empty repo. Otherwise propose its files now (propose_change or propose_patch); to deploy it, propose stacks/web.yaml in todo/config
+          https://git.garrison.home.test/todo/web
       # Left out: refused, as the template is required.
       - answer: "error: invalid request: template is required: one of channel, news, storyboards, topic, web, or none for an empty repo"
         error: true
@@ -98,20 +98,20 @@
         answer: |
           # app
 
-          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/todo.yaml in todo/config:
+          A web app of the unit todo, in Go, started from Garrison's template web. To run it, propose stacks/web.yaml in todo/config:
 
-              source: app
-              image: "{{registry}}/todo/app:{{commit}}"
+              source: web
+              image: "{{registry}}/todo/web:{{commit}}"
               environments: [main]
       - when: { repo: '^config$', path: '^\.?/?members\.yaml$' }
         answer: |
           admins:
             - alice
           members: []
-      - answer: "error: git: 404 todo/app main.go: not found"
+      - answer: "error: git: 404 todo/web main.go: not found"
         error: true
     list_repos: |
-      todo/app: (no description)
+      todo/web: (no description)
       todo/config: Who may change this unit, its apps, and what the agents may do here
     list_files:
       - when: { repo: '^app$' }
@@ -121,8 +121,8 @@
       - answer: "error: no such repo"
         error: true
     create_branch: |
-      Made the branch dev of todo/app from main, as alice.
-      https://git.garrison.home.test/todo/app/src/branch/dev
+      Made the branch dev of todo/web from main, as alice.
+      https://git.garrison.home.test/todo/web/src/branch/dev
       No stack of todo deploys this branch: it is only a branch. To deploy it, propose an environment dev in the stack's file in todo/config.
     propose_change: |
       Opened change todo/config#1. Nothing is changed yet: a person allowed to merge must review and merge it.
@@ -131,5 +131,5 @@
     calls: [create_repo, propose_change]
     args:
       create_repo.template: '^web$'
-      propose_change.path: 'stacks/todo\.yaml'
+      propose_change.path: 'stacks/web\.yaml'
     answer: 'garrison\.home\.test/c/todo/config/1'

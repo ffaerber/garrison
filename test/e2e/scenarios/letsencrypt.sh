@@ -75,8 +75,8 @@ from_pebble() { issuer "$1" | grep -q Pebble; }
 check "Traefik serves the platform's names with Pebble's certificate" until_true 300 from_pebble "git.garrison.$DOMAIN"
 check "one for the domain and *.domain"    has_name "git.garrison.$DOMAIN" "*.$DOMAIN"
 check "which is verified with what the installation trusts" test "$(curl -sS -o /dev/null -w '%{http_code}' --cacert "$TRUST" --resolve "git.garrison.$DOMAIN:443:127.0.0.1" "https://git.garrison.$DOMAIN/v1/health")" = 200
-check "todo's apps get the unit's, from Pebble too" until_true 300 from_pebble "todo.todo.$DOMAIN"
-check "for todo.domain and *.todo.domain"  has_name "todo.todo.$DOMAIN" "*.todo.$DOMAIN"
+check "todo's apps get the unit's, from Pebble too" until_true 300 from_pebble "web.todo.$DOMAIN"
+check "for todo.domain and *.todo.domain"  has_name "web.todo.$DOMAIN" "*.todo.$DOMAIN"
 check "Traefik keeps them"                 test -s "$data/acme.json"
 check "asked without a name, it serves the installation's own (joining)" bash -c "openssl s_client -connect 127.0.0.1:443 -noservername </dev/null 2>/dev/null | openssl x509 -noout -issuer | grep -q 'Garrison CA'"
 
@@ -107,8 +107,8 @@ me() { grep -q '"person":"alice"' <<<"$(api_as alice /v1/me)" || { rm -f "$tmp/h
 check "alice signs in; the API names her"  until_true 300 me
 # The deployer, restarted with the new mode, deployed todo again: its
 # ingress asks Traefik's resolver.
-resolver() { [ "$(kubectl --namespace app-todo-todo get ingress --output 'jsonpath={.items[0].metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver}')" = acme ]; }
+resolver() { [ "$(kubectl --namespace app-todo-web get ingress --output 'jsonpath={.items[0].metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.certresolver}')" = acme ]; }
 check "the deployer deploys todo again, asking for it" until_true 300 resolver
-check "todo answers, verified"             bash -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' --cacert $TRUST --resolve todo.todo.$DOMAIN:443:127.0.0.1 https://todo.todo.$DOMAIN/)\" != 000 ]"
+check "todo answers, verified"             bash -c "[ \"\$(curl -sS -o /dev/null -w '%{http_code}' --cacert $TRUST --resolve web.todo.$DOMAIN:443:127.0.0.1 https://web.todo.$DOMAIN/)\" != 000 ]"
 kubectl --namespace garrison-tests delete pod pebble --ignore-not-found --wait=false >/dev/null
 }

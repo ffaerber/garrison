@@ -15,8 +15,8 @@ section_cve() {
   check "the daily scan is off in a test's VM"  grep -qx 'SCAN_IMAGES=off' "$ETC/install.env"
 
   echo "# an image years old runs in todo"
-  kubectl --namespace app-todo-todo run old-web --image=nginx:1.21.0 --labels=garrison.unit=todo,garrison.io/stack=oldweb >/dev/null
-  check "it runs"                               kubectl --namespace app-todo-todo wait pod/old-web --for=condition=Ready --timeout=180s
+  kubectl --namespace app-todo-web run old-web --image=nginx:1.21.0 --labels=garrison.unit=todo,garrison.io/stack=oldweb >/dev/null
+  check "it runs"                               kubectl --namespace app-todo-web wait pod/old-web --for=condition=Ready --timeout=180s
   check "a scan needs the platform's key"       scan_now wrong 403
   check "a scan starts"                         scan_now "$key" 202
   check "and one at a time"                     scan_now "$key" 409
@@ -30,5 +30,5 @@ section_cve() {
   check "todo's people are told"                until_true 60 in_feed alice ns=todo "e['kind'] == 'vulnerability' and 'oldweb' in e['title']"
   check "nothing of garrison's reaches bob"     bash -c '! grep -q "\"kind\":\"vulnerability\",[^}]*\"unit\":\"garrison\"" <<<"$0"' "$(feed bob '/api/events?limit=500')"
   check "no scanner is left running"            bash -c '[ -z "$(kubectl --namespace garrison get jobs --output name | grep image-scan)" ]'
-  kubectl --namespace app-todo-todo delete pod old-web --wait=false >/dev/null
+  kubectl --namespace app-todo-web delete pod old-web --wait=false >/dev/null
 }

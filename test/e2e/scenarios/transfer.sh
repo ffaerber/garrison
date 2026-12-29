@@ -12,8 +12,8 @@ app_login() {
   up "$1"
 }
 todo_api() { web -b "$tmp/$1.jar" -H "Origin: https://$1.$DOMAIN" -H 'Content-Type: application/json' "${@:2}"; }
-check "alice opens todo"                   until_true 120 app_login todo.todo
-check "and adds a todo"                    grep -q '"created_by":"alice"' <<<"$(todo_api todo.todo -X POST -d '{"title":"Seal the jars"}' "https://todo.todo.$DOMAIN/api/todos")"
+check "alice opens todo"                   until_true 120 app_login web.todo
+check "and adds a todo"                    grep -q '"created_by":"alice"' <<<"$(todo_api web.todo -X POST -d '{"title":"Seal the jars"}' "https://web.todo.$DOMAIN/api/todos")"
 code=$(make_unit lab "Our lab: what we try out")
 check "alice makes the unit lab"           test "$code" = 200
 has_config() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/repos/lab/config/raw/members.yaml?ref=main")" = 200 ]; }
@@ -34,30 +34,30 @@ check "and a secret"                       secret_set "$token"
 recipients() { git_api "" -f "$api/repos/$1/config/raw/secrets/jar-token.yaml" | grep 'recipient: age1' | sort; }
 before=$(recipients todo)
 
-printf 'repo: app\nstack: todo\nto: lab\nroutines: [jars]\nsecrets: [jar-token]\n' > "$tmp/transfer.yaml"
+printf 'repo: web\nstack: web\nto: lab\nroutines: [jars]\nsecrets: [jar-token]\n' > "$tmp/transfer.yaml"
 # The local admin is a root admin: its approval counts for both units.
-check "alice proposes the transfer, approved for todo and lab" set_config todo transfers/todo.yaml "$tmp/transfer.yaml"
+check "alice proposes the transfer, approved for todo and lab" set_config todo transfers/web.yaml "$tmp/transfer.yaml"
 check "the feed says it moved"             in_feed_soon alice ns=todo 300 "e['kind'] == 'transfer' and e['status'] == 'ok'"
-moved_repo() { [ "$(git_api "" "$api/repos/lab/app" | jval 'd["unit"]+"/"+d["name"]')" = lab/app ]; }
-check "the repo is lab/app, with its history" moved_repo
-lab_stack() { git_api "" -f "$api/repos/lab/config/raw/stacks/todo.yaml" | grep -q '{{registry}}/lab/app:'; }
+moved_repo() { [ "$(git_api "" "$api/repos/lab/web" | jval 'd["unit"]+"/"+d["name"]')" = lab/web ]; }
+check "the repo is lab/web, with its history" moved_repo
+lab_stack() { git_api "" -f "$api/repos/lab/config/raw/stacks/web.yaml" | grep -q '{{registry}}/lab/web:'; }
 check "its stack is in lab's config, with lab's images" lab_stack
 check "and its routine"                    bash -c 'grep -q "name: jars" <<<"$0"' "$(git_api "" "$api/repos/lab/config/raw/routines.yaml")"
 after() { local r; r=$(recipients lab) && [ -n "$r" ] && [ "$r" != "$before" ]; }
 check "and its secret, encrypted for lab"  after
 gone_from_todo() {
   local cfg=$api/repos/todo/config/raw
-  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cfg/stacks/todo.yaml")" = 404 ] &&
-    [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cfg/transfers/todo.yaml")" = 404 ] &&
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cfg/stacks/web.yaml")" = 404 ] &&
+    [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cfg/transfers/web.yaml")" = 404 ] &&
     [ "$(git_api "" -o /dev/null -w '%{http_code}' "$cfg/secrets/jar-token.yaml")" = 404 ] &&
     ! git_api "" "$cfg/routines.yaml" | grep -q 'name: jars'
 }
 check "todo's config has none of it left, nor the request" gone_from_todo
-lab_image() { local sha; sha=$(branch_sha "$api/repos/lab/app" main) && [ "$(image_of lab/app "${sha:0:12}")" = 200 ]; }
+lab_image() { local sha; sha=$(branch_sha "$api/repos/lab/web" main) && [ "$(image_of lab/web "${sha:0:12}")" = 200 ]; }
 check "its image is in lab's registry"     lab_image
-check "the app answers at todo.lab"        until_true 300 app_login todo.lab
-check "with alice's todo: its data came along" grep -q 'Seal the jars' <<<"$(todo_api todo.lab "https://todo.lab.$DOMAIN/api/todos")"
-check "the old environment is gone"        until_true 120 app_gone todo.todo
-data_moved() { [ -z "$(zfs list -H -o name -r garrison/ns/todo/stacks/todo 2>/dev/null)" ] && zfs list -H -o name garrison/ns/lab/stacks/todo/todo.lab.todo-db >/dev/null; }
+check "the app answers at web.lab"        until_true 300 app_login web.lab
+check "with alice's todo: its data came along" grep -q 'Seal the jars' <<<"$(todo_api web.lab "https://web.lab.$DOMAIN/api/todos")"
+check "the old environment is gone"        until_true 120 app_gone web.todo
+data_moved() { [ -z "$(zfs list -H -o name -r garrison/ns/todo/stacks/web 2>/dev/null)" ] && zfs list -H -o name garrison/ns/lab/stacks/web/web.lab.todo-db >/dev/null; }
 check "its dataset was renamed, not copied" data_moved
 }
