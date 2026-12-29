@@ -58,7 +58,8 @@ SECRET = re.compile(
 
 
 def when(s):
-    return datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", s).replace("Z", "+00:00"))
+    # At most microseconds, as Python has them: Go writes nanoseconds.
+    return datetime.datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", s).replace("Z", "+00:00"))
 
 
 # Told by the feed, when the run recorded it.
@@ -89,16 +90,27 @@ def shown(files):
     """shown(FILES): a change as it is shown: its files, and the lines of the short ones, 40 at most."""
     room, out = 40, []
     for f in sorted(files, key=lambda f: len(f["lines"])):
-        fits = len(f["lines"]) <= room and not re.search(r"^.\s*(sops|enc):|ENC\[", "\n".join(f["lines"]), re.M)
+        # Lists of checksums tell nobody anything.
+        fits = len(f["lines"]) <= room and not re.search(r"\.sum$|lock", f["name"]) and not re.search(r"^.\s*(sops|enc):|ENC\[", "\n".join(f["lines"]), re.M)
         room -= len(f["lines"]) if fits else 0
         out.append({**f, "lines": f["lines"] if fits else []})
     return out
 
 
 def of_the_feed(feed, begin, end):
-    """of_the_feed(FEED, BEGIN, END): the lines of units' repos and apps in FEED, and the units they are of."""
-    events = [e for e in rows(feed / "events.jsonl")
-              if e["unit"] not in ("", "garrison") and begin <= when(e["at"]) and (not end or when(e["at"]) < end)]
+    """of_the_feed(FEED, BEGIN, END): the lines of units' repos and apps in FEED, and the addresses it put online."""
+    # What a proposal leads to, its builds and deploys, belongs to the
+    # conversation it was made in, also when it happens in the next one.
+    events, opened = [], {}
+    for e in rows(feed / "events.jsonl"):
+        if e["unit"] in ("", "garrison"):
+            continue
+        at, repo = when(e["at"]), (e["unit"], e["repo"] or "config")
+        if e["kind"] == "pr-opened":
+            opened[repo] = opened[(*repo, e["pr"])] = at
+        since = opened.get((*repo, e["pr"]), opened.get(repo, at))
+        if begin <= since and (not end or since < end):
+            events.append(e)
     merged = diffs((feed / "changes.diff").read_text()) if (feed / "changes.diff").exists() else {}
     change = {(e["unit"], e["repo"], e["pr"]): merged.get(e["commit"], []) for e in events if e["kind"] == "pr-merged"}
     lines, live = [], set()
@@ -125,16 +137,16 @@ def of_the_feed(feed, begin, end):
     for m in rows(feed / "messages.jsonl"):
         said = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", m["text"])
         url = re.search(r"\) is live: (\S+?)\.?$", said)
-        if url and url[1] not in live and begin <= when(m["at"]) and (not end or when(m["at"]) < end):
+        if url and url[1] not in live and url[1].rstrip("/") in {e["link"].rstrip("/") for e in events if e["kind"] == "deploy"}:
             live.add(url[1])
             lines.append({"at": m["at"], "who": m["agent"].split("/")[-1], "kind": "says", "text": said})
-    return lines, {e["unit"] for e in events}
+    return lines, {e["link"].rstrip("/") for e in events if e["kind"] == "deploy" and e["link"]}
 
 
-def running(feed, units):
-    """running(FEED, UNITS): what runs in UNITS at the end: each app's address, and its containers with
+def running(feed, online):
+    """running(FEED, ONLINE): what runs at the end at the addresses ONLINE: each app's address, and its containers with
     the path that leads to each: none for one that only the app itself reaches."""
-    table = lambda name, n: [r for r in (x.split(None, n - 1) for x in (feed / name).read_text().splitlines()) if len(r) == n and r[0] in units] if (feed / name).exists() else []
+    table = lambda name, n: [r for r in (x.split(None, n - 1) for x in (feed / name).read_text().splitlines()) if len(r) == n] if (feed / name).exists() else []
     apps = {}
     for unit, app, env, service, path, hosts, gate in table("addresses.txt", 7):
         # An app named like its unit has a short address and a long one: the short one is enough.
@@ -146,7 +158,7 @@ def running(feed, units):
             a.setdefault("pods", []).append({"service": service, "pod": pod, "ip": ip, "image": image, "path": a["paths"].get(service, "")})
     for a in apps.values():
         del a["paths"]
-    return sorted((a for a in apps.values() if a.get("pods")), key=lambda a: (a["unit"], a["app"], a["env"] != "main"))
+    return sorted((a for a in apps.values() if a.get("pods") and a["url"].rstrip("/") in online), key=lambda a: (a["unit"], a["app"], a["env"] != "main"))
 
 
 def talk(turns, first, asks, chats, feed):
@@ -162,7 +174,8 @@ def talk(turns, first, asks, chats, feed):
     # It ends where the person begins another chat.
     others = [when(t["at"]) for t in turns if t["started_by"] == "person" and t not in chat and when(t["at"]) > zero]
     end = min(others, default=None)
-    lines, units = of_the_feed(feed, zero, end)
+    lines, online = of_the_feed(feed, zero, end)
+    lines_of_feed = len(lines)
     for turn in asked:
         says = [s for s in turn["steps"] or [] if s["kind"] == "says" and s["text"].strip()]
         if turn["status"] != "ok" or not says:
@@ -180,7 +193,7 @@ def talk(turns, first, asks, chats, feed):
             for s in t["steps"] or []:
                 if s["kind"] != "tool" or not when(turn["at"]) <= when(s["at"]) <= when(answer["at"]):
                     continue
-                text = None if units and s.get("tool") in IN_FEED else DOING.get(s.get("tool"))
+                text = None if lines_of_feed and s.get("tool") in IN_FEED else DOING.get(s.get("tool"))
                 if s.get("tool") == "ask_agent":
                     to = re.search(r'"agent"\s*:\s*"(?:[\w-]+/)?([\w-]+)"', s["text"])
                     text = f"hands it to the {to[1]}" if to else None
@@ -190,12 +203,12 @@ def talk(turns, first, asks, chats, feed):
         lines.append({"at": answer["at"], "who": turn["agent"].split("/")[-1], "kind": "says", "text": answer["text"].strip()})
     if SECRET.search(json.dumps(lines, ensure_ascii=False).replace("\\n", "\n")):
         raise ValueError("something in it looks like a secret or a real address")
-    order = {"person": 0, "says": 2}
+    order = {"person": 3, "says": 2}
     lines.sort(key=lambda x: (when(x["at"]), order.get(x["kind"], 1)))
     for x in lines:
         x["t"] = int((when(x.pop("at")) - zero).total_seconds())
     # The containers' addresses are of the cluster's own network, inside the machine.
-    apps = running(feed, units)
+    apps = running(feed, online)
     if apps:
         lines.append({"t": lines[-1]["t"], "who": "garrison", "kind": "runs", "text": "", "apps": apps})
     return lines

@@ -75,7 +75,7 @@ built() { [ "$(image_of family/todos "${1:0:12}")" = 200 ]; }
 check "the pipeline builds main's image"   until_true 900 built "$main1"
 
 echo "# alice has the operator, about family, propose the stack; the admin approves; alice merges in the app"
-answer=$(ask_agent family alice "Please put our todo list online, only for us behind our sign-in, and a second copy called dev where we try changes first. Go ahead, no need to ask me anything.")
+answer=$(ask_agent family alice "Please put todos, our todo list, online, only for us behind our sign-in, and a second copy called dev where we try changes first. Go ahead, no need to ask me anything.")
 spr=$(lab_pr config alice main stacks/todos.yaml)
 if [ -z "$spr" ]; then
   printf 'retry the operator proposed no stack; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
@@ -134,7 +134,7 @@ check "the deployer deploys dev"           until_true 900 deployed dev dev-todos
 check "https://dev-todos.family.$DOMAIN shows the todo list" until_true 300 heading dev-todos.family
 
 echo "# alice has the operator, about family, add due dates on dev"
-answer=$(ask_agent family alice "In the dev copy of our todo list, let us give a todo a due date when we add it, and show the date beside it. It may be left empty, and the todos we have must stay. Only there for now. Go ahead, no need to ask me anything.")
+answer=$(ask_agent family alice "In the dev copy of todos, let us give a todo a due date when we add it, and show the date beside it. It may be left empty, and the todos we have must stay. Only there for now. Go ahead, no need to ask me anything.")
 cpr=$(lab_pr todos alice dev page.html)
 if [ -z "$cpr" ]; then
   printf 'retry the operator proposed no change; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
