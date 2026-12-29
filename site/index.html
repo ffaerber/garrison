@@ -18,6 +18,21 @@ html{scroll-behavior:smooth}
 .h1{font-size:clamp(52px,11vw,88px)}
 .h2{font-size:clamp(34px,6vw,52px)}
 .lead{font-size:clamp(21px,3.4vw,28px)}
+.tabs{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 16px}
+.tabs button,.again{font:600 13px 'JetBrains Mono',monospace;letter-spacing:.06em;color:#93a4b3;background:none;border:1px solid #1d2a36;padding:12px 16px;cursor:pointer}
+.tabs button[aria-pressed=true]{color:#04121a;background:#46d9ff;border-color:#46d9ff}
+.tabs button:focus-visible,.again:focus-visible{outline:2px solid #ffb547;outline-offset:2px}
+.talk{height:min(620px,78vh);overflow-y:auto;overscroll-behavior:auto;background:#070b10;border:1px solid #1d2a36;padding:22px;scrollbar-color:#1d2a36 #070b10}
+.line{animation:rise .35s ease-out both}
+.person,.says{max-width:760px;padding:14px 18px;margin:14px 0;overflow-wrap:anywhere}
+.person{margin-left:auto;width:fit-content;background:#12303d;border-right:2px solid #46d9ff}
+.says{background:#0e151d;border-left:2px solid #4ee39b}
+.says p,.says ul,.says ol{margin:0 0 10px}.says ul,.says ol{padding-left:22px}.says>:last-child{margin-bottom:0}
+.who{font:12px 'JetBrains Mono',monospace;letter-spacing:.1em;color:#93a4b3;margin-bottom:6px}
+.does{display:flex;gap:14px;font:14px/1.9 'JetBrains Mono',monospace;color:#93a4b3}
+.does time{flex:0 0 44px;color:#5f7284}.does b{font-weight:400;color:#46d9ff}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.line{animation:none}}
 .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:16px}
 .shot{margin:0;background:#0e151d;border:1px solid #1d2a36;padding:10px}
 .shot img{display:block;width:100%;height:auto;border:1px solid #1d2a36}
@@ -38,9 +53,10 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 </a>
 <nav style="display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.08em">
 <a href="#idea" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">01 PROTOCOL</a>
-<a href="#roster" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">02 ROSTER</a>
-<a href="#ops" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">03 MISSION LOG</a>
-<a href="#field" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">04 FIELD VIEW</a>
+<a href="#replay" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">02 REPLAY</a>
+<a href="#roster" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">03 ROSTER</a>
+<a href="#ops" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">04 MISSION LOG</a>
+<a href="#field" style="padding: 12px 14px; text-decoration: none; color: #93a4b3">05 FIELD VIEW</a>
 <a href="#deploy" class="cut" style="padding: 12px 18px; text-decoration: none; background: #46d9ff; color: #04121a; font-weight: 600">DEPLOY →</a>
 </nav>
 </div>
@@ -62,7 +78,7 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 <div style="flex: 1 1 min(440px, 100%); min-width: 0; position: relative; background: rgba(14,21,29,0.9); border: 1px solid #1d2a36; padding: 22px 24px; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.7; box-shadow: 0 30px 80px rgba(0,0,0,0.5)">
 <div aria-hidden="true" style="position: absolute; left: -1px; top: -1px; width: 22px; height: 22px; border-left: 2px solid #46d9ff; border-top: 2px solid #46d9ff"></div>
 <div aria-hidden="true" style="position: absolute; right: -1px; bottom: -1px; width: 22px; height: 22px; border-right: 2px solid #46d9ff; border-bottom: 2px solid #46d9ff"></div>
-<div style="display: flex; justify-content: space-between; color: #93a4b3; font-size: 12px; letter-spacing: 0.15em; border-bottom: 1px solid #1d2a36; padding-bottom: 12px; margin-bottom: 14px"><span>UNIT://RESEARCH · CHANNEL</span><span style="color: #4ee39b">● LIVE</span></div>
+<div style="display: flex; justify-content: space-between; color: #93a4b3; font-size: 12px; letter-spacing: 0.15em; border-bottom: 1px solid #1d2a36; padding-bottom: 12px; margin-bottom: 14px"><span>UNIT://RESEARCH · CHANNEL</span><span>EXAMPLE</span></div>
 <div><span style="color: #93a4b3">alice</span> › Make me a page with what is new on freeze dryers and gardening.</div>
 <div style="margin: 10px 0"><span style="color: #46d9ff">commander</span> › on it. It will keep itself current.</div>
 <div style="display: flex; gap: 14px"><span style="flex: 0 0 84px; color: #46d9ff">PLAN</span><span style="min-width: 0">two topics, their sources, a page</span></div>
@@ -120,11 +136,22 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 </div>
 </section>
 
+<section id="replay" style="border-top: 1px solid #1d2a36">
+<div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">02 // REPLAY</div>
+<h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">How a conversation goes.</h2>
+<p style="margin: 0 0 32px; color: #93a4b3; max-width: 760px">Recorded when this version was tested on a real installation. Our test plays Alice; every answer is the agents' own, word for word. The times are the real ones, only the waiting is cut short.</p>
+<div class="tabs" id="tabs" role="group" aria-label="Conversations"></div>
+<div class="talk" id="talk" tabindex="0" role="region" aria-label="The conversation"><noscript>The replay needs JavaScript. <a href="https://github.com/ffaerber/garrison/tree/main/docs/walkthrough">The walkthrough</a> shows the same without it.</noscript></div>
+<div style="margin-top: 14px"><button class="again" id="again" type="button">SHOW ALL</button></div>
+</div>
+</section>
+
 <section id="roster" style="border-top: 1px solid #1d2a36; border-bottom: 1px solid #1d2a36; background: rgba(14,21,29,0.6)">
 <div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
 <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 24px; margin-bottom: 48px">
 <div>
-<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">02 // THE ROSTER</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">03 // THE ROSTER</div>
 <h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 0">A team that knows where it is.</h2>
 </div>
 <div style="margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #4ee39b; letter-spacing: 0.1em">7 / 7 AGENTS READY</div>
@@ -192,7 +219,7 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 </section>
 
 <section id="ops" class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
-<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">03 // MISSION LOG</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">04 // MISSION LOG</div>
 <h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 40px">Nothing happens in the dark.</h2>
 <div style="display: flex; flex-direction: column; border-left: 1px solid #1d2a36; margin-left: 8px">
 
@@ -229,7 +256,7 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 
 <section id="field" style="border-top: 1px solid #1d2a36; background: rgba(14,21,29,0.6)">
 <div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 104px 32px">
-<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">04 // FIELD VIEW</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #46d9ff">05 // FIELD VIEW</div>
 <h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">What it looks like.</h2>
 <p style="margin: 0 0 40px; color: #93a4b3; max-width: 640px">Taken by the browser test on a real installation, so this is what the current version does. The whole story, step by step: <a href="https://github.com/ffaerber/garrison/tree/main/docs/walkthrough">the walkthrough</a>.</p>
 <div class="shots">
@@ -243,7 +270,7 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 <section id="deploy" style="border-top: 1px solid #1d2a36">
 <div class="wrap" style="max-width: 1240px; margin: 0 auto; padding: 96px 32px; display: flex; flex-wrap: wrap; gap: 48px; align-items: center">
 <div style="flex: 1 1 min(420px, 100%); min-width: 0">
-<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #ffb547">05 // DEPLOY</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 13px; letter-spacing: 0.2em; color: #ffb547">06 // DEPLOY</div>
 <h2 class="h2" style="font-family: 'Chakra Petch', sans-serif; font-weight: 600; line-height: 1.05; margin: 12px 0 16px">One USB stick. Your base is up.</h2>
 <p style="margin: 0; color: #93a4b3; max-width: 480px">Start the machine from the stick and open the address on its screen. Choose the disk and the domain; it installs itself. Then set up the first admin, the AI providers and the model, and invite your people.</p>
 </div>
@@ -262,5 +289,69 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
 </div>
 </footer>
 </div>
+<!-- talks -->
+<script type="application/json" id="talks">[{"title":"Watch films","lines":[{"t":0,"who":"alice","kind":"person","text":"I want to watch some movies. How can we do that?"},{"t":1,"who":"commander","kind":"does","text":"looks for a ready plan"},{"t":2,"who":"commander","kind":"does","text":"reads the plan"},{"t":2,"who":"commander","kind":"does","text":"looks at the room on the disks"},{"t":4,"who":"commander","kind":"says","text":"Here's how we can do it — there's a ready plan for this:\n\n**What you'd get:** a place of your own for films and series. It runs on **Jellyfin**, a media server that shows your films with covers and descriptions and remembers where you stopped playing. You open it in the browser of any device at home. Films go in by dragging them onto a file-browser page, and they appear in the library.\n\n**What you'd do yourself:** copy your own films in with the file browser — Garrison does not fetch films for you. Free ones (like Big Buck Bunny) are on their makers' pages.\n\n**Room:** there's about 25 GiB free on your machine's disk — enough for a few HD films (~5 GB each), not for 4K yet. Films can be fetched again, so the single disk is fine for now.\n\n**Not possible yet:** the Jellyfin apps for TVs and phones can't sign in to Garrison — open the page in the TV's browser instead, or connect a computer to the TV.\n\nTwo things shape the setup, and you can leave them open if you like:\n1. Besides you, who else should be able to add films? (If nothing said: only you add them; everyone signed in can watch.)\n2. Do you have films already, and roughly how much room do they take?\n\nShall I go ahead and set it up?"},{"t":4,"who":"alice","kind":"person","text":"Only I add films; my partner just watches. Yes, that sounds good. Please do it."},{"t":5,"who":"commander","kind":"does","text":"hands it to the operator"},{"t":13,"who":"operator","kind":"does","text":"reads the plan"},{"t":13,"who":"operator","kind":"does","text":"looks for a ready plan"},{"t":15,"who":"operator","kind":"does","text":"looks at the room on the disks"},{"t":34,"who":"operator","kind":"does","text":"makes a new unit"},{"t":48,"who":"operator","kind":"does","text":"works in its sandbox"},{"t":50,"who":"operator","kind":"does","text":"writes the files"},{"t":50,"who":"operator","kind":"does","text":"proposes the change"},{"t":52,"who":"operator","kind":"does","text":"merges it, so it goes online"},{"t":115,"who":"operator","kind":"does","text":"checks that it runs"},{"t":117,"who":"operator","kind":"does","text":"opens a page in the browser"},{"t":151,"who":"commander","kind":"says","text":"Done — your film library is built and running. Here's what you have:\n\n- **The place:** your own unit **media**, where you are its admin: https://app.garrison.home.test/u/media\n- **The films page:** https://jellyfin.media.home.test/ — shows covers and descriptions, remembers where you stopped.\n- **Adding films:** https://filebrowser.media.home.test/ — only you can add or remove films, exactly as you chose. It was checked: anyone else is turned away.\n\n**To start:**\n1. Open the file browser, make a `films` folder, and drag a film into `films/Film Name (Year)/`.\n2. The first time the Jellyfin page opens it walks you through setup: name it, make its admin account, then add `films` as its library.\n\n**Your partner:** watching is open to anyone signed in to Garrison, so they just need an account — no place in the unit. When they have no account yet, an invite link is made on the People page (https://garrison.home.test/people) and sent to them by hand. Tell me when you're ready and I'll get it started.\n\nTwo things to remember: the Jellyfin app on a TV or phone can't sign in — use the TV's browser or a computer connected to the TV. And Garrison doesn't fetch films; you copy your own in. Free ones like Big Buck Bunny are on their makers' pages.\n\nNo film has been played yet — there are none in the library. Once you add one, that's the first thing to check."}]},{"title":"One page for everything","lines":[{"t":0,"who":"alice","kind":"person","text":"Nobody here ever finds anything. Can we have one page where all our things are? So far that is only the todo list."},{"t":2,"who":"commander","kind":"does","text":"looks for a ready plan"},{"t":2,"who":"commander","kind":"does","text":"reads the plan"},{"t":3,"who":"commander","kind":"says","text":"Yes, that can be done. There's a ready way for it here.\n\n**What you would get:** a start page for your todo unit — the first page you open, with a tile for each thing you use. You sign in once and are a click from everything. Right now that is the todo list; as more apps appear here, they get a tile too.\n\n- It greets you by name, and every tile opens the thing it names.\n- It is behind the sign-in, so only you and your people can open it — say the word if you ever want it open to others.\n- You do nothing to keep it going: the agents build it and propose it, you just review and merge.\n\nOne thing Garrison cannot do yet: the page does not notice new apps by itself. Instead: just ask for the new link when one appears; it is a small change.\n\nShall I go ahead and have it built?"},{"t":4,"who":"alice","kind":"person","text":"Only the todo list for now, in the unit todo, and I don't mind how it looks. Yes, that sounds good. Please do it."},{"t":5,"who":"commander","kind":"does","text":"hands it to the operator"},{"t":14,"who":"operator","kind":"does","text":"looks for a ready plan"},{"t":14,"who":"operator","kind":"does","text":"reads the plan"},{"t":18,"who":"operator","kind":"does","text":"makes a place for its code"},{"t":23,"who":"operator","kind":"does","text":"hands it to the coder"},{"t":40,"who":"coder","kind":"does","text":"works in its sandbox"},{"t":120,"who":"coder","kind":"does","text":"writes the files"},{"t":147,"who":"coder","kind":"does","text":"proposes the change"},{"t":152,"who":"operator","kind":"does","text":"proposes the change"},{"t":155,"who":"commander","kind":"says","text":"Done — the start page is built and waiting for you.\n\n**What it is:** a page for unit todo named `home`, built from the homepage plan. It greets you by name, shows a tile per thing you use — for now one: the todo list at https://todo.home.test/ — and more tiles appear as you get more apps. Plain, as you said, behind the sign-in.\n\n**Two changes wait for you to merge, in this order:**\n1. The page itself: https://garrison.home.test/c/todo/home/1\n2. Going online: https://garrison.home.test/c/todo/config/9\n\nOnce both are merged, it answers at **https://home.todo.home.test/** — anyone signed in to Garrison can open it; say the word if you ever want it public.\n\nWhat was not tried: nothing is deployed yet, so the page has not been seen running — that comes after the two merges, and the layout was only checked in markup, not on a real screen. It also won't notice new apps by itself; when one appears, just ask for its tile to be added."}]},{"title":"Music in the car","lines":[{"t":0,"who":"alice","kind":"person","text":"I'd love to have my own music in the car, without paying for a subscription. How could that work?"},{"t":0,"who":"commander","kind":"does","text":"looks for a ready plan"},{"t":2,"who":"commander","kind":"says","text":"Garrison has no ready plan for music yet — the plan we have covers films and series, not your own songs. The short version of how it would work: a music library of your own on your machine (free, well-known software), your files added to it, and then it streams to your phone, so the car plays it over Bluetooth, CarPlay/Android Auto or a USB stick — no subscription anywhere. The catch is the car side: whether it streams from your phone while driving, or you copy files to the stick, depends on what your car has.\n\nTwo ways to go:\n\n- **Try it now** — set up the music library on Garrison and stream it to your phone; you'd play it in the car via whatever your head unit supports. Not tried here, and I can't check your car's options from here.\n- **Find out first** — I have it looked into: what your car can do, how people get their own music into cars without subscriptions, checked against what Garrison can do, and you get a plan with sources. Nothing gets built or bought.\n\nI'd take **find out first**: the library part is easy, but the car side is where the guesswork is, and it changes what we'd set up.\n\nAlso useful to know: do you already have the music as files (CDs you ripped, downloads), and what car/head unit have you got?"},{"t":3,"who":"alice","kind":"person","text":"Please find out first, and build nothing yet. I have about 9000 songs as files on a disk, an Android phone, and a car with Android Auto. On the way there is often no reception."},{"t":4,"who":"commander","kind":"does","text":"looks who can help"},{"t":5,"who":"commander","kind":"does","text":"hands it to the operator"},{"t":16,"who":"operator","kind":"does","text":"looks at the room on the disks"},{"t":16,"who":"operator","kind":"does","text":"looks for a ready plan"},{"t":16,"who":"operator","kind":"does","text":"looks at what is there"},{"t":20,"who":"operator","kind":"does","text":"works in its sandbox"},{"t":21,"who":"operator","kind":"does","text":"hands it to the scout"},{"t":35,"who":"scout","kind":"does","text":"searches the web"},{"t":37,"who":"scout","kind":"does","text":"works in its sandbox"},{"t":241,"who":"scout","kind":"does","text":"opens a page in the browser"},{"t":479,"who":"operator","kind":"does","text":"makes a place for its code"},{"t":483,"who":"commander","kind":"says","text":"The operator of the research unit is looking into it — the library of your 9000 songs, and above all how songs reach an Android Auto car with no reception on the way: streaming from the phone versus having them downloaded for offline use, and which apps handle that with a music server of your own. Nothing gets built or bought; it ends with a written plan and its sources, in the research unit, for you to decide on.\n\nIts answer comes into this chat when it is done, and I'll pass it on."}]}]</script>
+<!-- /talks -->
+<script>
+// The replay: the conversations of the test run (docs/walkthrough/talks.py),
+// played line by line once they are in view. All text goes in as text, never
+// as HTML.
+(() => {
+  const data = document.getElementById('talks');
+  const box = document.getElementById('talk'), tabs = document.getElementById('tabs'), again = document.getElementById('again');
+  if (!data) { document.getElementById('replay').hidden = true; return; }
+  const talks = JSON.parse(data.textContent);
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let now = 0, at = 0, timer = 0, seen = false, follow = true;
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const clock = s => '+' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  // bold(TEXT, INTO): **bold** and `code`, the rest as it is.
+  const bold = (text, into) => text.split(/(\*\*[^*]+\*\*|`[^`]+`)/).forEach(p =>
+    into.append(/^\*\*/.test(p) ? el('strong', '', p.slice(2, -2)) : /^`/.test(p) ? el('code', '', p.slice(1, -1)) : p));
+  function markdown(text, into) {
+    let list = null;
+    for (const line of text.split('\n')) {
+      const item = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)/);
+      if (item) {
+        const kind = item[1] ? 'OL' : 'UL';
+        if (!list || list.tagName !== kind) { list = el(kind); if (item[1]) list.start = +item[1]; into.append(list); }
+        const li = el('li'); bold(item[2], li); list.append(li);
+      } else if (line.trim() && !/^-{3,}$/.test(line.trim())) {
+        list = null; const p = el('p'); bold(line.replace(/^#+\s*/, ''), p); into.append(p);
+      }
+    }
+  }
+  function show(line) {
+    const e = el('div', 'line ' + line.kind);
+    if (line.kind === 'does') {
+      const what = el('span'); what.append(el('b', '', line.who), ' ' + line.text);
+      e.append(el('time', '', clock(line.t)), what);
+    } else {
+      e.append(el('div', 'who', line.who + ' · ' + clock(line.t)));
+      if (line.kind === 'says') markdown(line.text, e); else e.append(line.text);
+    }
+    box.append(e);
+    // A long answer is shown from its start, so it can be read.
+    if (follow) box.scrollTo({ top: line.kind === 'says' ? e.offsetTop - box.offsetTop - 12 : box.scrollHeight, behavior: still ? 'auto' : 'smooth' });
+  }
+  const wait = (line, next) => next.kind === 'does' ? 650 : next.kind === 'says' ? 1300 : Math.min(9000, 2500 + line.text.length * 9);
+  function step() {
+    const lines = talks[now].lines;
+    show(lines[at++]);
+    if (at < lines.length) timer = setTimeout(step, wait(lines[at - 1], lines[at])); else again.textContent = 'PLAY AGAIN';
+  }
+  function all() { clearTimeout(timer); follow = false; while (at < talks[now].lines.length) show(talks[now].lines[at++]); again.textContent = 'PLAY AGAIN'; }
+  function play(i) {
+    clearTimeout(timer); now = i; at = 0; follow = true; box.replaceChildren(); box.scrollTop = 0; again.textContent = 'SHOW ALL';
+    [...tabs.children].forEach((b, n) => b.setAttribute('aria-pressed', n === i));
+    if (still) all(); else step();
+  }
+  // Whoever scrolls the conversation reads: it goes on, but no longer moves.
+  for (const ev of ['wheel', 'touchmove', 'keydown']) box.addEventListener(ev, () => { follow = false; }, { passive: true });
+  talks.forEach((t, i) => { const b = el('button', '', t.title.toUpperCase()); b.type = 'button'; b.onclick = () => { seen = true; play(i); }; tabs.append(b); });
+  again.onclick = () => { seen = true; at < talks[now].lines.length ? all() : play(now); };
+  new IntersectionObserver((es, o) => { if (es.some(e => e.isIntersecting)) { o.disconnect(); if (!seen) play(0); } }, { threshold: .25 }).observe(box);
+})();
+</script>
 </body>
 </html>
