@@ -6,7 +6,7 @@ info:
   title: "{{repo}}"
   version: "1"
 servers:
-  - url: /api
+  - url: /   # at an address of its own: https://api.<unit>.<domain>/
 paths:
   /health:
     get:

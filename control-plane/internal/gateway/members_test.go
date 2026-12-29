@@ -295,7 +295,7 @@ func TestAConfigRepoWithoutItsFilesGoesAgain(t *testing.T) {
 func TestMergedBranchesAreDeleted(t *testing.T) {
 	env, g := newGit(t)
 	ctx := context.Background()
-	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
+	env.Repo("todo", "config", map[string]string{"stacks/web.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
 	keep, yes := true, true
 	for _, r := range []string{"notes", "app", "old"} {
 		env.Repo("todo", r, nil)
@@ -318,13 +318,13 @@ func TestCreateBranchSaysWhereItDeploys(t *testing.T) {
 	ctx := context.Background()
 	env.Unit("todo", []string{"alice"}, nil)
 	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
-	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
+	env.Repo("todo", "config", map[string]string{"stacks/web.yaml": "source: app\nentrypoint: web\nservices:\n  web: { image: \"{{registry}}/todo/app:{{commit}}\", port: 8080 }\nenvironments:\n  main: {}\n  dev: {}\n"})
 	tools := &Tools{Git: g, Dashboard: "https://garrison.example.test"}
 	out, err := tools.createBranch(ctx, Person{Name: "alice"}, args{Unit: "todo", Repo: "app", Branch: "dev"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{env.URL + "/todo/app/src/branch/dev", "https://dev-todo.todo.example.test/", "environment dev"} {
+	for _, want := range []string{env.URL + "/todo/app/src/branch/dev", "https://dev-web.todo.example.test/", "environment dev"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("answer lacks %q:\n%s", want, out)
 		}

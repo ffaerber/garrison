@@ -80,12 +80,40 @@ spec:
   selector:
     garrison.io/service: admin
 ---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  labels:
+    garrison.app: jellyfin
+    garrison.environment: dev
+    garrison.io/stack: dev-jellyfin.media
+    garrison.unit: media
+  name: admin-cors
+  namespace: app-media-dev-jellyfin
+spec:
+  headers:
+    accessControlAllowCredentials: true
+    accessControlAllowHeaders:
+      - Content-Type
+      - Last-Event-ID
+    accessControlAllowMethods:
+      - GET
+      - HEAD
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    accessControlAllowOriginList:
+      - https://dev-jellyfin.media.example.com
+    accessControlMaxAge: 600
+    addVaryHeader: true
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file
+    traefik.ingress.kubernetes.io/router.middlewares: app-media-dev-jellyfin-admin-cors@kubernetescrd,sso@file
   labels:
     garrison.app: jellyfin
     garrison.environment: dev
@@ -96,7 +124,7 @@ metadata:
   namespace: app-media-dev-jellyfin
 spec:
   rules:
-    - host: dev-jellyfin-admin.media.example.com
+    - host: dev-admin.media.example.com
       http:
         paths:
           - backend:

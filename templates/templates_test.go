@@ -98,7 +98,7 @@ func TestAppFilesWebApp(t *testing.T) {
 	}
 	web := AppFiles("svelte-web", "bakery", "shop-web")
 	for _, f := range []string{"package.json", "package-lock.json", "src/App.svelte", "src/lib/api.js", "src/lib/live.js", "test/api.test.js",
-		"nginx.conf", "Dockerfile", "compose.yaml", ".garrison/build.yaml", "README.md"} {
+		"nginx.conf.template", "Dockerfile", "compose.yaml", ".garrison/build.yaml", "README.md"} {
 		if _, ok := web[f]; !ok {
 			t.Errorf("svelte-web has no %s", f)
 		}

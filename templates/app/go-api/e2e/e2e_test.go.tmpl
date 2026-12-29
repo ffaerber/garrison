@@ -82,7 +82,7 @@ func getJSON(t *testing.T, path string, code int, v any) {
 
 func TestHealth(t *testing.T) {
 	var h struct{ Status string }
-	getJSON(t, "/api/health", 200, &h)
+	getJSON(t, "/health", 200, &h)
 	if h.Status != "ok" {
 		t.Fatalf("status %q", h.Status)
 	}
@@ -90,7 +90,7 @@ func TestHealth(t *testing.T) {
 
 func TestMe(t *testing.T) {
 	var me struct{ Name string }
-	getJSON(t, "/api/me", 200, &me)
+	getJSON(t, "/me", 200, &me)
 	if me.Name != user {
 		t.Fatalf("name %q, not %q", me.Name, user)
 	}
@@ -99,7 +99,7 @@ func TestMe(t *testing.T) {
 func TestNobodyIsRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	res := request(t, ctx, "GET", "/api/me", nil, true)
+	res := request(t, ctx, "GET", "/me", nil, true)
 	res.Body.Close()
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("%d", res.StatusCode)
@@ -109,7 +109,7 @@ func TestNobodyIsRefused(t *testing.T) {
 func TestEventsSayHello(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	res := request(t, ctx, "GET", "/api/events", nil, false)
+	res := request(t, ctx, "GET", "/events", nil, false)
 	defer res.Body.Close()
 	lines := bufio.NewScanner(res.Body)
 	var got []string

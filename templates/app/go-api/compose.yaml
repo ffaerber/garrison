@@ -1,7 +1,7 @@
 # To run the API on a laptop, with its database, and test it:
 #
 #   export LOCAL_DB_PASSWORD=local       # any value: the local database's
-#   docker compose up --build -d api     # http://localhost:8080/api/health
+#   docker compose up --build -d api     # http://localhost:8080/health
 #   docker compose run --rm e2e          # the end-to-end tests against it
 #   docker compose down -v
 #

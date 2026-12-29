@@ -1,7 +1,7 @@
 # The whole app on a laptop, as Garrison runs it: this front end, the API
 # from its own repo checked out beside this one, its database, and a proxy
-# in Traefik's place that sends /api to the API and the rest here, adding
-# the sign-in's header (DEV_USER).
+# in Traefik's place that adds the sign-in's header (DEV_USER). On a laptop
+# the two share one address, the API below /api/ (API_URL's default).
 #
 #   export API_DIR=../shop-api LOCAL_DB_PASSWORD=local
 #   docker compose up --build -d          # http://localhost:8000
@@ -30,7 +30,8 @@ configs:
       server {
         listen 8000;
         location /api/ {
-          proxy_pass http://api:8080;
+          proxy_pass http://api:8080/;
+          proxy_set_header Host $$http_host;
           proxy_set_header X-Auth-Request-Preferred-Username ${DEV_USER:-dev};
           proxy_buffering off;          # server-sent events pass at once
           proxy_read_timeout 1h;

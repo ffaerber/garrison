@@ -256,7 +256,7 @@ func TestAFrontEndOfItsOwnRepoDeploysWithItsBackEnd(t *testing.T) {
 entrypoint: web
 services:
   web: { image: "{{registry}}/homepage/todo-web:{{commit:todo-web}}", port: 8080 }
-  api: { image: "{{registry}}/homepage/todo:{{commit}}", port: 8081, path: /api }
+  api: { image: "{{registry}}/homepage/todo:{{commit}}", port: 8081, public: api }
 environments:
   main: { private: true }
   dev: { private: true }
@@ -436,7 +436,7 @@ func TestAHostnameIsFirstComeFirstServed(t *testing.T) {
 	// Another stack of the unit named like todo's public service would
 	// take its hostname; another unit's todo would not: its unit is in
 	// its address.
-	f.files["homepage/config@main"]["stacks/todo-api.yaml"] = "entrypoint: web\nservices:\n  web: { image: x/y:1, port: 80 }\nenvironments:\n  main: {}\n"
+	f.files["homepage/config@main"]["stacks/api.yaml"] = "entrypoint: web\nservices:\n  web: { image: x/y:1, port: 80 }\nenvironments:\n  main: {}\n"
 	f.commits["homepage/config@main"] = "c0c0c0c0c0c09999"
 	f.calls = nil
 	apps, errs := c.syncApps(ctx, false, apps)
@@ -823,7 +823,7 @@ func TestOnlyMainGetsStoredSecrets(t *testing.T) {
 		decrypted = append(decrypted, string(stdin))
 		return []byte("value: the key\n"), nil
 	}}}
-	s, err := stack.ParseIn([]byte("source: app\nentrypoint: web\nservices:\n  web: { image: x/y:1, port: 80, secrets: [api-key, other] }\nenvironments:\n  main: {}\n  dev: {}\n"), "todo", "todo")
+	s, err := stack.ParseIn([]byte("source: app\nentrypoint: web\nservices:\n  web: { image: x/y:1, port: 80, secrets: [api-key, other] }\nenvironments:\n  main: {}\n  dev: {}\n"), "todo", "web")
 	if err != nil {
 		t.Fatal(err)
 	}

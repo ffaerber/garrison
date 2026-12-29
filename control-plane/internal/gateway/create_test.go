@@ -57,6 +57,9 @@ func TestMakingUnitsAndRepos(t *testing.T) {
 	if got := env.Read("photos", "immich", "README.md", "main"); got != "# immich\n" {
 		t.Errorf("its README: %q", got)
 	}
+	if _, err := call("alice", "create_repo", map[string]any{"unit": "photos", "repo": "photos", "template": "none"}); err == nil || !strings.Contains(err.Error(), "the unit's own name; name the part it is: web") {
+		t.Errorf("a repo named like its unit: %v", err)
+	}
 	if _, err := call("bob", "create_repo", map[string]any{"unit": "photos", "repo": "mine", "template": "none"}); err == nil || !strings.Contains(err.Error(), "may not make repos in photos") {
 		t.Errorf("bob's repo: %v", err)
 	}
@@ -80,7 +83,7 @@ func TestTheApprovalCheckReadsStacks(t *testing.T) {
 	env.Repo("homepage", "config", map[string]string{"members.yaml": "admins: []\n"})
 	env.Repo("homepage", "todo", nil)
 	env.Write("homepage", "config", "head", "Stacks", map[string]string{
-		"stacks/todo.yaml":      "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\n  api: { image: \"b:{{commit:todo}}\", port: 81, path: /api }\nenvironments:\n  main: {}\n",
+		"stacks/todo.yaml":      "source: todo\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\n  api: { image: \"b:{{commit:todo}}\", port: 81, public: api }\nenvironments:\n  main: {}\n",
 		"stacks/front.yaml":     "source: todo\nentrypoint: web\nservices:\n  web: { image: \"w:{{commit:todo-web}}\", port: 80 }\nenvironments:\n  main: {}\n",
 		"stacks/ghost.yaml":     "source: ghost\nentrypoint: web\nservices:\n  web: { image: a, port: 80 }\nenvironments:\n  main: {}\n",
 		"stacks/broken.yaml":    "entrypoint: web\n",
@@ -285,8 +288,8 @@ func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 	plain := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes: { data: { dataset: database, size: 1Gi, path: /d } }\nenvironments:\n  main: {}\n"
 	withShare := "entrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n"
 	env, g := newGit(t)
-	env.Repo("todo", "config", map[string]string{"stacks/todo.yaml": plain})
-	env.Write("todo", "config", "head", "Share", map[string]string{"stacks/todo.yaml": withShare})
+	env.Repo("todo", "config", map[string]string{"stacks/web.yaml": plain})
+	env.Write("todo", "config", "head", "Share", map[string]string{"stacks/web.yaml": withShare})
 	// todo's own data is on main, the share on node2.
 	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {
 		if own == "" {
@@ -299,22 +302,22 @@ func TestAMigrationMakesWayForAStackOnReview(t *testing.T) {
 	}
 	ctx := context.Background()
 	problems, err := g.stackProblems(ctx, "todo", "head")
-	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "todo would mount data of more than one machine") {
+	if err != nil || len(problems) != 1 || !strings.Contains(problems[0], "web.todo would mount data of more than one machine") {
 		t.Fatalf("alone: %v %v", problems, err)
 	}
 	migrate := func(m string) {
-		env.Write("todo", "config", "head", "Migration", map[string]string{"migrations/todo.yaml": m})
+		env.Write("todo", "config", "head", "Migration", map[string]string{"migrations/web.yaml": m})
 	}
-	migrate("steps:\n  - move: { stack: todo, to: node2 }\n  - apply: { stack: todo }\n")
+	migrate("steps:\n  - move: { stack: web, to: node2 }\n  - apply: { stack: web }\n")
 	if problems, err = g.stackProblems(ctx, "todo", "head"); err != nil || len(problems) != 0 {
 		t.Errorf("with its migration: %v %v", problems, err)
 	}
-	migrate("steps:\n  - apply: { stack: todo }\n  - move: { stack: todo, to: node2 }\n")
+	migrate("steps:\n  - apply: { stack: web }\n  - move: { stack: web, to: node2 }\n")
 	if problems, _ = g.stackProblems(ctx, "todo", "head"); len(problems) != 1 {
 		t.Errorf("a move after the apply makes no way: %v", problems)
 	}
 	migrate("steps:\n  - move: { stack: notes, to: node2 }\n")
-	if problems, _ = g.stackProblems(ctx, "todo", "head"); !strings.Contains(strings.Join(problems, "\n"), "migrations/todo.yaml: step 1: there is no stack notes") {
+	if problems, _ = g.stackProblems(ctx, "todo", "head"); !strings.Contains(strings.Join(problems, "\n"), "migrations/web.yaml: step 1: there is no stack notes") {
 		t.Errorf("a stack not there: %v", problems)
 	}
 }
@@ -325,7 +328,7 @@ func TestOnlyEnvironmentsThatRunArePlaced(t *testing.T) {
 	withDev := "source: app\nentrypoint: web\nservices:\n  web:\n    image: a\n    port: 80\n    volumes:\n      data: { dataset: database, size: 1Gi, path: /d }\n      library: { share: media, path: /srv }\nenvironments:\n  main: {}\n  dev: {}\n  preview: {}\n"
 	env, g := newGit(t)
 	env.Repo("todo", "config", map[string]string{"members.yaml": "admins: []\n"})
-	env.Write("todo", "config", "head", "Todo", map[string]string{"stacks/todo.yaml": withDev})
+	env.Write("todo", "config", "head", "Todo", map[string]string{"stacks/web.yaml": withDev})
 	env.Repo("todo", "app", map[string]string{"README.md": "app\n"})
 	var asked []string
 	g.Place = func(_ context.Context, s *stack.Stack, env, own string) error {

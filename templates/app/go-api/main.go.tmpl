@@ -1,8 +1,9 @@
 // {{repo}} is the back end of a web app of the unit {{unit}}, in Go, after
-// Garrison's pattern web-app (README.md): a JSON API below /api, described
-// in openapi.yaml, with its live events at /api/events, behind the
-// installation's sign-in. Its front end is a repo of its own, served on
-// the same hostname, so the browser calls /api without CORS.
+// Garrison's pattern web-app (README.md): a JSON API, described
+// in openapi.yaml, with its live events at /events, behind the
+// installation's sign-in. Its front end is a repo of its own at
+// an address of its own. The browser may call this API from it, and from no
+// other page, because Garrison's Traefik says so: nothing here handles CORS.
 //
 //	app            serves the API on LISTEN (:8080)
 //	app migrate    applies migrations/*.sql, for the stack's job before a deploy
@@ -16,6 +17,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -28,18 +31,21 @@ type App struct {
 	// IngressKey, if set, must come with every request of a person: see
 	// ingressHeader.
 	IngressKey string
-	// Events are sent to every open /api/events, of every replica.
+	// Pages are the addresses of the app's front end, as a browser names
+	// them (https://web.todo.example.com): changes are taken from them.
+	Pages []string
+	// Events are sent to every open /events, of every replica.
 	Events *Hub
 }
 
-// Routes are the API's: every path below /api, as openapi.yaml lists
+// Routes are the API's: every path, as openapi.yaml lists
 // them. Add a resource's routes here and to openapi.yaml together.
 func (a *App) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", a.health)
-	mux.Handle("GET /api/me", a.signedIn(a.me))
-	mux.Handle("GET /api/events", a.signedIn(a.events))
-	return sameOrigin(mux)
+	mux.HandleFunc("GET /health", a.health)
+	mux.Handle("GET /me", a.signedIn(a.me))
+	mux.Handle("GET /events", a.signedIn(a.events))
+	return a.ownPages(mux)
 }
 
 // Signed-in person, as the installation's login check reports it. Traefik
@@ -71,12 +77,13 @@ func (a *App) signedIn(h func(w http.ResponseWriter, r *http.Request, who string
 	})
 }
 
-// sameOrigin refuses changes sent from other sites.
-func sameOrigin(next http.Handler) http.Handler {
+// ownPages refuses changes sent from pages that are not the app's own:
+// another app's page is sent the same sign-in by the browser.
+func (a *App) ownPages(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			if o := r.Header.Get("Origin"); o != "" {
-				if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+				if u, err := url.Parse(o); err != nil || u.Host != r.Host && !slices.Contains(a.Pages, o) {
 					problem(w, http.StatusForbidden, "cross-site request refused")
 					return
 				}
@@ -138,13 +145,13 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	app := &App{DB: db, IngressKey: os.Getenv("GARRISON_INGRESS_KEY"), Events: NewHub(db)}
+	app := &App{DB: db, IngressKey: os.Getenv("GARRISON_INGRESS_KEY"), Pages: strings.Split(os.Getenv("PAGE_ORIGINS"), ","), Events: NewHub(db)}
 	if app.IngressKey == "" {
 		log.Printf("no GARRISON_INGRESS_KEY: the sign-in's headers are believed from anyone who reaches this port")
 	}
 	go app.Events.Listen(ctx)
 	log.Printf("{{repo}} on %s", addr)
-	// No WriteTimeout: /api/events stays open.
+	// No WriteTimeout: /events stays open.
 	srv := &http.Server{Addr: addr, Handler: app.Routes(), ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }

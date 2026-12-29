@@ -163,20 +163,20 @@ environments:
   preview: { private: true }   # each open pull request, as pr-<n>
 ```
 
-- The entry point gets the environment's hostname, `<name>.<unit>`; `public: admin` gives `<name>-admin.<unit>`, so jellyfin-admin.media.domain.com on main and dev-jellyfin-admin.media.domain.com on dev; other services stay internal.
-- A front end and a back end share one hostname: `path: /api` on a service routes the requests below that path to it, and the entry point takes the rest (Traefik prefers the longer rule), so the browser talks to one origin, without CORS, and the sign-in covers both:
+- The entry point gets the environment's hostname, `<name>.<unit>`; `public: admin` gives a service `admin.<unit>`, so admin.media.domain.com on main and dev-admin.media.domain.com on dev; other services stay internal.
+- A front end and a back end have an address each, `web.<unit>` and `api.<unit>`; there are no paths to services. To a browser they are two sites, so the deployer has Traefik allow calls to a public service from the environment's own page (at both its names on main), with the person's sign-in, and from no other page. It answers the browser's question before a call ahead of the sign-in, as that carries none. In an `env` value, `{{url:api}}` is that service's address, and `{{origins}}` the page's, for the API to know its own page:
 
   ```yaml
   entrypoint: web
   services:
-    web: { image: "{{registry}}/shop/web:{{commit}}", port: 8080, replicas: 2, health: /healthz }
+    web: { image: "{{registry}}/shop/web:{{commit}}", port: 8080, replicas: 2, health: /healthz, env: { API_URL: "{{url:api}}" } }
     api:
       image: "{{registry}}/shop/api:{{commit}}"
       command: [shop, api]         # in place of the image's CMD: one image, several roles
       port: 8081
-      path: /api
+      public: api
       replicas: 2                  # copies; not with a volume of the stack's own
-      health: /api/healthz         # ready while it answers 2xx: requests and rollouts wait for it
+      health: /healthz             # ready while it answers 2xx: requests and rollouts wait for it
     worker: { image: "{{registry}}/shop/api:{{commit}}", command: [shop, worker] }
   jobs:
     schema: { service: api, command: [shop, migrate] }                        # before each rollout
@@ -186,15 +186,15 @@ environments:
 - A front end and a back end in repos of their own deploy as one stack: the stack's `source` (here the back end) gives its environments, and `{{commit:<repo>}}` in an image is another repo's commit, on the environment's branch where that repo has one, else on main (a preview's too). Its new commit redeploys the environment, which waits for that image like for its own:
 
   ```yaml
-  source: shop-api
+  source: api
   entrypoint: web
   services:
-    web: { image: "{{registry}}/bakery/shop-web:{{commit:shop-web}}", port: 8080 }
-    api: { image: "{{registry}}/bakery/shop-api:{{commit}}", port: 8081, path: /api }
+    web: { image: "{{registry}}/bakery/web:{{commit:web}}", port: 8080 }
+    api: { image: "{{registry}}/bakery/api:{{commit}}", port: 8081, public: api }
   ```
-- The unit is in every app's address, so each unit's apps are its own (two units may both have a `filebrowser`), Garrison's own pages follow the same rule under its unit's name (`grafana.garrison.<domain>`), an app that is named like its unit answers at `<unit>.<domain>` too (`todo.<domain>`), and a domain of the unit's own can later take the place of `<unit>.<domain>`. A wildcard certificate covers one level of names, so the installation's own CA signs one per unit, `*.<unit>.<domain>` (Addresses and certificates in [kubernetes.md](kubernetes.md)).
-- A stack claims exactly the hostnames it declares: one per environment, plus `<hostname>-<public>` for each public service. The main environment's hostname is `<stack>.<unit>`; every other environment's is `<environment>-<stack>.<unit>`. The hostname follows from the rule, so `hostname` is optional and must match the rule when given. Nothing is claimed by prefix.
-- The deployer rejects a deploy whose claimed hostnames are already held by another stack of the unit (a stack named like another's public service, or like its environment). Claims are first come, first served.
+- The unit is in every app's address, so each unit's apps are its own (two units may both have a `filebrowser`), Garrison's own pages follow the same rule under its unit's name (`grafana.garrison.<domain>`), nothing in a unit has the unit's own name (the check refuses it), the app `web` answers on main at `<unit>.<domain>` too (`todo.<domain>` is `web.todo.<domain>`), and a domain of the unit's own can later take the place of `<unit>.<domain>`. A wildcard certificate covers one level of names, so the installation's own CA signs one per unit, `*.<unit>.<domain>` (Addresses and certificates in [kubernetes.md](kubernetes.md)).
+- A stack claims exactly the hostnames it declares: one per environment, plus one for each public service, whose name is the unit's to give once. The main environment's hostname is `<stack>.<unit>`; every other environment's is `<environment>-<stack>.<unit>`. The hostname follows from the rule, so `hostname` is optional and must match the rule when given. Nothing is claimed by prefix.
+- The deployer rejects a deploy whose claimed hostnames are already held by another stack of the unit (two stacks with a public service of the same name, or a stack named like another's). Claims are first come, first served.
 - `dataset` is a ZFS dataset owned by the stack; `share` is a library other stacks in the unit can read.
 - The share `media` is the unit's **media library**: once a stack mounts it, the unit's agents see it at `/data/media` in their chats and routines, and put the pictures and videos they make there. `{{members}}` in a service's env is the unit's people (admins and members of `members.yaml`, comma-separated); a stack that names it redeploys when they change. The image `garrison/files` ([ffaerber/filebrowser](https://github.com/ffaerber/filebrowser) behind `garrison gate`) is the library's file browser: the gate takes only requests with the environment's ingress key, names the signed-in person to the file browser (its sign-in by header), closes public share links (the file browser also runs with them off), and lets only the people in `GARRISON_WRITERS` change files; everyone signed in looks and downloads.
 - A volume is mounted at `/<volume name>` in the container, so `config` appears at `/config`; `path` overrides this.

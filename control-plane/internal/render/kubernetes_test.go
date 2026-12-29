@@ -2,6 +2,7 @@ package render
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -101,7 +102,7 @@ func TestAJobRunsInItsServicesContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(out)
-	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-shop", "garrison.io/job: reindex",
+	for _, want := range []string{"kind: Job", "name: job-reindex", "namespace: app-bakery-dev-web", "garrison.io/job: reindex",
 		"image: git.garrison.example.com/bakery/shop-api:0123456789ab", `PGPASSWORD="$$(cat /run/secrets/db-password)" shop reindex`,
 		"name: DATABASE_HOST", "name: FULL", "name: db-password", "name: search-key", "restartPolicy: Never",
 		"backoffLimit: 1", "activeDeadlineSeconds: 1800", "ttlSecondsAfterFinished: 3600",
@@ -275,13 +276,21 @@ environments:
 		return out
 	}
 	private := render("main")
-	for svc, host := range map[string]string{"web": "todo.homepage", "api": "todo-api.homepage"} {
+	for svc, host := range map[string]string{"web": "todo.homepage", "api": "api.homepage"} {
 		ing := private["Ingress/"+svc]
 		ann := ing["metadata"].(map[string]any)["annotations"].(map[string]any)
 		mw := private["Middleware/"+svc+"-ingress"]
+		cors := ""
+		if svc == "api" { // the page calls it: allowed before the sign-in, for it alone
+			cors = "app-homepage-todo-api-cors@kubernetescrd,"
+			h := private["Middleware/api-cors"]["spec"].(map[string]any)["headers"].(map[string]any)
+			if fmt.Sprint(h["accessControlAllowOriginList"]) != "[https://todo.homepage.example.com]" || h["accessControlAllowCredentials"] != true {
+				t.Errorf("who may call the api: %v", h)
+			}
+		}
 		if envOf(private, svc)[IngressKeyEnv] != "abc123" || mw == nil ||
 			mw["spec"].(map[string]any)["headers"].(map[string]any)["customRequestHeaders"].(map[string]any)["X-Garrison-Ingress"] != "abc123" ||
-			ann["traefik.ingress.kubernetes.io/router.middlewares"] != "sso@file,app-homepage-todo-"+svc+"-ingress@kubernetescrd" {
+			ann["traefik.ingress.kubernetes.io/router.middlewares"] != cors+"sso@file,app-homepage-todo-"+svc+"-ingress@kubernetescrd" {
 			t.Errorf("%s: env %v, ingress %v, middleware %v", svc, envOf(private, svc), ing, mw)
 		}
 		rules := ing["spec"].(map[string]any)["rules"].([]any)
@@ -300,7 +309,7 @@ environments:
 	}
 	public := render("dev")
 	for name := range public {
-		if strings.HasPrefix(name, "Middleware/") {
+		if strings.HasPrefix(name, "Middleware/") && name != "Middleware/api-cors" {
 			t.Errorf("a public environment has %s", name)
 		}
 	}
@@ -358,7 +367,7 @@ func TestIngressesNameTheUnitsCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, host := range []string{"filebrowser.animalfacts.home.test", "filebrowser-api.animalfacts.home.test"} {
+	for _, host := range []string{"filebrowser.animalfacts.home.test", "api.animalfacts.home.test"} {
 		if !strings.Contains(string(out), "- hosts:\n        - "+host+"\n      secretName: "+TLSSecret) {
 			t.Errorf("no certificate for %s:\n%s", host, out)
 		}
@@ -383,7 +392,7 @@ func TestIngressesAskForTheUnitsCertificate(t *testing.T) {
 		"traefik.ingress.kubernetes.io/router.tls.certresolver: " + ACMEResolver,
 		"traefik.ingress.kubernetes.io/router.tls.domains.0.main: animalfacts.home.test",
 		"traefik.ingress.kubernetes.io/router.tls.domains.0.sans: '*.animalfacts.home.test'",
-		"- hosts:\n        - filebrowser-api.animalfacts.home.test\n",
+		"- hosts:\n        - api.animalfacts.home.test\n",
 	} {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("no %q in:\n%s", want, out)
@@ -413,13 +422,13 @@ func TestPublicSigninEnvironments(t *testing.T) {
 	}
 }
 
-// An app named like its unit answers at the unit's own name too, on main.
+// The app web answers at the unit's own name too, on main.
 func TestTheShortAddress(t *testing.T) {
-	s, err := stack.ParseIn([]byte("entrypoint: web\nservices:\n  web: { image: a:1, port: 80 }\nenvironments:\n  main: { private: true }\n  dev: { private: true }\nsource: app\n"), "todo", "todo")
+	s, err := stack.ParseIn([]byte("entrypoint: web\nservices:\n  web: { image: a:1, port: 80 }\nenvironments:\n  main: { private: true }\n  dev: { private: true }\nsource: app\n"), "todo", "web")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for env, want := range map[string]string{"main": "- todo.todo.home.test\n        - todo.home.test\n", "dev": "- dev-todo.todo.home.test\n"} {
+	for env, want := range map[string]string{"main": "- web.todo.home.test\n        - todo.home.test\n", "dev": "- dev-web.todo.home.test\n"} {
 		out, err := Kubernetes(s, Options{Environment: env, Domain: "home.test", TLS: &Cert{Chain: []byte("c"), Key: []byte("k")}})
 		if err != nil || !strings.Contains(string(out), want) {
 			t.Errorf("%s: no %q (%v) in\n%s", env, want, err, out)

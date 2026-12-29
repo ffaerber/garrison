@@ -10,7 +10,7 @@ What the template gives, and what to keep:
 - **Tests,** `main_test.go`, run with `go vet` by the pipeline before every image (`Dockerfile`, `.garrison/build.yaml`): a failing test means no image, and the last good commit keeps running. Write tests for what you add. The image is built from `*.go` and `page.html`; another file the app needs is added to the Dockerfile's `COPY`.
 - **Go modules:** `github.com/jackc/pgx/v5` and the standard library are there (`go.mod`, `go.sum`); a new module needs its lines in `go.sum` too, or the build fails.
 
-How it runs is not in this repo: a stack in the repo `{{unit}}/config` names this repo as its source. Its file name is its hostname: `stacks/<name>.yaml` runs `main` at `https://<name>.<domain>` and a branch `dev` at `https://dev-<name>.<domain>`, once the commit's image exists. Each environment has its own database on its own ZFS dataset, and its own generated password.
+How it runs is not in this repo: a stack in the repo `{{unit}}/config` names this repo as its source. As the page of the unit it is `stacks/web.yaml`, which runs `main` at `https://{{unit}}.<domain>` (and `https://web.{{unit}}.<domain>`) and a branch `dev` at `https://dev-web.{{unit}}.<domain>`; another app's file is named for what it is, `stacks/<name>.yaml`, at `https://<name>.{{unit}}.<domain>`; once the commit's image exists. Each environment has its own database on its own ZFS dataset, and its own generated password.
 
 ```yaml
 source: {{repo}}

@@ -289,7 +289,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
-		routed, prefix := route(s, o.Environment, name, svc)
+		routed := s.ServiceHostname(o.Environment, name)
 		key := ingressKey(s, o, name, svc)
 		if svc.VM != nil {
 			// A VM in place of a container: its pod (virt-launcher) carries
@@ -325,6 +325,16 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			continue
 		}
 		ingressAnn := map[string]string{"traefik.ingress.kubernetes.io/router.entrypoints": TraefikEntrypoint}
+		var chain []string
+		if name != s.Entrypoint {
+			// The page of the environment calls it from another address: a
+			// browser allows that only if the answers say so. First in the
+			// chain, so that the browser's question before a call (preflight),
+			// which carries no sign-in, is answered here, and so that the
+			// sign-in's own answers can be told from a failure.
+			objs = append(objs, corsObject(name+"-cors", ns, origins(s, o), labels()))
+			chain = append(chain, ns+"-"+name+"-cors@kubernetescrd")
+		}
 		if env.SignedIn() {
 			mw := SSOMiddleware
 			if !env.Private {
@@ -336,7 +346,10 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 					"spec":     object{"headers": object{"customRequestHeaders": map[string]string{IngressHeader: key}}}})
 				mw += "," + ns + "-" + name + "-ingress@kubernetescrd"
 			}
-			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = mw
+			chain = append(chain, mw)
+		}
+		if len(chain) > 0 {
+			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = strings.Join(chain, ",")
 		}
 		hosts, rules := []string{routed + "." + o.Domain}, []object{}
 		if short := stack.Short(routed); short != routed {
@@ -344,7 +357,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		}
 		for _, h := range hosts {
 			rules = append(rules, object{"host": h, "http": object{"paths": []object{{
-				"path": prefix, "pathType": "Prefix",
+				"path": "/", "pathType": "Prefix",
 				"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}})
 		}
 		ingSpec := object{"rules": rules}
@@ -413,6 +426,45 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
+// origins are the addresses of the environment's page, as a browser names
+// them in the header Origin.
+func origins(s *stack.Stack, o Options) []string {
+	var out []string
+	for _, h := range s.Origins(o.Environment) {
+		out = append(out, "https://"+h+"."+o.Domain)
+	}
+	return out
+}
+
+// corsObject is the Traefik middleware that lets pages of origins, and no
+// others, call a service with the person's sign-in.
+func corsObject(name, ns string, origins []string, labels map[string]string) object {
+	return object{"apiVersion": "traefik.io/v1alpha1", "kind": "Middleware", "metadata": meta(name, ns, labels, nil),
+		"spec": object{"headers": object{
+			"accessControlAllowOriginList":  origins,
+			"accessControlAllowCredentials": true,
+			"accessControlAllowMethods":     []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"},
+			"accessControlAllowHeaders":     []string{"Content-Type", "Last-Event-ID"},
+			"accessControlMaxAge":           600,
+			"addVaryHeader":                 true,
+		}}}
+}
+
+// places fills in the placeholders of an environment's addresses in the
+// value of a variable: {{url}} and {{host}} are its page's, {{url:NAME}}
+// that of its public service NAME, and {{origins}} what a browser on its
+// page names itself as, with commas between.
+func places(s *stack.Stack, o Options) *strings.Replacer {
+	host := s.Hostname(o.Environment) + "." + o.Domain
+	pairs := []string{"{{url}}", "https://" + host + "/", "{{host}}", host, "{{origins}}", strings.Join(origins(s, o), ",")}
+	for _, name := range s.ServiceNames() {
+		if h := s.ServiceHostname(o.Environment, name); h != "" {
+			pairs = append(pairs, "{{url:"+name+"}}", "https://"+h+"."+o.Domain+"/")
+		}
+	}
+	return strings.NewReplacer(pairs...)
+}
+
 // podOf is the pod of a service's container, as its Deployment runs it
 // and a job of it does: its env with the placeholders filled in (and the
 // ingress key, if key is set), its volumes, secrets, limits, GPU and
@@ -421,10 +473,9 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 func podOf(s *stack.Stack, o Options, name string, svc stack.Service, key string) (object, map[string]string) {
 	var envVars []object
 	vars := map[string]string{}
-	host := s.Hostname(o.Environment) + "." + o.Domain
+	places := places(s, o)
 	for k, v := range svc.Env {
-		v = strings.ReplaceAll(v, "{{url}}", "https://"+host+"/")
-		v = strings.ReplaceAll(v, "{{host}}", host)
+		v = places.Replace(v)
 		v = strings.ReplaceAll(v, "{{members}}", strings.Join(o.Members, ","))
 		// Kubernetes expands $(NAME) in env values; $$ keeps a $ as it is.
 		vars[k] = strings.ReplaceAll(v, "$(", "$$(")
@@ -531,22 +582,10 @@ const LabelJob = "garrison.io/job"
 // JobName is the Kubernetes Job of a job: job-<name>, made anew at each run.
 func JobName(name string) string { return "job-" + name }
 
-// route is the hostname a service is reached at in env, and the path
-// prefix there; "" when it is not reached from outside. A service with a
-// path is below that path of the environment's own hostname: Traefik
-// prefers the longer rule, so the entrypoint keeps the rest.
-func route(s *stack.Stack, env, name string, svc stack.Service) (string, string) {
-	if svc.Path != "" {
-		return s.Hostname(env), svc.Path
-	}
-	return s.ServiceHostname(env, name), "/"
-}
-
 // ingressKey is the ingress key a service of the environment gets: the
 // environment's, when the service is reached through the sign-in.
 func ingressKey(s *stack.Stack, o Options, name string, svc stack.Service) string {
-	routed, _ := route(s, o.Environment, name, svc)
-	if routed != "" && s.Environments[o.Environment].SignedIn() {
+	if s.ServiceHostname(o.Environment, name) != "" && s.Environments[o.Environment].SignedIn() {
 		return o.IngressKey
 	}
 	return ""

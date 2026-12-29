@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Event is what /api/events sends: a name, and data saying what changed.
+// Event is what /events sends: a name, and data saying what changed.
 // Keep it small, ids rather than whole records: the front end fetches what
 // it shows again. Postgres carries it between replicas, up to 8000 bytes.
 type Event struct {
@@ -23,7 +23,7 @@ type Event struct {
 // channel is the Postgres channel events travel on (LISTEN/NOTIFY).
 const channel = "app_events"
 
-// Hub sends events to every open /api/events. With a database, Publish
+// Hub sends events to every open /events. With a database, Publish
 // goes through Postgres, so the stack's replicas each pass on every event,
 // whichever one it happened on; without one, it stays in this process.
 type Hub struct {

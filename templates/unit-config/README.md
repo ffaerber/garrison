@@ -27,7 +27,7 @@ environments:
   main: { private: true }
 ```
 
-An app's name is its file's name, for what it is (`filebrowser`, `site`), and its address and its data carry its unit: `https://filebrowser.<unit>.<domain>`, `garrison/ns/<unit>/stacks/filebrowser/filebrowser.<unit>.database`, so that every unit has its own. A domain of the unit's own can later take the place of `<unit>.<domain>`. The data here are the file browser's own database (its users and settings), never the media, which is the unit's share.
+An app's name is its file's name, for what it is (`filebrowser`, `shop`), never the unit's own. The page people see is `web`, which answers at `https://<unit>.<domain>` too. An app's address and its data carry its unit: `https://filebrowser.<unit>.<domain>`, `garrison/ns/<unit>/stacks/filebrowser/filebrowser.<unit>.database`, so that every unit has its own. A domain of the unit's own can later take the place of `<unit>.<domain>`. The data here are the file browser's own database (its users and settings), never the media, which is the unit's share.
 
 ## Agents
 

@@ -491,6 +491,9 @@ func (g *Git) CreateRepo(ctx context.Context, as, org, repo, description string,
 	if repo == ConfigRepo {
 		return "", fmt.Errorf("%w: config is made with the unit", ErrInvalid)
 	}
+	if err := stack.PartName(org, repo); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	if strings.ToLower(repo) != repo || len(repo) > 40 || strings.ContainsAny(repo, "._") {
 		return "", fmt.Errorf("%w: a repo's name is lowercase letters, digits and dashes, at most 40, as it may become a hostname: %q", ErrInvalid, repo)
 	}

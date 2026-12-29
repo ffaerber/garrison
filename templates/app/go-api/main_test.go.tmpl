@@ -27,33 +27,33 @@ func call(t *testing.T, a *App, method, path, who, key string) *httptest.Respons
 }
 
 func TestMeSaysWhoSignedIn(t *testing.T) {
-	w := call(t, &App{}, "GET", "/api/me", "alice", "")
+	w := call(t, &App{}, "GET", "/me", "alice", "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"name":"alice"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 
 func TestOnlySignedInPeople(t *testing.T) {
-	if w := call(t, &App{}, "GET", "/api/me", "", ""); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
+	if w := call(t, &App{}, "GET", "/me", "", ""); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"error"`) {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 
 func TestTheSignInIsBelievedOnlyThroughTraefik(t *testing.T) {
 	a := &App{IngressKey: "k"}
-	if w := call(t, a, "GET", "/api/me", "alice", ""); w.Code != http.StatusForbidden {
+	if w := call(t, a, "GET", "/me", "alice", ""); w.Code != http.StatusForbidden {
 		t.Errorf("without the key: %d", w.Code)
 	}
-	if w := call(t, a, "GET", "/api/me", "alice", "wrong"); w.Code != http.StatusForbidden {
+	if w := call(t, a, "GET", "/me", "alice", "wrong"); w.Code != http.StatusForbidden {
 		t.Errorf("with a wrong key: %d", w.Code)
 	}
-	if w := call(t, a, "GET", "/api/me", "alice", "k"); w.Code != 200 {
+	if w := call(t, a, "GET", "/me", "alice", "k"); w.Code != 200 {
 		t.Errorf("with the key: %d", w.Code)
 	}
 }
 
 func TestOtherSitesCannotChangeAnything(t *testing.T) {
-	r := httptest.NewRequest("POST", "/api/me", nil)
+	r := httptest.NewRequest("POST", "/me", nil)
 	r.Header.Set(userHeader, "alice")
 	r.Header.Set("Origin", "https://elsewhere.example")
 	w := httptest.NewRecorder()
@@ -63,8 +63,19 @@ func TestOtherSitesCannotChangeAnything(t *testing.T) {
 	}
 }
 
+func TestTheOwnPageMay(t *testing.T) {
+	r := httptest.NewRequest("POST", "/me", nil)
+	r.Header.Set(userHeader, "alice")
+	r.Header.Set("Origin", "https://web.todo.example.com")
+	w := httptest.NewRecorder()
+	(&App{Pages: []string{"https://web.todo.example.com", "https://todo.example.com"}}).Routes().ServeHTTP(w, r)
+	if w.Code == http.StatusForbidden {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
 func TestHealth(t *testing.T) {
-	if w := call(t, &App{}, "GET", "/api/health", "", ""); w.Code != 200 {
+	if w := call(t, &App{}, "GET", "/health", "", ""); w.Code != 200 {
 		t.Fatalf("%d", w.Code)
 	}
 }
@@ -77,7 +88,7 @@ func TestEventsSaysHelloThenWhatHappens(t *testing.T) {
 	defer srv.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/api/events", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/events", nil)
 	req.Header.Set(userHeader, "alice")
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {

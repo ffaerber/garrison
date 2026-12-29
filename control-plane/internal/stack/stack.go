@@ -110,13 +110,10 @@ type Service struct {
 	Replicas int `yaml:"replicas"`
 	// Health is a path on Port that answers 2xx while the service can take
 	// requests.
-	Health string `yaml:"health"`
-	VM     *VM    `yaml:"vm"`
-	Port   int    `yaml:"port"`
-	Public string `yaml:"public"`
-	// Path routes requests below it on the environment's hostname to this
-	// service, e.g. /api, in place of the entrypoint.
-	Path      string            `yaml:"path"`
+	Health    string            `yaml:"health"`
+	VM        *VM               `yaml:"vm"`
+	Port      int               `yaml:"port"`
+	Public    string            `yaml:"public"`
 	Devices   []string          `yaml:"devices"`
 	Resources Resources         `yaml:"resources"`
 	Volumes   map[string]Volume `yaml:"volumes"`
@@ -243,12 +240,29 @@ func OwnName(name string) string {
 	return own
 }
 
+// WebApp is the name of the app that is the page of its unit: its main
+// environment answers at the unit's own name too (Short).
+const WebApp = "web"
+
+// PartName refuses the unit's own name for an app or a repo of it: the
+// unit is what people talk about, and what is in it is named for the part
+// it holds.
+func PartName(unit, name string) error {
+	if unit != "" && name == unit {
+		return fmt.Errorf("%s is the unit's own name; name the part it is: web for the page people see (it answers at the unit's own address too), api for a back end, or a plain word for what it is", name)
+	}
+	return nil
+}
+
 // ParseIn validates the stack stacks/<name>.yaml of a unit's config
 // repo, whose place names its stack and unit. Without a source repo,
 // it has only main, and no image of its own build.
 func ParseIn(data []byte, unit, name string) (*Stack, error) {
 	if !fileName.MatchString(name) {
 		return nil, fmt.Errorf("%s/%s.yaml: the name must be lowercase letters, digits and dashes, at most 40, as it is a hostname", Dir, name)
+	}
+	if err := PartName(unit, name); err != nil {
+		return nil, fmt.Errorf("%s/%s.yaml: %w", Dir, name, err)
 	}
 	var raw map[string]any
 	if err := yaml.Unmarshal(data, &raw); err != nil {
@@ -290,12 +304,29 @@ func ParseIn(data []byte, unit, name string) (*Stack, error) {
 	return s, nil
 }
 
+// noPaths refuses the key path of a service, which routed a part of the
+// page's address to it, and says what to write instead.
+func noPaths(raw any) error {
+	top, _ := raw.(map[string]any)
+	services, _ := top["services"].(map[string]any)
+	var errs []error
+	for _, name := range sortedKeys(services) {
+		if svc, _ := services[name].(map[string]any); svc["path"] != nil {
+			errs = append(errs, fmt.Errorf("service %q: there are no paths to services; write public: %s in place of path: %v, which gives it an address of its own, %s.<unit>.<domain>", name, name, svc["path"], name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // parse validates a stack file against the JSON Schema and the rules the
 // schema cannot express, and fills in default hostnames.
 func parse(data []byte) (*Stack, error) {
 	var raw any
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse yaml: %w", err)
+	}
+	if err := noPaths(raw); err != nil {
+		return nil, err
 	}
 	j, err := json.Marshal(raw)
 	if err != nil {
@@ -363,7 +394,7 @@ func (s *Stack) check() error {
 		}
 	}
 
-	publics, routes := map[string]string{}, map[string]string{}
+	publics := map[string]string{}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]
 		if svc.Public != "" {
@@ -374,22 +405,9 @@ func (s *Stack) check() error {
 				fail("services %q and %q both use public name %q", other, name, svc.Public)
 			}
 			publics[svc.Public] = name
-		}
-		if svc.Path != "" {
-			switch {
-			case name == s.Entrypoint:
-				fail("service %q is the entrypoint, which takes every path the others do not; it cannot set path", name)
-			case svc.Public != "":
-				fail("service %q sets public and path: it is routed one way or the other", name)
-			case svc.Port == 0:
-				fail("service %q is routed at %s and needs a port", name, svc.Path)
-			case svc.Path == "/" || strings.HasSuffix(svc.Path, "/"):
-				fail("service %q: path %s must name a part below /, without a trailing slash, e.g. /api", name, svc.Path)
+			if svc.Public == s.Unit || svc.Public == s.Name {
+				fail("service %q: public: %s is the name of its %s already; name the part it is, e.g. api", name, svc.Public, map[bool]string{true: "unit", false: "stack"}[svc.Public == s.Unit])
 			}
-			if other, dup := routes[svc.Path]; dup {
-				fail("services %q and %q both use path %s", other, name, svc.Path)
-			}
-			routes[svc.Path] = name
 		}
 		if svc.Health != "" && svc.Port == 0 {
 			fail("service %q has a health path and needs a port to ask it on", name)
@@ -588,17 +606,15 @@ func (s *Stack) Hostname(env string) string {
 
 // ServiceHostname is the hostname a service is reachable on in an
 // environment, or "" if the service is internal: the entry point's, or
-// <label>-<public>.<unit> for another public one.
+// for another public one its own name's, api.<unit> on main and
+// dev-api.<unit> elsewhere, whatever the stack's name.
 func (s *Stack) ServiceHostname(env, service string) string {
 	switch svc := s.Services[service]; {
 	case service == s.Entrypoint:
 		return s.Hostname(env)
 	case svc.Public != "":
-		h := s.Label(env) + "-" + svc.Public
-		if s.Unit != "" {
-			h += "." + s.Unit
-		}
-		return h
+		part := Stack{Name: svc.Public, Unit: s.Unit}
+		return part.Hostname(env)
 	}
 	return ""
 }
@@ -616,12 +632,17 @@ func (s *Stack) ServiceHostnames(env, service string) []string {
 	return []string{h}
 }
 
+// Origins are the hostnames of an environment's page, its entry point:
+// where a browser's calls to the environment's other public services come
+// from.
+func (s *Stack) Origins(env string) []string { return s.ServiceHostnames(env, s.Entrypoint) }
+
 // Short is the shortest hostname that leads where the hostname host does:
-// an app named like its unit is what the unit is about, so its main
-// environment answers at the unit's own name too, todo for todo.todo. No
-// other app can have that name, as no two units share theirs.
+// the app web is the page of its unit, so its main environment answers at
+// the unit's own name too, todo for web.todo. No other app can have that
+// name, as no two units share theirs.
 func Short(host string) string {
-	if app, unit, ok := strings.Cut(host, "."); ok && app == unit {
+	if app, unit, ok := strings.Cut(host, "."); ok && app == WebApp {
 		return unit
 	}
 	return host

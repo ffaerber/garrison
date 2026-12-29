@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "The front end of a web app of the unit {{unit}}: Svelte, on its API below /api.",
+  "description": "The front end of a web app of the unit {{unit}}: Svelte, on its API at an address of its own.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

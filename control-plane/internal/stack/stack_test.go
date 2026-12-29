@@ -20,10 +20,10 @@ func TestParseSpecExample(t *testing.T) {
 	}
 	for _, c := range []struct{ env, service, want string }{
 		{"main", "app", "jellyfin.media"},
-		{"main", "admin", "jellyfin-admin.media"},
+		{"main", "admin", "admin.media"},
 		{"main", "redis", ""},
 		{"dev", "app", "dev-jellyfin.media"},
-		{"dev", "admin", "dev-jellyfin-admin.media"},
+		{"dev", "admin", "dev-admin.media"},
 	} {
 		if got := s.ServiceHostname(c.env, c.service); got != c.want {
 			t.Errorf("ServiceHostname(%s, %s) = %q, want %q", c.env, c.service, got, c.want)
@@ -94,25 +94,13 @@ func TestParseRejects(t *testing.T) {
 			strings.Replace(minimal, "environments:", "  admin: { image: a:1, public: admin }\nenvironments:", 1),
 			"is public and needs a port",
 		},
-		"a path on the entrypoint": {
-			strings.Replace(minimal, ", port: 80", ", port: 80, path: /web", 1),
-			"cannot set path",
+		"a path in place of an address": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, path: /api }\nenvironments:", 1),
+			"write public: api in place of path: /api",
 		},
-		"public and path": {
-			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, public: api, path: /api }\nenvironments:", 1),
-			"routed one way or the other",
-		},
-		"a path without a port": {
-			strings.Replace(minimal, "environments:", "  api: { image: a:1, path: /api }\nenvironments:", 1),
-			"needs a port",
-		},
-		"a path with a trailing slash": {
-			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, path: /api/ }\nenvironments:", 1),
-			"without a trailing slash",
-		},
-		"two services on one path": {
-			strings.Replace(minimal, "environments:", "  a: { image: a:1, port: 1, path: /api }\n  b: { image: b:1, port: 2, path: /api }\nenvironments:", 1),
-			"both use path /api",
+		"a public name that is the unit's": {
+			strings.Replace(minimal, "environments:", "  api: { image: a:1, port: 1, public: homepage }\nenvironments:", 1),
+			"is the name of its unit already",
 		},
 		"health without a port": {
 			strings.Replace(minimal, "environments:", "  w: { image: a:1, health: /healthz }\nenvironments:", 1),

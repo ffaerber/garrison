@@ -10,7 +10,7 @@ Find out which parts the wish needs, ask once for what is missing, then make or 
 | The person wants | The part | Where | How |
 | --- | --- | --- | --- |
 | a home for a team, an organisation, a project | a unit | a group of repos in the Git server | create_unit; root admins only |
-| an app people sign in to and keep data in (a shop, a todo list, bookings) | two repos, `<app>-api` and `<app>-web`, and one stack | `<unit>/<app>-api`, `<unit>/<app>-web` | the pattern web-app: load the skill web-app first, and follow it |
+| an app people sign in to and keep data in (a shop, a todo list, bookings) | two repos, `api` and `web`, and one stack, `web` | `<unit>/api`, `<unit>/web` | the pattern web-app: load the skill web-app first, and follow it |
 | code of their own | a repo | `<unit>/<repo>` | create_repo, from a template (go-api, svelte-web, web, news, ...) |
 | a page of what is new on their topics (news, job offers, releases), kept current by agents | a news page | a repo from the template news, its stack, two routines | see "A news page" below |
 | research on a topic they are interested in (a product, a market, an idea), with news, notes and a plan | a research topic | a repo from the template topic in the unit research, its stack, four routines | see "A research topic" below |

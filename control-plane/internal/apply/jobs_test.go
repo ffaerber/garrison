@@ -75,10 +75,10 @@ func TestDeployRunsTheJobsAroundTheRollout(t *testing.T) {
 	if err := Deploy(context.Background(), f.run, s, o, Jobs{Report: func(r JobRun) { ran = append(ran, r) }}); err != nil {
 		t.Fatal(err)
 	}
-	apply := indexOf(f.calls, "kubectl apply --namespace app-bakery-shop --filename - --prune")
-	rollout := indexOf(f.calls, "kubectl rollout status deployment/api --namespace app-bakery-shop")
+	apply := indexOf(f.calls, "kubectl apply --namespace app-bakery-web --filename - --prune")
+	rollout := indexOf(f.calls, "kubectl rollout status deployment/api --namespace app-bakery-web")
 	reindex := indexOf(f.calls, "kubectl delete job job-reindex")
-	before := indexOf(f.calls, "kubectl delete job job-schema --namespace app-bakery-shop --ignore-not-found")
+	before := indexOf(f.calls, "kubectl delete job job-schema --namespace app-bakery-web --ignore-not-found")
 	if before < 0 || apply < 0 || rollout < 0 || reindex < 0 || !(before < apply && apply < rollout && rollout < reindex) {
 		t.Errorf("not in the order schema, apply, rollout, reindex (%d %d %d %d):\n%s", before, apply, rollout, reindex, strings.Join(f.calls, "\n"))
 	}
@@ -89,7 +89,7 @@ func TestDeployRunsTheJobsAroundTheRollout(t *testing.T) {
 	// The Job runs the new version's image, with the job's command.
 	manifest := ""
 	for i, c := range f.calls {
-		if c == "kubectl apply --namespace app-bakery-shop --filename -" && strings.Contains(f.stdins[i], "job-schema") {
+		if c == "kubectl apply --namespace app-bakery-web --filename -" && strings.Contains(f.stdins[i], "job-schema") {
 			manifest = f.stdins[i]
 		}
 	}
@@ -108,7 +108,7 @@ func TestDeployRunsTheJobsAroundTheRollout(t *testing.T) {
 	if !errors.As(err, &jobErr) || jobErr.Name != "schema" {
 		t.Fatalf("err = %v, want the job schema's", err)
 	}
-	if indexOf(f.calls, "kubectl apply --namespace app-bakery-shop --filename - --prune") >= 0 {
+	if indexOf(f.calls, "kubectl apply --namespace app-bakery-web --filename - --prune") >= 0 {
 		t.Errorf("the new version was applied after its job failed:\n%s", strings.Join(f.calls, "\n"))
 	}
 	if len(ran) != 1 || ran[0].Err == nil || ran[0].Log != "log of job-schema" {
@@ -136,13 +136,13 @@ func TestAFirstDeployStartsTheStackBeforeItsJob(t *testing.T) {
 	if err := Deploy(context.Background(), f.run, s, o, Jobs{First: true}); err != nil {
 		t.Fatal(err)
 	}
-	apply := indexOf(f.calls, "kubectl apply --namespace app-bakery-shop --filename - --prune")
+	apply := indexOf(f.calls, "kubectl apply --namespace app-bakery-web --filename - --prune")
 	before := indexOf(f.calls, "kubectl delete job job-schema")
 	if apply < 0 || before < apply {
 		t.Errorf("the job ran before the stack was applied:\n%s", strings.Join(f.calls, "\n"))
 	}
 	for i, c := range f.calls {
-		if c == "kubectl apply --namespace app-bakery-shop --filename -" && strings.Contains(f.stdins[i], "job-schema") && !strings.Contains(f.stdins[i], "backoffLimit: 5") {
+		if c == "kubectl apply --namespace app-bakery-web --filename -" && strings.Contains(f.stdins[i], "job-schema") && !strings.Contains(f.stdins[i], "backoffLimit: 5") {
 			t.Errorf("a first deploy's job does not try again:\n%s", f.stdins[i])
 		}
 	}

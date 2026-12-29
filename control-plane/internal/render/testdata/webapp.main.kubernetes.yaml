@@ -2,22 +2,22 @@ apiVersion: v1
 kind: Namespace
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
-  name: app-bakery-shop
+  name: app-bakery-web
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: stack
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   ingress:
     - from:
@@ -30,13 +30,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: api
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: api
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   replicas: 2
   selector:
@@ -45,10 +45,10 @@ spec:
   template:
     metadata:
       labels:
-        garrison.app: shop
+        garrison.app: web
         garrison.environment: main
         garrison.io/service: api
-        garrison.io/stack: shop.bakery
+        garrison.io/stack: web.bakery
         garrison.unit: bakery
     spec:
       automountServiceAccountToken: false
@@ -61,6 +61,8 @@ spec:
               value: db
             - name: GARRISON_INGRESS_KEY
               value: abc123
+            - name: PAGE_ORIGINS
+              value: https://web.bakery.example.com,https://bakery.example.com
           image: git.garrison.example.com/bakery/shop-api:0123456789ab
           name: api
           ports:
@@ -89,13 +91,13 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: api
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: api
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   clusterIP: None
   ports:
@@ -108,12 +110,41 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
+    garrison.unit: bakery
+  name: api-cors
+  namespace: app-bakery-web
+spec:
+  headers:
+    accessControlAllowCredentials: true
+    accessControlAllowHeaders:
+      - Content-Type
+      - Last-Event-ID
+    accessControlAllowMethods:
+      - GET
+      - HEAD
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    accessControlAllowOriginList:
+      - https://web.bakery.example.com
+      - https://bakery.example.com
+    accessControlMaxAge: 600
+    addVaryHeader: true
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  labels:
+    garrison.app: web
+    garrison.environment: main
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: api-ingress
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   headers:
     customRequestHeaders:
@@ -124,18 +155,18 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file,app-bakery-shop-api-ingress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: app-bakery-web-api-cors@kubernetescrd,sso@file,app-bakery-web-api-ingress@kubernetescrd
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: api
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: api
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   rules:
-    - host: shop.bakery.example.com
+    - host: api.bakery.example.com
       http:
         paths:
           - backend:
@@ -143,20 +174,20 @@ spec:
                 name: api
                 port:
                   name: http
-            path: /api
+            path: /
             pathType: Prefix
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: db
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: db
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   replicas: 1
   selector:
@@ -167,10 +198,10 @@ spec:
   template:
     metadata:
       labels:
-        garrison.app: shop
+        garrison.app: web
         garrison.environment: main
         garrison.io/service: db
-        garrison.io/stack: shop.bakery
+        garrison.io/stack: web.bakery
         garrison.unit: bakery
     spec:
       automountServiceAccountToken: false
@@ -205,13 +236,13 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: db
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: db
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   clusterIP: None
   ports:
@@ -224,13 +255,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: web
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: web
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   replicas: 2
   selector:
@@ -239,15 +270,17 @@ spec:
   template:
     metadata:
       labels:
-        garrison.app: shop
+        garrison.app: web
         garrison.environment: main
         garrison.io/service: web
-        garrison.io/stack: shop.bakery
+        garrison.io/stack: web.bakery
         garrison.unit: bakery
     spec:
       automountServiceAccountToken: false
       containers:
         - env:
+            - name: API_URL
+              value: https://api.bakery.example.com/
             - name: GARRISON_INGRESS_KEY
               value: abc123
           image: git.garrison.example.com/bakery/shop:0123456789ab
@@ -268,13 +301,13 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: web
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: web
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   clusterIP: None
   ports:
@@ -287,12 +320,12 @@ apiVersion: traefik.io/v1alpha1
 kind: Middleware
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: web-ingress
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   headers:
     customRequestHeaders:
@@ -303,18 +336,28 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file,app-bakery-shop-web-ingress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: sso@file,app-bakery-web-web-ingress@kubernetescrd
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: web
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: web
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   rules:
-    - host: shop.bakery.example.com
+    - host: web.bakery.example.com
+      http:
+        paths:
+          - backend:
+              service:
+                name: web
+                port:
+                  name: http
+            path: /
+            pathType: Prefix
+    - host: bakery.example.com
       http:
         paths:
           - backend:
@@ -329,13 +372,13 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: worker
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: worker
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   replicas: 1
   selector:
@@ -344,10 +387,10 @@ spec:
   template:
     metadata:
       labels:
-        garrison.app: shop
+        garrison.app: web
         garrison.environment: main
         garrison.io/service: worker
-        garrison.io/stack: shop.bakery
+        garrison.io/stack: web.bakery
         garrison.unit: bakery
     spec:
       automountServiceAccountToken: false
@@ -375,13 +418,13 @@ apiVersion: v1
 kind: Service
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
     garrison.io/service: worker
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: worker
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   clusterIP: None
   selector:
@@ -391,12 +434,12 @@ apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   labels:
-    garrison.app: shop
+    garrison.app: web
     garrison.environment: main
-    garrison.io/stack: shop.bakery
+    garrison.io/stack: web.bakery
     garrison.unit: bakery
   name: data-db
-  namespace: app-bakery-shop
+  namespace: app-bakery-web
 spec:
   accessModes:
     - ReadWriteOnce
@@ -404,4 +447,4 @@ spec:
     requests:
       storage: 1Mi
   storageClassName: garrison-zfs
-  volumeName: shop.bakery.db
+  volumeName: web.bakery.db

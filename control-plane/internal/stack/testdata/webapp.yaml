@@ -1,8 +1,9 @@
-# A front end and a back end on one hostname: the API below /api, its
+# A front end and a back end, each at its own address: web.bakery and
+# api.bakery on main. The API's
 # worker from the same image, two copies of each that takes requests,
 # ready while /healthz answers; its schema migrated before each rollout,
 # its search index rebuilt after.
-stack: shop
+stack: web
 unit: bakery
 source: shop
 entrypoint: web
@@ -12,16 +13,18 @@ services:
     port: 8080
     replicas: 2
     health: /healthz
+    env: { API_URL: "{{url:api}}" }
   api:
     image: "{{registry}}/bakery/shop-api:{{commit}}"
     command: [shop, api]
     port: 8081
-    path: /api
+    public: api
     replicas: 2
     health: /api/healthz
     secrets: [db-password]
     env:
       DATABASE_HOST: db
+      PAGE_ORIGINS: "{{origins}}"
   worker:
     image: "{{registry}}/bakery/shop-api:{{commit}}"
     command: [shop, worker]
