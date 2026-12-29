@@ -42,6 +42,28 @@ Things worth building later, written down so they are not lost. Not planned yet;
 
 Basic auth in front of such apps was considered: SSO covers the same need, without passwords to hand around.
 
+## Names: the unit is the product, its repos are the parts
+
+**Decided (December 2026), next after the blueprints; not built.** Today an app may have its unit's name, and its address says it twice: `todo.todo.<domain>`, with `todo.<domain>` beside it. That confuses people, and says nothing about what the app is made of.
+
+**The rule:** nothing in a unit has the unit's name. The unit is what people talk about (todo), and its repos are named for the part they hold: `todo/web`, the page people see; `todo/api`, the back end; and others such as `todo/worker`. The database is no repo, only a service of the app.
+
+| What | Name | Address |
+|---|---|---|
+| The unit's main app | `web` | `todo.<domain>` |
+| Its back end | `api`, in the same stack | `todo.<domain>/api` |
+| Its copy to try changes | the environment `dev` | `dev.todo.<domain>` |
+| A proposed change | a preview | `pr-7.todo.<domain>` |
+| Any other app of a unit | what it is, such as `filebrowser` | `filebrowser.media.<domain>` |
+
+- `create_repo`, and the check of a stack, refuse the unit's own name, and say to take `web`, or a plain word for what it is.
+- `dev`, `pr-<n>` and the names of environments cannot be apps, as their addresses are taken.
+- `web.todo.<domain>` forwards to `todo.<domain>`, so nobody has to know it.
+- A small app keeps one repo, `web`, with the page and the logic behind it; `api` comes when it is worth one of its own.
+- A unit without an app `web` has nothing at its own name yet; its homepage, where it has one, is the natural `web`.
+
+Touches: `stack.Hostname` and `Short`, the claims of hostnames, certificates (`*.<unit>.<domain>` covers all of it), `validRepo`, the conventions and the prompts, the templates' READMEs, the test app (`todo/app` with the stack `todo` becomes `todo/web` with the stack `web`), docs and the walkthrough. Every scenario runs again.
+
 ## A unit for monitoring
 
 **Problem:** Grafana, Prometheus, Loki and Alertmanager are repos of the unit `garrison`, though they watch every unit's apps. In the feed and in their addresses they look like parts of Garrison itself.
