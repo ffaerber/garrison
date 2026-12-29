@@ -89,6 +89,8 @@ The two best-known open assistants, looked at in December 2026. "Not described" 
 | Learns | Skills and prompts change by a reviewed change; not by itself | Memory | Memory and skills, by itself, without asking by default |
 | Runs apps for others, with their data, updates and a way back | Its core | Not described | Not described; it backs up itself, and can restore files it changed if that is turned on |
 
+The last row is the real difference. An assistant with a shell can write a website and start it, too. But then it is a program somebody started on a computer: what runs, which version, with which data, who may change it and how to go back is left to the person who asked. Garrison is a software factory with a line for the whole of it: plan, build, release, maintain. What it releases stays described in Git, watched, updated and backed up, whichever agent built it.
+
 They could be used side by side: an assistant on someone's phone, and Garrison for what others rely on. An assistant would then be one more person's hand in Garrison, with that person's rights and no more. Not tried.
 
 ## Worth borrowing

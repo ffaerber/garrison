@@ -11,10 +11,13 @@ Garrison is a different deal: your own organisation, run by people and AI agents
 ## The idea
 
 **You talk; the work gets done; you decide.**
-You ask in a chat, the way you would ask a colleague: *"put up a page for our summer fair"*, *"why is the todo app slow?"*, *"make the background green"*. An agent looks into it, does the work, and comes back with the result. In a new unit the agents put things online by themselves, so you see something quickly. Once people rely on it, an admin turns approval on, and nothing changes until a person says yes. Members, secrets and restoring data always wait for a person. Agents never get more power than the person who asked them, unless your people have agreed to it beforehand.
+You ask in a chat, the way you would ask a colleague: *"put up a page for our summer fair"*, *"follow what is new about freeze dryers and gardening for me"*, *"why is the todo app slow?"*. An agent looks into it, does the work, and comes back with the result. In a new unit the agents put things online by themselves, so you see something quickly. Once people rely on it, an admin turns approval on, and nothing changes until a person says yes. Members, secrets and restoring data always wait for a person. Agents never get more power than the person who asked them, unless your people have agreed to it beforehand.
 
 **An organisation, not a pile of servers.**
 Garrison is organised the way people are: in **units**, like divisions of a company or groups of a club. Each unit has its people, its apps, its chat and its own say over what happens inside it. A unit for the family's photos, one for the shop, one for the website. Each works on its own. Yet they belong to one whole: a unit can let others follow what it does, so the website can announce the shop's new release without anyone copying it over.
+
+**A software factory, not a chat window.**
+Garrison does not stop at an answer or a piece of code. It takes a wish through the whole life of an application: **plan** it with you, **build** and test it, **release** it at an address of its own, and **maintain** it from then on, with updates, backups, an eye on its health and a way back.
 
 **An organism, not one more assistant.**
 An AI assistant is like a very capable single cell. Garrison is the body: agents that specialise like cells, units like organs, Git as the DNA everything grows from, checks and reviews as the immune system. You can swap an agent or an AI model, and your apps, your data and their history stay. How it compares with OpenClaw, Hermes and others: [docs/comparison.md](docs/comparison.md).
@@ -33,7 +36,7 @@ Your apps, your data, your conversations stay on your machines. You choose which
 
 ## What it feels like
 
-- Alice asks the commander, beside every page of the app, *"I want a dark mode for our todo app."* The commander hands the work to the coder of the todo unit, in her own chat with it. The coder asks two questions, makes the change, and sends a link. Carol, an admin of the unit, approves it. A minute later the app is dark.
+- Alice asks the commander, beside every page of the app: *"Make me a page with what is new on things I care about: freeze dryers and gardening."* The commander asks where it should live, and hands the work on. The agents build the page as a small web application, test it and put it online, for the people of the installation to begin with. From then on it keeps itself current: every morning the scout looks through the web for what is new, the coder adds it with its sources, and the page goes online again. Once a week they dig deeper and write down what they found. Nobody has to press a button; if the news ever goes stale, Garrison notices and starts it again.
 - Bob asks *"Is everything running?"* and gets an answer for every unit he is in, from what each one looks like right now.
 - At night, the sentry checks for software updates, the scout reads what changed in each new version, and the coder prepares the updates. In the morning they wait, one click each, for a person to approve.
 - The shop publishes a new release. The website unit's agent writes the news item from its release notes and proposes it to the website's people.
