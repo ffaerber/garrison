@@ -1133,7 +1133,7 @@ scenario_job() {
   status "$s" "running (log: ${log#"$ROOT/"})"
   {
     "$made" "$s"; rc=$?
-    if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; fi
+    if [ $rc = 0 ]; then run_step "$s"; rc=$?; agent_traces "$s"; feed_of "$s"; fi
     # Turned off, not shut down, which takes a machine full of pods a minute
     # and a half: what is kept to look at has its disk written first.
     if [ $rc != 0 ] || [ "${KEEP:-}" = 1 ]; then
@@ -1189,6 +1189,23 @@ agent_traces() {
   in_vm sudo timeout 120 kubectl --namespace garrison exec deploy/postgres -c postgres -- \
     psql -U garrison -d garrison -At -c 'SELECT row_to_json(t) FROM agent_traces t ORDER BY id' \
     > "$ROOT/bin/traces/$1.jsonl" 2>/dev/null || rm -f "$ROOT/bin/traces/$1.jsonl"
+}
+
+# feed_of STEP: what else happened in the job's VM, to bin/feed/STEP/, for the
+# conversations the website replays (docs/walkthrough/talks.py): the feed's
+# events, the agents' messages in the chats, the merged changes of all repos
+# as diffs, and the apps' containers and addresses, by name only (a pod's
+# description may hold more than others may see).
+feed_of() {
+  local d="$ROOT/bin/feed/$1"
+  rm -rf "$d"; mkdir -p "$d"
+  local k=(in_vm sudo timeout 120 kubectl)
+  local sql=("${k[@]}" --namespace garrison exec deploy/postgres -c postgres -- psql -U garrison -d garrison -At -c)
+  "${sql[@]}" 'SELECT row_to_json(e) FROM events e ORDER BY id' > "$d/events.jsonl" 2>/dev/null || true
+  "${sql[@]}" "SELECT row_to_json(m) FROM (SELECT m.at, c.person, c.agent, m.text FROM chat_messages m JOIN chats c ON c.id = m.chat WHERE m.role = 'agent' ORDER BY m.id) m" > "$d/messages.jsonl" 2>/dev/null || true
+  "${k[@]}" --namespace garrison exec deploy/git -- sh -c 'for r in /data/git/repos/*.git; do git -c safe.directory="*" -C "$r" log --first-parent --merges -m -p -U1 --no-color --format="commit %H" main 2>/dev/null; done' > "$d/changes.diff" 2>/dev/null || true
+  "${k[@]}" get pods -A -l garrison.app --field-selector status.phase=Running --no-headers -o 'custom-columns=U:.metadata.labels.garrison\.unit,A:.metadata.labels.garrison\.app,E:.metadata.labels.garrison\.environment,S:.metadata.labels.garrison\.io/service,P:.metadata.name,IP:.status.podIP,I:.spec.containers[0].image' > "$d/pods.txt" 2>/dev/null || true
+  "${k[@]}" get ingresses -A -l garrison.app --no-headers -o 'custom-columns=U:.metadata.labels.garrison\.unit,A:.metadata.labels.garrison\.app,E:.metadata.labels.garrison\.environment,S:.spec.rules[0].http.paths[0].backend.service.name,H:.spec.rules[*].host,M:.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.middlewares' > "$d/addresses.txt" 2>/dev/null || true
 }
 
 # report LOG: the failures in a job's log.

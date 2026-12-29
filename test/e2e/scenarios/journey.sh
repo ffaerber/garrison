@@ -1,6 +1,6 @@
 # journey: an app with code of its own goes from nothing to main, the way
 # people do it: alice asks the agents in the app to make the unit,
-# the repo and the stack, merges in the app, has an agent change the page on
+# the repo and the stack, merges in the app, has an agent add due dates on
 # dev, looks at dev, and merges dev into main. Talks to the real LLM; the
 # checks look at what happened in the Git server, the registry and the cluster, and
 # at the pages themselves. Sourced by smoke.sh, whose helpers it uses.
@@ -46,7 +46,12 @@ answer=$(ASK_WAIT=1800 ask_agent garrison alice "We would like a space of our ow
 lab_made() { [ "$(git_api "" -o /dev/null -w '%{http_code}' "$api/units/lab")" = 200 ]; }
 # example_made: the todo list is written, on main: its page has the heading.
 example_made() { git_api "" -f "$lab/example/raw/page.html?ref=main" | grep -qiE '<h1[^>]*>[[:space:]]*Todo'; }
-until_true 1200 example_made
+# The unit decides by itself, so the coder may merge its change. Where it is
+# left to alice, she merges it, as a person would.
+mine=
+until_true 240 example_made || { mine=$(lab_pr example alice main page.html) && lab_merge example "$mine" >/dev/null; }
+[ -z "$mine" ] || echo "      the agents left lab/example#$mine to alice, and she merged it"
+until_true 960 example_made
 if ! lab_made || ! example_made; then
   printf 'retry the agents did not do both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ASK_WAIT=1800 ask_agent garrison alice "Please go ahead now: create_unit lab if it is missing, create_repo example in lab with template web, and have the coder write the todo list in it: page.html headed <h1>Todo</h1>, with --bg: #f6f7f9, a form to add a todo and a button to tick one off, the todos in Postgres; then merge the coder's pull request once its checks pass, as lab decides by itself.")
@@ -128,38 +133,38 @@ check "alice makes dev from main"          make_branch alice "$lab/example" dev
 check "the deployer deploys dev"           until_true 900 deployed dev dev-example.lab
 check "https://dev-example.lab.$DOMAIN shows the todo list" until_true 300 heading dev-example.lab
 
-echo "# alice has the operator, about lab, change the background on dev"
-answer=$(ask_agent lab alice "In the dev copy of our todo list example, make the background dark green, #2e7d32. Only there for now, and nothing else. Go ahead, no need to ask me anything.")
+echo "# alice has the operator, about lab, add due dates on dev"
+answer=$(ask_agent lab alice "In the dev copy of our todo list example, let us give a todo a due date when we add it, and show the date beside it. It may be left empty, and the todos we have must stay. Only there for now. Go ahead, no need to ask me anything.")
 cpr=$(lab_pr example alice dev page.html)
 if [ -z "$cpr" ]; then
   printf 'retry the operator proposed no change; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
-  answer=$(ask_agent lab alice "Please propose it now: page.html of lab/example on branch dev, with the background #2e7d32 instead of #f6f7f9, as a pull request with base dev.")
+  answer=$(ask_agent lab alice "Please propose it now: lab/example on branch dev, an optional due date (an input of the type date in the form of page.html, a new column added at start), as a pull request with base dev.")
   cpr=$(lab_pr example alice dev page.html)
 fi
 check "it proposes it for dev, as alice"   test -n "$cpr"
-# The app's tests are the agents' own and may check the colour: they change with it.
-changed() { git_api "" "$lab/example/changes/${cpr:-0}/files" | python3 -c 'import json,sys; f={f["path"] for f in json.load(sys.stdin)}; sys.exit(0 if "page.html" in f and all(n == "page.html" or n.endswith("_test.go") for n in f) else 1)'; }
-check "changing page.html alone, and its tests" changed
 check "alice merges it into dev"  test "$(lab_merge example "${cpr:-0}")" = 200
-# A test the agents wrote for the old colour, and did not change with it,
+# dated NAME: the page at NAME has a field for a date, for signed-in alice.
+dated() { page "$1" | grep -qiE '<input[^>]*type="?date'; }
+# A test the agents wrote for the page as it was, and did not change with it,
 # fails dev's build. The agent then goes on by itself and proposes the fix,
 # which waits for alice: she merges it, as a person would.
 fix=
-green_on_dev() {
-  shows dev-example.lab "#2e7d32" && return 0
+dated_on_dev() {
+  dated dev-example.lab && return 0
   [ -n "$fix" ] || ! fix=$(lab_pr example alice dev '[^"]*_test.go') || [ "$(lab_merge example "$fix")" = 200 ] || fix=
   [ -z "$fix" ] || echo "$fix" > "$tmp/fix-merged"
   return 1
 }
-check "dev-example turns green"            until_true 900 green_on_dev
+check "dev-example takes due dates"        until_true 900 dated_on_dev
 [ ! -s "$tmp/fix-merged" ] || echo "      after the agent's own fix of the app's test, lab/example#$(cat "$tmp/fix-merged"), merged by alice"
-check "example, on main, is still grey"    shows example.lab "#f6f7f9"
+not_dated() { heading example.lab && ! dated example.lab; }
+check "example, on main, is still as it was" not_dated
 
 echo "# alice proposes dev for main and merges it"
-mpr=$(open_change alice "$lab/example" dev "Green background")
+mpr=$(open_change alice "$lab/example" dev "Due dates for our todos")
 check "alice opens the change from dev to main" test -n "$mpr"
 check "alice merges it"                    test "$(lab_merge example "${mpr:-0}")" = 200
-check "example, on main, turns green"      until_true 900 shows example.lab "#2e7d32"
+check "example, on main, takes due dates"  until_true 900 dated example.lab
 check "alice opens her dashboard"          until_true 60 home_login alice
 check "its feed shows lab's deploys"       in_feed alice ns=lab "e['kind'] == 'deploy' and e['status'] == 'ok'"
 

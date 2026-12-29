@@ -3,7 +3,7 @@
 # the run showed becomes the walkthrough and the website: the pictures from
 # the browser test (bin/ui-shots/ui), the installer's output
 # (bin/install-output.log), the conversations the website replays (the agents'
-# turns, bin/traces), and on the website's footer when and how much was
+# turns and the feed, bin/traces and bin/feed), and on the website's footer when and how much was
 # tested. Committed onto the commit the run tested and pushed to main, it
 # is published by .github/workflows/pages.yml (the website) and GitHub
 # (docs/walkthrough/). Run by steps.sh; PUBLISH=0 skips it.
@@ -29,8 +29,9 @@ fi
 [ -d bin/ui-shots/ui ] || { say "Publish: skipped, no screenshots in bin/ui-shots/ui"; exit 0; }
 
 python3 docs/walkthrough/make.py bin/ui-shots/ui bin/install-output.log
-# The conversations the website replays, from the agents' turns of the run.
-python3 docs/walkthrough/talks.py bin/traces site/index.html
+# The conversations the website replays, from the agents' turns
+# and the feed of the run.
+python3 docs/walkthrough/talks.py bin site/index.html
 # The footer: when it was tested, and how much was green.
 green=$(grep -c ': green' bin/steps.out 2>/dev/null || true)
 total=$(grep -oE '^==> \[[0-9:]+\] [0-9.]+ [a-z0-9-]+: (green|failed)' bin/steps.out 2>/dev/null | awk '{print $4}' | sort -u | wc -l)

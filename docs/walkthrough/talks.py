@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""talks.py TRACES INDEX: the conversations the website replays.
+"""talks.py BIN INDEX: the conversations the website replays.
 
-Takes them from what the agents' turns recorded in a run (TRACES, the folder
-bin/traces: one JSON object per turn) and writes them into INDEX
+Takes them from what a run recorded in BIN (bin/): the agents' turns
+(traces/STEP.jsonl), and the feed, the merged changes and the running
+containers (feed/STEP/, test/vm/steps.sh: feed_of). It writes them into INDEX
 (site/index.html), between the lines <!-- talks --> and <!-- /talks -->. The
-person's part is played by the test; what the agents say is unchanged, and
-what they do is told in a few words, from the tools they called.
+person's part is played by the test; what the agents say is unchanged, what
+they do is told in a few words, from the tools they called, and proposals,
+builds, approvals and deploys are the feed's own.
 
-A conversation that is missing, unfinished, or holds something that looks
-like a secret or an address of a real network is left out, with a word on
-stderr. When none is left, INDEX stays as it is.
+A conversation that is missing, unfinished, took more questions than it
+should, or holds something that looks like a secret or an address of a real
+network is not taken, with a word on stderr: INDEX keeps the one it has.
 """
 import datetime
 import json
@@ -17,11 +19,15 @@ import pathlib
 import re
 import sys
 
-# The conversations: a title, the scenario, and what the person says first.
+# The conversations: a title, the scenario, what the person says first, and
+# how many times they speak. One with "all" goes on over the person's later
+# chats of the scenario, else it is the one chat.
 TALKS = [
-    ("Watch films", "films", r"watch some movies"),
-    ("One page for everything", "wishes", r"one page where all our things are"),
-    ("Music in the car", "wishes", r"music in the car"),
+    ("From an idea to a running app", "journey", r"space of our own for our experiments", 3, "all"),
+    ("Watch films", "films", r"watch some movies", 2, "chat"),
+    ("Someone new", "onboarding", r"friend set this up for me", 3, "chat"),
+    ("One page for everything", "wishes", r"one page where all our things are", 2, "chat"),
+    ("Music in the car", "wishes", r"music in the car", 2, "chat"),
 ]
 
 # What a tool does, in words for someone who does not know Garrison. A tool
@@ -55,63 +61,155 @@ def when(s):
     return datetime.datetime.fromisoformat(re.sub(r"\.\d+", "", s).replace("Z", "+00:00"))
 
 
-def talk(turns, first):
-    """talk(TURNS, FIRST): the lines of the chat that begins with FIRST."""
+# Told by the feed, when the run recorded it.
+IN_FEED = {"propose_change", "propose_workspace_changes", "merge_change"}
+
+
+def rows(path):
+    """rows(PATH): a file's JSON lines, none if it is not there."""
+    return [json.loads(line) for line in path.read_text().splitlines() if line] if path.exists() else []
+
+
+def diffs(text):
+    """diffs(TEXT): of each merge, by its commit, the files it changed: name, lines, how many came and went."""
+    out = {}
+    for part in re.split(r"^commit ", text, flags=re.M)[1:]:
+        commit, files = part[:40], []
+        for f in re.split(r"^diff --git ", part, flags=re.M)[1:]:
+            name = re.match(r"a/(.*?) b/", f)[1]
+            lines = [x for x in f.splitlines()[1:] if re.match(r"[-+ ](?!--|\+\+ )|@@", x)]
+            files.append({"name": name, "plus": sum(x[0] == "+" for x in lines),
+                          "minus": sum(x[0] == "-" for x in lines),
+                          "lines": [x for x in lines if not x.startswith("@@")]})
+        out[commit] = files
+    return out
+
+
+def shown(files):
+    """shown(FILES): a change as it is shown: its files, and the lines of the short ones, 40 at most."""
+    room, out = 40, []
+    for f in sorted(files, key=lambda f: len(f["lines"])):
+        fits = len(f["lines"]) <= room and not re.search(r"^.\s*(sops|enc):|ENC\[", "\n".join(f["lines"]), re.M)
+        room -= len(f["lines"]) if fits else 0
+        out.append({**f, "lines": f["lines"] if fits else []})
+    return out
+
+
+def of_the_feed(feed, begin, end):
+    """of_the_feed(FEED, BEGIN, END): the lines of units' repos and apps in FEED, and the units they are of."""
+    events = [e for e in rows(feed / "events.jsonl")
+              if e["unit"] not in ("", "garrison") and begin <= when(e["at"]) and (not end or when(e["at"]) < end)]
+    merged = diffs((feed / "changes.diff").read_text()) if (feed / "changes.diff").exists() else {}
+    change = {(e["unit"], e["repo"], e["pr"]): merged.get(e["commit"], []) for e in events if e["kind"] == "pr-merged"}
+    lines, live = [], set()
+    for e in events:
+        kind, text, more = "git", e["title"], {}
+        # The root admin's account is called Garrison in the Git server.
+        text = re.sub(r"^Garrison approved", "a root admin approved", text)
+        text = re.sub(r"\bchange/[\w-]+", "a branch of its own", text)
+        text = re.sub(r"(?<!\w)#(\d+)", rf"{e['unit']}/{e['repo']}#\1", text)
+        if e["kind"] == "pr-opened":
+            more = {"files": shown(change.get((e["unit"], e["repo"], e["pr"]), []))}
+        elif e["kind"] == "pipeline":
+            kind = "build"
+            text = f"{e['unit']}/{e['repo']}: " + text.replace("build on", "tests and image of").replace(": success", " are ready").replace(": failure", " failed")
+        elif e["kind"] == "deploy" and e["status"] in ("ok", "failed"):
+            m = re.search(r"deployed [\w-]+/([\w-]+)@([\w-]+) at (\w+)", text)
+            if not m:
+                continue
+            kind = "deploy"
+            text = f"{m[1]} ({m[2]}) " + (f"is online at {e['link']}, from commit {m[3]}" if e["status"] == "ok" else "does not run")
+        elif e["kind"] not in ("review-approved", "approval-check", "pr-merged", "autonomy"):
+            continue
+        lines.append({"at": e["at"], "who": {"build": "pipeline", "deploy": "deployer"}.get(kind, "git"), "kind": kind, "text": text, **more})
+    for m in rows(feed / "messages.jsonl"):
+        said = re.sub(r"\[([^]]*)\]\([^)]*\)", r"\1", m["text"])
+        url = re.search(r"\) is live: (\S+?)\.?$", said)
+        if url and url[1] not in live and begin <= when(m["at"]) and (not end or when(m["at"]) < end):
+            live.add(url[1])
+            lines.append({"at": m["at"], "who": m["agent"].split("/")[-1], "kind": "says", "text": said})
+    return lines, {e["unit"] for e in events}
+
+
+def running(feed, units):
+    """running(FEED, UNITS): what runs in UNITS at the end: each app's addresses and its containers."""
+    table = lambda name, n: [r for r in (x.split(None, n - 1) for x in (feed / name).read_text().splitlines()) if len(r) == n and r[0] in units] if (feed / name).exists() else []
+    apps = []
+    for unit, app, env, service, hosts, gate in table("addresses.txt", 6):
+        apps.append({"app": f"{unit}/{app}", "env": env, "urls": [f"https://{h}/" for h in hosts.split(",")],
+                     "signin": "sso@" in gate,
+                     "pods": sorted([{"service": s, "pod": pod, "ip": ip, "image": image, "open": s == service}
+                              for u, a, e, s, pod, ip, image in table("pods.txt", 7) if (u, a, e) == (unit, app, env)], key=lambda p: not p["open"])})
+    return sorted((a for a in apps if a["pods"]), key=lambda a: (a["app"], a["env"] != "main"))
+
+
+def talk(turns, first, asks, chats, feed):
+    """talk(TURNS, FIRST, ASKS, CHATS, FEED): the lines of the conversation that begins with FIRST."""
     begin = next((t for t in turns if t["started_by"] == "person" and re.search(first, t["task"], re.I)), None)
     if not begin:
         raise ValueError("not in this run")
-    chat = [t for t in turns if t["chat"] == begin["chat"] and when(t["at"]) >= when(begin["at"])]
+    zero = when(begin["at"])
+    chat = [t for t in turns if when(t["at"]) >= zero and (chats == "all" or t["chat"] == begin["chat"])]
     asked = [t for t in chat if t["started_by"] == "person"]
-    zero, lines = when(begin["at"]), []
-
-    def add(at, who, kind, text):
-        lines.append({"t": max(0, int((when(at) - zero).total_seconds())), "who": who, "kind": kind, "text": text})
-
-    for i, turn in enumerate(asked):
-        steps = turn["steps"] or []
-        says = [s for s in steps if s["kind"] == "says" and s["text"].strip()]
+    if len(asked) != asks:
+        raise ValueError(f"the person spoke {len(asked)} times, not {asks}")
+    # It ends where the person begins another chat.
+    others = [when(t["at"]) for t in turns if t["started_by"] == "person" and t not in chat and when(t["at"]) > zero]
+    end = min(others, default=None)
+    lines, units = of_the_feed(feed, zero, end)
+    for turn in asked:
+        says = [s for s in turn["steps"] or [] if s["kind"] == "says" and s["text"].strip()]
         if turn["status"] != "ok" or not says:
             raise ValueError("a turn without an answer")
         answer = says[-1]
-        add(turn["at"], turn["person"], "person", turn["task"])
+        # In the app a chat with a unit's agent says whose unit it is about; the test puts it in front.
+        lines.append({"at": turn["at"], "who": turn["person"], "kind": "person", "text": re.sub(r"^In the unit [\w-]+: ", "", turn["task"])})
         # What was done until the answer, by the agent asked and by those it
         # handed the work to. Each thing is told once per agent and turn.
-        done, told = [], set()
+        told = set()
         for t in chat:
             who = t["agent"].split("/")[-1]
+            if t["started_by"] == "person" and t is not turn:
+                continue
             for s in t["steps"] or []:
                 if s["kind"] != "tool" or not when(turn["at"]) <= when(s["at"]) <= when(answer["at"]):
                     continue
-                if t["started_by"] == "person" and t is not turn:
-                    continue
-                text = DOING.get(s.get("tool"))
+                text = None if units and s.get("tool") in IN_FEED else DOING.get(s.get("tool"))
                 if s.get("tool") == "ask_agent":
                     to = re.search(r'"agent"\s*:\s*"(?:[\w-]+/)?([\w-]+)"', s["text"])
                     text = f"hands it to the {to[1]}" if to else None
                 if text and (who, text) not in told:
                     told.add((who, text))
-                    done.append((s["at"], who, text))
-        for at, who, text in sorted(done, key=lambda d: when(d[0])):
-            add(at, who, "does", text)
-        add(answer["at"], turn["agent"].split("/")[-1], "says", answer["text"].strip())
-    for line in lines:
-        if SECRET.search(line["text"]):
-            raise ValueError("something in it looks like a secret or a real address")
+                    lines.append({"at": s["at"], "who": who, "kind": "does", "text": text})
+        lines.append({"at": answer["at"], "who": turn["agent"].split("/")[-1], "kind": "says", "text": answer["text"].strip()})
+    if SECRET.search(json.dumps(lines, ensure_ascii=False).replace("\\n", "\n")):
+        raise ValueError("something in it looks like a secret or a real address")
+    order = {"person": 0, "says": 2}
+    lines.sort(key=lambda x: (when(x["at"]), order.get(x["kind"], 1)))
+    for x in lines:
+        x["t"] = int((when(x.pop("at")) - zero).total_seconds())
+    # The containers' addresses are of the cluster's own network, inside the machine.
+    apps = running(feed, units)
+    if apps:
+        lines.append({"t": lines[-1]["t"], "who": "garrison", "kind": "runs", "text": "", "apps": apps})
     return lines
 
 
 def main():
-    traces, index = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    bin_, index = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+    page = index.read_text()
+    had = re.search(r'<script type="application/json" id="talks">(.*?)</script>', page, re.S)
+    had = {t["title"]: t for t in json.loads(had[1])} if had else {}
     talks = []
-    for title, step, first in TALKS:
+    for title, step, first, asks, chats in TALKS:
         try:
-            turns = [json.loads(line) for line in (traces / f"{step}.jsonl").read_text().splitlines() if line]
-            talks.append({"title": title, "lines": talk(turns, first)})
-        except (OSError, ValueError) as e:
-            print(f"talks.py: {title} is left out: {e}", file=sys.stderr)
+            turns = rows(bin_ / "traces" / f"{step}.jsonl")
+            talks.append({"title": title, "lines": talk(turns, first, asks, chats, bin_ / "feed" / step)})
+        except ValueError as e:
+            print(f"talks.py: {title}: {e}; " + ("the one before stays" if title in had else "left out"), file=sys.stderr)
+            talks += [had[title]] if title in had else []
     if not talks:
         return
-    page = index.read_text()
     # < is escaped, so nothing said in a chat can end the script element.
     data = json.dumps(talks, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
     block = f'<!-- talks -->\n<script type="application/json" id="talks">{data}</script>\n<!-- /talks -->'
