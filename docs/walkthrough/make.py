@@ -113,7 +113,8 @@ def smaller(path: str) -> Image.Image:
 def install_output(log: str) -> str:
     """What the installer printed, from the install step's log: its own
     lines (==> [time] ...) to its summary, without the deployer's log
-    times, the setup link's token and the recovery key."""
+    times, the setup link's token and the recovery key. Nothing if its end
+    is missing: the page then keeps the output it has."""
     lines = open(log, errors="replace").read().splitlines()
     start = next((i for i, l in enumerate(lines) if re.match(r"==> \[\d+m\d\ds\]", l)), None)
     if start is None:
@@ -138,6 +139,8 @@ def install_output(log: str) -> str:
     deployed = [i for i, l in enumerate(out) if l.startswith("deployed ")]
     if len(deployed) > 4:
         out = out[:deployed[3]] + ["…"] + out[deployed[-1]:]
+    if not any(re.match(r"==> \[\d+m\d\ds\] Done$", l) for l in out):
+        return ""  # the install page went on before the test had read the end
     return "\n".join(l.rstrip() for l in out).strip("\n")
 
 
