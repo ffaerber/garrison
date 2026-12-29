@@ -1,6 +1,23 @@
 # Comparison
 
-How garrison compares with other tools for running AI agents, and what is worth borrowing from them. Written in November 2026, Pi Roam added in December, from each project's README, docs and third-party write-ups, not from running them; check the sources before relying on details.
+How garrison compares with other tools for running AI agents, and what is worth borrowing from them. Written in November 2026, Pi Roam, OpenClaw and Hermes Agent added in December, from each project's README, docs and third-party write-ups, not from running them; check the sources before relying on details.
+
+## The picture
+
+An agent harness gives a model hands: tools, memory, skills, a place to run. Garrison is meant as what comes after that: not one more assistant, but the body they live in, for agents, apps, data and people on one's own machine. As a picture, OpenClaw and Hermes are like a very capable single cell, and Garrison like an organism of many:
+
+| In an organism | In Garrison |
+| --- | --- |
+| Cells that specialise | The commander, operator, coder, sentry, scout and designer, each with its own tools and no others |
+| Organs | Units, each with its apps, data and people |
+| DNA | Git: everything that runs is described there, and the machine is made to match it |
+| Cell walls | Sandboxes, and rights that end where the person's do |
+| An immune system | Checks, reviews, the sentry, the search for known vulnerabilities |
+| Healing | The deployer puts back what drifts, snapshots bring data back |
+
+The point is not the number of agents: the others run several, too. It is that the body outlives each of them. An agent or a model is swapped, and the apps, their data and their history stay.
+
+The picture has limits. A single cell is quick to start, light, and goes anywhere; for one person who wants an assistant, Garrison is too much. And this organism heals towards what Git says, but does not yet get better by itself, where Hermes already writes skills from its own work. It is also an operating system only in the wide sense: it runs apps, keeps storage, people and rights, and installs from one image, while the kernel and the scheduling are Talos Linux's and Kubernetes's.
 
 ## In short
 
@@ -16,6 +33,8 @@ Most of the others are tools for one developer at one computer: they run several
 | **[Herdr](https://github.com/ogulcancelik/herdr)** | Terminal multiplexer (Rust) | Detects Claude Code, Codex, Amp… in your terminals | Agent sessions that survive a dropped SSH connection; agents can drive it through a socket API | One | Apache-2.0 |
 | **[Orca](https://github.com/stablyai/orca)** | Desktop app (Stably AI) | Claude Code, Codex, OpenCode, Pi and more | One prompt fanned out to several agents in their own worktrees; compare and merge the best | One | Open source |
 | **[Pi Roam](https://pi.dev/roam)** | Server on your machine, used from a browser; a desktop app for macOS (Earendil, the makers of Pi; alpha) | Pi | A shared space for people and agents to work and build in, nearly all of it plugins | Several: invites, roles | MIT |
+| **[OpenClaw](https://github.com/openclaw/openclaw)** | Assistant on your computer or a server: a gateway, with apps for computer and phone (OpenClaw Foundation) | Its own loop; Codex, Copilot and Claude Code as plugins | An assistant in the chats you already use (WhatsApp, Slack, Telegram and 20+ more) | One, or a team that trusts each other: roles, shared sessions | MIT |
+| **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** | Assistant on your computer or a server: terminal, desktop and phone apps, a gateway to chats (Nous Research) | Its own loop, with subagents and separate profiles | An agent that learns: it keeps its own memory and writes its own skills | One, as its guides describe it | MIT |
 | **[Zed](https://zed.dev)** | Code editor | Its own agent, agents over ACP, agent CLIs as terminal threads | Parallel agent threads in a sidebar, inside the editor | One (plus Zed's collaboration) | GPL / AGPL |
 | **[OpenShell](https://github.com/NVIDIA/OpenShell)** | Sandbox runtime for agents (NVIDIA, now at the CNCF) | Any agent CLI, in a sandbox per agent | Deny-by-default policies in YAML for files, processes and the network, enforced outside the agent | Not its concern | Apache-2.0 |
 
@@ -53,6 +72,25 @@ Pi is the coding agent that runs in Garrison's sandboxes. Its makers' Pi Roam (a
 
 They could be used side by side: Roam as a person's workspace, Garrison for what others rely on. Garrison is not built on it: Roam has its own sign-in, roles, sessions and secrets, so there would be two of each, its agents have a shell on the machine they work on, and it is an alpha. Two of its ideas would fit here (9 and 10 below).
 
+## OpenClaw and Hermes: assistants
+
+The two best-known open assistants, looked at in December 2026. "Not described" means that the pages listed under Sources say nothing of it, not that it cannot be done.
+
+| | Garrison | OpenClaw | Hermes Agent |
+| --- | --- | --- | --- |
+| Made for | Running software for a household or team | Doing things for you, or for a team, from any chat | Doing things for you, and getting better at it |
+| To start | A machine of its own, installed from an image | One command on Linux, macOS or Windows | One command, on the same |
+| Reached through | Its own app in the browser | The chats you use, its own apps | The chats you use, its own apps |
+| Several agents | A job each, handing over along chains of command | Each with its own files, accounts and sessions | Profiles, each with its own keys, memory and skills; subagents |
+| Several people | Units with members and admins; an agent has the rights of the person it works for | Roles and shared sessions within one circle of trust; everyone who can message an agent shares its tools. People who do not trust each other get a gateway each | Lists of who may write to it; accounts and roles not described |
+| Sandbox | Always: a pod per chat under gVisor | Off by default; Docker, Podman, SSH and others | By default commands run as you; Docker, SSH, Modal and others |
+| A person decides on | Changes, before they go live | Commands, by mode: ask, an automatic reviewer, or none | Commands: a check of its own decides, the serious ones are asked |
+| By itself | Routines: schedule, push, alert | Schedules, webhooks, Gmail | Schedules |
+| Learns | Skills and prompts change by a reviewed change; not by itself | Memory | Memory and skills, by itself, without asking by default |
+| Runs apps for others, with their data, updates and a way back | Its core | Not described | Not described; it backs up itself, and can restore files it changed if that is turned on |
+
+They could be used side by side: an assistant on someone's phone, and Garrison for what others rely on. An assistant would then be one more person's hand in Garrison, with that person's rights and no more. Not tried.
+
 ## Worth borrowing
 
 1. **ACP, from Zed.** If garrison's agent service spoke the Agent Client Protocol, Zed and other ACP editors could talk to garrison's agents directly, not only in the app's chats. Garrison keeps the rights, sandbox and review; people keep their editor. The most useful of these.
@@ -65,6 +103,7 @@ They could be used side by side: Roam as a person's workspace, Garrison for what
 8. **A warning on wider rules, from OpenShell.** The approval check of `garrison/config` says plainly when a change gives an agent more internet than before ("scout may now reach api.example.com with POST").
 9. **Shared sessions, from Pi Roam.** Several people of a unit in one chat with an agent, each message with its writer's rights ([ideas.md](ideas.md)).
 10. **Small tools in the workspace, from Pi Roam.** A page an agent makes in the unit, without a repo and a stack of its own ([ideas.md](ideas.md)).
+11. **Learning from work, from Hermes.** After a hard task it writes a skill for the next time. In Garrison an agent would propose that skill as a change to `garrison/config`, tried with the evals and merged by a person: what one agent learns, every unit gets, and nothing changes an agent unseen.
 
 ## OpenShell: the sandbox layer
 
@@ -90,5 +129,7 @@ Instead of going through multi-agents, a unit could have agents that run `claude
 - Herdr: [Tecmint](https://www.tecmint.com/herdr-run-ai-coding-agents-in-linux-terminal/), [README on docs.rs](https://docs.rs/crate/herdr/0.1.0/source/README.md), [DEV Community](https://dev.to/pvgomes/herdr-is-the-throughput-layer-for-coding-agents-1ied)
 - Orca: [Better Stack guide](https://betterstack.com/community/guides/ai/orca-ai/), [PyShine](https://pyshine.com/Orca-Agent-Development-Environment-Parallel-AI-Coding/)
 - OpenShell: [docs](https://docs.nvidia.com/openshell), [GitHub](https://github.com/NVIDIA/OpenShell), [The Register](https://www.theregister.com/ai-and-ml/2026/10/21/nvidia-picks-openshell-to-tame-ai-gents/5304319), [Futurum](https://futurumgroup.com/insights/openshell-redraws-the-agent-control-plane-open-standard-or-product-launch/), [Campus Technology](https://campustechnology.com/articles/2026/03/25/nvidia-intros-open-source-tools-for-building-and-deploying-ai-agents.aspx)
+- OpenClaw: [GitHub](https://github.com/openclaw/openclaw), [multiplayer](https://docs.openclaw.ai/start/multiplayer), [security](https://docs.openclaw.ai/gateway/security), [sandboxing](https://docs.openclaw.ai/gateway/sandboxing), [several agents](https://docs.openclaw.ai/concepts/multi-agent), [permission modes](https://docs.openclaw.ai/tools/permission-modes), [automations](https://docs.openclaw.ai/automation/cron-jobs), [why OpenClaw](https://docs.openclaw.ai/start/why-openclaw) (its own comparison with Hermes)
+- Hermes Agent: [GitHub](https://github.com/NousResearch/hermes-agent), [security](https://hermesagent.com/docs/user-guide/security), [profiles](https://hermesagent.com/docs/user-guide/profiles), [delegation](https://hermesagent.com/docs/user-guide/features/delegation), [memory](https://hermesagent.com/docs/user-guide/features/memory), [skills](https://hermesagent.com/docs/user-guide/features/skills), [cron](https://hermesagent.com/docs/user-guide/features/cron), [backup](https://hermesagent.com/docs/user-guide/backup-and-transfer), [checkpoints](https://hermesagent.com/docs/user-guide/checkpoints-and-rollback)
 - Pi Roam: [website](https://pi.dev/roam), [docs](https://docs.earendil.com/pi/latest/roam), [GitHub](https://github.com/earendil-works/pi/tree/main/apps/roam)
 - Zed: [Parallel agents](https://zed.dev/blog/parallel-agents), [docs](https://zed.dev/docs/ai/parallel-agents.md), [Terminal threads](https://zed.dev/blog/terminal-threads)
