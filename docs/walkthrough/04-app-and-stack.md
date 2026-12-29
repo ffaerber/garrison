@@ -9,17 +9,17 @@ nothing goes live until she merges.
 
 ## Asking
 
-> Make a todo app for the unit todo, and put it online as todo. Everyone
-> has a list of their own; the page headed Todo, on a light grey background,
-> with a form to add a todo and a button to tick it off; its todos in
-> Postgres, with tests. (Her request goes on with the details:
-> `test/apps/todo.md`.)
+> Make a todo app for the unit todo, and put it online as web, the page of
+> the unit. Everyone has a list of their own; the page headed Todo, on a
+> light grey background, with a form to add a todo and a button to tick it
+> off; its todos in Postgres, with tests. (Her request goes on with the
+> details: `test/apps/todo.md`.)
 
 ![alice asks the commander](img/app-ask.png)
 
 ## The build
 
-The operator made the repo `todo/app` from the template `web`: a Dockerfile
+The operator made the repo `todo/web` from the template `web`: a Dockerfile
 whose test stage runs the app's tests, and `.garrison/build.yaml`, which
 builds it on every push. A failing test means no image, so the app keeps
 running as it was. The coder wrote the app (`main.go`, `db.go`,
@@ -39,14 +39,15 @@ builds. alice merges it:
 ## The stack
 
 Then she asks for its stack, and the operator proposes
-`stacks/todo.yaml` in `todo/config`, which says how the app runs: its
+`stacks/web.yaml` in `todo/config`, which says how the app runs: its
 image, its database and the database's volume, the environments `main` and
 `dev`, and that they are behind the sign-in. The file's name is the app's
-name: it answers at `todo.todo.home.test`, `<app>.<unit>.<domain>`. As it is
-named like its unit, it has the short `todo.home.test` as well.
+name: it answers at `web.todo.home.test`, `<app>.<unit>.<domain>`. An app
+named `web` is its unit's page, and answers at the short `todo.home.test`
+as well.
 
 The change's page says in plain words what merging does: here, it deploys
-the app todo. alice is todo's only person, so her own change needs nobody
+the app web. alice is todo's only person, so her own change needs nobody
 else's approval:
 
 ![The stack's change, waiting to be merged](img/app-answer.png)
@@ -57,7 +58,7 @@ one click merges it once the approvals and checks allow.
 ## Live
 
 Once it is merged, the deployer runs the app and its database. A few
-minutes later it is at `https://todo.todo.home.test`, behind the
+minutes later it is at `https://web.todo.home.test`, behind the
 sign-in: alice is signed in already, and sees her own list.
 
 ![todo, live](img/app-live.png)

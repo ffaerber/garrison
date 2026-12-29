@@ -287,22 +287,22 @@ Every unit has a `unit.md`: a Markdown description generated at the moment it is
 People: alice, carol (admins); bob (member).
 
 ## Apps
-- todo: https://todo.example.org/, from todo/app at 4f2c9e1 (v1.4.0, released 2 days ago), healthy
-  - dev: https://dev-todo.example.org/, at 9a01b7c
+- web: https://todo.example.org/, from todo/web at 4f2c9e1 (v1.4.0, released 2 days ago), healthy
+  - dev: https://dev-web.todo.example.org/, at 9a01b7c
 
 ## Recent
-- v1.4.0 of todo/app: due dates for todos (#12), dark mode (#9)
+- v1.4.0 of todo/web: due dates for todos (#12), dark mode (#9)
 - carol merged #14 into dev, 3 hours ago
 
 ## Agents here
-- coder: may change todo/app on dev, for members; routine nightly-tests
+- coder: may change todo/web on dev, for members; routine nightly-tests
 - designer: no rights here
 
 ## Uses
 - the design garrison/design
 
 ## Publishes
-- releases of todo/app, to the unit website
+- releases of todo/web, to the unit website
 ```
 
 - **Agents get it with every turn** in the unit they work in, in their system prompt: they know its apps, versions, health and people without asking.
@@ -317,8 +317,8 @@ Units link to each other in Git, each side in its own config, each reviewed by t
 | Link | Declared by | Example |
 | --- | --- | --- |
 | **uses** | the user of something shared | every unit uses the corporate design |
-| **publishes** | the sender, in `publishes.yaml` | todo publishes releases of `app` to `website` |
-| **subscribes** | the receiver, a routine with `on:` another unit's event | website runs `product-news` on a release of `todo/app` |
+| **publishes** | the sender, in `publishes.yaml` | todo publishes releases of `web` to `website` |
+| **subscribes** | the receiver, a routine with `on:` another unit's event | website runs `product-news` on a release of `todo/web` |
 | **reads** | given by the sender with publishes | website's agents read todo's release notes, nothing else of todo |
 
 ### Shared: one design for every unit
@@ -328,8 +328,8 @@ The design is an artifact that every unit's artifacts and web apps follow: Garri
 ### Events: todo releases, the website announces it
 
 1. A release: a tag of a unit's repo in the Git server (annotated, with its notes), recorded in the feed (a new kind, `release`), with its notes and the pull requests merged since the last one.
-2. `todo/config/publishes.yaml`: `- {what: releases, repo: app, to: website}`. todo's admins decide what leaves their unit.
-3. `website/config/routines.yaml`: `- {agent: coder, name: product-news, on: {release: todo/app}, chain: product-news}`.
+2. `todo/config/publishes.yaml`: `- {what: releases, repo: web, to: website}`. todo's admins decide what leaves their unit.
+3. `website/config/routines.yaml`: `- {agent: coder, name: product-news, on: {release: todo/web}, chain: product-news}`.
 4. The chain `product-news`: the coder reads the release through `read_unit` (only what todo publishes), writes "What's new in Todo 1.4" in the design guide's voice into the website's repo, and proposes it; a website admin reviews it.
 
 ## Events and reactions: when one part changes, who must know

@@ -19,7 +19,7 @@ makes them again and publishes them, with the website
 | [2. Signing in](02-signing-in.md) | One account for the app and Grafana; tokens for git |
 | [3. A unit](03-unit.md) | `todo`, made by asking: its config, its page, the human in the loop, a token, a secret |
 | [4. An app and its stack](04-app-and-stack.md) | The coder writes the todo app alice asks for, with its build; the operator proposes its stack; alice merges; it is live |
-| [5. A dev environment](05-dev-environment.md) | A branch `dev` runs as `dev-todo`; changes go there first, then to main |
+| [5. A dev environment](05-dev-environment.md) | A branch `dev` runs as `dev-web`; changes go there first, then to main |
 | [6. The agents at work](06-agents.md) | A screenshot for the repo; the commander finds the right agent |
 | [7. A second person](07-members.md) | bob joins; from then on main takes only approved changes |
 | [8. Routines: agents on a schedule](08-routines.md) | "Every day at 9, …": an agent does it by itself and asks when it needs to |

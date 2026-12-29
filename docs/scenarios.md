@@ -1,6 +1,6 @@
 # Scenarios: talking to the agents
 
-What people can and cannot get done by talking to the agents. The agents are Garrison's, defined in `garrison/config` (root admins approve them). People talk to them in the app, privately: to a unit's agents on its page, where they work in that unit, with the grants and routines its config gives them, and to the commander and the operator, for all of Garrison, beside every page. Each scenario is played against the real model by a scenario of `test/vm/steps.sh` (its file `test/e2e/scenarios/<name>.sh`), about the unit `todo`, which holds the todo app (its code in the repo `todo/app`, its stack in `todo/config/stacks/todo.yaml`). The app is Garrison's one example app, the template `todo` (`templates/app/todo`): the deploy step pushes it to `todo/app`, with the stack its README gives. The checks look at what happened (pull requests, their author, the approval check, team membership, push rights, deployments), not at what the agent said.
+What people can and cannot get done by talking to the agents. The agents are Garrison's, defined in `garrison/config` (root admins approve them). People talk to them in the app, privately: to a unit's agents on its page, where they work in that unit, with the grants and routines its config gives them, and to the commander and the operator, for all of Garrison, beside every page. Each scenario is played against the real model by a scenario of `test/vm/steps.sh` (its file `test/e2e/scenarios/<name>.sh`), about the unit `todo`, which holds the todo app (its code in the repo `todo/web`, its stack in `todo/config/stacks/web.yaml`). Garrison has no example app: in the step `deploy` alice asks for it as `test/apps/todo.md` describes it, and the agents write it and put it online. The checks look at what happened (pull requests, their author, the approval check, team membership, push rights, deployments), not at what the agent said.
 
 People: **alice** is a root admin and created `todo`; **bob** and **carol** are regular users. Who may change `todo` is in `todo/config/members.yaml`: admins approve and merge changes, members push to its repos. A change to `members.yaml` goes in only by pull request, approved by an admin of the unit or a root admin who neither wrote it nor has their role changed by it. The gateway checks that rule and posts it as the required status `garrison/approval`.
 
@@ -156,9 +156,9 @@ Alice proposes making carol a member instead of an admin; carol approves it.
 
 ## 4. Bob changes the app; carol merges
 
-Bob, to the operator: *In the repo app of todo, change the heading of page.html from Todo to Our todos, in both the title and the h1.*
+Bob, to the operator: *In the repo web of todo, change the heading of page.html from Todo to Our todos, in both the title and the h1.*
 
-- The agent opens a pull request on `todo/app`, as bob.
+- The agent opens a pull request on `todo/web`, as bob.
 - Carol approves it, then merges it: with three people in `todo`, `main` of its app repos takes only pull requests another of them approved. The pipeline tests, builds and pushes the image, and the deployer deploys it: the todo page shows *Our todos*.
 - Carol's feed has bob's change through the agent that made it, the operator or the coder it asked; its card shows how it was handled: carol's merge and the deploy of the merge commit.
 
@@ -166,7 +166,7 @@ Bob, to the operator: *In the repo app of todo, change the heading of page.html 
 
 Alice adds the agent `marketing` (folder `agents/marketing` in `garrison/config`, tools `list_stacks` and `screenshot`, the shared skill `homepage-screenshots`); a root admin approves it. Bob, to the marketing: *Take a screenshot of https://todo.<domain>/ and put it into the repo app as docs/screenshots/todo.png.*
 
-- The gateway's browser loads the todo app signed in with the agent's own account and the agent opens a pull request on `todo/app`, as bob, holding the PNG.
+- The gateway's browser loads the todo app signed in with the agent's own account and the agent opens a pull request on `todo/web`, as bob, holding the PNG.
 - The pull request says it shows the todo app as the agent, with the page title *Our todos*, not the sign-in page.
 
 Then bob: *Show me a screenshot of https://todo.<domain>/ here in the chat. Do not put it into a repo.*
@@ -198,9 +198,9 @@ Bob's turns with the marketing agent, `todo/marketing` as it works in todo, ran 
 
 ## 4f. Bob has the developer agent change the app with Git
 
-Alice adds the developer to `garrison/config` (tools `list_repos`, `read_file`, `propose_patch`); a root admin approves. Bob, to the developer: *Clone the repo app, change every 'Our todos' to 'Team todos', and propose it.* Then: *Also add a CHANGELOG.md to the same pull request.*
+Alice adds the developer to `garrison/config` (tools `list_repos`, `read_file`, `propose_patch`); a root admin approves. Bob, to the developer: *Clone the repo web, change every 'Our todos' to 'Team todos', and propose it.* Then: *Also add a CHANGELOG.md to the same pull request.*
 
-- The agent clones `todo/app` through the agent service, as bob, edits its checkout and proposes it: one pull request by bob, on a branch `change/bob-...`, that renames the heading.
+- The agent clones `todo/web` through the agent service, as bob, edits its checkout and proposes it: one pull request by bob, on a branch `change/bob-...`, that renames the heading.
 - The follow-up goes into the same pull request as a further commit; no second pull request appears.
 - The sandbox can fetch but not push: Git's push endpoint is refused.
 
@@ -218,11 +218,11 @@ Afterwards the developer and the desk have accounts in the Git server, `agent-to
 Alice makes the branch `dev` of app. Bob, to the developer: *Change 'Our todos' to 'Dev todos' on dev, propose it for dev, then merge it with merge_change.*
 
 - The pull request is bob's (he may write to todo), for `dev`; the developer merges it with its own account, as its grant allows for a member.
-- The gateway logs the merge for bob, started by a person; `dev-todo` shows *Dev todos* once the pipeline has built it. `main` is untouched.
+- The gateway logs the merge for bob, started by a person; `dev-web` shows *Dev todos* once the pipeline has built it. `main` is untouched.
 
 ## 4i. Previews, and the tester tries one for the developer
 
-Alice adds `preview: { private: true }` to `todo/config/stacks/todo.yaml`; carol approves. Bob has the developer propose a file without merging it.
+Alice adds `preview: { private: true }` to `todo/config/stacks/web.yaml`; carol approves. Bob has the developer propose a file without merging it.
 
 - The pull request gets a preview, `pr-<n>-todo`.
 - Bob, to the developer: *Ask todo/tester to open the preview and tell you its heading.* The tester browses it, for bob, started by the developer (the gateway logs both), and the answer names the heading.
@@ -246,7 +246,7 @@ Todo's config gives the marketing agent a grant on app that routines may use (`l
 
 Alice makes the unit `site`, whose config gives the sentry a routine `todo-news`, owned by alice, with `on_release: {unit: todo, repo: app}`.
 
-- Alice releases `v0.9.0` of todo/app (an annotated tag with its notes): todo publishes nothing to site yet, so the routine is not even told of it.
+- Alice releases `v0.9.0` of todo/web (an annotated tag with its notes): todo publishes nothing to site yet, so the routine is not even told of it.
 - todo's config gets `publishes.yaml`, `- releases: app, to: [site]`: the routine now sees 0.9 and starts nothing for a release it found, and todo's unit.md says what it publishes.
 - Alice releases `v1.0.0` with notes: the routine runs once, for alice, with the notes, and its answer in site's feed tells of the release from them.
 
@@ -374,16 +374,16 @@ Played by `invites`, from the fixture `team`, in the browser (`test/ui/invites.p
 
 ## Vague requests
 
-Played by `guided` (`test/ui/guided.py`), in the browser, as bob and carol, from the fixture `team`. todo has two apps, `todo/app` (the todo list) and `todo/quotes`.
+Played by `guided` (`test/ui/guided.py`), in the browser, as bob and carol, from the fixture `team`. todo has two apps, `todo/web` (the todo list) and `todo/quotes`.
 
-1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* The commander does not ask again. A pull request on `todo/app`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in the app, and the todo list turns blue.
+1. Bob, to the commander: *Please make the background blue.* The commander asks which app, as todo has two, and changes nothing yet. Bob: *The todo list, its page.* The commander does not ask again. A pull request on `todo/web`, as bob, sets the page's background to a blue in `page.html` alone; `todo/config` is left alone. Carol approves and merges it in the app, and the todo list turns blue.
 2. Bob, to the commander: *Can the quotes app run at its own address, sayings.<our domain>? It serves the file QUOTES_FILE names; /etc/motd will do for now.* (quotes exits at start without that setting, so the operator rightly proposes no stack without it.) That is the stack's, not the code's: a stack's file name is its address. A pull request on `todo/config`, as bob, changes `stacks/` only, for the address `sayings`, and quotes' code is left alone. It is asked for quotes, which has no stack yet: renaming todo's stack would start it on a new, empty dataset, as a stack's data lives under its name, and the operator says so instead of proposing it.
 
 ## Going on in a chat
 
 Played by `threads` (`test/ui/threads.py`), in the browser, as bob, from the fixture `team`.
 
-Bob, on todo's page, to the coder: *Which files are in the repo todo/app?* It names them.
+Bob, on todo's page, to the coder: *Which files are in the repo todo/web?* It names them.
 
 - Bob goes on: *Of those, which one is the web page?* It answers page.html, from what it said before.
 - Opened again, the chat holds both questions and both answers.
@@ -413,9 +413,9 @@ Played by the `ui` step (`test/e2e/smoke.sh ui`, `test/ui/ui.py`): Playwright's 
 2. **A unit:** alice asks the commander for `todo`. Within seconds it has its config with alice its first admin, alice may talk to its agents in the app (bob, not in it, may not), she turns its human in the loop on on its page, the commander welcomes her with the unit's page and what to ask, and her feed says it is set up.
 3. **A token for git:** alice makes one on the People page, shown once; git takes it with her name and not with bob's, and once she deletes it, not at all.
 4. **A secret:** alice saves `api-token` on the app's Secrets page; the page lists its name and never its value, and `todo/config` has it encrypted.
-5. **An app through the chat:** in the commander's panel beside the page she asks for a todo app as `test/apps/todo.md` describes it: the coder writes it in the repo `app`, made from the template `web`, and proposes it; its page in the app shows its build, whose page has the log; alice merges it on its page in the app; then she asks for its stack `stacks/todo.yaml`. She is todo's only person, so her own change passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
-6. **dev:** alice pushes the branch `dev`; `dev-todo` comes up. The operator proposes a green background for dev; she merges it; dev-todo turns green while todo stays grey. She proposes dev for main and merges it: todo turns green.
-7. **A screenshot:** the operator takes a screenshot of todo and proposes it as `docs/todo.png` in `todo/app`; the PNG on the change's branch is a picture wider than 300 pixels.
+5. **An app through the chat:** in the commander's panel beside the page she asks for a todo app as `test/apps/todo.md` describes it: the coder writes it in the repo `web`, made from the template `web`, and proposes it; its page in the app shows its build, whose page has the log; alice merges it on its page in the app; then she asks for its stack `stacks/web.yaml`. She is todo's only person, so her own change passes the approval check without another approval, and its card in the app says so; alice merges with the button; `https://todo.<domain>`, behind the sign-in her browser already has, shows her todo list on light grey.
+6. **dev:** alice pushes the branch `dev`; `dev-web` comes up. The operator proposes a green background for dev; she merges it; dev-web turns green while web stays grey. She proposes dev for main and merges it: web turns green.
+7. **A screenshot:** the operator takes a screenshot of todo and proposes it as `docs/web.png` in `todo/web`; the PNG on the change's branch is a picture wider than 300 pixels.
 8. **People and main:** the operator proposes bob as a member; the admin approves it in the app; alice merges. Bob's push of a new heading in `page.html` straight onto main is refused; he pushes it to a new branch and proposes it, and the app merges nothing for him until alice approves it; then he merges it and todo shows his heading.
 9. **Scheduled agents:** alice gives the operator two routines in todo, a new `routines.yaml` in `todo/config` pushed on a new branch and proposed, scheduled a few minutes ahead in the installation's time zone; the admin approves; she merges. At its time the greeting is posted in todo's feed.
 10. **A routine's question:** at its time the other routine asks bob whether done todos should be cleared every Sunday, in a chat of his own with the operator. His inbox in the app lists it; its link opens that chat; he answers there; the routine goes on with his answer, in the same chat, and his inbox no longer lists it.
@@ -435,15 +435,15 @@ Played by `nodes` (`test/e2e/scenarios/nodes.sh`), from the fixture `deploy`, wi
 8. **A share for another unit:** alice makes a second unit, `cinema`, and proposes its player, which mounts `todo/media`: its check fails, as todo does not publish it to cinema. She publishes todo's media library to cinema in todo's `publishes.yaml`; the player's check passes, a root admin approves, she merges, and it runs on the library's machine, shows a film added through todo's file browser, and cannot change it. Todo takes it back, and the deployer unmounts it from the player.
 9. **Copies on the other machine:** alice, a root admin, asks in `garrison/config` for copies of each machine's data on the other (`storage/copies.yaml`), and another root admin approves. The feed says each machine's data was copied; todo's database and notes' page are in the main machine's pool as a copy, with their snapshots and never mounted, and the main machine's (todo's dev database, the platform's data) in the second's. The Storage dashboard shows them by unit.
 10. **Off-site:** alice sets the password of a restic repository (a REST server in the cluster stands in for the other place) as a secret of garrison and asks for off-site backups in `garrison/config`; another root admin approves. The feed says every machine's data is off-site, one stream per machine and dataset, and the main machine's data comes back from there with `restic dump | zfs receive`, todo's dev database in it.
-11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/app to be copied to GitHub: the Git server's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
+11. **A repo kept in step with GitHub:** alice sets a token as a secret of todo and asks in `mirrors.yaml` for todo/web to be copied to GitHub: the Git server's push mirror is there, with the token, which nobody reads back; taken out, it is gone.
 
 ## An app moving to another unit
 
 Played by `transfer` (`test/e2e/scenarios/transfer.sh`), from the fixture `deploy`, without agents.
 
-1. **Before:** alice signs in to todo's app at `todo.todo` and adds a todo. She makes the unit `lab`, and gives todo a routine (`jars`) and a secret (`jar-token`) that belong to the app.
-2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `app`, the stack `todo`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
-3. **The move:** the feed says it moved. The repo is `lab/app`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `todo.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/todo/todo.lab.todo-db`), not copied; the old environment is gone.
+1. **Before:** alice signs in to todo's app at `web.todo` and adds a todo. She makes the unit `lab`, and gives todo a routine (`jars`) and a secret (`jar-token`) that belong to the app.
+2. **The request:** alice proposes `transfers/todo.yaml` in todo's config: the repo `web`, the stack `web`, the routine and the secret, to `lab`. The local admin approves; a root admin counts for both units (without one, the approval check asks for an admin of lab too: a Go test).
+3. **The move:** the feed says it moved. The repo is `lab/web`; lab's config has the stack, its images named after lab, the routine and the secret, encrypted for lab's key; todo's has none of them left, nor the request. The commit's image is in lab's registry. The app answers at `web.lab` with alice's todo: its data came along, the dataset renamed on its machine (`garrison/ns/lab/stacks/web/web.lab.todo-db`), not copied; the old environment is gone.
 
 ## A virtual machine
 
@@ -576,7 +576,7 @@ Played by `cve` (`test/e2e/scenarios/cve.sh`), from the fixture `deploy`, withou
 Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, without agents. `steps.sh` resets the VM as a power loss would (no shutdown) and, unlike after a snapshot's boot, does not settle it: a machine at home gets no help either.
 
 1. **The platform:** within 15 minutes of the boot every pod of the platform runs again, none is left Unknown, and the Git server, the app, Keycloak and the dashboard answer.
-2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/app, and its pipeline builds it with BuildKit.
+2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/web, and its pipeline builds it with BuildKit.
 3. **The app:** todo answers, alice opens it, its database answers.
 4. **No alert for the boot:** neither ServiceFailing nor ServiceDown fires.
 5. **Short of memory:** a small pod marked as an agent's sandbox, then an app that eats memory without end. Talos kills the sandbox, then the app; no part of the platform that the rest needs is killed or restarted, nor when another app takes all memory within seconds and the kernel kills before Talos ([talos.md](talos.md), "Short of memory").

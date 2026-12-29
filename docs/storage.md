@@ -211,8 +211,8 @@ An environment's data and the shares it mounts must be on one machine (built: th
 ```yaml
 # todo/config/migrations/todo-media.yaml
 steps:
-  - move: { stack: todo, environment: main, to: node2 }     # its data first, without the share
-  - apply: { stack: todo, file: stacks/todo.yaml }          # then the stack that mounts media
+  - move: { stack: web, environment: main, to: node2 }     # its data first, without the share
+  - apply: { stack: web, file: stacks/web.yaml }           # then the stack that mounts media
 ```
 
 - The approval check plays the whole plan through: each step must be possible after the ones before it (step 2's placement after step 1's move). One review covers it; a person merges it.

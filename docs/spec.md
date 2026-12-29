@@ -31,7 +31,7 @@ It has moved on since: Garrison runs on Kubernetes on Talos Linux ([talos.md](ta
 - **Unit:** a unit of Garrison's Git server: a flat group of stacks with its own members, feed, page in the app and network. No nesting.
 - **Stack:** one app, possibly several services, described in the platform's stack format in its unit's config repo, `config/stacks/<name>.yaml`. An app with code of its own names the repo holding it as its source; the repo itself holds nothing of Garrison. System stacks are plain Compose files, one repo each, because they are the platform itself.
 - **Service:** one container in a stack. Exactly one is the entry point.
-- **Environment:** a branch mapped to a running copy of a stack, for example `dev` to dev-todo.domain.com.
+- **Environment:** a branch mapped to a running copy of a stack, for example `dev` to dev-web.todo.domain.com.
 - **Agents:** Garrison's agents, defined once in `garrison` and working in every unit: the operator runs the cluster and its units; coding agents build apps.
 
 ## How it works
@@ -152,11 +152,11 @@ environments:
 An app with code of its own names its repo as `source`; its branches and pull requests are then its environments, each deployed at its newest commit:
 
 ```yaml
-# todo/config/stacks/todo.yaml: its code is the repo todo/app
-source: app
+# todo/config/stacks/web.yaml: its code is the repo todo/web
+source: web
 entrypoint: web
 services:
-  web: { image: "{{registry}}/todo/app:{{commit}}", port: 8080 }
+  web: { image: "{{registry}}/todo/web:{{commit}}", port: 8080 }
 environments:
   main:    { private: true }
   dev:     { private: true }   # the branch dev
@@ -382,7 +382,7 @@ An inbox collects everything waiting for the user: PRs to approve, previews to r
 
 1. One-command install on fresh Ubuntu ends at a working dashboard with TLS and SSO.
 2. The user creates a unit "todo" by chat, adds a member, and approves it with change cards.
-3. A coding agent, mentioned on an issue, changes the todo app in its repo; the change appears at dev-todo.domain.com, and merging dev into main publishes todo.domain.com.
+3. A coding agent, mentioned on an issue, changes the todo app in its repo; the change appears at dev-web.todo.domain.com, and merging dev into main publishes todo.domain.com.
 4. Jellyfin deploys from a stack file with GPU access and a shared media library.
 5. Every deploy has a change record and snapshot; a restore from History works.
 6. A member without admin rights cannot gain them through the agent, nor raise an autonomy level by editing an app repo.
