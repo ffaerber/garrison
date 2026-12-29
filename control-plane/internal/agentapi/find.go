@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -140,6 +141,37 @@ func (s *Server) whichUnit(c sandbox.Caller, home, named string) string {
 	return fmt.Sprintf("not handed over yet: say in which unit %s is to work. For work on a unit, call ask_agent again with <unit>/%s, so that it has that unit's rights and notes; with %s/%s only for Garrison itself, or for what belongs to no unit yet.", named, named, agents.PlatformUnit, named)
 }
 
+// unitWords find the unit someone names as one: "the unit media", "our
+// media unit". Two of them, as one would take "the unit" and miss the name.
+var unitWords = []*regexp.Regexp{regexp.MustCompile(`(?i)\bunit\s+([a-z0-9][a-z0-9-]*)`), regexp.MustCompile(`(?i)\b([a-z0-9][a-z0-9-]*)\s+unit\b`)}
+
+// itsUnit is ask_agent's answer when the commander sends one of garrison's
+// own agents, target, on a request whose words name another unit of the
+// person's: once a turn, that the unit's own is meant, which has its rights
+// and shows in its feed. The operator is garrison's: it sets units up. ""
+// otherwise.
+func (s *Server) itsUnit(ctx context.Context, c sandbox.Caller, home string, target agents.Agent) string {
+	name := agents.NameOf(target.ID())
+	if c.Run.Unattended || home != agents.PlatformUnit || target.Unit != agents.PlatformUnit || name == "operator" || !strings.HasPrefix(c.Chat, AppChatPrefix) {
+		return ""
+	}
+	var named [][]string
+	for _, words := range unitWords {
+		named = append(named, words.FindAllStringSubmatch(c.Run.Task, -1)...)
+	}
+	for _, m := range named {
+		ns := strings.ToLower(m[1])
+		if ns == agents.PlatformUnit {
+			continue
+		}
+		if _, ok := s.appRepos(ctx, c.Person, ns); !ok || c.Run.Asks.See("unit "+ns) {
+			continue
+		}
+		return fmt.Sprintf("not handed over yet: %s asks about the unit %s, and %s works for Garrison itself. Call ask_agent again with %s/%s, so that it has that unit's rights and notes and its people see it; as you did only if the work is not on %s.", c.Person, ns, target.ID(), ns, name, ns)
+	}
+	return ""
+}
+
 // whichApp is ask_agent's answer when an agent hands a person's request to
 // one working in another unit, ns, that has several apps, and their words
 // name none of them: once a turn, which there are beside what the person
@@ -162,11 +194,30 @@ func (s *Server) whichApp(ctx context.Context, c sandbox.Caller, home, ns string
 	})
 	told := c.Run.Asks.See(ns)
 	asked := c.Chat + "\x00" + ns
-	if _, answers := s.askedApp.LoadAndDelete(asked); named || told || answers {
+	_, answers := s.askedApp.LoadAndDelete(asked)
+	// Asked by the commander of its own accord, unrefused, is asked too: told
+	// "the todo list, its page", it was refused, and asked a second time.
+	if q, ok := s.lastAsked.Load(c.Chat); ok && !answers {
+		answers = slices.ContainsFunc(apps, func(app string) bool {
+			name, _, _ := strings.Cut(app, " ")
+			return namesApp(q.(string), ns, name)
+		})
+	}
+	if named || told || answers {
 		return ""
 	}
 	s.askedApp.Store(asked, true)
 	return fmt.Sprintf("not handed over yet: %s has several app repos: %s, and %s's message names none of them: %q. If this is a change and %s did not say earlier in this chat which one, end your turn now by asking which, naming them all, even if only one runs, has code or seems to fit: that is not yours to decide. Only if they said it already, or this only looks, or it is about none of them, call ask_agent again as you did.", ns, strings.Join(apps, ", "), c.Person, shorten(strings.TrimSpace(c.Run.Task), 300), c.Person)
+}
+
+// noteAsked keeps the answer of the chat's turn that just ended while it asks
+// the person something: their next message replies to it (whichApp).
+func (s *Server) noteAsked(chat, answer string) {
+	if anyQuestion(answer) == "" {
+		s.lastAsked.Delete(chat)
+		return
+	}
+	s.lastAsked.Store(chat, answer)
 }
 
 // namesApp tells whether text names the repo ns/name: as ns/name, or by its

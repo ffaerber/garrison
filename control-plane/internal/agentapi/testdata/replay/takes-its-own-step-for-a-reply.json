@@ -1,0 +1,12 @@
+{
+  "about": "The operator asks for a unit's name and offers names as next steps; then it takes one for the person's reply and makes the unit. The turn ends with the steps, and nothing after them counts (scenario commander, 2026-12-29).",
+  "events": [
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "What should the unit be called?"}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse", "content": [{"type": "text", "text": "What should the unit be called?"}, {"type": "toolCall", "name": "suggest"}]}},
+    {"type": "tool_execution_start", "toolName": "suggest", "args": {"next": ["Call it shop; it is for our shop."]}},
+    {"type": "tool_execution_end", "toolName": "suggest", "result": {"content": [{"type": "text", "text": "Next step: Call it shop; it is for our shop."}]}},
+    {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "I make the unit shop."}},
+    {"type": "message_end", "message": {"role": "assistant", "stopReason": "toolUse", "content": [{"type": "text", "text": "I make the unit shop."}, {"type": "toolCall", "name": "create_unit"}]}}
+  ],
+  "expect": {"answer": "^What should the unit be called\\?$", "question": "called", "next": ["Call it shop; it is for our shop."]}
+}

@@ -812,6 +812,18 @@ func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 			t.Errorf("named in %q: %q", task, got)
 		}
 	}
+	// Asked by the commander itself, with no refusal before.
+	c = turn()
+	c.Chat, c.Run.Task = AppChatPrefix+"3", "The list, its page."
+	s.noteAsked(c.Chat, "Todo has two pages: the list and **quotes**. Which one should be blue?")
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
+		t.Errorf("asked again after the answer to its own question: %q", got)
+	}
+	s.noteAsked(c.Chat, "Done: quotes is blue.")
+	c.Run.Asks = &sandbox.Asks{}
+	if got := s.whichApp(ctx, c, "garrison", "todo"); got == "" {
+		t.Error("an answer that asks nothing counts as a question")
+	}
 	if got := s.whichApp(ctx, turn(), "garrison", "lab"); got != "" {
 		t.Errorf("one app: %q", got)
 	}
@@ -822,6 +834,43 @@ func TestAHandOverNamesTheAppsFirst(t *testing.T) {
 	c.Run.Unattended = true
 	if got := s.whichApp(ctx, c, "garrison", "todo"); got != "" {
 		t.Errorf("a routine, with nobody to ask: %q", got)
+	}
+}
+
+// The commander, asked about a unit by name, hears once a turn that the
+// unit's own agent is meant, not garrison's.
+func TestAHandOverGoesToTheUnitNamed(t *testing.T) {
+	s := &Server{}
+	_, g := unitGit(t, "todo", []string{"alice"}, []string{"bob"}, "app")
+	s.Git = g
+	sentry, operator := agents.Agent{Name: "sentry", Unit: "garrison"}, agents.Agent{Name: "operator", Unit: "garrison"}
+	turn := func(task string) sandbox.Caller {
+		return sandbox.Caller{Agent: "garrison/commander", Chat: AppChatPrefix + "1", Person: "bob", Run: sandbox.Run{Asks: &sandbox.Asks{}, Task: task}}
+	}
+	ctx := context.Background()
+	c := turn("Are there updates for the apps of the unit todo?")
+	if got := s.itsUnit(ctx, c, "garrison", sentry); !strings.Contains(got, "todo/sentry") {
+		t.Errorf("the unit is named: %q", got)
+	}
+	if got := s.itsUnit(ctx, c, "garrison", sentry); got != "" {
+		t.Errorf("told twice in a turn: %q", got)
+	}
+	if got := s.itsUnit(ctx, turn("What runs in our Todo unit?"), "garrison", sentry); !strings.Contains(got, "todo/sentry") {
+		t.Errorf("named the other way round: %q", got)
+	}
+	own := sentry
+	own.Unit = "todo"
+	for why, got := range map[string]string{
+		"its own agent":           s.itsUnit(ctx, turn("Check the unit todo"), "garrison", own),
+		"the operator":            s.itsUnit(ctx, turn("Rename the unit todo"), "garrison", operator),
+		"garrison itself":         s.itsUnit(ctx, turn("Is the garrison unit well?"), "garrison", sentry),
+		"no unit named":           s.itsUnit(ctx, turn("What is new about bread?"), "garrison", sentry),
+		"one there is not":        s.itsUnit(ctx, turn("Check the unit nope"), "garrison", sentry),
+		"a unit's agent, at home": s.itsUnit(ctx, turn("Check the unit todo"), "todo", sentry),
+	} {
+		if got != "" {
+			t.Errorf("%s: %q", why, got)
+		}
 	}
 }
 

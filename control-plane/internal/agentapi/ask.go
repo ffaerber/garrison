@@ -262,6 +262,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	if which := s.whichUnit(c, asker.Unit, in.Agent); which != "" {
 		return which, true
 	}
+	if its := s.itsUnit(ctx, c, asker.Unit, target); its != "" {
+		return its, true
+	}
 	if which := s.whichApp(ctx, c, asker.Unit, target.Unit); which != "" {
 		return which, true
 	}

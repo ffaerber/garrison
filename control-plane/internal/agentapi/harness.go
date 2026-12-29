@@ -23,7 +23,10 @@ type harness struct {
 
 	calls, running int
 	capped, looped bool
-	failure        string // the LLM's error that ended it
+	// offering: the message whose tools run now gave the answer and calls
+	// suggest alone; offered: its next steps are out, and the turn is over.
+	offering, offered bool
+	failure           string // the LLM's error that ended it
 	// Text goes out as Pi writes it. Whether a message is the answer or a
 	// step before a tool call shows only at its end, so a step's text
 	// stays in the answer, and the next message's follows a blank line.
@@ -42,8 +45,15 @@ func (h *harness) say(s string) {
 	h.streamed, h.wrote = true, true
 }
 
+// offers tells whether a turn's next steps end it: a person reads its
+// answer. An agent another one asked, or a routine's, goes on.
+func (h *harness) offers() bool { return !h.run.Unattended && len(h.run.Chain) <= 1 }
+
 // on takes one of Pi's events.
 func (h *harness) on(ev sandbox.Event) {
+	if h.offered {
+		return // what Pi still sent before it stopped
+	}
 	switch ev.Type {
 	case "message_update":
 		if ev.Delta == nil {
@@ -62,6 +72,7 @@ func (h *harness) on(ev sandbox.Event) {
 		}
 		was := h.streamed
 		h.streamed = false
+		h.offering = was && m.StopReason == "toolUse" && onlySuggest(m.Tools())
 		switch m.StopReason {
 		case "toolUse":
 			h.run.Before.Set(m.Text())
@@ -121,6 +132,14 @@ func (h *harness) on(ev sandbox.Event) {
 				}
 			}
 		}
+		// The person has the answer and the next steps, and is to choose:
+		// the turn ends here, whatever the model would do next. Told to end
+		// it itself, the operator took a step of its own, "Call it shop",
+		// for the person's reply, and made the unit.
+		if h.offering && !ev.IsError && h.running <= 0 && len(h.steps) > 0 && h.offers() {
+			h.offered = true
+			h.stop()
+		}
 		if ev.IsError && ev.Result != nil {
 			var b strings.Builder
 			for _, c := range ev.Result.Content {
@@ -139,6 +158,8 @@ func (h *harness) on(ev sandbox.Event) {
 // the LLM failed; ctxErr is the turn's context's, which stopped it first.
 func (h *harness) end(err, ctxErr error) error {
 	switch {
+	case h.offered && ctxErr == nil:
+		return nil
 	case h.looped && ctxErr == nil:
 		return fmt.Errorf("it called the same tool the same failing way %d times in a row; ask it again, saying what to change", sandbox.StopAfter)
 	case h.capped && ctxErr == nil:

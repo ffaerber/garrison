@@ -187,6 +187,9 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		if err == nil {
 			s.next.set(chat, h.steps)
 		}
+		if h.offers() {
+			s.noteAsked(chat, h.said.String())
+		}
 		return err
 	})
 	if end.Err == nil && !end.Looped && !end.Capped {
