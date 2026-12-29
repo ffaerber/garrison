@@ -34,6 +34,7 @@ spec:
       labels: { app: postgres, garrison.io/net: system }
       annotations: { garrison.io/config-hash: "${CONFIG_HASH}" }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       # As the image's user postgres (70) from the start: its entrypoint,
       # started as root, drops to that user with gosu, which spun at full CPU

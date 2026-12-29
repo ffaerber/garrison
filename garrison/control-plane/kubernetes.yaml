@@ -64,6 +64,7 @@ spec:
     metadata:
       labels: { app: git, garrison.io/net: system }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       imagePullSecrets: [{ name: registry-pull }]
       containers:
@@ -171,6 +172,7 @@ spec:
     metadata:
       labels: { app: registry, garrison.io/net: system }
     spec:
+      priorityClassName: system-node-critical
       # Also for an image the machine has: Kubernetes gives a pod only what it
       # could have pulled itself.
       imagePullSecrets: [{ name: registry-pull }]
@@ -280,6 +282,7 @@ spec:
       # It reads TLS_MODE (install.env) when it starts: a new one restarts it.
       annotations: { garrison.io/tls-mode: "${TLS_MODE}" }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       serviceAccountName: deployer
       imagePullSecrets: [{ name: registry-pull }]
@@ -416,6 +419,7 @@ spec:
       labels: { app: gateway, garrison.io/net: system }
       annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       serviceAccountName: gateway
       imagePullSecrets: [{ name: registry-pull }]
@@ -502,6 +506,7 @@ spec:
       labels: { app: agents, garrison.io/net: system }
       annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
+      priorityClassName: system-node-critical
       serviceAccountName: agents
       automountServiceAccountToken: false
       imagePullSecrets: [{ name: registry-pull }]
@@ -623,6 +628,7 @@ spec:
     metadata:
       labels: { app: home, garrison.io/net: system }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       imagePullSecrets: [{ name: registry-pull }]
       containers:
@@ -809,6 +815,7 @@ spec:
     metadata:
       labels: { app: api, garrison.io/net: system }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       serviceAccountName: api
       imagePullSecrets: [{ name: registry-pull }]
@@ -911,6 +918,7 @@ spec:
     metadata:
       labels: { app: app }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       imagePullSecrets: [{ name: registry-pull }]
       containers:

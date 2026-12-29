@@ -34,6 +34,7 @@ spec:
       labels: { app: sso }
       annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       # It exits when Keycloak's realm does not answer, and Kubernetes then
       # waits ever longer before starting it again: so it starts only once
@@ -131,6 +132,7 @@ spec:
       labels: { app: sso-public }
       annotations: { garrison.io/trust: "${TRUST_HASH}" }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       # As sso's: it starts once its realm answers.
       initContainers:

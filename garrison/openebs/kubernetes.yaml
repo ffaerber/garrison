@@ -44,6 +44,7 @@ spec:
     metadata:
       labels: { app: zfs }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       hostPID: true
       enableServiceLinks: false

@@ -81,8 +81,9 @@ quiet() {
 check "no ServiceFailing or ServiceDown fires" quiet
 
 echo "# short of memory: a sandbox goes first, then an app, never the platform"
-# eater NAME LIMIT MIB: a pod in garrison-tests with the memory LIMIT, in
-# bytes, that fills MIB of memory, about 40 a second, and keeps it.
+# eater NAME LIMIT MIB [STEP]: a pod in garrison-tests with the memory LIMIT,
+# in bytes, that fills MIB of memory, STEP (12) three times a second, and
+# keeps it.
 eater() {
   kubectl apply -f - >/dev/null <<YAML
 apiVersion: v1
@@ -94,19 +95,19 @@ spec:
   containers:
     - name: eater
       image: alpine:3.25
-      command: [awk, 'BEGIN { while (1) { if (i < $3) for (j = 0; j < 12; j++) s[i++] = sprintf("%1048576s", "x"); system("sleep 0.3") } }']
+      command: [awk, 'BEGIN { while (1) { if (i < $3) for (j = 0; j < ${4:-12}; j++) s[i++] = sprintf("%1048576s", "x"); system("sleep 0.3") } }']
       resources: { requests: { memory: 64Mi }, limits: { memory: "$2" } }
 YAML
 }
 # ended NAME: when that pod's container ended, killed (exit code 137).
 ended() { kubectl --namespace garrison-tests get pod "$1" -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode} {.status.containerStatuses[0].state.terminated.finishedAt}' 2>/dev/null | sed -n 's/^137 //p'; }
 was_killed() { [ -n "$(ended "$1")" ]; }
-# lives: the platform's pods without a memory limit, with their restarts.
+# lives: the platform's pods that nothing works without, with their restarts.
 lives() {
   kubectl --namespace garrison get pods -o json | python3 -c '
 import json,sys
 for p in json.load(sys.stdin)["items"]:
-    if p["status"]["phase"] == "Running" and p["status"].get("qosClass") == "BestEffort":
+    if p["status"]["phase"] == "Running" and p["spec"].get("priorityClassName") == "system-node-critical":
         print(p["metadata"]["name"], sum(c["restartCount"] for c in p["status"].get("containerStatuses", [])))' | sort
 }
 lives > "$tmp/lives.before"
@@ -120,5 +121,18 @@ check "the app is killed in the end"       until_true 600 was_killed big-app
 check "the sandbox was, before it, small as it is" test -n "$(ended small-sandbox)" -a "$(ended small-sandbox)" '<' "$(ended big-app)"
 lives > "$tmp/lives.after"
 check "nothing of the platform was"        diff "$tmp/lives.before" "$tmp/lives.after"
+check "ten of its pods were watched"       test "$(wc -l < "$tmp/lives.before")" -ge 10
 kubectl --namespace garrison-tests delete pod small-sandbox big-app --wait=false >/dev/null
+
+echo "# short of memory at once: the kernel kills before Talos looks"
+# spared STACK: the kernel is told to spare it, as Kubernetes does for what
+# is critical.
+spared() { [ "$(kubectl --namespace garrison exec "deployment/$1" -- sh -c 'read -r n < /proc/1/oom_score_adj; echo "$n"' 2>/dev/null)" = -997 ]; }
+for s in keycloak postgres git; do check "the kernel spares $s" spared "$s"; done
+eater greedy $((64 * 1024 * 1024 * 1024)) 100000 1000
+check "who takes it all is killed"         until_true 300 was_killed greedy
+sleep 10
+lives > "$tmp/lives.after"
+check "nothing of the platform was, again" diff "$tmp/lives.before" "$tmp/lives.after"
+kubectl --namespace garrison-tests delete pod greedy --wait=false >/dev/null
 }

@@ -579,7 +579,7 @@ Played by `reboot` (`test/e2e/scenarios/reboot.sh`), from the fixture `deploy`, 
 2. **The runners and a build:** both runners run; alice pushes a change to a branch of todo/app, and its pipeline builds it with BuildKit.
 3. **The app:** todo answers, alice opens it, its database answers.
 4. **No alert for the boot:** neither ServiceFailing nor ServiceDown fires.
-5. **Short of memory:** a small pod marked as an agent's sandbox, then an app that eats memory without end. Talos kills the sandbox, then the app; no pod of the platform is killed or restarted ([talos.md](talos.md), "Short of memory").
+5. **Short of memory:** a small pod marked as an agent's sandbox, then an app that eats memory without end. Talos kills the sandbox, then the app; no part of the platform that the rest needs is killed or restarted, nor when another app takes all memory within seconds and the kernel kills before Talos ([talos.md](talos.md), "Short of memory").
 
 ## A research topic agents keep current
 

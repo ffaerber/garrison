@@ -44,6 +44,7 @@ spec:
     metadata:
       labels: { app: keycloak, garrison.io/net: system }
     spec:
+      priorityClassName: system-node-critical
       automountServiceAccountToken: false
       containers:
         - name: keycloak
