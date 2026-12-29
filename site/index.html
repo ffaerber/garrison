@@ -39,7 +39,7 @@ html{scroll-behavior:smooth}
 .diff span{display:block;white-space:pre}.diff .p{color:#4ee39b}.diff .m{color:#ff7b72}
 .runs{border:1px solid #4ee39b;background:#0b1512;padding:18px;margin:16px 0;font:14px/1.6 'JetBrains Mono',monospace;overflow-wrap:anywhere}
 .runs h3{margin:0 0 4px;font:600 16px 'JetBrains Mono',monospace;color:#4ee39b}
-.app{margin-top:16px}.hop{border:1px solid #1d2a36;background:#070b10;padding:10px 14px}.hop small{display:block;color:#93a4b3;font-size:13px}
+.app{margin-top:16px}.app+.app{margin-top:32px}.hop{border:1px solid #1d2a36;background:#070b10;padding:10px 14px}.hop small{display:block;color:#93a4b3;font-size:13px}
 .down{color:#4ee39b;padding:2px 16px}.pods{display:flex;flex-wrap:wrap;gap:10px}.pods .hop{flex:1 1 260px;min-width:0}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){.line{animation:none}}
@@ -331,17 +331,28 @@ a:focus-visible{outline:2px solid #46d9ff;outline-offset:3px}
       }
     }
   }
-  // runs(APPS, INTO): the way from each app's address to its containers.
+  // job(POD, PODS): what a container does, in words.
+  function job(p, pods) {
+    if (/^(.*\/)?postgres\b/.test(p.image)) return 'the database (PostgreSQL): everything people enter is kept here';
+    if (!p.path) return 'works in the background';
+    if (p.path !== '/') return 'the back end: answers what the page asks for, below ' + p.path;
+    return pods.some(o => o.path && o !== p) ? 'the page people see' : 'the app itself: the page people see, and the logic behind it';
+  }
+  // runs(APPS, INTO): the way from a person to each app's containers.
   function runs(apps, into) {
-    into.append(el('h3', '', 'What runs now, on the one machine'));
-    const hop = (text, small) => { const h = el('div', 'hop', text); if (small) h.append(el('small', '', small)); return h; };
+    into.append(el('h3', '', 'What runs now, on the one machine at home'));
+    const hop = (text, ...small) => { const h = el('div', 'hop', text); h.append(...small.map(t => el('small', '', t))); return h; };
+    const down = text => el('div', 'down', '↓ ' + text);
+    const row = pods => { const r = el('div', 'pods'); r.append(...pods); return r; };
     for (const a of apps) {
-      const box = el('div', 'app'), pods = el('div', 'pods');
-      for (const p of a.pods) pods.append(hop('container ' + p.service, 'pod ' + p.pod), );
-      a.pods.forEach((p, i) => pods.children[i].append(
-        el('small', '', 'address inside: ' + p.ip), el('small', '', 'image: ' + p.image), el('small', '', p.open ? 'gets the requests' : 'reached by this app only')));
-      box.append(el('div', 'who', a.app + ' · ' + a.env), hop(a.urls.join('  '), 'the address people open'), el('div', 'down', '↓'),
-        hop('Traefik', 'HTTPS' + (a.signin ? ', and Garrison\'s sign-in in front' : ', open to everyone')), el('div', 'down', '↓'), pods);
+      const box = el('div', 'app');
+      const card = p => hop(p.service, job(p, a.pods), 'container ' + p.pod, 'address inside the machine: ' + p.ip, 'image: ' + p.image);
+      const open = a.pods.filter(p => p.path).sort((x, y) => x.path.length - y.path.length), inside = a.pods.filter(p => !p.path);
+      box.append(el('div', 'who', 'the app ' + a.app + ' of the unit ' + a.unit + (a.env === 'main' ? '' : ' · the copy ' + a.env + ', to try changes')),
+        hop('Someone opens ' + a.url), down('the name leads to the machine'),
+        hop('Traefik, the front door', 'HTTPS' + (a.signin ? ', and only people who signed in' : ', open to everyone') + '; it knows which name belongs to which app'),
+        down('passes the request on'), row(open.map(card)));
+      if (inside.length) box.append(down('from inside the app only'), row(inside.map(card)));
       into.append(box);
     }
   }

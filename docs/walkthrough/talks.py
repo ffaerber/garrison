@@ -23,7 +23,7 @@ import sys
 # how many times they speak. One with "all" goes on over the person's later
 # chats of the scenario, else it is the one chat.
 TALKS = [
-    ("From an idea to a running app", "journey", r"space of our own for our experiments", 3, "all"),
+    ("From an idea to a running app", "journey", r"space for our family", 3, "all"),
     ("Watch films", "films", r"watch some movies", 2, "chat"),
     ("Someone new", "onboarding", r"friend set this up for me", 3, "chat"),
     ("One page for everything", "wishes", r"one page where all our things are", 2, "chat"),
@@ -132,15 +132,21 @@ def of_the_feed(feed, begin, end):
 
 
 def running(feed, units):
-    """running(FEED, UNITS): what runs in UNITS at the end: each app's addresses and its containers."""
+    """running(FEED, UNITS): what runs in UNITS at the end: each app's address, and its containers with
+    the path that leads to each: none for one that only the app itself reaches."""
     table = lambda name, n: [r for r in (x.split(None, n - 1) for x in (feed / name).read_text().splitlines()) if len(r) == n and r[0] in units] if (feed / name).exists() else []
-    apps = []
-    for unit, app, env, service, hosts, gate in table("addresses.txt", 6):
-        apps.append({"app": f"{unit}/{app}", "env": env, "urls": [f"https://{h}/" for h in hosts.split(",")],
-                     "signin": "sso@" in gate,
-                     "pods": sorted([{"service": s, "pod": pod, "ip": ip, "image": image, "open": s == service}
-                              for u, a, e, s, pod, ip, image in table("pods.txt", 7) if (u, a, e) == (unit, app, env)], key=lambda p: not p["open"])})
-    return sorted((a for a in apps if a["pods"]), key=lambda a: (a["app"], a["env"] != "main"))
+    apps = {}
+    for unit, app, env, service, path, hosts, gate in table("addresses.txt", 7):
+        # An app named like its unit has a short address and a long one: the short one is enough.
+        a = apps.setdefault((unit, app, env), {"app": app, "unit": unit, "env": env, "signin": "sso@" in gate, "paths": {},
+                                               "url": "https://" + min(hosts.split(","), key=len) + "/"})
+        a["paths"][service] = path
+    for unit, app, env, service, pod, ip, image in table("pods.txt", 7):
+        if a := apps.get((unit, app, env)):
+            a.setdefault("pods", []).append({"service": service, "pod": pod, "ip": ip, "image": image, "path": a["paths"].get(service, "")})
+    for a in apps.values():
+        del a["paths"]
+    return sorted((a for a in apps.values() if a.get("pods")), key=lambda a: (a["unit"], a["app"], a["env"] != "main"))
 
 
 def talk(turns, first, asks, chats, feed):
