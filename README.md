@@ -1,10 +1,12 @@
 # Garrison
 
-**Your own organisation, run by people and AI agents together, on your own machines.**
+**Your personal computer and your cloud in one box, with agents that build and run it.**
+
+Garrison turns a machine of your own into a home for apps, data, people and agents. You say what you want; agents build it in a sandbox, and you decide what goes live.
 
 A household, a club, a small company: each runs on a handful of apps, a few websites, some shared files, and a lot of small chores around them. Updates, backups, "why is it down?", "can you change this?". Today that work lands on whoever knows how, or on cloud services that own your data.
 
-Garrison is a different deal. You bring a machine. Garrison turns it into the home base of your organisation, with a team of AI agents who do the work alongside your people, and with every decision staying in human hands.
+Garrison is a different deal: your own organisation, run by people and AI agents together. From the personal computer it takes that the machine and everything on it are yours. From the cloud it takes apps with addresses, updates and backups, which many people use from any device. The system beneath is as slim as it gets, without a desktop, a login shell or programs to install by hand, and the agents work in sandboxes on top of it.
 
 ## The idea
 
@@ -13,6 +15,9 @@ You ask in a chat, the way you would ask a colleague: *"put up a page for our su
 
 **An organisation, not a pile of servers.**
 Garrison is organised the way people are: in **units**, like divisions of a company or groups of a club. Each unit has its people, its apps, its chat and its own say over what happens inside it. A unit for the family's photos, one for the shop, one for the website. Each works on its own. Yet they belong to one whole: a unit can let others follow what it does, so the website can announce the shop's new release without anyone copying it over.
+
+**An organism, not one more assistant.**
+An AI assistant is like a very capable single cell. Garrison is the body: agents that specialise like cells, units like organs, Git as the DNA everything grows from, checks and reviews as the immune system. You can swap an agent or an AI model, and your apps, your data and their history stay. How it compares with OpenClaw, Hermes and others: [docs/comparison.md](docs/comparison.md).
 
 **A team that knows where it is.**
 The agents are your staff, each with a craft. The **commander** listens first and finds who can help. The **operator** runs the place. The **coder** builds and fixes. The **sentry** keeps watch. The **scout** looks things up in the world. The **designer** makes pictures, videos and sound. They always know the current state of each unit: who is in it, what runs, what changed. So you ask once, and they don't send you elsewhere.
