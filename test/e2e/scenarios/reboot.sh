@@ -111,7 +111,7 @@ for p in json.load(sys.stdin)["items"]:
 }
 lives > "$tmp/lives.before"
 # The sandbox's limit is marked as the agent service marks them (sandbox/kube.go).
-eater small-sandbox $((1024 * 1024 * 1024 + 4096)) 200
+eater small-sandbox $((1024 * 1024 * 1024 - 4096)) 200
 full() { [ "$(kubectl --namespace garrison-tests get pod small-sandbox -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]; }
 until_true 120 full
 sleep 10

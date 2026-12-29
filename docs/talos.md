@@ -50,7 +50,7 @@ Talos kills a pod when the machine runs so short of memory that it stalls. By de
 2. then the largest other pod with a limit: an app, or one of the platform's browsers;
 3. never a pod without a limit: Keycloak, Postgres, the Git server, the control plane, Kubernetes itself.
 
-Talos sees a pod's limit but not its name, so a sandbox's limit is 4096 bytes above a whole MiB (`control-plane/internal/sandbox/kube.go`). What it killed: `talosctl get oomactions -o yaml`.
+Talos sees a pod's limit but not its name, so a sandbox's limit is 4096 bytes below a whole MiB (`control-plane/internal/sandbox/kube.go`). What it killed: `talosctl get oomactions -o yaml`.
 
 ## Certificates from Let's Encrypt
 

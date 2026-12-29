@@ -127,9 +127,10 @@ func (k *Kubernetes) CreateVolume(ctx context.Context, name string, labels map[s
 	})
 }
 
-// firstToGo on top of a sandbox's memory limit marks it for Talos, which sees
-// only a pod's limit: short of memory, it kills a sandbox before any app
-// (OOMConfig in installer/talos/config.py). A page, the least a limit can say.
+// firstToGo off a sandbox's memory limit marks it for Talos, which sees only a
+// pod's limit: short of memory, it kills a sandbox before any app (OOMConfig
+// in installer/talos/config.py). A page, the least a limit can say; not on top,
+// as the admission policy garrison-sandboxes allows the largest just its size.
 const firstToGo = 4096
 
 // Create creates the pod; it starts at once, and Attach waits for it.
@@ -147,7 +148,7 @@ func (k *Kubernetes) Create(ctx context.Context, s Spec) (string, error) {
 		// keeps (apply.MediaClaim); the pod then runs on the share's machine.
 		volumes = append(volumes, map[string]any{"name": "media", "persistentVolumeClaim": map[string]string{"claimName": "media-" + s.Media}})
 	}
-	limits := map[string]string{"memory": fmt.Sprint(s.Memory + firstToGo)}
+	limits := map[string]string{"memory": fmt.Sprint(s.Memory - firstToGo)}
 	if s.CPUs > 0 {
 		limits["cpu"] = fmt.Sprintf("%dm", int(s.CPUs*1000))
 	}
