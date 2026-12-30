@@ -191,7 +191,11 @@ Edge cases: an app that keeps things per person (a todo list: a guest starts wit
 | **Signed up** | an account in Keycloak's realm `public` ([public.md](public.md)), kept apart from Garrison's people | keeping points and things over months and devices |
 | **Garrison's people** | their account | as today |
 
-A guest who wants to keep what they have signs up, and the app moves it to the account. A name a guest picked proves nothing, so an app never gives a guest rights by name.
+**Nobody notices a sign-in.** Whoever taps the link is signed in as a guest at once: no page of Keycloak's, no form, only the name they play under, shown in the app. For the app, a guest is a user like any other, with an id that stays: an app is written once, for signed-in people, and works for guests.
+
+**Keycloak comes in when a guest wants to stay.** "Keep my points" asks for an email address, or a passkey (a fingerprint or face, no password), and makes the account in the realm `public`. The gate remembers which guest became which account and keeps giving the app the same id, so the app has nothing to move. Keycloak has no sign-in for guests of its own, and an account for each tap of a link would fill it with people who came once, with bots, and with the messengers that open a link for its preview picture. So the gate holds the guests, and forgets one who has not come back for 90 days, telling the app.
+
+A name a guest picked proves nothing, so an app never gives a guest rights by name.
 
 A burner wallet (a key made in the browser) would be a guest's identity too, but brings nothing more to a game unless something in it is owned or paid on a blockchain; for that it can be added by the app.
 
