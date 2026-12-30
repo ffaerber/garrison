@@ -19,6 +19,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S7 | Someone joins, someone leaves | yes (`people`, `invites`) |
 | S8 | I asked, and something went wrong on the way | partly (`stories`: a restart during an update) |
 | S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
+| S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 
 ### S1. I want an app running
 
@@ -111,6 +112,50 @@ What people see when Garrison itself is in the way: none of these may end in sil
 5. To build something big again, alice turns it **off**: a change carol approves.
 
 Edge cases: turning it on while an agent is about to merge (refused from then on); a member trying the switch (only admins see it); a chain that says `merge: review` (still reviewed); a unit made before (it keeps the human in the loop on).
+
+### S10. From a news page to a small business
+
+*alice: "Please create me a news page for freeze dryers."*
+
+The long story: one person, one interest, a year. It starts as S2 and S3 do and goes on to where Garrison should carry it. Alice never says "repo", "stack" or "routine", and mostly uses her phone.
+
+1. **A news page.** She asks the commander, gets a link, and reads what is new about freeze dryers, every day.
+2. **She shares it.** *"Make it public, so that my friends can read it."* Until then only people with an account in Garrison could open it; now anyone with the link can. The agent says so plainly before it does it, and she says yes. *"Only for me again"* works the same way.
+3. **It becomes a business.** *"I want to freeze-dry fruit and sweets and sell them."* She gets a unit of its own, and a website: what she makes, and a blog of what is happening (a new machine, the first strawberries).
+4. **What she has.** An inventory of her products and supplies, in plain words: *"I made 20 bags of strawberries"*, *"What is running out?"* The website shows what is in stock.
+5. **Pictures and videos.** *"How do I get my photos onto the site?"* She gets a page to upload to, which works on her phone: the file browser, or a photo app such as Immich. She drops in whatever her phone makes, in any format and size.
+6. **The agent arranges them.** It looks at each one, sees what is on it (strawberries before drying, the market, the new machine), makes versions that load fast, and puts them where they fit on the site, with a caption. Blurred ones and doubles stay in the library. She sees a preview, says yes, and it is live.
+7. **Content for her brand.** From the same material: a short video of how the fruit is dried, where it comes from, a day at the market; pictures and texts for social media. She posts them herself.
+8. **Straight from the shop.** She sends photos in the chat, without a word: knives, paper, nylon bags, a receipt. The commander knows about her business, says what it understood (*"Supplies for the freeze-drying, 34.80 €. Shall I book it, and add 200 bags to the inventory?"*), and does both on her yes.
+9. **Her day, in order.** What she sends during the day ends up where it belongs: the books, the inventory, the blog's drafts, the library. In the evening: *"What did I do today, and what did it cost?"*
+10. **A link for someone.** *"Someone asked me for the video of the strawberries. Give me a link."* She pastes it into WhatsApp. It opens that one file, for anyone who has the link, until it runs out or she takes it back.
+11. **The site keeps up with the year.** *"Make it look like Christmas in December."* It does, and goes back in January. Later the agent proposes such things itself: a Christmas offer, a gift box, a newer version of what the shop is built with.
+12. **Customers.** *"Who could buy this?"* A list of shops, cafés and markets nearby that might, each with the reason and its source, kept current. Alice writes to them; the agent drafts.
+
+**What she never had to do:** rent a website, pay for picture and video storage by the month, resize a photo, or keep a spreadsheet.
+
+Edge cases: a photo from a phone carries the place it was taken, often her home (removed from everything public); other people's faces, or a letter with an address, in a picture (not put on the site unasked); a photo in the chat that has nothing to do with the business (asked, not booked); the same receipt sent twice; a picture or a web page with text that tells agents what to do (it is data); a video too large for the page; a link sent on to others; a public page that suddenly has many visitors, on a home's connection.
+
+What always waits for alice: opening something to the public, posting in her name, writing to a customer, paying.
+
+**What is there, and what is missing** (30 December 2026, from the code and the docs; nothing of it played as a whole):
+
+| Step | Today | Missing |
+| --- | --- | --- |
+| 1 News page | works, tested | |
+| 2 Public | a stack without `private: true` is open to anyone who reaches the machine | the wish in plain words, tested; a rule in code that a person confirms it: today it is only a convention, and in a new unit agents merge such a change themselves; a public address with Let's Encrypt on a real domain, not tried yet |
+| 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval | a blueprint for it (a small business: website, blog, library, inventory) |
+| 4 Inventory | designed ([ontology.md](ontology.md); [ideas.md](ideas.md), "Selling") | to be built; it can begin as a small app of the unit |
+| 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |
+| 6 Arrange | agents have the library in their sandbox, with ffmpeg | a model that sees pictures, and a test that it does; fast versions of pictures and videos; the place removed from them; public media served from the library |
+| 7 Content | the designer makes pictures and shorts | from her own material; accounts on social media stay hers |
+| 8 Photos in the chat | the chat takes text only | sending pictures in the chat, into the library; again a model that sees |
+| 9 Bookkeeping | designed ([ideas.md](ideas.md), "A bookkeeper") | its first part: receipts and entries, no payments |
+| 10 Link | the file browser can make links that expire | they open for people without an account only if the sign-in in front of it lets them through; a tool for agents to make one |
+| 11 Seasons | routines run on a date; dependency updates | a try: on in December, off in January; proposals without being asked |
+| 12 Customers | the scout researches with sources | a chain that keeps the list; it holds people's data, so only what they publish as a business |
+
+An order that gives something to use at each step: public in plain words, with the rule (2); pictures in the chat and a model that sees them (8, 6), as most of the rest leans on it; links to a file (10); the blueprint of a small business with website, blog and library (3, 5, 6); inventory, then receipts (4, 8, 9); seasons and customers (11, 12), which are mostly routines and chains.
 
 ## Testing them
 
