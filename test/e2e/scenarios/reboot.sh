@@ -111,14 +111,25 @@ for p in json.load(sys.stdin)["items"]:
         print(p["metadata"]["name"], sum(c["restartCount"] for c in p["status"].get("containerStatuses", [])))' | sort
 }
 lives > "$tmp/lives.before"
-# The sandbox's limit is marked as the agent service marks them (sandbox/kube.go).
-eater small-sandbox $((1024 * 1024 * 1024 - 4096)) 200
 full() { [ "$(kubectl --namespace garrison-tests get pod small-sandbox -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]; }
-until_true 120 full
-sleep 10
-eater big-app $((64 * 1024 * 1024 * 1024)) 100000
-check "the app is killed in the end"       until_true 600 was_killed big-app
-check "the sandbox was, before it, small as it is" test -n "$(ended small-sandbox)" -a "$(ended small-sandbox)" '<' "$(ended big-app)"
+sandbox_first() { [ -n "$(ended small-sandbox)" ] && [[ "$(ended small-sandbox)" < "$(ended big-app)" ]]; }
+# The order is Talos's. When memory fills faster than Talos looks, the kernel
+# kills the largest by itself, here the app, and the sandbox lives on: then
+# once more, slower, up to three times. An order that is wrong stays wrong.
+for step in 12 6 3; do
+  # The sandbox's limit is marked as the agent service marks them (sandbox/kube.go).
+  eater small-sandbox $((1024 * 1024 * 1024 - 4096)) 200
+  until_true 120 full
+  sleep 10
+  eater big-app $((64 * 1024 * 1024 * 1024)) 100000 "$step"
+  until_true 600 was_killed big-app || break
+  if sandbox_first || [ "$step" = 3 ]; then break; fi
+  echo "      the app went first, at $step MiB three times a second: again, slower"
+  kubectl --namespace garrison-tests delete pod small-sandbox big-app --wait=true --timeout=120s >/dev/null
+  sleep 20
+done
+check "the app is killed in the end"       was_killed big-app
+check "the sandbox was, before it, small as it is" sandbox_first
 lives > "$tmp/lives.after"
 check "nothing of the platform was"        diff "$tmp/lives.before" "$tmp/lives.after"
 check "ten of its pods were watched"       test "$(wc -l < "$tmp/lives.before")" -ge 10
