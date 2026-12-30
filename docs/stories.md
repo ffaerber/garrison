@@ -147,7 +147,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval | a blueprint for it (a small business: website, blog, library, inventory) |
 | 4 Inventory | designed ([ontology.md](ontology.md); [ideas.md](ideas.md), "Selling") | to be built; it can begin as a small app of the unit |
 | 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |
-| 6 Arrange | agents have the library in their sandbox, with ffmpeg | a model that sees pictures, and a test that it does; fast versions of pictures and videos; the place removed from them; public media served from the library |
+| 6 Arrange | agents have the library in their sandbox; the designer has ffmpeg to cut and convert | a model that sees pictures, and a test that it does; fast versions of pictures and videos; the place removed from them; public media served from the library |
 | 7 Content | the designer makes pictures and shorts | from her own material; accounts on social media stay hers |
 | 8 Photos in the chat | the chat takes text only | sending pictures in the chat, into the library; again a model that sees |
 | 9 Bookkeeping | designed ([ideas.md](ideas.md), "A bookkeeper") | its first part: receipts and entries, no payments |
