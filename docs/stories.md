@@ -155,7 +155,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | 11 Seasons | routines run on a date; dependency updates | a try: on in December, off in January; proposals without being asked |
 | 12 Customers | the scout researches with sources | a chain that keeps the list; it holds people's data, so only what they publish as a business |
 
-An order that gives something to use at each step: public in plain words, with the rule (2); pictures in the chat and a model that sees them (8, 6), as most of the rest leans on it; links to a file (10); the blueprint of a small business with website, blog and library (3, 5, 6); inventory, then receipts (4, 8, 9); seasons and customers (11, 12), which are mostly routines and chains.
+An order that gives something to use at each step: public in plain words, with the rule (2); pictures in the chat and a model that sees them (8, 6), as most of the rest leans on it; notifications on her phone ([status.md](status.md), "Not started"), so that a question or a finished page reaches her; links to a file (10); the blueprint of a small business with website, blog and library (3, 5, 6); inventory, then receipts (4, 8, 9); seasons and customers (11, 12), which are mostly routines and chains.
 
 ## Testing them
 

@@ -129,7 +129,9 @@ Space on the pools and the system disk: quotas cap each volume, but nothing yet 
 
 Each machine's hardware taken stock of at every boot and compared with the last, a reboot and every difference (disks, pools, memory, GPUs, USB devices, links) told to root admins in the commander's chat and garrison's feed, with what needs a person offered as a change: designed in [nodes.md](nodes.md), "What changed is told".
 
-History repos; change records and approvals in the deployer; of secrets: the agents' use of them (tokens, logins, an Ethereum signer, see the spec), the keys sealed to a TPM, rotation (`garrison secrets rotate`), and the platform's own (LLM key, DNS token) in `garrison`; the backup drive and restic; the dashboard beyond the feed (unit, stack and service pages, config forms), alerts to people's phones (ntfy).
+History repos; change records and approvals in the deployer; of secrets: the agents' use of them (tokens, logins, an Ethereum signer, see the spec), the keys sealed to a TPM, rotation (`garrison secrets rotate`), and the platform's own (LLM key, DNS token) in `garrison`; the backup drive and restic; the dashboard beyond the feed (unit, stack and service pages, config forms), notifications on people's phones (next paragraph).
+
+Notifications on people's phones: from the app itself (web push), so nobody installs a second app; on an iPhone the app's page is first added to the home screen. A person turns them on per device and chooses what for: something waits for them (an approval, an agent's question), work they asked for is done, an alert of their unit. A tap opens that page. The message passes through the browser maker's service (Google, Apple, Mozilla), encrypted, and still says little ("A change waits for you"); the details are only in the app. It comes after "make it public" and pictures in the chat ([stories.md](stories.md), S10). ntfy, which the spec names, may come later as an app for people's own scripts and devices.
 
 ## Known limits
 

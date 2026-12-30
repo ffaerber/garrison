@@ -21,7 +21,7 @@ It has moved on since: Garrison runs on Kubernetes on Talos Linux ([talos.md](ta
 | Subdomains only, one level deep | — (path routing rejected) |
 | One Let's Encrypt wildcard via DNS challenge | Workaround for Namecheap IP whitelisting |
 | In-app team chat with @agent | Matrix or mobile chat app |
-| ntfy for phone push | — |
+| The app's own notifications for phone push | — |
 | Coding agents in gVisor sandboxes, internet per agent through a proxy | NVIDIA OpenShell as sandbox runtime |
 | ZFS snapshots, backup drive, restic to cloud | Storage shared across nodes over NFS |
 
@@ -91,7 +91,7 @@ Each component is a repo of the unit `garrison` in the Git server, named after i
 | 6 | `control-plane` | Deployer, gateway, agent service and user runner | The deployer applies Git to the cluster, holds the SOPS key and writes change records; the gateway serves the agents' MCP tools and keeps units' members and build accounts; the agent service runs each chat with an agent in a sandbox of its own (Pi, image `garrison/sandbox`). Its repo holds its source; its `.garrison/build.yaml` builds its image and the deployer deploys it, replacing itself |
 | — | `grafana`, `prometheus`, `loki` | Grafana; Prometheus, node-exporter, cAdvisor; Loki, Alloy | Dashboards, metrics, logs |
 | — | | Platform UI | Dashboard |
-| — | | Alertmanager, ntfy | Alerts and phone push |
+| — | | Alertmanager | Alerts |
 
 A repo of `garrison` without a `compose.yaml` is not deployed: `garrison/platform` holds the public contracts and Grafana dashboards.
 
@@ -364,7 +364,7 @@ An inbox collects everything waiting for the user: PRs to approve, previews to r
 
 - **Sources:** Alertmanager (disk, node, backup, service health), deployer (failed deploys, PRs waiting), agents (task updates, questions). Built: Alertmanager's alerts go to the dashboard's feed by unit and start the agents' `on_alert` routines; see [status.md](status.md).
 - **Routing:** by unit to its members, its feed and the agents its routines name; platform alerts to root admins and garrison's routines.
-- **Delivery:** in-app inbox, plus phone push through ntfy.
+- **Delivery:** in-app inbox, plus notifications on the phone, from the app itself (web push; planned, [status.md](status.md)).
 - **Changes as cards:** every pull request has a card on the dashboard, `/c/<unit>/<repo>/<number>`: what it changes in plain words (`routines.yaml` is "what agents do on their own", `stacks/shop.yaml` "how the app shop is deployed"), who proposed it and why, its checks, who approved it, what it still waits for, whether merging it deploys, and the buttons **Approve** and **Merge**. The card reads and acts as the person (`X-Garrison-As`), so the Git server's own rules decide what they see and may approve or merge, and its refusals come back in plain words ("It needs an approval first, from someone allowed to approve here who did not propose it"). Like the secrets form, it takes posts only from the dashboard's own page. **Waiting for you** refreshes on its own while the page is open (every 20 seconds, and whenever the feed gets something new); anything new there plays a short tone, once the person has clicked on the page (browsers allow sound only then), and the tab's title counts what waits. It lists, besides questions, the person's own open changes and those of others in the units they are an admin of that they have not approved. An agent that opens a change ends its answer with the card's link; if the model leaves the card's link out, the agent service adds it at the end of the answer.
 - **Follow-ups:** an agent that opened a change hears when it is merged, and says so in the person's chat with it, with what comes next: routines run from now on, grants hold, or, when merging deploys it (an app's `main` or `dev`, a stack in the config), that it will say when it is live. Once the deployer deploys it, the agent posts its address, or that deploying it failed, with the first line of why. An agent that merged with its own account (`merge_change`) said so already, so only the deploy is followed up. The agent service follows the feed for this, from where it was when it started; what waits for a deploy, at most 45 minutes, is kept in memory.
 - **Welcome:** once a unit is set up, the commander greets the person who made it in their chat with it: its page in the app, a few things to ask for in words (a repo and its app, a routine, a new member), and that what it proposes waits on the dashboard under Waiting for you.
