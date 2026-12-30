@@ -235,13 +235,22 @@ check "its data was snapshotted first"     bash -c "zfs list -H -t snapshot -o n
 # for what a root admin allows it (network/home.yaml in garrison's config).
 machine=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
 router=${machine%.*}.1
-# app_opens HOST PORT: whether a pod of the app, web in crud, connects.
+# app_opens HOST PORT: whether a pod of the app, web in crud, connects, once
+# the rules hold for it, which takes two seconds; an app's own pods wait for
+# that before its code starts (render.WaitForRules).
 app_opens() {
   kubectl --namespace "$(app_ns web.$ns)" run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.38 \
-    --overrides='{"spec":{"automountServiceAccountToken":false}}' -- sh -c 'sleep 3; nc -z -w 4 "$0" "$1"' "$1" "$2" >/dev/null 2>&1
+    --overrides='{"spec":{"automountServiceAccountToken":false}}' -- sh -c 'sleep 4; nc -z -w 4 "$0" "$1"' "$1" "$2" >/dev/null 2>&1
 }
 check "the app reaches the internet"       until_true 60 app_opens example.com 443
 check "and Garrison's addresses"           until_true 60 app_opens "git.garrison.$DOMAIN" 443
+waited() { kubectl --namespace "$(app_ns web.$ns)" get pods -l garrison.app=web -o json | python3 -c '
+import json,sys
+s=[c["state"]["terminated"]["exitCode"] for p in json.load(sys.stdin)["items"] for c in p["status"].get("initContainerStatuses",[]) if c["name"]=="rules" and "terminated" in c["state"]]
+sys.exit(0 if s and not any(s) else 1)'; }
+check "its code waited for the rules"      until_true 60 waited
+no_giving_up() { [ -z "$(kubectl --namespace "$(app_ns web.$ns)" logs deployment/web --container rules)" ]; }
+check "which held by then"                 no_giving_up
 check "but no device of the home"          not app_opens "$router" 53
 check "nor the machine's Kubernetes"       not app_opens "$machine" 6443
 check "nor its Talos"                      not app_opens "$machine" 50000

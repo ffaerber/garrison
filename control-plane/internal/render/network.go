@@ -1,7 +1,9 @@
 package render
 
 import (
+	"fmt"
 	"net/netip"
+	"time"
 
 	"garrison/control-plane/internal/stack"
 )
@@ -118,4 +120,27 @@ func BuildsOutgoing(builds string, n Network) []object {
 		egress(OutgoingPolicy, builds, nil, object{}, steps),
 		egress("buildkit-outgoing", "garrison", nil, object{"matchLabels": object{"app": "garrison-buildkit"}}, base),
 	}
+}
+
+// WaitForRules is the init container that keeps people's code from starting
+// before the rules on outgoing traffic hold for its pod. The machine's
+// filter takes up a new pod only about two seconds after it starts, longer
+// when the machine boots, and lets everything out until then. It tries what
+// no pod may reach, the kubelet at the pod's gateway, and is done once that
+// is shut, twice in a row. After most it gives up: with anyway the pod
+// starts all the same, as an app must not stay down for a fault of the
+// filter; without, it fails, as a build can be run again.
+func WaitForRules(most time.Duration, anyway bool) map[string]any {
+	code := 1
+	if anyway {
+		code = 0
+	}
+	script := fmt.Sprintf(`gw=$(ip route | awk '/^default/ { print $3; exit }'); end=$(($(date +%%s) + %d)); shut=0
+while [ $shut -lt 2 ]; do
+  if nc -z -w 1 "$gw" 10250 2>/dev/null; then shut=0; sleep 0.2; else shut=$((shut + 1)); fi
+  [ "$(date +%%s)" -lt $end ] || { echo "the rules on outgoing traffic do not hold for this pod"; exit %d; }
+done`, int(most.Seconds()), code)
+	return object{"name": "rules", "image": WaitImage, "imagePullPolicy": "IfNotPresent",
+		"command":   literal([]string{"sh", "-c", script}),
+		"resources": object{"limits": object{"memory": "16Mi"}}}
 }

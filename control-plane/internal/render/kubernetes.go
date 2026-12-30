@@ -11,6 +11,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -554,6 +555,7 @@ func podOf(s *stack.Stack, o Options, name string, svc stack.Service, key string
 			"periodSeconds": 5, "failureThreshold": 3}
 	}
 	pod := object{
+		"initContainers":               []object{WaitForRules(time.Minute, true)},
 		"containers":                   []object{container},
 		"imagePullSecrets":             []object{{"name": PullSecret}},
 		"automountServiceAccountToken": false,
@@ -642,7 +644,7 @@ func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte
 	container["command"] = literal(j.Command)
 	pod["restartPolicy"] = "Never"
 	if wait := waitForNetwork(s); wait != nil {
-		pod["initContainers"] = []object{wait}
+		pod["initContainers"] = append(pod["initContainers"].([]object), wait)
 	}
 	ns := Namespace(s, o.Environment)
 	labels := map[string]string{LabelUnit: s.Unit, LabelApp: s.Name, LabelEnvironment: o.Environment, LabelJob: name}
@@ -655,9 +657,10 @@ func Job(s *stack.Stack, o Options, name string, j stack.Job, tries int) ([]byte
 			"ttlSecondsAfterFinished": 3600, "template": object{"metadata": podMeta, "spec": pod}}})
 }
 
-// WaitImage is the image of a job's init container (waitForNetwork): the
-// one of garrison/openebs's DaemonSet zfs, so on every machine.
-const WaitImage = "busybox:1.38"
+// WaitImage is the image of the init containers that wait (waitForNetwork,
+// WaitForRules): the one of garrison/openebs's DaemonSet zfs, so it is on
+// every machine and an app starts without the internet.
+const WaitImage = "alpine:3.25"
 
 // waitForNetwork is the init container of a job's pod, or nil if no service
 // of s has a port: it waits until one of them takes a TCP connection from

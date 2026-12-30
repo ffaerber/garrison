@@ -39,7 +39,7 @@ func TestTheBuildsPod(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := pod.Spec
-	if len(s.InitContainers) != 1 || len(s.Containers) != 1 || s.InitContainers[0].Name != "step-1" || s.Containers[0].Name != "step-2" {
+	if len(s.InitContainers) != 2 || len(s.Containers) != 1 || s.InitContainers[0].Name != "rules" || s.InitContainers[1].Name != "step-1" || s.Containers[0].Name != "step-2" {
 		t.Fatalf("the steps are not in order: %s", data)
 	}
 	if s.AutomountServiceAccountToken == nil || *s.AutomountServiceAccountToken || s.RestartPolicy != "Never" || s.NodeSelector["kubernetes.io/hostname"] != "catterick" {
@@ -51,7 +51,7 @@ func TestTheBuildsPod(t *testing.T) {
 	if got := s.Containers[0].Env[0].Value; got != "a$$(B)c" {
 		t.Errorf("and the environment: %s", got)
 	}
-	if s.InitContainers[0].Resources.Limits["memory"] != "4Gi" {
+	if s.InitContainers[1].Resources.Limits["memory"] != "4Gi" {
 		t.Error("no memory limit")
 	}
 }

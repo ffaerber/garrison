@@ -2,8 +2,11 @@ package render
 
 import (
 	"net/netip"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -66,5 +69,28 @@ func TestBuildsReachWhatTheyNeed(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %s in\n%s", want, got)
 		}
+	}
+}
+
+// Nothing of an app starts before the rules hold; the image that waits is
+// one every machine has.
+func TestPodsWaitForTheRules(t *testing.T) {
+	c := WaitForRules(time.Minute, true)
+	script := strings.ReplaceAll(c["command"].([]string)[2], "$$", "$")
+	if out, err := exec.Command("sh", "-n", "-c", script).CombinedOutput(); err != nil {
+		t.Errorf("%v: %s\n%s", err, out, script)
+	}
+	if !strings.Contains(script, "+ 60)") || !strings.Contains(script, "exit 0;") {
+		t.Errorf("%s", script)
+	}
+	if s := text(t, WaitForRules(time.Minute, false)); !strings.Contains(s, "exit 1;") {
+		t.Errorf("a build goes on without the rules:\n%s", s)
+	}
+	stacks, err := os.ReadFile("../../../garrison/openebs/kubernetes.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(stacks), "image: "+WaitImage+"\n") {
+		t.Errorf("no DaemonSet of garrison/openebs has %s", WaitImage)
 	}
 }

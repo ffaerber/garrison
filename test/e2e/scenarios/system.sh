@@ -22,12 +22,14 @@ echo "# who reaches whom (garrison/platform's NetworkPolicies)"
 # "pod" (a pod of another namespace, as an app's would be), "job" (a pod
 # where the builds run) or "garrison" (a pod of the
 # platform without a role, like the agents' browser).
+# A job waits as the builds do (render.WaitForRules): the rules on what a
+# pod reaches hold two seconds after it starts.
 reaches() {
   local from=$1 host=$2 port=$3
   case $from in
     job)
       kubectl --namespace garrison-builds run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.38 --labels=garrison.build=probe \
-        --overrides='{"spec":{"automountServiceAccountToken":false}}' -- nc -z -w 3 "$host" "$port" >/dev/null 2>&1 ;;
+        --overrides='{"spec":{"automountServiceAccountToken":false}}' -- sh -c 'sleep 4; nc -z -w 3 "$0" "$1"' "$host" "$port" >/dev/null 2>&1 ;;
     pod|garrison)
       local ns=garrison-check; [ "$from" = garrison ] && ns=garrison
       kubectl get namespace "$ns" >/dev/null 2>&1 || kubectl create namespace "$ns" >/dev/null

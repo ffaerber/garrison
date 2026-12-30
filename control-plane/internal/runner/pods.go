@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"garrison/control-plane/internal/render"
 )
 
 // Job is a build as the engine runs it: its steps one after another, each
@@ -40,7 +42,8 @@ type Engine interface {
 // Pods runs each job as a pod in Namespace, with kubectl as the runner's
 // service account, which may do nothing else there. Kubernetes runs a pod's
 // init containers one after another and stops at the first that fails, which
-// is what a build's steps want: all but the last are init containers. The
+// is what a build's steps want: all but the last are init containers, after
+// one that waits for the network's rules (render.WaitForRules). The
 // namespace's admission policy (garrison/platform) refuses a pod that asks
 // for more than a build needs: privileges, the host's folders or network, a
 // token of the API.
@@ -114,9 +117,9 @@ func (p *Pods) pod(j Job) map[string]any {
 		// A step cut off has nothing to finish.
 		"terminationGracePeriodSeconds": 2,
 	}
-	if last > 0 {
-		spec["initContainers"] = cs[:last]
-	}
+	// The steps are the units' code: not before the rules on what a build
+	// reaches hold. The deployer sets them within minutes of an install.
+	spec["initContainers"] = append([]any{render.WaitForRules(10*time.Minute, false)}, cs[:last]...)
 	if p.Node != "" {
 		spec["nodeSelector"] = map[string]string{"kubernetes.io/hostname": p.Node}
 	}

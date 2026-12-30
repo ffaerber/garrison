@@ -199,6 +199,22 @@ spec:
       enableServiceLinks: false
       imagePullSecrets:
         - name: registry-pull
+      initContainers:
+        - command:
+            - sh
+            - -c
+            - |-
+              gw=$$(ip route | awk '/^default/ { print $3; exit }'); end=$$(($$(date +%s) + 60)); shut=0
+              while [ $shut -lt 2 ]; do
+                if nc -z -w 1 "$gw" 10250 2>/dev/null; then shut=0; sleep 0.2; else shut=$$((shut + 1)); fi
+                [ "$$(date +%s)" -lt $end ] || { echo "the rules on outgoing traffic do not hold for this pod"; exit 0; }
+              done
+          image: alpine:3.25
+          imagePullPolicy: IfNotPresent
+          name: rules
+          resources:
+            limits:
+              memory: 16Mi
 ---
 apiVersion: v1
 kind: Service
