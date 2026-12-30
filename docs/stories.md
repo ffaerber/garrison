@@ -21,6 +21,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | no: planned, the next to be built |
+| S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
 
 ### S1. I want an app running
 
@@ -170,9 +171,33 @@ An order that gives something to use at each step: sharing an app by a link, and
 
 Three ways to open an app, from narrow to wide: people with an account (as every new app); **anyone with the link**, until it ends; everyone (public). A file of the library is shared by the same kind of link (S10, step 10).
 
-What it needs: the gate in front of apps lets a visitor with a valid link in, to that app only, as a guest without a name; a rule in code that a person confirms each link and each opening to the public, also where agents decide; and the machine reachable from the internet under a real domain, as a link to a home network's address opens nowhere else.
+What it needs: the gate in front of apps lets a visitor with a valid link in, to that app only, as a guest (S12 says who a guest is); a rule in code that a person confirms each link and each opening to the public, also where agents decide; and the machine reachable from the internet under a real domain, as a link to a home network's address opens nowhere else.
 
-Edge cases: an app that keeps things per person (a todo list: a guest has no name, so the agent says what a guest would see before a link is made); an app with private data; a link sent on to a group; bob leaves the unit (his links end); an app whose back end has an address of its own (the link opens both); the app is deleted.
+Edge cases: an app that keeps things per person (a todo list: a guest starts with an empty one, so the agent says what a guest would see before a link is made); an app with private data; a link sent on to a group; bob leaves the unit (his links end); an app whose back end has an address of its own (the link opens both); the app is deleted.
+
+### S12. We play it together
+
+*bob: "Make it a game for two to four players, and give me a link for my friends."*
+
+1. bob's link opens a round. Each friend who taps it types a name, or takes the one offered, and is in; everyone sees the others move at once.
+2. Someone who closes the page and opens it again on the same phone is the same player, with their points.
+3. Before bob gets the link, the agents have played it themselves, with two players or more, and show him: a short video, both players' screens side by side.
+
+**Who a player is.** An app needs to tell people apart, which does not need an account. Three steps, and the app sees the same kind of headers for each, with which of them it is:
+
+| Who | How they come in | Good for |
+| --- | --- | --- |
+| **Guest** | a link; the gate gives the browser a random identity of its own for this app, and the person picks a name | playing now; nothing to remember, but it is lost with the browser's data |
+| **Signed up** | an account in Keycloak's realm `public` ([public.md](public.md)), kept apart from Garrison's people | keeping points and things over months and devices |
+| **Garrison's people** | their account | as today |
+
+A guest who wants to keep what they have signs up, and the app moves it to the account. A name a guest picked proves nothing, so an app never gives a guest rights by name.
+
+A burner wallet (a key made in the browser) would be a guest's identity too, but brings nothing more to a game unless something in it is owned or paid on a blockchain; for that it can be added by the app.
+
+**Testing with several players.** One browser with a separate session per player (Playwright's contexts), each with an identity of its own, as `live` does with alice and bob: one moves, and the others' screens must show it within a second. Also: two act at the same moment, one drops out and comes back, one more joins than there is room for. The screens are recorded and put side by side, for the person who asked and for the change's page. Agents need this as a tool, as their browser today is one person's.
+
+Edge cases: two friends with the same name; a stranger who got the link from a group; a player who cheats (the server decides what counts, not the page); an update of the app in the middle of a round.
 
 ## Testing them
 
