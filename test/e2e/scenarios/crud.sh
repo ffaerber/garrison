@@ -230,6 +230,33 @@ check "alice changes its setting and size" change_config $ns "" stacks/web.yaml=
 check "it is deployed again"               until_true 300 says web.$ns 'Name: second'
 check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value refquota '$ds'/web.'$ns'.data)" = 2G ]'
 check "its data was snapshotted first"     bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
+# What an app reaches: the internet and Garrison's addresses, not the home
+# (here the tests' network, whose router answers DNS) nor the machine, but
+# for what a root admin allows it (network/home.yaml in garrison's config).
+machine=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+router=${machine%.*}.1
+# app_opens HOST PORT: whether a pod of the app, web in crud, connects.
+app_opens() {
+  kubectl --namespace "$(app_ns web.$ns)" run "probe-$RANDOM" --rm -i --quiet --restart=Never --image=busybox:1.38 \
+    --overrides='{"spec":{"automountServiceAccountToken":false}}' -- sh -c 'sleep 3; nc -z -w 4 "$0" "$1"' "$1" "$2" >/dev/null 2>&1
+}
+check "the app reaches the internet"       until_true 60 app_opens example.com 443
+check "and Garrison's addresses"           until_true 60 app_opens "git.garrison.$DOMAIN" 443
+check "but no device of the home"          not app_opens "$router" 53
+check "nor the machine's Kubernetes"       not app_opens "$machine" 6443
+check "nor its Talos"                      not app_opens "$machine" 50000
+home_yaml() { put_file "$1" "home:\n  - app: crud/web\n    to: [$2]\n    why: The test asks the router for names\n"; }
+check "crud cannot allow it to itself: the file is garrison's" test "$(git_post bob "$api/repos/garrison/config/commits" "$(files_json main home-bob "Allow" "network/home.yaml=$(home_yaml h0 "\"$router:53\"")")")" != 201
+check "the whole internet is no device"    refused_by_check garrison "" network/home.yaml="$(home_yaml h1 0.0.0.0/0)"
+check "a root admin allows it the router's DNS" change_config garrison "" network/home.yaml="$(home_yaml h2 "\"$router:53\"")"
+check "then it reaches that, without a deploy" until_true 120 app_opens "$router" 53
+check "and still not the machine"          not app_opens "$machine" 6443
+check "a range with the machine in it"     change_config garrison "" network/home.yaml="$(home_yaml h3 "${machine%.*}.0/24")"
+sleep 30
+check "leaves the machine out"             not app_opens "$machine" 6443
+check "taken back"                         change_config garrison "" network/home.yaml=-
+closed_again() { ! app_opens "$router" 53; }
+check "it reaches the home no more"        until_true 120 closed_again
 check "a restore of an app that does not exist fails the check" refused_by_check $ns "" restores/nothing.yaml="$(put_file r0 'stack: nothing\nsnapshot: deploy-1\n')"
 check "alice removes the app"              change_config $ns "" stacks/web.yaml=-
 down() { ! stack_up web.$ns; }

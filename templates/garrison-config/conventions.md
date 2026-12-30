@@ -8,6 +8,7 @@ The usual way is decided, so nobody has to choose it again. Go by it without ask
 - Versions are fixed, never `latest`. Every app says how one can tell that it works: a health check.
 - Files several apps use are in a share of the unit, and one app writes each folder. What an app alone needs is its own volume.
 - What cannot be made again (photos, documents, a database) is worth copies on another disk; what can be fetched again is not.
+- An app reaches the internet and the other apps' addresses, not the devices in the home (a printer, a heating, a camera). One that needs a device is said so before it is built: a root admin allows it by its address in `network/home.yaml` of `garrison/config` (`home: [{app: <unit>/<app>, to: ["192.168.1.40:1883"], why: ...}]`). Ask for the device's address, name only what it needs, and propose it there for them.
 - A secret is never in a repo, a chat or a log. A person enters it on the Secrets page.
 - Try it before people rely on it; once they do, a change goes to dev first, then to main.
 - Done means a person can do what they asked for, not that a container runs. Try it as they would, and say what you did not try.

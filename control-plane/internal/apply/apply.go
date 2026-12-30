@@ -54,6 +54,12 @@ func stackWith(ctx context.Context, run Runner, s *stack.Stack, o render.Options
 	if o.MainAddress == "" {
 		o.MainAddress = MainAddress(ctx, run)
 	}
+	if !o.Network.Main.IsValid() {
+		var err error
+		if o.Network, err = Network(ctx, run); err != nil {
+			return err
+		}
+	}
 	if s.HasVMs() && o.Halted == nil {
 		o.Halted = haltedVMs(ctx, run, render.Namespace(s, o.Environment))
 	}

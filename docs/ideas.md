@@ -160,7 +160,7 @@ From NVIDIA's OpenShell ([comparison.md](comparison.md)). Built in another form:
 - how a device on a network that is closed to Garrison calls it, a sensor that reports by itself;
 - how to try it in the tests: two networks of virtual devices, one that must not be reached.
 
-**To check on its own, before that:** by the code, an app's incoming connections are closed but its outgoing ones are not, so an app may be able to talk to any device of the home whose address it knows, as an agent's sandbox cannot. If a test confirms it, the rule becomes: no app reaches the home's networks unless a root admin allows it.
+**Built already (December 2026):** no app reaches the home's network unless a root admin allows it, by address, in `network/home.yaml` of `garrison/config` ([kubernetes.md](kubernetes.md), Apps). A test had shown that an app could open a connection to any device whose address it knew, and to the machine's own ports.
 
 ## A bookkeeper: costs, books, taxes and payments
 

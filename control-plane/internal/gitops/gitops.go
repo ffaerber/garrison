@@ -27,6 +27,7 @@ import (
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/hooks"
 	"garrison/control-plane/internal/secrets"
+	"garrison/control-plane/internal/stack"
 	"garrison/control-plane/internal/system"
 )
 
@@ -107,6 +108,9 @@ type Config struct {
 	upkeep        upkeepState       // the heartbeat of upkeep.yaml (upkeep.go)
 	releases      releaseState      // the last look for a release (releases.go)
 	joinErr       map[string]string // why a machine that joined has no pool, by its name (joinMachines)
+	homeNet       *stack.Home       // the last network/home.yaml that could be read (homeDevices)
+	homeErr       string            // what is wrong with the one there now, logged once
+	outgoingSet   string            // what the rules on outgoing traffic were last made from (outgoing)
 	kinds         map[string]string // the pools' kinds of disk, "<machine>/<pool>" (poolKinds)
 	trouble       map[string]string // what is wrong with each pool, "<machine>/<pool>" (poolKinds)
 	kindsAt       time.Time         // when they were read
@@ -563,6 +567,7 @@ func (c *Config) sync(ctx context.Context, force bool) (_ State, tried bool, _ e
 	}
 	// Copies of each machine's data on another, as garrison's config says.
 	if c.Apps && checkouts["config"] != "" {
+		c.outgoing(ctx, next.Apps)
 		c.joinMachines(ctx)
 		c.renameMachines(ctx, checkouts["config"])
 		c.makePools(ctx, checkouts["config"])

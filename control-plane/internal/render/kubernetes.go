@@ -79,6 +79,11 @@ type Options struct {
 	// network there, as pods on other machines see it. Empty on one machine
 	// alone, where the host's traffic to its pods always passes.
 	MainAddress string
+	// Network is the machines' addresses, for the rules on outgoing traffic,
+	// and Devices what of the home's network this environment may reach
+	// (stack.HomeFile).
+	Network Network
+	Devices []stack.Device
 	// TLS is the unit's certificate for its apps' addresses, *.<unit>.<domain>
 	// (certs.CA.Unit): the ingresses name it, and apply makes it the
 	// Secret TLSSecret of the namespace. nil: Traefik's default certificate.
@@ -250,7 +255,7 @@ func meta(name, namespace string, labels map[string]string, annotations map[stri
 }
 
 // Kubernetes renders one environment of a stack as Kubernetes objects, a
-// YAML document each, for kubectl apply: its namespace and NetworkPolicy,
+// YAML document each, for kubectl apply: its namespace and NetworkPolicies,
 // and per service a Deployment (a VirtualMachine for a VM), a Service and,
 // if routed, an Ingress (with the Middleware of its ingress key, in a
 // private environment).
@@ -286,6 +291,7 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 			"metadata": meta("stack", ns, labels(), nil),
 			"spec": object{"podSelector": object{}, "policyTypes": []string{"Ingress"},
 				"ingress": []object{{"from": from}}}},
+		Outgoing(ns, labels(), o.Network, o.Devices),
 	}
 	for _, name := range s.ServiceNames() {
 		svc := s.Services[name]

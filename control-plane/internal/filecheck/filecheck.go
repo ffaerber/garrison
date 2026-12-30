@@ -233,6 +233,9 @@ func meaning(kind Kind, unit, p string, data []byte) string {
 		case stack.CopiesFile:
 			_, err := stack.ParseCopies(data)
 			return errText(err)
+		case stack.HomeFile:
+			_, err := stack.ParseHome(data)
+			return errText(err)
 		case stack.OffsiteFile:
 			_, err := stack.ParseOffsite(data)
 			return errText(err)

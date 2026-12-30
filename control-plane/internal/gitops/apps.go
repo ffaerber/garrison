@@ -86,6 +86,7 @@ func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit string
 	if env != stack.MainEnvironment {
 		return o, nil
 	}
+	o.Devices = c.homeDevices().Of(s.Unit, s.Name)
 	stored := storedSecrets(cfgDir, s)
 	if len(stored) == 0 {
 		return o, nil

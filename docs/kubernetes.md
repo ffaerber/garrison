@@ -82,6 +82,16 @@ The image is large (Go, Node); the scout's and the designer's own, on top of it,
 
 A unit's stack file (`<unit>/config/stacks/<name>.yaml`) stays as it was. The deployer renders it for Kubernetes (`control-plane/internal/render/kubernetes.go`; whole examples in `render/testdata/*.kubernetes.yaml`):
 - **A namespace per environment:** `app-<unit>-<name>`: `app-todo-web`, `app-todo-dev-web`, `app-todo-pr-7-web` for the stack `web` of the unit `todo`. Its services reach each other by their own names, as on a network of their own. The NetworkPolicy `stack` admits only the namespace's own pods, and the main machine's address on the pod network, from which Traefik, on that machine's host network, reaches pods on other machines.
+- **What an app reaches:** its own pods, the internet, and Garrison's and the apps' addresses (Traefik). Not the home's network, nor the machines' other ports (Kubernetes, Talos): someone who takes over an app cannot go on to the router or a camera from there. The NetworkPolicy `outgoing` says so (`render/network.go`). A root admin allows an app a device in `network/home.yaml` of `garrison/config`, where no unit and no agent of its own can:
+
+  ```yaml
+  home:
+    - app: house/homeassistant        # <unit>/<app>, its main environment only
+      to: [192.168.1.40, "192.168.1.41:1883", 192.168.1.32/28]
+      why: reads the heating and the plugs
+  ```
+
+  An address, one port of it, or a range of at most 256 addresses; a machine of Garrison is never among them. It holds within a sync, without a deploy (`gitops/network.go`). `dev` and previews get none of it, as they run code nobody merged. Builds, and the steps of a Dockerfile in BuildKit, run the apps' code too and reach the internet, not the home.
 - **Per service:** a Deployment, a headless Service of the same name, and for a routed service an Ingress for its hostname. A service with volumes is `strategy: Recreate`, so two pods never share its data.
 - **Data:** a volume is a ZFS dataset `garrison/ns/<unit>/stacks/<name>/<name>.<unit>.<dataset>`, through OpenEBS ZFS LocalPV on the machine that holds the environment (see "More machines"); the pod mounts the claim `data-<dataset>`. Before a redeploy, the deployer scales the environment to nothing, snapshots its datasets on their machine, and applies (`apply/snapshots.go`).
 - **Secrets:** a Secret per secret in the namespace, generated once, or the stored value for `main` with its version on the pods, so a new version restarts them. When an app is removed, the deployer deletes what it applied and keeps the namespace with its Secrets: the kept data still needs its password when the app comes back.

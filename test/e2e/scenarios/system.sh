@@ -42,6 +42,18 @@ check "a build's step reaches the Git server"              bash -c "$(declare -f
 check "but not Postgres"                                   bash -c "$(declare -f reaches); ! reaches job $pg 5432"
 check "it reaches BuildKit, by the name in the build files" bash -c "$(declare -f reaches); reaches job garrison-buildkit 1234"
 check "which no other pod does"                            bash -c "$(declare -f reaches); ! reaches pod garrison-buildkit.garrison.svc.cluster.local 1234"
+# A build runs an app's code too: the internet, not the home nor the machine.
+# The deployer sets these rules (gitops/network.go), soon after the install.
+machine=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')
+build_shut() { ! reaches job "$machine" 6443; }
+check "a build does not reach the machine's Kubernetes" until_true 180 build_shut
+home_shut() { ! reaches job "${machine%.*}.1" 53; }
+check "nor a device of the home"                           until_true 30 home_shut
+check "it reaches the internet"                            until_true 30 reaches job example.com 443
+buildkit_opens() { kubectl --namespace garrison exec deployment/garrison-buildkit -- nc -z -w 4 "$1" "$2" >/dev/null 2>&1; }
+buildkit_shut() { ! buildkit_opens "${machine%.*}.1" 53 && ! buildkit_opens "$machine" 6443; }
+check "nor do a Dockerfile's steps, in BuildKit"          until_true 30 buildkit_shut
+check "which reach the internet"                           until_true 30 buildkit_opens example.com 443
 check "a pod of the platform without a role cannot reach Postgres" bash -c "$(declare -f reaches); ! reaches garrison $pg 5432"
 check "everyone reaches the installation's names, through Traefik" bash -c "$(declare -f reaches); reaches pod git.garrison.$DOMAIN 443"
 # The cluster's DNS answers a single name (git.) itself, that it does not

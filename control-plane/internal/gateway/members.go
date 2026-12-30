@@ -746,7 +746,7 @@ func (m *Members) approvals(ctx context.Context, ns string, base *Roster, roots 
 			return err
 		}
 		if ns == PlatformUnit {
-			for _, check := range []func(context.Context, string) (string, error){g.copiesProblem, g.poolsProblem, g.renamesProblem, g.machineProblem, g.offsiteProblem} {
+			for _, check := range []func(context.Context, string) (string, error){g.copiesProblem, g.poolsProblem, g.renamesProblem, g.machineProblem, g.offsiteProblem, g.homeProblem} {
 				if why, err := check(ctx, pr.HeadSHA); err != nil {
 					return err
 				} else if why != "" {
@@ -953,6 +953,22 @@ func (g *Git) renamesProblem(ctx context.Context, ref string) (string, error) {
 		to[r.To] = rel
 	}
 	return strings.Join(why, "; "), nil
+}
+
+// homeProblem is what is wrong with garrison's network/home.yaml at ref, the
+// apps that may reach devices of the home; "" if nothing, or if there is none.
+func (g *Git) homeProblem(ctx context.Context, ref string) (string, error) {
+	data, err := (configFiles{g: g, ns: PlatformUnit, ref: ref}).Read(ctx, stack.HomeFile)
+	if errors.Is(err, agents.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if _, err := stack.ParseHome([]byte(data)); err != nil {
+		return stack.HomeFile + ": " + err.Error(), nil
+	}
+	return "", nil
 }
 
 // offsiteProblem is what is wrong with garrison's storage/offsite.yaml at

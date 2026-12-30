@@ -134,6 +134,7 @@ func (m *Images) start(a agents.Agent, want string) *imageBuild {
 	b := &imageBuild{done: make(chan struct{})}
 	m.builds[want] = b
 	go func() {
+		defer close(b.done) // once the feed knows, too
 		timeout := m.Timeout
 		if timeout <= 0 {
 			timeout = 20 * time.Minute
@@ -148,7 +149,6 @@ func (m *Images) start(a agents.Agent, want string) *imageBuild {
 		m.mu.Lock()
 		b.err, b.ended = err, time.Now()
 		m.mu.Unlock()
-		close(b.done)
 		if err == nil {
 			log.Printf("agents: built %s for %s in %s (%s)", want, a.Name, time.Since(begun).Round(time.Second), strings.Join(a.Packages, ", "))
 			m.built(a, want)
