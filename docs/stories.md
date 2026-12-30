@@ -20,6 +20,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S8 | I asked, and something went wrong on the way | partly (`stories`: a restart during an update) |
 | S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
+| S11 | I made a game: here is the link | no: planned, the next to be built |
 
 ### S1. I want an app running
 
@@ -155,7 +156,23 @@ What always waits for alice: opening something to the public, posting in her nam
 | 11 Seasons | routines run on a date; dependency updates | a try: on in December, off in January; proposals without being asked |
 | 12 Customers | the scout researches with sources | a chain that keeps the list; it holds people's data, so only what they publish as a business |
 
-An order that gives something to use at each step: public in plain words, with the rule (2); pictures in the chat and a model that sees them (8, 6), as most of the rest leans on it; notifications on her phone ([status.md](status.md), "Not started"), so that a question or a finished page reaches her; links to a file (10); the blueprint of a small business with website, blog and library (3, 5, 6); inventory, then receipts (4, 8, 9); seasons and customers (11, 12), which are mostly routines and chains.
+An order that gives something to use at each step: sharing an app by a link, and public in plain words, with the rule (S11, 2); pictures in the chat and a model that sees them (8, 6), as most of the rest leans on it; notifications on her phone ([status.md](status.md), "Not started"), so that a question or a finished page reaches her; links to a file (10); the blueprint of a small business with website, blog and library (3, 5, 6); inventory, then receipts (4, 8, 9); seasons and customers (11, 12), which are mostly routines and chains.
+
+### S11. I made a game: here is the link
+
+*bob: "Make a small game where you catch falling strawberries."* Ten minutes later: *"Give me a link, I want to send it to a friend."*
+
+1. The agents build the game, and it runs at its address, for people with an account.
+2. bob asks for a link in the chat, or presses **Share** on the app's page. He is told who can open it (anyone who has the link, without an account) and for how long (a week, unless he says otherwise), and confirms.
+3. He gets one link, with a button to copy it, and on a phone the phone's own share menu, with WhatsApp in it. In the chat it shows the game's name and a picture.
+4. The friend taps it and plays: no account, no sign-in, nothing to install.
+5. The app's page lists its links: who made each, until when, and a button to take it back. Once it is taken back, the link says so in plain words.
+
+Three ways to open an app, from narrow to wide: people with an account (as every new app); **anyone with the link**, until it ends; everyone (public). A file of the library is shared by the same kind of link (S10, step 10).
+
+What it needs: the gate in front of apps lets a visitor with a valid link in, to that app only, as a guest without a name; a rule in code that a person confirms each link and each opening to the public, also where agents decide; and the machine reachable from the internet under a real domain, as a link to a home network's address opens nowhere else.
+
+Edge cases: an app that keeps things per person (a todo list: a guest has no name, so the agent says what a guest would see before a link is made); an app with private data; a link sent on to a group; bob leaves the unit (his links end); an app whose back end has an address of its own (the link opens both); the app is deleted.
 
 ## Testing them
 
