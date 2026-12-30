@@ -47,24 +47,24 @@ STILLS = {
     "token": ("alice-token-laptop", "first"),
     "secrets": ("alice-secrets", "first"),
     # 04 an app and its stack
-    "app-ask": ("alice-asked", "last", {"after": "alice-secrets", "before": "alice-build-of-todo-app-*"}),
-    "app-build": ("alice-build-of-todo-app-*", "first"),
-    "app-merged": ("alice-merge-of-todo-app-*", "first"),
+    "app-ask": ("alice-asked", "last", {"after": "alice-secrets", "before": "alice-build-of-todo-web-*"}),
+    "app-build": ("alice-build-of-todo-web-*", "first"),
+    "app-merged": ("alice-merge-of-todo-web-*", "first"),
     "app-answer": ("alice-card-of-the-stack", "first"),
     "app-live": ("alice-todo-on-main", "first"),
     # 05 dev
     "dev-answer": ("alice-answered", "last", {"after": "alice-todo-on-main", "before": "alice-todo-is-green"}),
-    "dev-merged": ("alice-merge-of-todo-app-*", "first", {"after": "alice-todo-on-main"}),
-    "dev-main-merged": ("alice-merge-of-todo-app-*", "last", {"before": "alice-todo-is-green"}),
+    "dev-merged": ("alice-merge-of-todo-web-*", "first", {"after": "alice-todo-on-main"}),
+    "dev-main-merged": ("alice-merge-of-todo-web-*", "last", {"before": "alice-todo-is-green"}),
     "dev-green": ("alice-todo-is-green", "first"),
     # 06 the agents at work
     "agents-screenshot": ("alice-screenshot-proposed", "first"),
     "agents-commander": ("bob-asked-the-commander", "first"),
     # 07 a second person
     "members-merged-config": ("alice-merge-of-todo-config-*", "first", {"after": "alice-screenshot-proposed"}),
-    "members-refused": ("bob-merge-of-todo-app-*", "first"),
-    "members-approve": ("alice-approve-of-todo-app-*", "first"),
-    "members-merged": ("bob-merge-of-todo-app-*", "last"),
+    "members-refused": ("bob-merge-of-todo-web-*", "first"),
+    "members-approve": ("alice-approve-of-todo-web-*", "first"),
+    "members-merged": ("bob-merge-of-todo-web-*", "last"),
     # 08 routines
     "routines-approve": ("admin-approve-of-todo-config-*", "last"),
     "routines-greeting": ("alice-greeting-in-the-feed", "first"),

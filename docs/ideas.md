@@ -44,7 +44,7 @@ Basic auth in front of such apps was considered: SSO covers the same need, witho
 
 ## Names: the unit is the product, its repos are the parts
 
-**Built (December 2026), on its way to main.** Before, an app could have its unit's name, and its address says it twice: `todo.todo.<domain>`, with `todo.<domain>` beside it. That confuses people, and says nothing about what the app is made of.
+**Built, on main since 2026-12-30.** Before, an app could have its unit's name, and its address says it twice: `todo.todo.<domain>`, with `todo.<domain>` beside it. That confuses people, and says nothing about what the app is made of.
 
 **The rule:** nothing in a unit has the unit's name. The unit is what people talk about (todo), and its repos are named for the part they hold: `todo/web`, the page people see; `todo/api`, the back end; and others such as `todo/worker`. The database is no repo, only a service of the app.
 
