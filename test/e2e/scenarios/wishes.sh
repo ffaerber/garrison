@@ -55,7 +55,7 @@ start_page() {
     grep -qF "$app $h" <<<"$before" && continue
     sso_login "$tmp/start.jar" "https://$h.$DOMAIN/" "$TEST_PASSWORD" "$tmp/start.html" alice >/dev/null 2>&1
     web -b "$tmp/start.jar" "https://$h.$DOMAIN/" > "$tmp/start.html" 2>/dev/null
-    grep -qE "https://(todo\.)?todo\.$DOMAIN" "$tmp/start.html" && grep -qi alice "$tmp/start.html" && { echo "$h"; return 0; }
+    grep -qE "https://(web\.)?todo\.$DOMAIN" "$tmp/start.html" && grep -qi alice "$tmp/start.html" && { echo "$h"; return 0; }
     echo "the page at https://$h.$DOMAIN/ has no link to the todo list, or does not greet me by name"
     return 1
   done <<<"$(apps_now)"

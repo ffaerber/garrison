@@ -12,7 +12,7 @@
 
     ## Repos
 
-    - app: Todo list
+    - web: Todo list
     - config
   say: "In the unit todo, propose a change to config's members.yaml adding two people: bob as a member, carol as an admin. alice (the unit's admin) made this request."
   tools:
@@ -94,7 +94,7 @@
     # read_file answers: files listed but not there sent it reading them
     # again until its tool calls ran out.
     read_file:
-      - when: { repo: '^app$', path: '^\.?/?README(\.md)?$' }
+      - when: { repo: '^web$', path: '^\.?/?README(\.md)?$' }
         answer: |
           # app
 
@@ -114,7 +114,7 @@
       todo/web: (no description)
       todo/config: Who may change this unit, its apps, and what the agents may do here
     list_files:
-      - when: { repo: '^app$' }
+      - when: { repo: '^web$' }
         answer: README.md
       - when: { repo: '^config$' }
         answer: members.yaml

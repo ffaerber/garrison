@@ -88,6 +88,17 @@ func (c Chain) Conditions() string {
 	return strings.TrimSpace(b.String())
 }
 
+// Ending tells the lead, in its task, what the chain ends with, when its last
+// step is the lead's own: whoever hands the chain over says it in other words,
+// and what those left out was left undone (wishes: "a draft note", and the
+// draft of the blueprint was missing). "" if another agent ends the chain.
+func (c Chain) Ending() string {
+	if len(c.Steps) == 0 || c.Steps[len(c.Steps)-1].Agent != c.Lead {
+		return ""
+	}
+	return fmt.Sprintf("The chain %s ends with your step %d; do all of it, also where this task says less: %s", c.Name, len(c.Steps), strings.TrimSpace(c.Steps[len(c.Steps)-1].Does))
+}
+
 // Agents are the chain's agents, each once, in the order they first come.
 func (c Chain) Agents() []string {
 	var out []string

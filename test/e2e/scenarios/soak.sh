@@ -81,8 +81,8 @@ SELECT agent, count(*),
   round(avg(extract(epoch FROM updated - at)))
 FROM agent_traces WHERE at >= '$since' GROUP BY agent ORDER BY agent")
 printf '      %-20s %5s %6s %7s %5s %7s %6s %6s\n' agent turns failed running calls retried errors avg
-while IFS=$'\t' read -r agent turns failed running calls retried errors avg; do
-  [ -n "$agent" ] && printf '      %-20s %5s %6s %7s %5s %7s %6s %5ss\n' "$agent" "$turns" "$failed" "$running" "$calls" "$retried" "$errors" "$avg"
+while IFS=$'\t' read -r agent turns lost running calls retried errors avg; do
+  [ -n "$agent" ] && printf '      %-20s %5s %6s %7s %5s %7s %6s %5ss\n' "$agent" "$turns" "$lost" "$running" "$calls" "$retried" "$errors" "$avg"
 done <<<"$by_agent"
 
 local total right handoffs handoffs_right p95 retried errors failed_turns

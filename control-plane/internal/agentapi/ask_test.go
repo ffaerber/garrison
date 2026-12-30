@@ -1241,8 +1241,46 @@ func TestAHandOverNamesAChainsConditions(t *testing.T) {
 	if got := ask("Run the chain news: what is new?"); !strings.Contains(got, want) {
 		t.Errorf("the hand-over lacks the condition:\n%s", got)
 	}
+	if got := ask("Run the chain news: what is new?"); !strings.Contains(got, "ends with your step 3") {
+		t.Errorf("the hand-over lacks what the chain ends with:\n%s", got)
+	}
+	if got := c.Run.Asks.Held(); got != agents.MergeReview {
+		t.Errorf("after a chain whose changes are for people, the turn holds %q", got)
+	}
 	if got := ask("What is new?"); strings.Contains(got, "Before step") {
 		t.Errorf("a task naming no chain has it:\n%s", got)
+	}
+}
+
+// A chain handed to its lead carries its last step, when that is the lead's.
+func TestAHandOverNamesAChainsEnd(t *testing.T) {
+	c := agents.Chain{Name: "find-out", Lead: "operator", Steps: []agents.Step{{Agent: "scout", Does: "Search."}, {Agent: "operator", Does: "Write the draft and the note."}}}
+	if got := c.Ending(); !strings.Contains(got, "ends with your step 2") || !strings.Contains(got, "Write the draft and the note.") {
+		t.Errorf("the ending: %q", got)
+	}
+	c.Lead = "scout"
+	if got := c.Ending(); got != "" {
+		t.Errorf("another agent ends it, and the lead is told: %q", got)
+	}
+}
+
+// What a chain leaves for a person, no agent asked later in the same turn
+// merges: the strictest rule holds, one that merges by itself holds nothing.
+func TestATurnKeepsToAChainsMergeAfterIt(t *testing.T) {
+	var none *sandbox.Asks
+	none.Hold(agents.MergeReview)
+	if none.Held() != "" {
+		t.Error("a nil Asks holds something")
+	}
+	a := &sandbox.Asks{}
+	for _, c := range []struct{ hold, want string }{
+		{"", ""}, {agents.MergeAuto, ""}, {agents.MergeAsk, agents.MergeAsk},
+		{agents.MergeReview, agents.MergeReview}, {agents.MergeAsk, agents.MergeReview}, {"", agents.MergeReview},
+	} {
+		a.Hold(c.hold)
+		if got := a.Held(); got != c.want {
+			t.Errorf("after %q it holds %q, want %q", c.hold, got, c.want)
+		}
 	}
 }
 

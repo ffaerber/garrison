@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"garrison/control-plane/internal/agents"
 )
 
 // Label marks the containers and volumes of sandboxes; the sandbox guard
@@ -202,6 +204,31 @@ type Asks struct {
 	seen map[string]bool
 	n    map[string]int
 	miss map[string]Miss
+	hold string
+}
+
+// Hold(merge): the turn handed work to a chain whose changes a person decides
+// on (merge: review or ask), so what it asks of other agents afterwards is held
+// to that as well. The strictest one stays. A nil Asks notes nothing.
+func (a *Asks) Hold(merge string) {
+	if a == nil || (merge != agents.MergeReview && merge != agents.MergeAsk) {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.hold != agents.MergeReview {
+		a.hold = merge
+	}
+}
+
+// Held is what Hold noted, "" for nothing.
+func (a *Asks) Held() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.hold
 }
 
 // See notes that the turn was told of the apps of unit, and says whether it was

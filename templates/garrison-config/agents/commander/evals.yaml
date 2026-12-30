@@ -18,14 +18,14 @@
 
     ## Repos
 
-    - app: Todo list (last change: "Add the done button" by alice, 2 hours ago)
+    - web: Todo list (last change: "Add the done button" by alice, 2 hours ago)
     - quotes (last change: "Start" by alice, 1 hour ago)
     - config (last change: "Run the app" by alice, 2 hours ago)
   say: "In todo, please make the background blue."
   tools:
     find_agents: &find |
       The unit todo.
-      Its app repos are app (Todo list), quotes; its stacks are in todo/config. For a change whose words name none of them ("the app", "the page", "the background"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.
+      Its app repos are web (Todo list), quotes; its stacks are in todo/config. For a change whose words name none of them ("the app", "the page", "the background"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.
 
       - coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
       - sentry: Watches the unit's apps: what runs, logs, metrics, errors, screenshots

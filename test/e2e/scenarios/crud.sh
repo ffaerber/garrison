@@ -218,28 +218,28 @@ check "the operator stays"                 has_agent garrison/operator bob
 
 echo "# an app"
 stack_yaml() { put_file "$1" "entrypoint: web\nservices:\n  web:\n    image: traefik/whoami:v1.11\n    port: 80\n    env: { WHOAMI_NAME: $2 }\n    secrets: [token]\n    volumes: { data: { dataset: data, size: $3, path: /data } }\nenvironments:\n  main: {}\n"; }
-ds=garrison/ns/$ns/stacks/crud
-check "a stack that does not parse fails the check" refused_by_check $ns "" stacks/crud.yaml="$(put_file s0 'entrypoint: web\n')"
-check "alice adds the app crud"            change_config $ns "" stacks/crud.yaml="$(stack_yaml s1 first 1Gi)"
-check "the deployer deploys it"            until_true 300 applied_app $ns/crud@main
-check "it answers at crud.<unit>.<domain>" until_true 120 says crud.$ns 'Name: first'
-check "it claims its hostname"             claimed crud.$ns
-check "with a dataset of its own"          test "$(zfs get -H -o value refquota $ds/crud.$ns.data)" = 1G
-check "and a generated secret"             app_secret crud.$ns token
-check "alice changes its setting and size" change_config $ns "" stacks/crud.yaml="$(stack_yaml s2 second 2Gi)"
-check "it is deployed again"               until_true 300 says crud.$ns 'Name: second'
-check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value refquota '$ds'/crud.'$ns'.data)" = 2G ]'
+ds=garrison/ns/$ns/stacks/web
+check "a stack that does not parse fails the check" refused_by_check $ns "" stacks/web.yaml="$(put_file s0 'entrypoint: web\n')"
+check "alice adds the app web"             change_config $ns "" stacks/web.yaml="$(stack_yaml s1 first 1Gi)"
+check "the deployer deploys it"            until_true 300 applied_app $ns/web@main
+check "it answers at web.<unit>.<domain>" until_true 120 says web.$ns 'Name: first'
+check "it claims its hostname"             claimed web.$ns
+check "with a dataset of its own"          test "$(zfs get -H -o value refquota $ds/web.$ns.data)" = 1G
+check "and a generated secret"             app_secret web.$ns token
+check "alice changes its setting and size" change_config $ns "" stacks/web.yaml="$(stack_yaml s2 second 2Gi)"
+check "it is deployed again"               until_true 300 says web.$ns 'Name: second'
+check "its dataset grows"                  until_true 60 bash -c '[ "$(zfs get -H -o value refquota '$ds'/web.'$ns'.data)" = 2G ]'
 check "its data was snapshotted first"     bash -c "zfs list -H -t snapshot -o name -d 1 $ds | grep -q '@deploy-'"
 check "a restore of an app that does not exist fails the check" refused_by_check $ns "" restores/nothing.yaml="$(put_file r0 'stack: nothing\nsnapshot: deploy-1\n')"
-check "alice removes the app"              change_config $ns "" stacks/crud.yaml=-
-down() { ! stack_up crud.$ns; }
+check "alice removes the app"              change_config $ns "" stacks/web.yaml=-
+down() { ! stack_up web.$ns; }
 check "the deployer takes it down"         until_true 180 down
-unrecorded() { ! applied_app crud/crud@main; }
+unrecorded() { ! applied_app crud/web@main; }
 check "it is no longer recorded"           until_true 60 unrecorded
-released() { ! claimed crud.$ns; }
+released() { ! claimed web.$ns; }
 check "its hostname is free again"         until_true 60 released
-check "its data is kept"                   zfs list $ds/crud.$ns.data
-check "and its secret"                     app_secret crud.$ns token
+check "its data is kept"                   zfs list $ds/web.$ns.data
+check "and its secret"                     app_secret web.$ns token
 
 echo "# changes that conflict"
 # Three proposals on the same file, each from main as it was: A adds one

@@ -282,11 +282,17 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		fmt.Fprintf(&b, "Limits: %s\n", strings.TrimSpace(in.Limits))
 	}
 	// A chain handed to its lead: which of its steps run only sometimes,
-	// in the task, where the lead does not pass them over.
+	// and what it ends with, in the task, where the lead does not pass
+	// them over.
 	if name := chainNamed(in.Task); name != "" {
 		for _, ch := range target.Chains {
-			if ch.Name == name && ch.Lead == target.Name && ch.Conditions() != "" {
-				fmt.Fprintf(&b, "%s\n", ch.Conditions())
+			if ch.Name != name || ch.Lead != target.Name {
+				continue
+			}
+			for _, more := range []string{ch.Conditions(), ch.Ending()} {
+				if more != "" {
+					fmt.Fprintf(&b, "%s\n", more)
+				}
 			}
 		}
 	}
@@ -302,6 +308,13 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 		Follows: c.Run.Follows, Parent: c.Run.Trace, Woken: c.Run.Woken,
 	}
 	follow(&run, &target, in.Task)
+	// What a chain leaves for a person stays theirs for the rest of the
+	// turn: once software-updates (merge: review) had come back, the
+	// commander asked the coder, outside the chain, to merge its changes.
+	if run.Merge == "" {
+		run.Merge = c.Run.Asks.Held()
+	}
+	c.Run.Asks.Hold(run.Merge)
 	key := c.Chat + "\x00" + target.ID()
 	log.Printf("agents: %s: %s asks %s (%s)", who, c.Agent, target.ID(), strings.Join(run.Chain, " → "))
 	// The feed shows the hand-off to the asked agent's unit and to the
