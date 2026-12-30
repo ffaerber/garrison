@@ -389,6 +389,10 @@ for name in $BOOTSTRAP; do
   fi
 done
 
+# What builds may reach, before the first one: they wait for these rules
+# (render.WaitForRules). The deployer keeps them in step later.
+garrison build-rules || fail "the rules on what builds may reach were not set"
+
 # ---------- the Git server ----------
 # Its image is the control plane's, which it builds itself later: the
 # first one is built here, before there is a registry, and handed to

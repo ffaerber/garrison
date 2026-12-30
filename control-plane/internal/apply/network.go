@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -58,4 +59,26 @@ func Network(ctx context.Context, run Runner) (render.Network, error) {
 	}
 	slices.SortFunc(n.Machines, netip.Addr.Compare)
 	return n, nil
+}
+
+// BuildRules sets what builds, in the namespace builds, may reach
+// (render.BuildsOutgoing).
+func BuildRules(ctx context.Context, run Runner, builds string) error {
+	n, err := Network(ctx, run)
+	if err != nil {
+		return err
+	}
+	if !n.Main.IsValid() {
+		return errors.New("the main machine's address is not known")
+	}
+	var docs bytes.Buffer
+	for _, o := range render.BuildsOutgoing(builds, n) {
+		b, err := json.Marshal(o)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&docs, "---\n%s\n", b)
+	}
+	_, err = run(ctx, nil, docs.Bytes(), "kubectl", "apply", "--filename", "-")
+	return err
 }

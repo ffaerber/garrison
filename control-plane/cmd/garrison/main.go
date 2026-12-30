@@ -74,6 +74,7 @@ const usage = `usage:
   garrison machine-update -file FILE -node NAME -address IP -image IMAGE   (the job that updates Talos, internal/machineos)
   garrison machine-rename -from NAME -to NAME -address IP -endpoint IP   (the pod that renames a machine of Talos; NODE_NAME says which it is on)
   garrison system [-render] [-wait DURATION] DIR...   (a system stack, kubernetes.yaml; ${VAR} from the environment)
+  garrison build-rules   (sets what builds may reach, for the installer; later the deployer does)
   garrison gateway [-listen ADDR] [-git URL] [-prometheus URL] ...
   garrison agents [-listen ADDR] [-git URL] [-gateway URL] ...
   garrison home [-listen ADDR] [-git URL] [-events-db URL] ...
@@ -113,6 +114,8 @@ func main() {
 		err = appliedCmd(args)
 	case "system":
 		err = systemCmd(args)
+	case "build-rules":
+		err = apply.BuildRules(context.Background(), apply.Exec, "garrison-builds")
 	case "gateway":
 		err = gatewayCmd(args)
 	case "agents":
