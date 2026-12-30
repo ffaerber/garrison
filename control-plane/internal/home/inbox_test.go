@@ -41,6 +41,22 @@ func TestOnlyWhatIsStillBroken(t *testing.T) {
 	}
 }
 
+// An agent's image that failed is broken until that agent's is built, also
+// with other packages; a build of the repo or of another agent's is not it.
+func TestAnAgentsImageIsBrokenUntilItIsBuilt(t *testing.T) {
+	image := func(id int64, agent, sum, status string) events.Event {
+		return events.Event{ID: id, Kind: events.KindPipeline, Unit: "garrison", Repo: "config", Agent: agent, Status: status, Key: events.AgentImage + agent + ":" + sum}
+	}
+	failed := image(1, "designer", "a", events.StatusFailed)
+	repo := events.Event{ID: 2, Kind: events.KindPipeline, Unit: "garrison", Repo: "config", Status: events.StatusOK}
+	if got := stillBroken([]events.Event{image(3, "scout", "b", events.StatusOK), repo, failed}, true); len(got) != 1 || got[0].ID != 1 {
+		t.Errorf("still to be built: %+v", got)
+	}
+	if got := stillBroken([]events.Event{image(4, "designer", "c", events.StatusOK), failed}, true); len(got) != 0 {
+		t.Errorf("built since: %+v", got)
+	}
+}
+
 // The inbox lists the changes and what is broken, and once the pipeline
 // works again it is gone.
 func TestTheInbox(t *testing.T) {

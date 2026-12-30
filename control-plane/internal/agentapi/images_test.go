@@ -144,13 +144,20 @@ func TestAnAgentsImage(t *testing.T) {
 			t.Errorf("after a failed build it runs %s", got)
 		}
 	}
-	if engine.count() != 3 || len(feed.l) != 1 || !strings.Contains(feed.l[0].Detail, "no such package") {
+	if engine.count() != 3 || len(feed.l) != 3 || feed.l[0].Status != events.StatusOK || feed.l[2].Status != events.StatusFailed || !strings.Contains(feed.l[2].Detail, "no such package") {
 		t.Errorf("%d builds, told %+v", engine.count(), feed.l)
 	}
 	// An agent without one before gets the plain sandbox image.
 	if got := m.For(ctx, agents.Agent{Name: "new", Packages: []string{"nonsense"}}); got != base {
 		t.Errorf("without an image it runs %s", got)
 	}
+	// Tried again later it works, and people are told that too.
+	engine.fail, m.Retry = false, time.Nanosecond
+	<-m.start(scout, m.Name(scout.Packages)).done
+	if last := feed.l[len(feed.l)-1]; last.Status != events.StatusOK || last.Agent != "scout" || last.Key != feed.l[2].Key {
+		t.Errorf("after the build that worked, told %+v", last)
+	}
+	own2 = m.Name(scout.Packages)
 	// An eval of a proposed agent builds nothing.
 	n := engine.count()
 	if got := m.Now(ctx, agents.Agent{Name: "scout", Packages: []string{"proposed"}}); got != own2 || engine.count() != n {

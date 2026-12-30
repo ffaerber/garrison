@@ -95,6 +95,10 @@ func Or(r Recorder) Recorder {
 	return r
 }
 
+// AgentImage begins the key of an event about an agent's own image; the
+// agent's name follows.
+const AgentImage = "agent-image:"
+
 // Limits on what is kept of a field; a feed shows the gist.
 const (
 	maxTitle  = 300

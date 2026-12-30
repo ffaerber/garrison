@@ -125,6 +125,8 @@ func (m *Images) start(a agents.Agent, want string) *imageBuild {
 			// Built for another agent with the same packages.
 			if err := m.Store.SetAgentImage(context.Background(), a.Name, want); err != nil {
 				log.Printf("agents: the image of %s: %v", a.Name, err)
+			} else {
+				m.built(a, want)
 			}
 		}
 		return b
@@ -149,6 +151,7 @@ func (m *Images) start(a agents.Agent, want string) *imageBuild {
 		close(b.done)
 		if err == nil {
 			log.Printf("agents: built %s for %s in %s (%s)", want, a.Name, time.Since(begun).Round(time.Second), strings.Join(a.Packages, ", "))
+			m.built(a, want)
 			return
 		}
 		log.Printf("agents: the image of %s was not built: %v\n%s", a.Name, err, out)
@@ -156,11 +159,23 @@ func (m *Images) start(a agents.Agent, want string) *imageBuild {
 			ev := events.Event{Kind: events.KindPipeline, Status: events.StatusFailed, Unit: agents.PlatformUnit, Repo: "config", Agent: a.Name,
 				Title:  fmt.Sprintf("the image of the agent %s was not built", a.Name),
 				Detail: fmt.Sprintf("Its packages (%s) could not be installed: %v. It keeps the image it had, or the plain one. Tried again in %s.\n\n%s", strings.Join(a.Packages, ", "), err, retry, out),
-				Key:    "agent-image:" + want}
+				Key:    events.AgentImage + a.Name + ":" + want}
 			m.Events.Record(context.Background(), ev)
 		}
 	}()
 	return b
+}
+
+// built tells the feed that a's image is there, which ends a failure before
+// it in people's inboxes.
+func (m *Images) built(a agents.Agent, want string) {
+	if m.Events == nil {
+		return
+	}
+	m.Events.Record(context.Background(), events.Event{Kind: events.KindPipeline, Status: events.StatusOK, Unit: agents.PlatformUnit, Repo: "config", Agent: a.Name,
+		Title:  fmt.Sprintf("the image of the agent %s is built", a.Name),
+		Detail: fmt.Sprintf("With its packages: %s.", strings.Join(a.Packages, ", ")),
+		Key:    events.AgentImage + a.Name + ":" + want})
 }
 
 // imageScript builds the image with BuildKit, as the repos' builds do: the

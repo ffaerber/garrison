@@ -75,11 +75,15 @@ func stillWaiting(qs []events.Event, n int) []events.Event {
 }
 
 // subject is what an event is about, for stillBroken: an alert's firing
-// (its key, without the ~n of what followed), else its kind's repo.
+// (its key, without the ~n of what followed), an agent's own image, whatever
+// its packages were then, else its kind's repo.
 func subject(e events.Event) string {
 	if e.Kind == events.KindAlert && e.Key != "" {
 		k, _, _ := strings.Cut(e.Key, "~")
 		return k
+	}
+	if strings.HasPrefix(e.Key, events.AgentImage) {
+		return events.AgentImage + e.Agent
 	}
 	return e.Kind + " " + e.Unit + "/" + e.Repo
 }
