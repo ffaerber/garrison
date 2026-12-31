@@ -220,7 +220,7 @@ Edge cases: two friends with the same name; a stranger who got the link from a g
 - `{{url}}`, `{{host}}` and `{{origins}}` in a stack know the new address, so an app needs no change in its code.
 - **Signing in** is the hard part: a browser keeps the sign-in's cookie for one domain and never shows it to another. The gate sends a visitor to the sign-in at the installation's domain and back with a code that works once, and keeps a cookie of its own at the new domain. The gate needs the same for guests (S11, S12), so both are built together.
 - **A machine that the internet does not reach** cannot answer at the domain. There the proof goes through DNS: a second record, `_acme-challenge.freshdry.example`, leads to the installation's domain, whose DNS credentials Garrison has already (`TLS_MODE=letsencrypt`). To be tried.
-- Tested with Pebble, as `letsencrypt` is, with two domains.
+- Tested with Pebble, as `letsencrypt` is, with two domains beside `home.test`: `firstdomain.test` for an app and `seconddomain.test` for a whole unit. Not `.local`: computers look such names up by asking the devices around them (mDNS), not a DNS server.
 
 ## Testing them
 
