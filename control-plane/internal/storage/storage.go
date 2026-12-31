@@ -94,7 +94,10 @@ type sample struct {
 	Value  float64
 }
 
-// query runs an instant PromQL query.
+// query runs an instant PromQL query. A machine's reporter that was replaced
+// (a restart gives its pod a new address) stays in the answers beside the new
+// one for up to five minutes: the same series from both is one, with the
+// larger value.
 func query(ctx context.Context, client *http.Client, prometheus, q string) ([]sample, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, prometheus+"/api/v1/query?"+url.Values{"query": {q}}.Encode(), nil)
 	if err != nil {
@@ -120,6 +123,7 @@ func query(ctx context.Context, client *http.Client, prometheus, q string) ([]sa
 		return nil, fmt.Errorf("prometheus: %s %s", resp.Status, out.Error)
 	}
 	var s []sample
+	at := map[string]int{} // where a series is in s, by its labels
 	for _, r := range out.Data.Result {
 		v := 0.0
 		if len(r.Value) == 2 {
@@ -127,6 +131,14 @@ func query(ctx context.Context, client *http.Client, prometheus, q string) ([]sa
 				v, _ = strconv.ParseFloat(str, 64)
 			}
 		}
+		delete(r.Metric, "instance")
+		delete(r.Metric, "job")
+		k := fmt.Sprint(r.Metric) // maps print sorted by key
+		if i, ok := at[k]; ok {
+			s[i].Value = max(s[i].Value, v)
+			continue
+		}
+		at[k] = len(s)
 		s = append(s, sample{r.Metric, v})
 	}
 	return s, nil
@@ -170,7 +182,10 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 	for _, s := range get("garrison_zfs_pool_disk_info") {
 		l := s.Labels
 		p := pool(l)
-		p.Disks = append(p.Disks, Disk{Disk: l["disk"], ID: l["id"], Model: l["model"], Kind: l["kind"], Link: l["link"]})
+		// Once, also if a restart changed what is said of it (its link).
+		if !slices.ContainsFunc(p.Disks, func(d Disk) bool { return d.Disk == l["disk"] }) {
+			p.Disks = append(p.Disks, Disk{Disk: l["disk"], ID: l["id"], Model: l["model"], Kind: l["kind"], Link: l["link"]})
+		}
 	}
 	// each calls f with every disk of a machine's pools named so.
 	each := func(l map[string]string, f func(*Disk)) {
@@ -220,6 +235,9 @@ func Read(ctx context.Context, client *http.Client, prometheus string) (Report, 
 	}
 	for _, s := range get("garrison_disk_spare_bytes") {
 		l := s.Labels
+		if slices.ContainsFunc(r.Spares, func(x Spare) bool { return x.Machine == l["machine"] && x.Disk == l["disk"] }) {
+			continue
+		}
 		r.Spares = append(r.Spares, Spare{Machine: l["machine"], Disk: l["disk"], ID: l["id"], Model: l["model"], Kind: l["kind"], Size: int64(s.Value), Holds: l["holds"]})
 	}
 	of := func(metric string) map[string]int64 {

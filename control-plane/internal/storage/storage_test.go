@@ -114,6 +114,42 @@ func TestWhereIsWhat(t *testing.T) {
 	}
 }
 
+// After a restart the reporter's pod has a new address, and Prometheus still
+// answers with what the old one said: nothing is there twice, nor counted so.
+// The Storage page stopped at the second row of the same volume.
+func TestARestartCountsNothingTwice(t *testing.T) {
+	both := func(kv ...string) []map[string]string {
+		var out []map[string]string
+		for _, at := range []string{"10.0.0.1:9100", "10.0.0.2:9100"} {
+			m := map[string]string{"machine": "main", "instance": at, "job": "node"}
+			for i := 0; i < len(kv); i += 2 {
+				m[kv[i]] = kv[i+1]
+			}
+			out = append(out, m)
+		}
+		return out
+	}
+	spare := both("disk", "sdb", "id", "ata-B", "holds", "")
+	spare[1]["holds"] = "ext4"
+	r, err := Read(context.Background(), nil, prom(t, map[string][]map[string]string{
+		"garrison_zfs_pool_size_bytes":        both("pool", "garrison"),
+		"garrison_zfs_pool_disk_info":         both("pool", "garrison", "disk", "sda"),
+		"garrison_zfs_pool_disk_errors":       both("pool", "garrison", "disk", "sda", "type", "read"),
+		"garrison_zfs_dataset_used_bytes":     both("dataset", "garrison/ns/todo/stacks/web/web.todo.db", "unit", "todo", "kind", "app"),
+		"garrison_zfs_dataset_reserved_bytes": both("dataset", "garrison/reserved", "kind", "other"),
+		"garrison_disk_spare_bytes":           spare,
+	}, map[string]string{"garrison_zfs_dataset_reserved_bytes/garrison/reserved": "100"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Volumes) != 1 || len(r.Pools) != 1 || len(r.Spares) != 1 {
+		t.Fatalf("report %+v", r)
+	}
+	if p := r.Pools[0]; len(p.Disks) != 1 || p.Disks[0].Errors != 1 || p.Reserved != 100 {
+		t.Errorf("pool %+v", p)
+	}
+}
+
 // A drive that drops off its bus, as a Samsung 990 PRO did in production: SMART
 // stays perfect, the kernel's errors tell it first, then ZFS loses it.
 func TestADriveThatDropsOut(t *testing.T) {
