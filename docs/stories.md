@@ -22,6 +22,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | no: planned, the next to be built |
 | S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
+| S13 | This app gets a domain of its own | no: planned, with S11 |
 
 ### S1. I want an app running
 
@@ -202,6 +203,24 @@ A burner wallet (a key made in the browser) would be a guest's identity too, but
 **Testing with several players.** One browser with a separate session per player (Playwright's contexts), each with an identity of its own, as `live` does with alice and bob: one moves, and the others' screens must show it within a second. Also: two act at the same moment, one drops out and comes back, one more joins than there is room for. The screens are recorded and put side by side, for the person who asked and for the change's page. Agents need this as a tool, as their browser today is one person's.
 
 Edge cases: two friends with the same name; a stranger who got the link from a group; a player who cheats (the server decides what counts, not the page); an update of the app in the middle of a round.
+
+### S13. This app gets a domain of its own
+
+*Alice's shop answers at `shop.home.example`. She bought `freshdry.example` and says: "Use freshdry.example for the shop."*
+
+1. She says it in the chat, or adds the domain on the app's page. Whether an app gets a domain is a person's decision, always, also where agents decide.
+2. Garrison shows the one record she sets where she bought the domain: a CNAME to the app's address, or an A record for a domain without a name before it. It looks every few minutes and says what it sees: not there yet, points elsewhere, right.
+3. Once it points here, Traefik gets the certificate from Let's Encrypt. That is the handshake: Let's Encrypt asks for proof at the domain itself, the machine answers, and only who controls the domain can. No DNS password is given to Garrison for it.
+4. The app answers at the new domain. The old address stays, and leads there if she says so.
+
+**How it would be built**
+
+- The unit's config says it, in `domains.yaml`: the domain and what it stands for, an app (`shop.home.example`) or a whole unit. For a unit the address rule stays as it is: `freshdry.example` is its `web`, `api.freshdry.example` its `api`, never a path. Only the environment `main`.
+- A domain belongs to one unit; one below the installation's own is refused, and so is one another unit has.
+- `{{url}}`, `{{host}}` and `{{origins}}` in a stack know the new address, so an app needs no change in its code.
+- **Signing in** is the hard part: a browser keeps the sign-in's cookie for one domain and never shows it to another. The gate sends a visitor to the sign-in at the installation's domain and back with a code that works once, and keeps a cookie of its own at the new domain. The gate needs the same for guests (S11, S12), so both are built together.
+- **A machine that the internet does not reach** cannot answer at the domain. There the proof goes through DNS: a second record, `_acme-challenge.freshdry.example`, leads to the installation's domain, whose DNS credentials Garrison has already (`TLS_MODE=letsencrypt`). To be tried.
+- Tested with Pebble, as `letsencrypt` is, with two domains.
 
 ## Testing them
 
