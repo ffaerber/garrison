@@ -228,8 +228,10 @@ front <<<"$(story zorblat-2-3 "Zorblat 2.3 adds plugin signing" "Zorblat 2.3 che
 put_site "$tmp/site.html"
 fresher() { kubectl --namespace garrison exec -i deployment/agents -- wget -qO- "http://$site_ip/" | grep -q "Zorblat 2.3"; }
 check "the site has another story"         until_true 120 fresher
-# question_post: the coder's question to alice: a chat of hers with it that
-# the coder started, asking; prints the chat's id.
+# question_post: the coder's question to alice whether to merge: a chat of
+# hers with it that the coder started, asking, with the change's link; prints
+# the chat's id. The chain research runs on the same push and may ask her
+# something else.
 question_post() {
   api_send alice GET "/v1/chats?agent=research/coder" >/dev/null || return 1
   local id
@@ -238,7 +240,7 @@ question_post() {
     python3 -c '
 import json,sys
 m = json.load(open(sys.argv[1]))["messages"]
-sys.exit(0 if m and m[0]["role"] == "agent" and "Answer here" in m[0]["text"] else 1)' "$tmp/api-alice.json" && { echo "$id"; return 0; }
+sys.exit(0 if m and m[0]["role"] == "agent" and "Answer here" in m[0]["text"] and "/c/research/zorblat/" in m[0]["text"] else 1)' "$tmp/api-alice.json" && { echo "$id"; return 0; }
   done
   return 1
 }

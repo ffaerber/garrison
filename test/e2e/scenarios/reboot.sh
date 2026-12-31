@@ -14,8 +14,9 @@ check "the machine was reset just now"     test "$(cut -d. -f1 /proc/uptime)" -l
 left() { local l=$(( 900 - $(cut -d. -f1 /proc/uptime) )); [ $l -gt 30 ] || l=30; echo $l; }
 check "every pod of the platform runs again" test/e2e/ready.sh "$(left)"
 # A pod of before the reset that never runs again shows Unknown (its
-# containers were never stopped): it must run again or be replaced.
-stuck() { kubectl get pods --all-namespaces --no-headers 2>/dev/null | awk '$4 ~ /Unknown/ { print $1 "/" $2 }'; }
+# containers were never stopped): it must run again or be replaced. One that
+# was replaced stays listed as ContainerStatusUnknown, ended: not stuck.
+stuck() { kubectl get pods --all-namespaces --no-headers 2>/dev/null | awk '$4 == "Unknown" { print $1 "/" $2 }'; }
 none_stuck() { [ -z "$(stuck)" ]; }
 until_true "$(left)" none_stuck
 check "no pod is left Unknown"             none_stuck
