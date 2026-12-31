@@ -104,6 +104,8 @@ The commander says so in plain words: "Garrison has no ready plan for this yet."
 - **Try it now.** It suggests a way by the conventions, says that it is not tried here and what it is not sure of, and has it built after a yes. For small wishes with well-known software.
 - **Find out first** (the chain `find-out`; tried in played conversations, not yet with the real web on a machine). For wishes where the way is unclear, or that cost money, time or data when they go wrong. A research topic in the unit `research`, as for any topic someone follows; no new kind of unit. The scout looks for software that does it: whether it is maintained, its licence, how people sign in, where it keeps its data, what others say of it. The operator holds that against what Garrison can do and what it cannot yet. What comes out is a *draft* of a blueprint in the topic's repo, with each claim's source, and what nobody could answer.
 
+The draft in `blueprint/` of a topic is checked like a blueprint of `garrison/config` when it is proposed (`garrison/files`), so a mistake in it goes back to the agent that wrote it.
+
 A draft becomes a blueprint only after it was built once and its *Done when* held: a plan nobody tried is a guess in good clothes. Then the operator proposes it for `garrison/config`, with what was learnt while building.
 
 ## One's own blueprints, and changing ours

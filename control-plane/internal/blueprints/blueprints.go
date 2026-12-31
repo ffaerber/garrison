@@ -104,6 +104,10 @@ func decode(data []byte, out any) error {
 	d := yaml.NewDecoder(strings.NewReader(string(data)))
 	d.KnownFields(true)
 	if err := d.Decode(out); err != nil && !errors.Is(err, io.EOF) {
+		// { else: files, added by hand }: the text ended at its comma.
+		if strings.Contains(err.Error(), "not found in type") && strings.Contains(string(data), "{") {
+			return fmt.Errorf("%w (between { and }, a text with a comma stands in quotes)", err)
+		}
 		return err
 	}
 	return nil

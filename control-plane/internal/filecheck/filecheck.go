@@ -166,6 +166,10 @@ func jsonError(err error, data []byte) string {
 	return err.Error()
 }
 
+// researchUnit is the unit for topics not yet a project of their own, where
+// the chain find-out leaves its drafts of blueprints, in blueprint/.
+const researchUnit = "research"
+
 // meaning checks what Garrison reads in a file that parses.
 func meaning(kind Kind, unit, p string, data []byte) string {
 	errText := func(err error) string {
@@ -197,6 +201,10 @@ func meaning(kind Kind, unit, p string, data []byte) string {
 			if _, why := agents.ParseUpkeep(data); len(why) > 0 {
 				return strings.Join(why, "; ")
 			}
+		}
+		// The draft of a blueprint in a research topic (the chain find-out).
+		if draft, ok := strings.CutPrefix(p, "blueprint/"); ok && unit == researchUnit {
+			return errText(blueprints.CheckFile(blueprints.Dir+"/draft/"+draft, data))
 		}
 	case Config:
 		dir, name := path.Split(p)

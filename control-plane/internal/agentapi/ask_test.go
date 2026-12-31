@@ -147,7 +147,7 @@ func TestTheCommanderFindsAndHandsOver(t *testing.T) {
 		t.Errorf("a unit's page without in_unit:\n%s", got)
 	}
 	s.Poster = &fakePoster{}
-	if got := find(c, `{"in_unit":"todo"}`); strings.Contains(got, "homepage/site") || !strings.Contains(got, "- designer") || !strings.Contains(got, "name it as todo/<agent>") ||
+	if got := find(c, `{"in_unit":"todo"}`); strings.Contains(got, "homepage/site") || !strings.Contains(got, "- todo/designer: ") || !strings.Contains(got, "name it as todo/<agent>") ||
 		!strings.Contains(got, "The page of todo in the app, where its people talk to its agents: https://app.garrison.home.test/u/todo") {
 		t.Errorf("by unit:\n%s", got)
 	}

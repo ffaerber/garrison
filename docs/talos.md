@@ -50,7 +50,7 @@ Talos kills a pod when the machine runs so short of memory that it stalls. By de
 2. then the largest other pod with a limit: an app, or one of the platform's browsers;
 3. never a pod without a limit: Keycloak, Postgres, the Git server, the control plane, Kubernetes itself.
 
-When memory fills up faster than Talos looks, the Linux kernel kills by itself, and it begins with pods that say nothing of their memory: Keycloak, once. What nothing works without (Keycloak, Postgres, the Git server, the control plane, Traefik, the sign-in, the registry and the ZFS pod) therefore has the priority `system-node-critical`, which the kernel spares, and which Kubernetes never pushes off a full machine. Monitoring, builds and the browsers have not: they come back by themselves.
+When memory fills up faster than Talos looks, the Linux kernel kills by itself, and it begins with pods that say nothing of their memory: Keycloak, once. What nothing works without (Keycloak, Postgres, the Git server, the control plane, Traefik, the sign-in, the registry and the ZFS pod) therefore has the priority `system-node-critical`, which the kernel spares, and which Kubernetes never pushes off a full machine. Monitoring, builds and the browsers have not: they come back by themselves. The Kubernetes API server, which Talos starts itself with a priority the kernel does not spare, reserves 768 MiB instead of 512, near the 800 MB it uses: the kernel takes first whoever uses the most beyond what it reserved. It once took the API server on an 8 GB machine.
 
 Talos sees a pod's limit but not its name, so a sandbox's limit is 4096 bytes below a whole MiB (`control-plane/internal/sandbox/kube.go`). What it killed: `talosctl get oomactions -o yaml`.
 

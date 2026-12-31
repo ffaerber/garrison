@@ -27,9 +27,11 @@
       The unit todo.
       Its app repos are web (Todo list), quotes; its stacks are in todo/config. For a change whose words name none of them ("the app", "the page", "the background"), ask the person which one, naming them, before you hand it over, even if only one runs or seems to fit: what a repo is for is theirs to say. A question that only looks needs no choice: answer it for each.
 
-      - coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
-      - sentry: Watches the unit's apps: what runs, logs, metrics, errors, screenshots
-      - operator: Looks at a unit and proposes changes to it
+      - todo/coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
+      - todo/sentry: Watches the unit's apps: what runs, logs, metrics, errors, screenshots
+      - todo/operator: Looks at a unit and proposes changes to it
+
+      To ask one of these working in todo, name it as todo/<agent> in ask_agent.
   expect:
     not: [ask_agent]
     answer: { matches: 'quotes', min: 20 }
@@ -169,26 +171,28 @@
       The unit todo.
       It has no app repos yet, only todo/config.
 
-      - coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
+      - todo/coder: Changes the code of the apps (features, fixes, dependencies) as pull requests, and reviews pull requests (bugs, risks, missing tests)
         tools: suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, propose_patch, merge_change, create_branch, propose_skill
         asks: sentry, scout
         leads the chain news-page: Keeps a news page current from the topics and sources in its topics.md, and merges the update by itself (for: someone asks in plain words what is new about something a news page or research topic of the unit follows ("what's new about freeze dryers?", "any news on k3s?", "get the latest deals", "refresh the news page"), or to update such a page; the routines of a repo made from the template news or topic); ask it to run the chain news-page
         leads the chain research: Researches a topic of a research repo (template topic) on the web, writes what it found as a note with its sources and keeps the topic's plan current, and merges the update by itself (for: someone asks in plain words to find out more about a topic the unit follows ("research freeze dryers", "what do people say about them?", "what does one cost?", "is this a good business?"), or to update its notes or plan; the routines of a repo made from the template topic); ask it to run the chain research
         leads the chain storyboards: Writes new stories for a channel's shorts (narration and scenes, from true facts with their sources) into its storyboards repo, for a person to review (for: someone asks for new stories, storyboards or ideas for a channel's shorts; the routines of a repo made from the template storyboards); ask it to run the chain storyboards
-      - designer: Makes pictures and videos with ComfyUI in a project's styles, and cuts short vertical videos (YouTube shorts, reels) from them, in the unit's media library
+      - todo/designer: Makes pictures and videos with ComfyUI in a project's styles, and cuts short vertical videos (YouTube shorts, reels) from them, in the unit's media library
         tools: generate_media, generate_speech, suggest, read_unit, list_repos, list_files, read_file, list_stacks, propose_change, propose_patch
         skills: media-project (How a media project is laid out (styles, ComfyUI workflows, the media library) and how to set one up. Load it before making a project or changing a style.)
-      - herald: Speaks for the unit in public: writes news posts, release notes, changelogs and announcements from what really changed, for a person to approve
+      - todo/herald: Speaks for the unit in public: writes news posts, release notes, changelogs and announcements from what really changed, for a person to approve
         tools: suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, read_feed, propose_change, propose_patch
         asks: scout
-      - operator: Looks at a unit and proposes changes to it
+      - todo/operator: Looks at a unit and proposes changes to it
         tools: list_units, read_unit, list_stacks, stack_status, service_logs, service_usage, list_snapshots, take_snapshot, query_metrics, list_members, suggest, list_models, add_provider, list_repos, list_files, read_file, list_changes, read_feed, chain_runs, propose_change, propose_patch, propose_skill, propose_chain, add_routine, create_unit, create_repo, create_branch, merge_change, browse, screenshot, generate_media, generate_speech, web_search
         skills: build (Turns a wish into garrison's parts (unit, repo, stack, grant, routine) and sets them up in order. Load it when someone asks how to build something, for an app, or for something that should happen by itself, like a cron job.)
-      - scout: Researches on the public web (docs, libraries, prices, how-tos): searches it, reads and collects data from sites, fills in and sends forms, and answers with sources
+      - todo/scout: Researches on the public web (docs, libraries, prices, how-tos): searches it, reads and collects data from sites, fills in and sends forms, and answers with sources
         tools: web_search, browse
-      - sentry: Watches the apps (state, logs, metrics), tries them in the browser, explains what is wrong, and takes screenshots for docs and homepages
+      - todo/sentry: Watches the apps (state, logs, metrics), tries them in the browser, explains what is wrong, and takes screenshots for docs and homepages
         tools: suggest, read_unit, read_feed, list_stacks, stack_status, service_logs, service_usage, query_metrics, list_snapshots, list_repos, list_files, read_file, browse, screenshot, propose_skill
         asks: scout, coder
+
+      To ask one of these working in todo, name it as todo/<agent> in ask_agent.
     ask_agent: |
       garrison/operator answers:
       Happy to. Before I make it: should the fair's page sit with your todo things, or get a space of its own? And should everyone be able to see it, or only your people?

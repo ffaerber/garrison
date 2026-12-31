@@ -20,7 +20,7 @@ purpose: Alice's home: the farmhouse, its machines and network.
 role: consumer        # consumer, prosumer or producer: which way things flow
 ```
 
-`situation.md`, the person in their own words, as the commander passed it on: what they live in and with, what they have, what they do and enjoy, what they want of Garrison. Short headed sections; their words, not yours; nothing they did not say.
+`situation.md`, the person in their own words, as the commander passed it on: who they are and their work, what they live in and with, what they have, what they do and enjoy, what they want of Garrison. Short headed sections; their words, not yours; nothing they did not say.
 
 `assets.yaml`, their inventory: one entry for each thing they named, with what they said of it and nothing guessed:
 

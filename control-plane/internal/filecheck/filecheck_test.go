@@ -54,6 +54,7 @@ func TestBrokenFilesAreNamed(t *testing.T) {
 		{"an API's path", App, "openapi.yaml", "openapi: 3.1.0\npaths:\n  items: {}\n", "does not start with /"},
 		{"stacks are config's only", App, "stacks/todo.yaml", "anything: 1\n", ""},
 		{"pools", PlatformConfig, "storage/pools.yaml", "pools: 3\n", "pools"},
+		{"a blueprint of someone else's", App, "blueprint/blueprint.yaml", "anything: 1\n", ""},
 	} {
 		got := File(c.kind, "bakery", c.path, []byte(c.data))
 		switch {
@@ -61,6 +62,24 @@ func TestBrokenFilesAreNamed(t *testing.T) {
 			t.Errorf("%s: %s refused: %s", c.name, c.path, got)
 		case c.want != "" && !strings.Contains(got, c.want):
 			t.Errorf("%s: %s: got %q, want it to say %q", c.name, c.path, got, c.want)
+		}
+	}
+}
+
+// TestADraftOfABlueprintIsChecked: in a topic of the unit research, as it
+// would be in garrison/config.
+func TestADraftOfABlueprintIsChecked(t *testing.T) {
+	for _, c := range []struct{ path, data, want string }{
+		{"blueprint/blueprint.yaml", "areas: [media]\nask:\n  - { question: Which one, else: a folder, files added with the file browser }\n", "a text with a comma stands in quotes"},
+		{"blueprint/blueprint.yaml", "areas: [media]\n", "is needed"},
+		{"blueprint/stacks/player.yaml", "services: {}\n", "service"},
+		{"blueprint/stacks/player.yaml", "entrypoint: web\nservices:\n  web: { image: nginx:1, port: 8080 }\nenvironments:\n  main: {}\n", ""},
+		{"blueprint/README.md", "# A draft\n", ""},
+		{"other/blueprint.yaml", "anything: 1\n", ""},
+	} {
+		got := File(App, "research", c.path, []byte(c.data))
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: got %q, want it to say %q", c.path, got, c.want)
 		}
 	}
 }

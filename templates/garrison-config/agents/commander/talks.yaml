@@ -77,8 +77,10 @@
     find_agents: |
       The unit home.
 
-      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
-      - coder: Changes the code of the apps
+      - home/operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+      - home/coder: Changes the code of the apps
+
+      To ask one of these working in home, name it as home/<agent> in ask_agent.
     ask_agent: |
       garrison/operator answers:
       The page is online at https://start.home.home.test/ with a tile for photos and one for recipes; both open. It asks for a sign-in and greets alice by name.

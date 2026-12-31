@@ -107,6 +107,17 @@ allowedRoles:
 allowedKubernetesNamespaces:
     - garrison-machine
 """)
+# The Kubernetes API server reserves what it uses here, some 800 MB, not
+# Talos's 512: the kernel, when memory is gone before Talos acts, takes first
+# whoever uses more than it reserved, and nothing works without this one.
+if not pool_disk:
+    i = doc("KubeAPIServerConfig")
+    docs[i] = docs[i].rstrip("\n") + """
+resources:
+    requests:
+        cpu: 200m
+        memory: 768Mi
+"""
 # Whom Talos kills when the machine is short of memory. On its own it spares
 # every pod with a memory limit, and so the agents and the apps, and takes the
 # largest without one: Keycloak, Postgres or the Git server. Here the agents'

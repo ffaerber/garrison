@@ -70,7 +70,7 @@ func (s *Server) findAgents(ctx context.Context, c sandbox.Caller, raw json.RawM
 			continue
 		}
 		n++
-		describe(&b, a)
+		describe(&b, a, ns != asker.Unit)
 	}
 	if n == 0 {
 		b.WriteString("There is no agent you may ask for this person here.")
@@ -238,13 +238,19 @@ func inChain(chain []string, name string) bool {
 	return slices.ContainsFunc(chain, func(id string) bool { return agents.NameOf(id) == name })
 }
 
-// describe writes what an agent is for, to choose it by.
-func describe(b *strings.Builder, a agents.Agent) {
+// describe writes what an agent is for, to choose it by; elsewhere: it works
+// in another unit than the asker's, and is listed as ask_agent takes it,
+// <unit>/<agent>, to copy rather than to put together.
+func describe(b *strings.Builder, a agents.Agent, elsewhere bool) {
 	desc := strings.TrimSpace(a.Description)
 	if desc == "" {
 		desc = "(no description)"
 	}
-	fmt.Fprintf(b, "- %s: %s\n", a.Name, desc)
+	name := a.Name
+	if elsewhere {
+		name = a.ID()
+	}
+	fmt.Fprintf(b, "- %s: %s\n", name, desc)
 	if len(a.Tools) > 0 {
 		fmt.Fprintf(b, "  tools: %s\n", strings.Join(a.Tools, ", "))
 	}
