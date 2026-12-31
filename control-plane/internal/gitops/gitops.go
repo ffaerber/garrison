@@ -62,6 +62,7 @@ type Config struct {
 	APIKeysDir   string            // where the agent service reads the units' API keys (secrets apikey-*); empty: not written
 	CADir        string            // the installation's CA (ca.crt, ca.key), which signs each unit's certificate; empty: none
 	CertResolver string            // Traefik's ACME resolver, which gets each unit's certificate in place of CADir (TLS_MODE letsencrypt); empty: none
+	DNS          Resolver          // looks the units' own domains up; nil: none is used
 	Pipe         apply.Pipe        // streams data between machines for moves; apply.NodePipe(Run) if nil
 	Source       apply.Source      // streams a machine's data out, for off-site backups; apply.NodeSource(Run) if nil
 	Restic       Restic            // runs restic; the restic binary if nil
@@ -102,6 +103,7 @@ type Config struct {
 	copies        copyState         // the copies between machines, when each last ran
 	pools         map[string]string // machine/pool -> the spec last made or refused (pools.go)
 	offsite       offsite           // the off-site backups, when each last ran
+	domains       domainStates      // the units' own domains (domains.go)
 	certs         unitCerts         // the units' certificates
 	mirrored      map[string]bool   // unit/repo with push mirrors the deployer made
 	mirrorErr     map[string]string // a mirror's last error put in the feed

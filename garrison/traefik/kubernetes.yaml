@@ -122,6 +122,16 @@ spec:
                 # Not checked at all: only for a test's DNS server.
                 [ "$ACME_DNS_CHECKS" != off ] || set -- "$@" --certificatesresolvers.acme.acme.dnschallenge.propagation.disableChecks=true
               fi
+              # The units' own domains (docs/domains.md): their certificates
+              # come from Let's Encrypt whatever TLS_MODE says, as the proof
+              # is given at the domain itself, on port 443. Asked for once a
+              # domain's records lead here (the deployer).
+              [ -n "$ACME_SERVER" ] || ACME_SERVER=https://acme-v02.api.letsencrypt.org/directory
+              set -- "$@" \
+                --certificatesresolvers.own.acme.email="$ACME_EMAIL" \
+                --certificatesresolvers.own.acme.caserver="$ACME_SERVER" \
+                --certificatesresolvers.own.acme.storage=/data/acme-own.json \
+                --certificatesresolvers.own.acme.tlschallenge=true
               exec traefik "$@"
             - traefik
           env:

@@ -420,6 +420,12 @@ func deployCmd(args []string) error {
 	if vars["TLS_MODE"] == "letsencrypt" {
 		c.CertResolver = render.ACMEResolver
 	}
+	// Who is asked where the units' own domains lead.
+	servers := strings.FieldsFunc(vars["DOMAINS_DNS"], func(r rune) bool { return r == ',' || r == ' ' })
+	if len(servers) == 0 {
+		servers = []string{"1.1.1.1:53", "9.9.9.9:53"}
+	}
+	c.DNS = gitops.DNSAt(servers)
 	var keys *secrets.Keys
 	if *keysDir != "" {
 		keys = &secrets.Keys{Dir: *keysDir, Run: secrets.Runner(apply.Exec)}
@@ -481,6 +487,8 @@ func deployCmd(args []string) error {
 		mux.Handle("GET /metrics", cluster.Handler())
 		// The app's Apps page: every address and what runs behind it.
 		mux.Handle("GET /apps", cluster.AppsHandler())
+		// The units' own domains, and whether their records lead here.
+		mux.Handle("GET /domains", c.DomainsHandler())
 		// The gateway asks for a snapshot here, for a person of the unit.
 		mux.Handle("POST /snapshots/{unit}/{stack}", c.SnapshotHandler(gateway.ServiceKey(strings.TrimSpace(string(pw))), gateway.ServiceHeader))
 		// The machine's system, and the versions it may go to (Storage page).

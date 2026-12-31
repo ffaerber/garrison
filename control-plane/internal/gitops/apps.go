@@ -87,6 +87,7 @@ func (c *Config) options(ctx context.Context, s *stack.Stack, env, commit string
 		return o, nil
 	}
 	o.Devices = c.homeDevices().Of(s.Unit, s.Name)
+	o.Domains = c.liveDomains(s.Unit)
 	stored := storedSecrets(cfgDir, s)
 	if len(stored) == 0 {
 		return o, nil
@@ -391,6 +392,10 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 			keepUnit(ns)
 			continue
 		}
+		own, err := c.ownDomains(ctx, ns, cfgDir, time.Now())
+		if err != nil {
+			fail(ns, "", cfgCommit, "%v", err)
+		}
 		pending, held, merrs := c.pendingMigrations(ctx, ns, cfgDir)
 		for _, err := range merrs {
 			fail(ns, "", cfgCommit, "%v", err)
@@ -496,6 +501,12 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				spec := fileSpec
 				if env == stack.MainEnvironment {
 					spec = withSecrets
+					// A domain of the unit's own that leads here, or no longer
+					// does, redeploys the apps it is for.
+					if at := ownHosts(own, s); at != "" {
+						sum := sha256.Sum256([]byte(spec + "\x00domains:" + at))
+						spec = hex.EncodeToString(sum[:8])
+					}
 				}
 				commits := otherCommits(others, env)
 				if len(commits) > 0 {

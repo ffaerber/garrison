@@ -23,6 +23,7 @@ Answers file keys (shell `KEY=value`):
 | `LLM_API_KEY` | Its key; stored root-only in `/etc/garrison/llm-api-key`, which may also be filled by hand | none: the agents cannot answer |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM` | Outgoing mail, for Keycloak: the realm `public`'s sign-ups confirm their address, and reset forgotten passwords (docs/public.md) | none: no mail, and nobody can sign up; `587`, `garrison@<domain>` |
 | `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_TLS` | Its account, kept only as the Secret `smtp-password`; `starttls`, `ssl` or `none` | none; `starttls` |
+| `DOMAINS_DNS` | Name servers (`host:port`, comma-separated) asked where the units' own domains lead | `1.1.1.1:53,9.9.9.9:53` |
 | `REGISTRY_MIRROR` | Pull-through mirror for Docker Hub images, e.g. `https://mirror.gcr.io` | none |
 
 The installer keeps its state in `/etc/garrison` (root only): the admin password, the TLS certificate and key, and `install.env`.

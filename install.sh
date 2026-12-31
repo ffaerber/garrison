@@ -57,6 +57,9 @@ LLM_BASE_URL= LLM_MODEL= LLM_API_KEY= TIMEZONE=
 # SCAN_IMAGES: what runs is looked through for known vulnerabilities once a
 # day, which takes about 4 GB on the system disk; off: only when asked.
 SCAN_IMAGES=on
+# DOMAINS_DNS: the name servers (host:port, comma-separated) asked where the
+# units' own domains lead (docs/domains.md); public ones by default.
+DOMAINS_DNS=
 # shellcheck disable=SC1090
 . "$ANSWERS"
 # The time zone routines' schedules are read in.
@@ -239,6 +242,7 @@ LLM_BASE_URL=$LLM_BASE_URL
 LLM_MODEL=$LLM_MODEL
 TIMEZONE=$TIMEZONE
 SCAN_IMAGES=$SCAN_IMAGES
+DOMAINS_DNS=$DOMAINS_DNS
 ENV
 
 # The agents' LLM key, root-only. It may also be put in this file by hand:
