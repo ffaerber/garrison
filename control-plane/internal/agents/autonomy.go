@@ -80,12 +80,15 @@ func AutonomyText(decide string) string {
 	return "# Human in the loop. Off (decide: agents): the agents merge their own\n" +
 		"# changes to this unit's code and config once the checks pass. On\n" +
 		"# (decide: people): every change waits for a person's approval. Members,\n" +
-		"# this file, restores, moves, transfers and secrets always wait for a person.\n" +
+		"# this file, restores, moves, transfers, secrets and opening an app to the\n" +
+		"# public always wait for a person.\n" +
 		"decide: " + decide + "\n"
 }
 
 // PeopleDecide tells, for a file of a unit's config, why its changes stay
-// with people even where agents decide; "" if agents may merge them.
+// with people even where agents decide; "" if agents may merge them. A stack
+// that opens an app to the public waits too, by what it says and not by its
+// name: the gateway compares it with main (stack.Openings).
 func PeopleDecide(file string) string {
 	file = strings.TrimPrefix(path.Clean("/"+file), "/")
 	switch {

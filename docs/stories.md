@@ -146,7 +146,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | Step | Today | Missing |
 | --- | --- | --- |
 | 1 News page | works, tested | |
-| 2 Public | a stack without `private: true` is open to anyone who reaches the machine | the wish in plain words, tested; a rule in code that a person confirms it: today it is only a convention, and in a new unit agents merge such a change themselves; a public address with Let's Encrypt on a real domain, not tried yet |
+| 2 Public | a stack without `private: true` is open to anyone who reaches the machine; a person always confirms the change that opens it | the wish in plain words, tested; a public address with Let's Encrypt on a real domain, not tried yet |
 | 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval | a blueprint for it (a small business: website, blog, library, inventory) |
 | 4 Inventory | designed ([ontology.md](ontology.md); [ideas.md](ideas.md), "Selling") | to be built; it can begin as a small app of the unit |
 | 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |

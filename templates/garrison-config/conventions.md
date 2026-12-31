@@ -4,7 +4,7 @@ The usual way is decided, so nobody has to choose it again. Go by it without ask
 - How things run is in the unit's `config`; a repo holds only code of the unit's own. Published software needs no repo.
 - The unit has the name people say (todo); nothing in it has that name again. The page people see is `web`, which is also what answers at the unit's own address; its back end is `api`; any other app or repo is one plain word for what it is, and that is its address. Each part has an address of its own, never a path of another's. What the people of a unit open every day is linked from its homepage, if it has one.
 - Look in this order: what is there already, published software that is maintained, an app of the unit's own. Write code only where the first two do not serve.
-- Everyone signed in to Garrison may open a new app, and nobody else. Opening it to the public is a person's choice, said openly.
+- Everyone signed in to Garrison may open a new app, and nobody else. Opening it to the public is a person's choice, said openly: name the address and who could open it then (everyone, without an account), propose it, and leave the merge to an admin, whose click is the yes. Closing it again needs no such wait.
 - Versions are fixed, never `latest`. Every app says how one can tell that it works: a health check.
 - Files several apps use are in a share of the unit, and one app writes each folder. What an app alone needs is its own volume.
 - What cannot be made again (photos, documents, a database) is worth copies on another disk; what can be fetched again is not.

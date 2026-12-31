@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
 	"strings"
 
 	"garrison/control-plane/internal/agents"
+	"garrison/control-plane/internal/stack"
 )
 
 // Who decides on a unit's changes (agents.Autonomy, autonomy.yaml in its
@@ -49,6 +51,9 @@ func (g *Git) agentsDecide(ctx context.Context, ns string, number int, head stri
 			return false, "", nil
 		}
 	}
+	if opens, err := g.openings(ctx, ns, files, head); err != nil || len(opens) > 0 {
+		return false, "", err
+	}
 	return true, "the human in the loop is off in " + ns + " (" + agents.AutonomyFile + "), and it changes nothing that waits for a person always", nil
 }
 
@@ -63,6 +68,47 @@ func (g *Git) peopleKeep(ctx context.Context, ns string, number int) ([]string, 
 	for _, f := range files {
 		if why := agents.PeopleDecide(f); why != "" {
 			out = append(out, f+" ("+why+")")
+		}
+	}
+	return out, nil
+}
+
+// openings says what a change of ns's config, with these files, at head,
+// opens to people without an account in Garrison that is not open on main
+// (stack.Openings). A person confirms each, also where agents decide. A
+// stack that cannot be read opens nothing: its check fails (stackProblems).
+func (g *Git) openings(ctx context.Context, ns string, files []string, head string) ([]string, error) {
+	read := func(file, name, ref string) (*stack.Stack, error) {
+		data, err := (configFiles{g: g, ns: ns, ref: ref}).Read(ctx, file)
+		if errors.Is(err, agents.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		s, err := stack.ParseIn([]byte(data), ns, name)
+		if err != nil {
+			return nil, nil
+		}
+		return s, nil
+	}
+	var out []string
+	for _, f := range files {
+		rest, in := strings.CutPrefix(f, stack.Dir+"/")
+		name, yaml := strings.CutSuffix(rest, ".yaml")
+		if !in || !yaml {
+			continue
+		}
+		after, err := read(f, name, head)
+		if err != nil {
+			return nil, err
+		}
+		before, err := read(f, name, "main")
+		if err != nil {
+			return nil, err
+		}
+		for _, o := range stack.Openings(before, after) {
+			out = append(out, f+" "+o)
 		}
 	}
 	return out, nil
@@ -120,7 +166,7 @@ func (g *Git) SetDecide(ctx context.Context, ns, person, decide string) (int, er
 	}
 	c, err := g.ProposeAs(ctx, person, ns, ConfigRepo, map[string]string{agents.AutonomyFile: text},
 		"Human in the loop off in "+ns,
-		"The agents of "+ns+" merge their own changes to its code and config once the checks pass, without a person's approval. Members, this switch, restores, moves, transfers, secrets and what the herald writes for the public still wait for a person. Any admin turns the human in the loop on again on the dashboard's Units page, at once.",
+		"The agents of "+ns+" merge their own changes to its code and config once the checks pass, without a person's approval. Members, this switch, restores, moves, transfers, secrets, opening an app to the public and what the herald writes for it still wait for a person. Any admin turns the human in the loop on again on the dashboard's Units page, at once.",
 		fmt.Sprintf("%sautonomy-%s", ChangeBranch, person), "")
 	return c.Number, err
 }

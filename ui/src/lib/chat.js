@@ -158,7 +158,7 @@ export function one(fn) {
 // 'agents'), '' when it is not known or the agent works across units (the
 // commander's). Never a promise of a review the unit does not make.
 export function whoDecides(unit, decide) {
-  const always = 'Members, secrets, restores and moves of data always wait for a person.';
+  const always = 'Members, secrets, opening an app to the public, restores and moves of data always wait for a person.';
   if (decide === 'people') return `In ${unit}, the human in the loop is on: what the agent changes waits for a person's approval.`;
   if (decide === 'agents') return `In ${unit}, the human in the loop is off: the agents merge and deploy ordinary changes by themselves. ${always}`;
   return 'What it changes goes to the unit it belongs to, and that unit says whether a person approves it first.';

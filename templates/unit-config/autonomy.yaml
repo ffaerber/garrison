@@ -4,6 +4,6 @@
 # dashboard's feed say what they merged. On (decide: people): every change
 # waits for a person's approval, under Waiting for you on the dashboard.
 # Turn it on when the unit's apps have users or matter: on its page on the
-# dashboard, at once. Members, this file, restores, moves, transfers and
-# secrets always wait for a person.
+# dashboard, at once. Members, this file, restores, moves, transfers,
+# secrets and opening an app to the public always wait for a person.
 decide: agents

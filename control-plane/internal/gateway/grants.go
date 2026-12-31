@@ -271,6 +271,21 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 	case !strings.HasPrefix(pr.Head, ChangeBranch) && !strings.HasPrefix(pr.Head, agent.Branch()):
 		return "", refused{fmt.Sprintf("agents merge only proposals (branches %s... and %s...), not %s", ChangeBranch, agent.Branch(), pr.Head)}
 	}
+	// Opening an app to people without an account is a person's to confirm,
+	// whatever the agent's grants and whoever decides in the unit.
+	if repo == ConfigRepo {
+		files, err := g.pullFiles(ctx, org, repo, number)
+		if err != nil {
+			return "", err
+		}
+		opens, err := g.openings(ctx, org, files, pr.HeadSHA)
+		if err != nil {
+			return "", err
+		}
+		if len(opens) > 0 {
+			return "", refused{fmt.Sprintf("%s/%s#%d: %s. A person always confirms that, even with the human in the loop off: leave it open, say plainly who could open the app then, and give its link for an admin of %s to merge", org, repo, number, strings.Join(opens, "; "), org)}
+		}
+	}
 	role, err := t.role(ctx, p, org)
 	if err != nil {
 		return "", err

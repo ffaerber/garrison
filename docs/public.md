@@ -13,6 +13,10 @@ environments:
 
 Without a session, a visitor is sent to the sign-in of the realm `public` in Keycloak, which offers to sign up. Once in, the app gets the same headers as an app with `private: true` does from Garrison's sign-in: `X-Auth-Request-Email`, `X-Auth-Request-User` and `X-Auth-Request-Preferred-Username`, and the ingress key in `X-Garrison-Ingress`, which the app compares with `GARRISON_INGRESS_KEY` before it believes them (garrison/platform/contracts). So an app made for `private` works for strangers unchanged. An environment is one or the other: `private` and `signin: public` together are refused.
 
+## Who decides
+
+Opening an app is a person's to confirm, always: a change of a stack that opens an address to people without an account, with `signin: public` or without any sign-in (`main: {}`), is never merged by an agent, also where the unit's agents decide or one has a grant. It waits for an admin of the unit under Waiting for you. A new version of an app that is open already, and closing one, go the usual way.
+
 ## Apart from Garrison
 
 The realm `public` is a realm of its own, a hard boundary rather than a setting: its people have no account in the Git server, cannot talk to the agents, are in no unit and never reach the app at `app.garrison.<domain>`, which know only the realm `garrison`. Its sign-in proxy, `sso-public` at `signin.garrison.<domain>`, keeps its session in a cookie of its own (`_garrison_public`): a session of one realm counts nothing for the other's apps. Garrison's people who want to use such an app sign up there like anyone.
