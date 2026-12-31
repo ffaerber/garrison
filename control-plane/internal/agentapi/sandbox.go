@@ -201,15 +201,15 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 // missingCards are the lines of cards whose link the answer lacks, each
 // once.
 //
-// A screenshot shown in the chat (Screenshot: <address>) is the picture
-// itself, as Markdown, unless the answer shows it as a picture already.
+// A screenshot or film shown in the chat (Screenshot: or Film: <address>) is
+// the picture itself, as Markdown, unless the answer shows it as one already.
 func missingCards(answer string, cards []string) []string {
 	var out []string
 	for _, line := range cards {
 		url := strings.TrimSpace(line[strings.Index(line, "https://"):])
-		if strings.HasPrefix(line, "Screenshot: ") {
+		if kind, _, _ := strings.Cut(line, ": "); kind == "Screenshot" || kind == "Film" {
 			if !strings.Contains(answer, "]("+url+")") {
-				line = "![Screenshot](" + url + ")"
+				line = "![" + kind + "](" + url + ")"
 			} else {
 				continue
 			}
@@ -225,8 +225,8 @@ func missingCards(answer string, cards []string) []string {
 
 // reviewLine is how the gateway's tools name a link the person must have:
 // a change's card (Tools.links), where a new provider's key goes, or a
-// screenshot to show.
-var reviewLine = regexp.MustCompile(`(?m)^(Review it: https://\S+/c/[a-z0-9-]+/[A-Za-z0-9._-]+/[0-9]+|Set its API key: https://\S+/models\?provider=\S+|Screenshot: https://\S+/shots/[0-9a-f]{32}\.png)$`)
+// screenshot or a film to show.
+var reviewLine = regexp.MustCompile(`(?m)^(Review it: https://\S+/c/[a-z0-9-]+/[A-Za-z0-9._-]+/[0-9]+|Set its API key: https://\S+/models\?provider=\S+|Screenshot: https://\S+/shots/[0-9a-f]{32}\.png|Film: https://\S+/shots/[0-9a-f]{32}\.webm)$`)
 
 // promptFrom is what Pi gets of a chat's messages: the newest one with its
 // images, and any system messages as context. Pi keeps the conversation

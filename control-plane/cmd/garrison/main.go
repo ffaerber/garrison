@@ -685,7 +685,7 @@ func gatewayCmd(args []string) error {
 	tools.LoginsDir = *loginsDir
 	if *browser != "" {
 		tools.Browser = &gateway.Browser{URL: *browser, Domain: domain, Private: tools.PrivateHost,
-			Web: *webBrowser, ProxyKey: serviceKey}
+			Web: *webBrowser, ProxyKey: serviceKey, PlayerKey: door.KeyFrom(adminPassword)}
 	}
 	mcp := &gateway.MCP{
 		Tools:      tools,

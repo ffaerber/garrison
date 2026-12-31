@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/stack"
 )
 
 const (
@@ -47,7 +48,12 @@ const (
 	// it last opened a link of it.
 	KeepGuest = 90 * 24 * time.Hour
 
+	// KeepPlayer is how long a player of the agents' tool play stays one.
+	KeepPlayer = 15 * time.Minute
+
 	cookiePrefix = "_garrison_guest_"
+	playerApp    = "player"        // in a player's cookie, in place of the app
+	playing      = -1              // and in place of the link
 	peopleCookie = "_oauth2_proxy" // the login proxy's session, whole or in parts
 	fresh        = 3 * time.Second // how long the open links are not read again
 )
@@ -172,6 +178,10 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if token, ok := strings.CutPrefix(p, LinkPath); ok {
 		d.openLink(w, r, host, at, own, token)
+		return
+	}
+	if g, ok := d.player(r, at); ok && own == nil {
+		welcome(w, g)
 		return
 	}
 	g, known := d.guest(r, at)
@@ -305,8 +315,10 @@ type guest struct {
 	link      int64 // the link they came in by last; 0 once it was said that it ended
 }
 
-func (d *Door) sign(payload string) string {
-	m := hmac.New(sha256.New, d.Key)
+func (d *Door) sign(payload string) string { return sign(d.Key, payload) }
+
+func sign(key []byte, payload string) string {
+	m := hmac.New(sha256.New, key)
 	m.Write([]byte(payload))
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
@@ -327,6 +339,29 @@ func (d *Door) cookie(host string, own *Own, g guest) *http.Cookie {
 	return c
 }
 
+// PlayerCookie makes a new player for the agents' tool play: a cookie, by
+// name and value, with which a browser is a guest of the unit's private apps
+// for KeepPlayer, without a link. Only who holds the key can make one: the
+// gateway, which puts it into its own Chrome alone, where an agent gets in
+// with its account anyway. So nothing is opened to anyone.
+func PlayerCookie(key []byte, unit string, now time.Time) (name, value, id string) {
+	b := make([]byte, 10)
+	rand.Read(b)
+	id = hex.EncodeToString(b)
+	payload := strings.Join([]string{id, unit, playerApp, strconv.Itoa(playing), strconv.FormatInt(now.Add(KeepPlayer).Unix(), 10)}, ".")
+	return cookiePrefix + playerApp, payload + "." + sign(key, payload), id
+}
+
+// player is the player a browser is at host, an address of their unit.
+func (d *Door) player(r *http.Request, host string) (guest, bool) {
+	for _, c := range r.Cookies() {
+		if g, ok := d.read(c); ok && g.link == playing && stack.Within(host, g.unit+"."+d.Domain) {
+			return g, true
+		}
+	}
+	return guest{}, false
+}
+
 // read is the guest of a cookie, if the door signed it and it still holds.
 func (d *Door) read(c *http.Cookie) (guest, bool) {
 	app, ok := strings.CutPrefix(c.Name, cookiePrefix)
@@ -345,7 +380,7 @@ func (d *Door) read(c *http.Cookie) (guest, bool) {
 // guestOf is who the browser is as a guest of the app.
 func (d *Door) guestOf(r *http.Request, unit, app string) (guest, bool) {
 	for _, c := range r.Cookies() {
-		if g, ok := d.read(c); ok && g.unit == unit && g.app == app {
+		if g, ok := d.read(c); ok && g.link != playing && g.unit == unit && g.app == app {
 			return g, true
 		}
 	}
@@ -358,7 +393,7 @@ func (d *Door) guestOf(r *http.Request, unit, app string) (guest, bool) {
 func (d *Door) guest(r *http.Request, host string) (guest, bool) {
 	var found []guest
 	for _, c := range r.Cookies() {
-		if g, ok := d.read(c); ok {
+		if g, ok := d.read(c); ok && g.link != playing {
 			found = append(found, g)
 		}
 	}

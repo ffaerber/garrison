@@ -7,6 +7,7 @@
 package home
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -406,8 +407,8 @@ func group(e events.Event) string {
 // shotFile serves a screenshot an agent showed in a chat, to whom may see it
 // (events.Visibility.SeesShot); for anyone else, as for one not there, 404.
 func (s *Server) shotFile(w http.ResponseWriter, r *http.Request, v events.Visibility) {
-	id, ok := strings.CutSuffix(r.PathValue("file"), ".png")
-	if !ok || len(id) != 32 {
+	id, _, _ := strings.Cut(r.PathValue("file"), ".")
+	if len(id) != 32 {
 		http.NotFound(w, r)
 		return
 	}
@@ -416,12 +417,16 @@ func (s *Server) shotFile(w http.ResponseWriter, r *http.Request, v events.Visib
 		http.Error(w, "it cannot be read right now", http.StatusServiceUnavailable)
 		return
 	}
-	if !found || !v.SeesShot(shot) {
+	if !found || shot.File() != r.PathValue("file") || !v.SeesShot(shot) {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "image/png")
+	if shot.Film {
+		w.Header().Set("Content-Type", "video/webm")
+	}
 	w.Header().Set("Cache-Control", "private, max-age=86400")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Write(shot.PNG)
+	// In parts too: a phone plays no video it cannot ask parts of.
+	http.ServeContent(w, r, "", shot.At, bytes.NewReader(shot.PNG))
 }

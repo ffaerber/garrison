@@ -21,7 +21,8 @@ function inline(s) {
     let h = escapeHTML(part);
     const tags = [];
     const keep = (html) => `\u0000${tags.push(html) - 1}\u0000`;
-    h = h.replace(new RegExp(String.raw`!\[([^\]\n]*)\]\((${url})\)`, 'g'), (_, alt, u) => keep(`<img src="${u}" alt="${alt}">`));
+    h = h.replace(new RegExp(String.raw`!\[([^\]\n]*)\]\((${url})\)`, 'g'), (_, alt, u) => keep(/\.webm$/.test(u)
+      ? `<video src="${u}" aria-label="${alt}" controls muted playsinline preload="metadata"></video>` : `<img src="${u}" alt="${alt}">`));
     h = h.replace(new RegExp(String.raw`\[([^\]\n]+)\]\((${url})\)`, 'g'), (_, t, u) => keep(`<a href="${u}">${t}</a>`));
     h = h.replace(new RegExp(String.raw`(^|[\s(])(${url})`, 'g'), (_, p, u) => p + keep(`<a href="${u}">${u}</a>`));
     h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');

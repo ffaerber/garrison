@@ -67,6 +67,13 @@ func TestShotsAreServedToWhomMaySee(t *testing.T) {
 			t.Errorf("%s: %s %q", who, w.Header().Get("Content-Type"), w.Body.String())
 		}
 	}
+	film, _ := shots.SaveShot(context.Background(), events.Shot{Unit: "todo", Person: "carl", PNG: []byte("webm"), Film: true})
+	if w := get(s, "carl", "/shots/"+film+".webm"); w.Code != 200 || w.Header().Get("Content-Type") != "video/webm" || w.Header().Get("Accept-Ranges") != "bytes" {
+		t.Errorf("a film: %d %v", w.Code, w.Header())
+	}
+	if w := get(s, "carl", "/shots/"+film+".png"); w.Code != 404 {
+		t.Errorf("a film as a picture: %d", w.Code)
+	}
 	if w := get(s, "carl", "/shots/nothing.png"); w.Code != 404 {
 		t.Errorf("no such shot: %d", w.Code)
 	}

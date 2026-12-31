@@ -13,7 +13,8 @@ import (
 
 // Shots are screenshots an agent took to show in a chat, not to put into a
 // repo: kept KeepShots, served by the dashboard at /shots/<id>.png to the
-// person who asked, the unit's people and root admins.
+// person who asked, the unit's people and root admins. A film of several
+// people using an app (the tool play) is kept like one, at /shots/<id>.webm.
 
 // KeepShots is how long a screenshot is kept.
 const KeepShots = 14 * 24 * time.Hour
@@ -29,6 +30,15 @@ type Shot struct {
 	URL    string // the page
 	At     time.Time
 	PNG    []byte
+	Film   bool // PNG is a WebM instead
+}
+
+// File is its name below /shots/.
+func (s Shot) File() string {
+	if s.Film {
+		return s.ID + ".webm"
+	}
+	return s.ID + ".png"
 }
 
 // SeesShot tells whether v may see s.
@@ -57,6 +67,7 @@ CREATE TABLE IF NOT EXISTS shots (
   at     timestamptz NOT NULL,
   png    bytea NOT NULL
 );
+ALTER TABLE shots ADD COLUMN IF NOT EXISTS film boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS shots_by_at ON shots (at);
 `
 
@@ -65,14 +76,14 @@ func (p *Postgres) SaveShot(ctx context.Context, s Shot) (string, error) {
 		return "", errors.New("a screenshot is empty or too large")
 	}
 	s.ID = newShotID()
-	_, err := p.Pool.Exec(ctx, `INSERT INTO shots (id, unit, person, url, at, png) VALUES ($1, $2, $3, $4, $5, $6)`,
-		s.ID, s.Unit, s.Person, clip(s.URL, 500), time.Now().UTC(), s.PNG)
+	_, err := p.Pool.Exec(ctx, `INSERT INTO shots (id, unit, person, url, at, png, film) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		s.ID, s.Unit, s.Person, clip(s.URL, 500), time.Now().UTC(), s.PNG, s.Film)
 	return s.ID, err
 }
 
 func (p *Postgres) Shot(ctx context.Context, id string) (Shot, bool, error) {
 	var s Shot
-	err := p.Pool.QueryRow(ctx, `SELECT id, unit, person, url, at, png FROM shots WHERE id = $1`, id).Scan(&s.ID, &s.Unit, &s.Person, &s.URL, &s.At, &s.PNG)
+	err := p.Pool.QueryRow(ctx, `SELECT id, unit, person, url, at, png, film FROM shots WHERE id = $1`, id).Scan(&s.ID, &s.Unit, &s.Person, &s.URL, &s.At, &s.PNG, &s.Film)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Shot{}, false, nil
 	}

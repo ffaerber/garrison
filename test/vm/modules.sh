@@ -14,7 +14,7 @@ declare -A MODULE=(
   # People, units and what each may do.
   [people]="roles invites people leaving rights signup share domains autonomy club rotation"
   # The agents: talking, working, handing over, and what breaks partway.
-  [agents]="agents onboarding vmwork change marketing routines commander operator guided threads crew chats faults late longchat crowd soak"
+  [agents]="agents onboarding vmwork change marketing routines commander operator play guided threads crew chats faults late longchat crowd soak"
   # The app's pages, in the browser.
   [app]="ui stories"
   # The designer and the voice.

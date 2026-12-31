@@ -31,6 +31,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser, where she first opens every page of the app as a root admin) |
+| `play` | An agent plays a private game with two players at once, each a guest of their own, and shows alice the film, which plays in her chat |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `domains` | Two domains of todo's own, `firstdomain.test` for an app and `seconddomain.test` for the unit: asked for on the Apps page, the records set, then their certificates, the sign-in and a guest there, and one given up; Pebble stands in for Let's Encrypt (no agents) |
@@ -548,6 +549,16 @@ Played by `share` (`test/e2e/scenarios/share.sh`, then `test/ui/share.py` in the
 4. **Taken back:** within seconds the link and the guest's page say that the link does not work any more; alice still gets in.
 5. **In the browser:** alice opens the Apps page as an agent links it (`/apps?share=todo/game`), reads who can open the app then, makes the link; ben and eve open it; she takes it back.
 6. **Gone with the app:** once game is taken down, its links are ended.
+
+## Several players at once (5.29)
+
+Played by `play` (`test/e2e/scenarios/play.sh`, then `test/ui/play.py` in the browser), from the fixture `deploy`. The game `taps` (`test/e2e/apps/taps`) is built from its own repo and behind the sign-in; everyone who has it open sees everybody's points.
+
+1. **Asked in plain words:** alice asks the sentry to try the game with two players before she sends friends the link, and to show her the film.
+2. **The film:** it is in the answer, loads and plays in her chat; without a sign-in its address shows nothing.
+3. **Who played:** by the game's own log, two guests or more tapped, and nobody else: neither alice nor the agent's account.
+
+The tool itself, with its failures and times, is tried without a VM by `test/play.sh`, in the Chrome image the platform runs.
 
 ## Two people on one list
 

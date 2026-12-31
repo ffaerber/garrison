@@ -178,7 +178,7 @@ button.ask.on { background: var(--chip); }
 .msg .text > :first-child { margin-top: 0; } .msg .text > :last-child { margin-bottom: 0; }
 .msg .text pre { background: var(--chip); padding: 8px; border-radius: 2px; overflow-x: auto; font-size: 13px; }
 .msg .text code { font-size: 13px; }
-.msg .text img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.msg .text img, .msg .text video { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 .msg .text table { border-collapse: collapse; font-size: 14px; display: block; overflow-x: auto; }
 .msg .text th, .msg .text td { border: 1px solid var(--line); padding: 4px 8px; text-align: left; }
 .steps { font-size: 13px; color: var(--muted); margin-bottom: 6px; }

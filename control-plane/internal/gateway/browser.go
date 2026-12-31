@@ -47,6 +47,10 @@ type Browser struct {
 	// agent comes (BrowserProxyPassword).
 	ProxyKey string
 
+	// PlayerKey signs the cookies that make the players of play guests of a
+	// private app (door.KeyFrom); nil: they come as strangers.
+	PlayerKey []byte
+
 	browsing browsing // tabs of browse, by person and agent
 }
 

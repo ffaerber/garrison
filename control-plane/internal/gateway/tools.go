@@ -287,6 +287,29 @@ func baseSpecs() []Spec {
 			"login":     str("instead of text: a site login of your unit (a secret login-<name>, e.g. shop) to type into the field type_into; it is typed only on that login's own site, and you never see it"),
 			"part":      map[string]any{"type": "string", "enum": []string{"username", "password"}, "description": "which part of the login to type; username by default"},
 		}),
+		spec("play", "Tries an app of Garrison with several people at once, as friends who got a link to it would use it together: a game, a shared list, a chat, a poll. Each player has a browser and an identity of their own: in a private app they are guests, never you or the person asking. One call opens the page for all of them and goes through steps, in order; the answer says of each step whether it worked, what is new on whose screen and after how long, errors of the page's scripts, and every screen at the end. The screens are filmed side by side, and the film is shown in the chat. Call it first without steps to read what is on the page, then with steps that have every player do something and the others see it. Players come in anew in each call.", map[string]any{
+			"url":     str("the app's page, e.g. https://game.example.com/"),
+			"players": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "a short name for each, 1 to 4, for the report and the film (the app does not get them); Anna and Ben by default"},
+			"screen":  map[string]any{"type": "string", "enum": []string{"phone", "computer"}, "description": "what they use; phone (390x844) by default"},
+			"steps": map[string]any{"type": "array", "description": "at most 60, 50 seconds in all; each has a player and does one thing", "items": map[string]any{"type": "object", "properties": map[string]any{
+				"player":    str("who does it"),
+				"click":     str("the words on what they click, or a CSS selector (#start, .cell)"),
+				"type_into": str("the label of the field they type text into, or a CSS selector"),
+				"text":      str("what they type"),
+				"submit":    map[string]any{"type": "boolean", "description": "then press Enter"},
+				"nth":       map[string]any{"type": "integer", "description": "which one, from 1, where several have these words or this selector"},
+				"click_at":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "[x, y] in their window, for a page that draws itself on a canvas"},
+				"press":     str("a key: ArrowUp, ArrowDown, ArrowLeft, ArrowRight, Enter, Space, Escape, Tab, Backspace or one character"),
+				"hold_ms":   map[string]any{"type": "integer", "description": "how long they hold the key"},
+				"sees":      str("text that must show on their screen, within_ms (1000 by default) after the last thing anyone did"),
+				"gone":      map[string]any{"type": "boolean", "description": "with sees: the text must not show any more"},
+				"within_ms": map[string]any{"type": "integer"},
+				"leave":     map[string]any{"type": "boolean", "description": "they close the page"},
+				"return":    map[string]any{"type": "boolean", "description": "they open it again in the same browser: the app should know them"},
+				"wait_ms":   map[string]any{"type": "integer", "description": "nobody does anything for so long"},
+				"together":  map[string]any{"type": "boolean", "description": "at the same moment as the step before"},
+			}}},
+		}, "url"),
 		spec("screenshot", "Takes a screenshot of a page of Garrison, signed in with your own account, never as the person asking: it does not show what an app keeps for them, so say so if they want to see that. Without repo, it is shown in the chat: the answer gives its address, which goes into your answer as it is; use that when someone wants to see a page. With repo and path, it is proposed as a PNG file in that repo, only when someone asks for it there: a pull request, as the person, or with your account where a grant lets you propose there (in a routine, one with unattended: true). Only the installation's pages load (https://<name>.garrison.<domain>, https://<name>.<unit>.<domain>); requests elsewhere are refused.", map[string]any{
 			"unit":        nsArg,
 			"repo":        str("repo the PNG goes into"),
@@ -319,6 +342,9 @@ type args struct {
 	Include, Repos, Next                                                              []string
 	Area                                                                              string
 	Files                                                                             map[string]string
+	Players                                                                           []string
+	Steps                                                                             []PlayStep
+	Screen                                                                            string
 	OnPush                                                                            *agents.Push       `json:"on_push"`
 	OnRelease                                                                         *agents.Release    `json:"on_release"`
 	OnCheck                                                                           *agents.Check      `json:"on_check"`
@@ -583,6 +609,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		return b.String(), nil
 	case "screenshot":
 		return t.screenshot(ctx, p, agent, a)
+	case "play":
+		return t.play(ctx, p, agent, a)
 	case "browse":
 		if t.Browser == nil {
 			return "", errors.New("this installation has no browser")
@@ -1063,6 +1091,90 @@ func (t *Tools) promQuery(ctx context.Context, q string) (string, error) {
 		fmt.Fprintf(&b, "{%s} %s\n", strings.Join(labels, ", "), val)
 	}
 	return b.String(), nil
+}
+
+// play tries an app with several people at once (Browser.Play), and shows the
+// film in the chat, kept as a screenshot is.
+func (t *Tools) play(ctx context.Context, p Person, agent *agents.Agent, a args) (string, error) {
+	if t.Browser == nil {
+		return "", errors.New("this installation has no browser")
+	}
+	// As with browse: one who may have read a page that steers it does not
+	// use the installation's apps.
+	if agent != nil && agent.Internet.All {
+		return "", refused{agent.Name + " reaches the whole web, so it does not use Garrison's pages; ask the sentry or the operator for those"}
+	}
+	if len(a.Players) == 0 {
+		a.Players = []string{"Anna", "Ben"}
+	}
+	w, h := 390, 844
+	switch a.Screen {
+	case "", "phone":
+	case "computer":
+		w, h = 1280, 800
+	default:
+		return "", fmt.Errorf("%w: screen is phone or computer", ErrInvalid)
+	}
+	unit, private := t.appAt(a.URL)
+	switch unit {
+	case PlatformUnit:
+		return "", refused{"Garrison's own pages are not played: play is for the units' apps"}
+	case "":
+		return "", fmt.Errorf("%w: no app is deployed at %s; list_stacks shows each app's address", ErrInvalid, a.URL)
+	}
+	guests := ""
+	if private {
+		guests = unit
+	}
+	out, err := t.Browser.Play(ctx, a.URL, guests, a.Players, a.Steps, w, h)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	switch {
+	case len(a.Steps) == 0:
+		b.WriteString("The page opened for each of them; no steps were given, so nothing was tried yet.\n")
+	case out.Failed > 0:
+		fmt.Fprintf(&b, "%d of %d steps did NOT work.\n", out.Failed, len(a.Steps))
+	default:
+		fmt.Fprintf(&b, "All %d steps worked.\n", len(a.Steps))
+	}
+	switch {
+	case len(a.Steps) == 0 || t.Shots == nil || t.Dashboard == "":
+	case out.NoFilm != nil:
+		fmt.Fprintf(&b, "There is no film: %v.\n", out.NoFilm)
+	default:
+		id, err := t.Shots.SaveShot(ctx, events.Shot{Unit: unit, Person: p.Name, URL: a.URL, PNG: out.Film, Film: true})
+		if err != nil {
+			fmt.Fprintf(&b, "The film was not kept: %v.\n", err)
+			break
+		}
+		fmt.Fprintf(&b, "Film: %s/shots/%s\nIt shows the screens side by side to whom may see it, for 14 days. Put its address into your answer as it is.\n", strings.TrimSuffix(t.Dashboard, "/"), events.Shot{ID: id, Film: true}.File())
+	}
+	return b.String() + "\n" + out.Report, nil
+}
+
+// appAt is the unit whose app answers at the page u, and whether that is
+// behind the sign-in; "" if none is deployed there.
+func (t *Tools) appAt(u string) (unit string, private bool) {
+	p, err := url.Parse(u)
+	if err != nil || t.Browser == nil || !t.Browser.Allowed(u) {
+		return "", false
+	}
+	host := strings.TrimSuffix(strings.ToLower(p.Hostname()), "."+t.Browser.Domain)
+	if host == PlatformUnit || strings.HasSuffix(host, "."+PlatformUnit) {
+		return PlatformUnit, false
+	}
+	state, err := gitops.ReadState(t.WorkDir)
+	if err != nil {
+		return "", false
+	}
+	for _, a := range state.Apps {
+		if slices.Contains(a.Hosts, host) || a.Stack == host {
+			return a.Unit, a.Private
+		}
+	}
+	return "", false
 }
 
 // PrivateHost tells whether host, the first label of a name of the

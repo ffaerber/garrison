@@ -81,7 +81,7 @@ func TestTheWrittenAgentsLoad(t *testing.T) {
 	// gateway's own test checks these are all.
 	all := []string{"list_units", "read_unit", "list_stacks", "stack_status", "service_logs", "service_usage", "list_snapshots", "take_snapshot",
 		"query_metrics", "storage", "list_vulnerabilities", "list_members", "list_models", "list_repos", "list_files", "read_file", "list_changes", "read_feed", "chain_runs",
-		"propose_change", "propose_patch", "create_unit", "create_repo", "create_branch", "merge_change", "browse", "screenshot", "generate_media", "generate_speech", "web_search", "propose_skill", "propose_chain", "find_blueprints", "read_blueprint", "suggest"}
+		"propose_change", "propose_patch", "create_unit", "create_repo", "create_branch", "merge_change", "browse", "play", "screenshot", "generate_media", "generate_speech", "web_search", "propose_skill", "propose_chain", "find_blueprints", "read_blueprint", "suggest"}
 	got, problems, err := Load(context.Background(), files, files, PlatformUnit, all)
 	if err != nil {
 		t.Fatal(err)

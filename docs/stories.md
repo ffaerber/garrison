@@ -21,7 +21,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | the link itself: `share` (not yet: its picture in the messenger, the wish in plain words to an agent) |
-| S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
+| S12 | We play it together | in part: guests by a link (`share`), and agents play it first and show the film (`play`); not yet: "Keep my points", picking a name |
 | S13 | This app gets a domain of its own | built ([domains.md](domains.md), scenario `domains`); not with a real domain yet |
 
 ### S1. I want an app running
@@ -200,7 +200,7 @@ A name a guest picked proves nothing, so an app never gives a guest rights by na
 
 A burner wallet (a key made in the browser) would be a guest's identity too, but brings nothing more to a game unless something in it is owned or paid on a blockchain; for that it can be added by the app.
 
-**Testing with several players.** One browser with a separate session per player (Playwright's contexts), each with an identity of its own, as `live` does with alice and bob: one moves, and the others' screens must show it within a second. Also: two act at the same moment, one drops out and comes back, one more joins than there is room for. The screens are recorded and put side by side, for the person who asked and for the change's page. Agents need this as a tool, as their browser today is one person's.
+**Testing with several players.** One browser with a separate session per player (Playwright's contexts), each with an identity of its own, as `live` does with alice and bob: one moves, and the others' screens must show it within a second. Also: two act at the same moment, one drops out and comes back, one more joins than there is room for. The screens are recorded and put side by side, for the person who asked and for the change's page. Agents have this as the tool `play` ([play.md](play.md)).
 
 Edge cases: two friends with the same name; a stranger who got the link from a group; a player who cheats (the server decides what counts, not the page); an update of the app in the middle of a round.
 

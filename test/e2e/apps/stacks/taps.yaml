@@ -1,0 +1,14 @@
+# todo/config/stacks/taps.yaml: the game of the scenario play, behind the
+# sign-in. Its code is the repo todo/taps.
+source: taps
+entrypoint: web
+
+services:
+  web:
+    image: "{{registry}}/todo/taps:{{commit}}"
+    port: 8080
+    health: /
+    resources: { memory: 32Mi }
+
+environments:
+  main: { private: true }

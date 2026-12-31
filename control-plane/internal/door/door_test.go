@@ -199,3 +199,27 @@ func TestADoorThatCannotCheckStaysShut(t *testing.T) {
 		t.Errorf("without the login proxy: %d", r.StatusCode)
 	}
 }
+
+// A player of the agents' tool play is a guest of its unit's apps for a
+// quarter of an hour, without a link; nowhere else, and nobody without the key.
+func TestAPlayerIsAGuestOfItsUnit(t *testing.T) {
+	w := setup(t)
+	name, value, player := PlayerCookie(KeyFrom("pw"), "game", w.now)
+	c := &http.Cookie{Name: name, Value: value}
+	for _, host := range []string{"game.home.test", "web.game.home.test", "api.game.home.test"} {
+		if r := w.get(host, "/", c); r.StatusCode != 200 || r.Header.Get(id) != GuestPrefix+player || r.Header.Get(GuestHeader) != NameOf(player) {
+			t.Errorf("%s: %d %v", host, r.StatusCode, r.Header)
+		}
+	}
+	if r := w.get("web.shop.home.test", "/", c); r.StatusCode == 200 {
+		t.Error("another unit's app let the player in")
+	}
+	_, forged, _ := PlayerCookie(KeyFrom("other"), "game", w.now)
+	if r := w.get("game.home.test", "/", &http.Cookie{Name: name, Value: forged}); r.StatusCode == 200 {
+		t.Error("a cookie signed with another key got in")
+	}
+	w.now = w.now.Add(KeepPlayer)
+	if r := w.get("game.home.test", "/", c); r.StatusCode == 200 {
+		t.Error("the player got in after its time")
+	}
+}

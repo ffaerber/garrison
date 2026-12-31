@@ -24,7 +24,7 @@ Each template's README says what its files do and what to keep: read it before c
 - **REST, JSON.** Resources are nouns in the plural: `GET /items`, `POST /items`, `GET /items/{id}`, `PUT /items/{id}`, `DELETE /items/{id}`. Answers are JSON objects (a list is `{"items": [...]}`, never a bare array, so it can grow). Every error is `{"error": "<a sentence a person can read>"}` with its status code: 400 for what was sent wrong, 401 not signed in, 403 not allowed, 404 not there, 409 a conflict.
 - **The contract is `openapi.yaml`.** A route is added to `openapi.yaml`, `Routes` in `main.go` and a test in `e2e/` in the same change. The front end calls only what it lists.
 - **Two addresses, one app.** The page is `web.<unit>.<domain>` (and `<unit>.<domain>`), the API `api.<unit>.<domain>`. Garrison lets the browser call the API from the app's own page, with the person's sign-in, and from no other page. The page gets the API's address from the stack (`API_URL: "{{url:api}}"`), the API the page's (`PAGE_ORIGINS: "{{origins}}"`): neither is written into the code, so one image works in main, dev and every preview.
-- **Who it is.** The sign-in in front of the app passes the person's name to the API (`signedIn`); data belongs to people by that name. Nothing else identifies anyone: no accounts or passwords of the app's own.
+- **Who it is.** The sign-in in front of the app passes the person's name to the API (`signedIn`); data belongs to people by that name. Nothing else identifies anyone: no accounts or passwords of the app's own. Someone who came by a share link is a guest, `guest-<random>` in the same header, always the same one in their browser, with a name to show in `X-Garrison-Guest`: an app written for signed-in people works for guests, and gives no rights by a name.
 - **Live updates by server-sent events.** After a change the API publishes an event (`a.Events.Publish(ctx, "item-changed", {"id": ...})`): what changed and which, ids only. The front end listens (`live` in `src/lib/live.js`) and fetches again what an event names, and everything on `hello`, which comes again after a reconnect. No polling, no WebSockets. Events go through Postgres, so they reach every replica's listeners.
 - **Who is told.** Publish to the people the change concerns. An event's data names the resource, and the API checks on the fetch that the person may see it; an event never carries data the listener may not see.
 
@@ -39,6 +39,8 @@ Each template's README says what its files do and what to keep: read it before c
 - **Unit tests** in each repo run before every image: `go test` in the API, `npm run check` in the front end. A failing test means no image, and the last good version keeps running.
 - **End-to-end tests** are the API's `e2e/`: over HTTP against `BASE_URL`, one or more per route of `openapi.yaml`, the error cases too. They are in the API's image, and the stack's job `e2e` runs them after every deploy, in every environment (main, dev, each preview). A failure goes to the unit's feed with its log.
 - **On a laptop,** each repo's `compose.yaml` runs it; the front end's runs both, with a proxy in Traefik's place.
+
+- **Several people at once:** an app that people use together (a game, a shared list, a chat) is tried with play before it is done, and before anyone gets a link to it: the sentry or the operator has two players or more use it at the same time, each a guest of their own, sees that what one does is on the others' screens within a second, and shows the film.
 
 ## Running it
 

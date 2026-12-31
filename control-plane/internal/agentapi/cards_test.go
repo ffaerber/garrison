@@ -49,4 +49,8 @@ func TestAScreenshotIsShownAsAPicture(t *testing.T) {
 	if got := missingCards("Here it is:\n\n![the todo app]("+url+")", cards); len(got) != 0 {
 		t.Errorf("shown already: %v", got)
 	}
+	film := "Film: https://garrison.home.test/shots/0123456789abcdef0123456789abcdef.webm"
+	if got := missingCards("Both saw it.", reviewLine.FindAllString("All 3 steps worked.\n"+film+"\nIt shows", -1)); len(got) != 1 || got[0] != "![Film]("+film[6:]+")" {
+		t.Errorf("a film: %v", got)
+	}
 }
