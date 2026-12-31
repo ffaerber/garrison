@@ -68,6 +68,8 @@ func (f File) What(repo string) string {
 			return "what agents may do here (grants)"
 		case p == "members.yaml":
 			return "who belongs here, and who is an admin"
+		case p == "domains.yaml":
+			return "which domains of your own lead to its apps"
 		case strings.HasPrefix(p, "stacks/") && strings.HasSuffix(p, ".yaml"):
 			return fmt.Sprintf("how the app %s is deployed", strings.TrimSuffix(strings.TrimPrefix(p, "stacks/"), ".yaml"))
 		case strings.HasPrefix(p, "restores/"):

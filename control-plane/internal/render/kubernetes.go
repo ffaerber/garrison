@@ -96,6 +96,10 @@ type Options struct {
 	// <unit>.<domain> and *.<unit>.<domain>, the same names as TLS's, and TLS is
 	// not used. Empty: TLS.
 	CertResolver string
+	// Domains are the unit's own domains that lead to this machine
+	// (stack.DomainsFile). The main environment answers there too, and its
+	// page's old address sends people on.
+	Domains *stack.Domains
 	// PoolKinds is the kind of disk of each pool, by "<machine>/<pool>":
 	// nvme, ssd, hdd or file, for placing new volumes (apply); nil when not
 	// known.
@@ -123,6 +127,10 @@ type Cert struct{ Chain, Key []byte }
 // ACMEResolver is Traefik's certificate resolver (garrison/traefik) with
 // TLS_MODE letsencrypt.
 const ACMEResolver = "acme"
+
+// OwnResolver is Traefik's certificate resolver for the units' own domains:
+// the proof is given at the domain itself.
+const OwnResolver = "own"
 
 // TLSSecret is the Secret of an environment's namespace that holds its
 // unit's certificate.
@@ -360,16 +368,28 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		if len(chain) > 0 {
 			ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = strings.Join(chain, ",")
 		}
-		hosts, rules := []string{routed + "." + o.Domain}, []object{}
+		if own := o.Domains.Hosts(s, o.Environment, name); len(own) > 0 {
+			ann := maps.Clone(ingressAnn)
+			ann["traefik.ingress.kubernetes.io/router.tls.certresolver"] = OwnResolver
+			objs = append(objs, object{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
+				"metadata": meta(name+"-own", ns, labels(LabelService, name), ann),
+				"spec":     object{"rules": ingressRules(name, own), "tls": []object{{"hosts": own}}}})
+			if name == s.Entrypoint {
+				// One address in the browser: a page at the old one would
+				// call its back end at the new one, where the browser does
+				// not send its sign-in along. The back end's old address
+				// stays as it is, as a browser follows no redirect of a
+				// question before a call.
+				objs = append(objs, object{"apiVersion": "traefik.io/v1alpha1", "kind": "Middleware", "metadata": meta(name+"-moved", ns, labels(), nil),
+					"spec": object{"redirectRegex": object{"regex": "^https://[^/]+/(.*)", "replacement": "https://" + own[0] + "/${1}", "permanent": false}}})
+				ingressAnn["traefik.ingress.kubernetes.io/router.middlewares"] = ns + "-" + name + "-moved@kubernetescrd"
+			}
+		}
+		hosts := []string{routed + "." + o.Domain}
 		if short := stack.Short(routed); short != routed {
 			hosts = append(hosts, short+"."+o.Domain)
 		}
-		for _, h := range hosts {
-			rules = append(rules, object{"host": h, "http": object{"paths": []object{{
-				"path": "/", "pathType": "Prefix",
-				"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}})
-		}
-		ingSpec := object{"rules": rules}
+		ingSpec := object{"rules": ingressRules(name, hosts)}
 		switch {
 		case o.CertResolver != "":
 			// One certificate per unit, as with TLS: Traefik asks for it once
@@ -435,10 +455,33 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
+// ingressRules lead hosts to the service called name.
+func ingressRules(name string, hosts []string) []object {
+	rules := []object{}
+	for _, h := range hosts {
+		rules = append(rules, object{"host": h, "http": object{"paths": []object{{
+			"path": "/", "pathType": "Prefix",
+			"backend": object{"service": object{"name": name, "port": object{"name": "http"}}}}}}})
+	}
+	return rules
+}
+
+// address is the hostname to show for a public service of the environment:
+// the first at a domain of the unit's own, else below the installation's.
+func address(s *stack.Stack, o Options, name string) string {
+	if own := o.Domains.Hosts(s, o.Environment, name); len(own) > 0 {
+		return own[0]
+	}
+	return s.ServiceHostname(o.Environment, name) + "." + o.Domain
+}
+
 // origins are the addresses of the environment's page, as a browser names
 // them in the header Origin.
 func origins(s *stack.Stack, o Options) []string {
 	var out []string
+	for _, h := range o.Domains.Hosts(s, o.Environment, s.Entrypoint) {
+		out = append(out, "https://"+h)
+	}
 	for _, h := range s.Origins(o.Environment) {
 		out = append(out, "https://"+h+"."+o.Domain)
 	}
@@ -464,11 +507,11 @@ func corsObject(name, ns string, origins []string, labels map[string]string) obj
 // that of its public service NAME, and {{origins}} what a browser on its
 // page names itself as, with commas between.
 func places(s *stack.Stack, o Options) *strings.Replacer {
-	host := s.Hostname(o.Environment) + "." + o.Domain
+	host := address(s, o, s.Entrypoint)
 	pairs := []string{"{{url}}", "https://" + host + "/", "{{host}}", host, "{{origins}}", strings.Join(origins(s, o), ",")}
 	for _, name := range s.ServiceNames() {
 		if h := s.ServiceHostname(o.Environment, name); h != "" {
-			pairs = append(pairs, "{{url:"+name+"}}", "https://"+h+"."+o.Domain+"/")
+			pairs = append(pairs, "{{url:"+name+"}}", "https://"+address(s, o, name)+"/")
 		}
 	}
 	return strings.NewReplacer(pairs...)

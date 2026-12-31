@@ -22,7 +22,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | the link itself: `share` (not yet: its picture in the messenger, the wish in plain words to an agent) |
 | S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
-| S13 | This app gets a domain of its own | no: planned, with S11 |
+| S13 | This app gets a domain of its own | no: begun (`domains.yaml` and the addresses it gives; not yet the check of its DNS record, its certificate, the sign-in there) |
 
 ### S1. I want an app running
 
@@ -211,7 +211,7 @@ Edge cases: two friends with the same name; a stranger who got the link from a g
 1. She says it in the chat, or adds the domain on the app's page. Whether an app gets a domain is a person's decision, always, also where agents decide.
 2. Garrison shows the one record she sets where she bought the domain: a CNAME to the app's address, or an A record for a domain without a name before it. It looks every few minutes and says what it sees: not there yet, points elsewhere, right.
 3. Once it points here, Traefik gets the certificate from Let's Encrypt. That is the handshake: Let's Encrypt asks for proof at the domain itself, the machine answers, and only who controls the domain can. No DNS password is given to Garrison for it.
-4. The app answers at the new domain. The old address stays, and leads there if she says so.
+4. The app answers at the new domain, and the old address of its page leads there: with a page at both, one of them would call its back end at the other domain, where the browser does not send its sign-in along.
 
 **How it would be built**
 

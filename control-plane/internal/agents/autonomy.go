@@ -96,6 +96,8 @@ func PeopleDecide(file string) string {
 		return "who is in the unit"
 	case file == AutonomyFile:
 		return "who decides"
+	case file == "domains.yaml":
+		return "which domains lead to its apps"
 	case file == ".sops.yaml" || strings.HasPrefix(file, "secrets/"):
 		return "its secrets"
 	case file == "storage/pools.yaml":

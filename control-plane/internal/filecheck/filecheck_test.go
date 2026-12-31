@@ -44,6 +44,7 @@ func TestBrokenFilesAreNamed(t *testing.T) {
 		{"a stack", Config, "stacks/todo.yaml", stackOK, ""},
 		{"a stack's mistake", Config, "stacks/todo.yaml", "entrypoint: web\nservices:\n  web: { image: nginx:1, port: 8080, colour: red }\nenvironments:\n  main: {}\n", "colour"},
 		{"a stack as .yml", Config, "stacks/todo.yml", stackOK, "name it todo.yaml"},
+		{"own domains", Config, "domains.yaml", "domains: [{ domain: 'https://a.example' }]\n", "not a domain"},
 		{"the switch", Config, "autonomy.yaml", "decide: maybe\n", "decide"},
 		{"a migration", Config, "migrations/once.yaml", "steps: []\n", "step"},
 		{"a build", App, ".garrison/build.yaml", "on:\n  push:\n    branches: [\"**\"]\nsteps: []\n", "no steps"},

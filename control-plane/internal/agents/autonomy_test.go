@@ -19,7 +19,7 @@ func TestAutonomy(t *testing.T) {
 	}
 	for file, people := range map[string]bool{
 		"members.yaml": true, "autonomy.yaml": true, "secrets/token.yaml": true, ".sops.yaml": true, "restores/r.yaml": true,
-		"moves/m.yaml": true, "migrations/x.yaml": true, "transfers/t.yaml": true, "./members.yaml": true,
+		"moves/m.yaml": true, "migrations/x.yaml": true, "transfers/t.yaml": true, "./members.yaml": true, "domains.yaml": true,
 		"stacks/todo.yaml": false, "routines.yaml": false, "grants.yaml": false, "publishes.yaml": false, "README.md": false,
 	} {
 		if (PeopleDecide(file) != "") != people {

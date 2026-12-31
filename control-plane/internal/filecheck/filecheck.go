@@ -217,6 +217,9 @@ func meaning(kind Kind, unit, p string, data []byte) string {
 		case p == agents.UpkeepFile:
 			_, err := agents.ParseUnitUpkeep(data)
 			return errText(err)
+		case p == stack.DomainsFile:
+			_, err := stack.ParseDomains(data)
+			return errText(err)
 		case dir == stack.Dir:
 			_, err := stack.ParseIn(data, unit, name)
 			return errText(err)
