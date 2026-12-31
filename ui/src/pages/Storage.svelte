@@ -81,7 +81,7 @@
     <table class="where">
       <thead><tr><th>Unit</th><th>App</th><th>Volume</th><th>Pool</th><th>Drives</th><th class="num">Data</th><th class="num">Snapshots</th></tr></thead>
       <tbody>
-        {#each shown as v (v.machine + v.dataset)}
+        {#each shown as v (v.machine + '/' + v.dataset)}
           <tr data-volume="{v.unit}/{v.app || 'share'}/{v.name}">
             <td>{v.unit}</td>
             <td>{v.kind === 'share' ? 'share' : v.app}</td>

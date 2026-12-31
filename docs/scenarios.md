@@ -30,7 +30,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
-| `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser) |
+| `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser, where she first opens every page of the app as a root admin) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |

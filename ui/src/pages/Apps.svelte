@@ -65,7 +65,7 @@
   {#each byUnit(apps) as u (u.name)}
     <h2>{u.name}</h2>
     <ol class="feed panel">
-      {#each u.apps as a (a.stack + a.environment)}
+      {#each u.apps as a (a.app + '/' + a.environment)}
         <li class="g-deploy s-{a.state === 'up' ? 'none' : a.state === 'starting' ? 'running' : 'failed'}" data-app="{a.unit}/{a.app}/{a.environment}">
           <span class="mark {a.state === 'up' ? '' : a.state === 'starting' ? 'running' : 'failed'}"></span>
           <div>

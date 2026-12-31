@@ -59,7 +59,7 @@
   {#if inbox.changes.length}
     <h2>Changes</h2>
     <ol class="feed panel" data-testid="changes">
-      {#each inbox.changes as c (c.unit + c.repo + c.number)}
+      {#each inbox.changes as c (c.unit + '/' + c.repo + '/' + c.number)}
         <li class="g-review" data-change="{c.unit}/{c.repo}#{c.number}">
           <span class="mark"></span>
           <div>

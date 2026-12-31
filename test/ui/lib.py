@@ -275,6 +275,7 @@ class Person:
         # only "Garrison cannot be reached", and no request had reached it.
         self.page.on("requestfailed", self._request_failed)
         self.page.on("console", self._console)
+        self.page.on("pageerror", self._page_error)
         Person.all.append(self)
 
     def _request_failed(self, request):
@@ -287,6 +288,15 @@ class Person:
         """An error the app's page wrote to its console."""
         if msg.type == "error" and APP in (self.page.url or ""):
             print(f"browser {self.name}: console: {msg.text[:300]}", flush=True)
+
+    def _page_error(self, error):
+        """An error no code of the app's page caught: what it was drawing
+        stays as it was, "Loading…" for one. That is a failure of its own,
+        whatever the checks wait for."""
+        global failed
+        if (self.page.url or "").startswith(APP + "/"):
+            failed += 1
+            print(f"FAIL  a page of the app broke for {self.name}: {self.page.url}\n      {str(error)[:300]}", flush=True)
 
     def snap(self, what: str):
         """A screenshot of what the person sees now, into out/."""

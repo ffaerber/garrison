@@ -6,6 +6,9 @@ She opens the page an agent would link her to, reads who can open the app
 then, makes the link and copies it. Two friends open it, each in a browser
 of their own, without an account: both are in, as two guests. She takes the
 link back, and the page says so to them.
+
+First she opens every page of the app: as a root admin she is shown the
+platform too, which nobody else is.
 """
 
 import re
@@ -49,6 +52,18 @@ def told(who: Person) -> bool:
     return "does not work any more" in who.page.inner_text("body")
 
 
+def opens(path: str, text: str) -> bool:
+    """The page at path is there for alice, with what it loads: text is on it."""
+    p = alice.app(path)
+    p.wait_for_function("""text => { const t = document.querySelector('main').innerText.toLowerCase();
+        return t.includes(text) && !t.includes('loading…') }""", arg=text.lower(), timeout=30_000)
+    return p.locator("[data-testid=error]").count() == 0
+
+
+section("every page of the app, for a root admin")
+for path, text in (("/", "todo"), ("/inbox", "Inbox"), ("/units", "todo"), ("/u/todo", "todo"), ("/agents", "Agents"), ("/apps", "grafana"),
+                   ("/storage", "Storage"), ("/people", "alice"), ("/secrets", "Secrets"), ("/models", "Models")):
+    check(f"{path} opens", opens, path, text)
 section("a link for friends")
 link = check("alice makes a link on the app's page", make_link)
 first = check("ben opens it without an account", guest, ben, link)
