@@ -616,10 +616,12 @@ class Person:
         return p.evaluate("() => getComputedStyle(document.body).backgroundColor")
 
 
-def browser(*args: str):
-    """Chromium, with every name of the installation on this machine."""
+def browser(*args: str, domains: tuple = ()):
+    """Chromium, with every name of the installation on this machine, and
+    those of domains, a unit's own."""
     pw = sync_playwright().start()
-    return pw.chromium.launch(args=[f"--host-resolver-rules=MAP *.{DOMAIN} {GARRISON_IP}, MAP {DOMAIN} {GARRISON_IP}", *args])
+    rules = ", ".join(f"MAP *.{d} {GARRISON_IP}, MAP {d} {GARRISON_IP}" for d in (DOMAIN, *domains))
+    return pw.chromium.launch(args=[f"--host-resolver-rules={rules}", *args])
 
 
 def voice_browser(wav: str):

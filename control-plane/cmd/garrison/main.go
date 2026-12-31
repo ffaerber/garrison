@@ -1396,6 +1396,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 		s.Providers = homeProviders{g}
 		s.Apps = home.RemoteApps(*deployer)
 		s.Machine = homeMachine{g, *deployer}
+		s.Domains = homeDomains{g, *deployer}
 		s.Snapshots = home.RemoteSnapshots(*deployer, gateway.ServiceKey(adminPassword))
 	}
 	if *kubeDir != "" && s.Apps != nil {
@@ -1469,6 +1470,22 @@ func (h homeMachine) Report(ctx context.Context) (gitops.MachineReport, error) {
 
 func (h homeMachine) Propose(ctx context.Context, person, version string, at time.Time) (int, error) {
 	return h.g.ProposeMachineSystem(ctx, person, version, at)
+}
+
+// homeDomains is the deployer's list of the units' own domains, and the
+// change that asks for one.
+type homeDomains struct {
+	g        *gateway.Git
+	deployer string
+}
+
+func (h homeDomains) List(ctx context.Context) ([]gitops.DomainState, error) {
+	return home.RemoteDomains(ctx, h.deployer)
+}
+
+func (h homeDomains) Propose(ctx context.Context, person, unit, domain, app string, drop bool) (int, error) {
+	c, err := h.g.ProposeDomain(ctx, person, unit, domain, app, drop)
+	return c.Number, err
 }
 
 // homePeople is Keycloak and the Git server for the People page and its links.

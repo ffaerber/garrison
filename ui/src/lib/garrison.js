@@ -204,6 +204,20 @@ export function asksToShare(search) {
   return /^[a-z0-9-]+\/[a-z0-9-]+$/.test(app) ? app : '';
 }
 
+// asksDomains is the unit whose domains a page's address asks to show, as
+// agents link it (/apps?domains=todo); '' for none.
+export function asksDomains(search) {
+  const unit = new URLSearchParams(search).get('domains') || '';
+  return /^[a-z0-9-]+$/.test(unit) ? unit : '';
+}
+
+// domainSays is a domain's state in two or three words, and its colour.
+export function domainSays(d) {
+  if (d.state === 'refused') return ['cannot be used', 'failed'];
+  if (d.live) return d.state === 'right' || d.state === 'unknown' ? ['in use', 'ok'] : ['in use, but its records changed', 'failed'];
+  return { missing: ['waiting for its records', 'running'], elsewhere: ['leads elsewhere', 'failed'], unknown: ['not looked up yet', 'running'], right: ['getting ready', 'running'] }[d.state] || [d.state, 'running'];
+}
+
 // whoOpens says in plain words who may open an app, by its access.
 export function whoOpens(access) {
   return { people: 'people with an account', signup: 'anyone who signs up', everyone: 'everyone, without an account' }[access] || '';

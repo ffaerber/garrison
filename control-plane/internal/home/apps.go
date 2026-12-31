@@ -121,7 +121,7 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 		if view.Share = s.Links != nil && mayShare(v, a); view.Share {
 			view.Links = links[a.Unit+"/"+a.App]
 		}
-		for _, h := range a.Hosts {
+		for _, h := range s.ownFirst(a.Hosts) {
 			view.URLs = append(view.URLs, "https://"+h+"/")
 		}
 		switch {

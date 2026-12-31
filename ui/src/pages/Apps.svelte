@@ -1,11 +1,14 @@
 <script>
   // The apps the person may see, by unit, garrison's first: each
   // environment, its addresses, whether it runs, its VMs and their
-  // screens; a snapshot of its data now, and links that open it without an
-  // account, for the unit's people.
+  // screens; a snapshot of its data now, links that open it without an
+  // account and domains of its own, for the unit's people.
   import { get, post, del } from '../lib/api.js';
-  import { asksToShare, byUnit, whoOpens } from '../lib/garrison.js';
+  import { asksDomains, asksToShare, byUnit, whoOpens } from '../lib/garrison.js';
+  import Domains from '../lib/Domains.svelte';
   let apps = $state(null);
+  let own = $state({ domains: [], units: [] }); // the units' own domains
+  const wanted = asksDomains(location.search);
   let error = $state('');
   let notice = $state('');
   let busy = $state('');
@@ -39,8 +42,10 @@
 
   async function load() {
     try { apps = await get('/v1/apps'); } catch (e) { error = e.message; }
+    // The apps are shown without them too.
+    own = await get('/v1/domains').catch(() => own);
   }
-  $effect(() => { load(); });
+  $effect(() => { load(); const t = setInterval(load, 30_000); return () => clearInterval(t); });
 
   async function act(a, vm, action) {
     busy = vm.name;
@@ -117,6 +122,10 @@
         </li>
       {/each}
     </ol>
+    {#if own.units.includes(u.name) || own.domains.some((d) => d.unit === u.name)}
+      <Domains unit={u.name} apps={u.apps} may={own.units.includes(u.name)} open={wanted === u.name}
+        domains={own.domains.filter((d) => d.unit === u.name)} />
+    {/if}
   {:else}
     <div class="panel"><p class="empty">No apps you may see.</p></div>
   {/each}

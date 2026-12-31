@@ -98,6 +98,8 @@ type Server struct {
 	Invites events.Invites
 	// Links, if set, backs the share links of apps (sharing.go).
 	Links events.Links
+	// Domains, if set, backs the units' own domains on the Apps page.
+	Domains Domains
 	// Units, if set, backs the Units page: each unit's unit.md.
 	Units UnitPages
 	// Autonomy is who decides in a unit, and its switch on the unit's

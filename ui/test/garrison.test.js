@@ -160,3 +160,12 @@ test('an address may ask to share an app, and nothing else', () => {
   assert.equal(g.asksToShare(''), '');
   assert.equal(g.whoOpens('people'), 'people with an account');
 });
+
+test('a domain says in words where it stands', () => {
+  assert.equal(g.asksDomains('?domains=todo'), 'todo');
+  assert.equal(g.asksDomains('?domains=<b>'), '');
+  assert.deepEqual(g.domainSays({ state: 'missing', live: false }), ['waiting for its records', 'running']);
+  assert.deepEqual(g.domainSays({ state: 'right', live: true }), ['in use', 'ok']);
+  assert.deepEqual(g.domainSays({ state: 'elsewhere', live: true }), ['in use, but its records changed', 'failed']);
+  assert.deepEqual(g.domainSays({ state: 'refused', live: false }), ['cannot be used', 'failed']);
+});

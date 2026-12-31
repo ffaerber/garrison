@@ -100,9 +100,9 @@ func (s *Server) share(ctx context.Context, v events.Visibility, unit, stackName
 	}
 	s.recordLink(ctx, v, unit, fmt.Sprintf("%s shared %s/%s by a link: whoever has it opens it without an account until %s", v.Person, unit, a.App, until.UTC().Format("2 January 2006")))
 	// The page's own address: the shortest, which the apps list first.
-	host := a.Hosts[0]
-	if own := a.App + "." + unit + "." + s.Domain; a.App != stack.WebApp && slices.Contains(a.Hosts, own) {
-		host = own
+	host := s.ownFirst(a.Hosts)[0]
+	if page := a.App + "." + unit + "." + s.Domain; a.App != stack.WebApp && stack.Within(host, s.Domain) && slices.Contains(a.Hosts, page) {
+		host = page
 	}
 	return "https://" + host + door.LinkPath + token, until, nil
 }

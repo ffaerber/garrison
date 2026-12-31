@@ -33,6 +33,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser, where she first opens every page of the app as a root admin) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
+| `domains` | Two domains of todo's own, `firstdomain.test` for an app and `seconddomain.test` for the unit: asked for on the Apps page, the records set, then their certificates, the sign-in and a guest there, and one given up; Pebble stands in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
 | `sysupdate` | The agents update Grafana by themselves (from the fixture `models`) |
 | `releases` | A new version of Garrison taken as pull requests, merged with the machine's own change (no agents) |
@@ -515,6 +516,17 @@ Played by `letsencrypt` (`test/e2e/scenarios/letsencrypt.sh`), from the fixture 
 2. **The platform's certificate:** Traefik serves `git.garrison.<domain>` with Pebble's certificate for `<domain>`, `*.<domain>` and `*.garrison.<domain>`, verified with `trust.crt`, and keeps it (`acme.json`). The machine pulls an image from the registry, which has that certificate too. Asked without a name, it still serves the installation's own, which a joining machine checks.
 3. **The unit's:** todo's app gets one for `todo.<domain>` and `*.todo.<domain>`, from Pebble too; the deployer, restarted with the new mode, deployed todo again with an ingress that asks Traefik's resolver.
 4. **Everything still works:** alice signs in and the API names her (Keycloak's certificate is Pebble's now); todo answers, verified.
+
+## A domain of a unit's own
+
+Played by `domains` (`test/e2e/scenarios/domains.sh`, and `test/ui/domains.py` in the browser), from the fixture `deploy`, without agents. The machine is set up as in `letsencrypt`. A DNS server on it (CoreDNS) holds the records of two domains, as the place where they were bought would.
+
+1. **Asked for:** alice proposes `firstdomain.test` for the app `game`, and in the browser `seconddomain.test` for all of todo; a name below Garrison's own and one that is no domain are refused. Both changes are approved and merged.
+2. **What Garrison sees:** no record for the first, and which to set; the second leads elsewhere, and where to. The app stays at its address.
+3. **The records are set:** Garrison sees it by itself, and both are in use. `firstdomain.test`, `echo.firstdomain.test` and `seconddomain.test` have certificates from Pebble, by proof at the domains. The old addresses of the pages lead to the new ones; the back end's stays.
+4. **Signing in:** alice signs in at `firstdomain.test`, and is known at its back end too; a call without a sign-in gets 401, a made-up cookie nothing. In the browser, signed in to Garrison already, she sees no form at either domain.
+5. **A guest:** a link leads to the new address and lets a friend in there, at the back end too, not at the unit's page.
+6. **Given up:** the app is at its old address again, and the domain answers 404.
 
 ## Someone from outside signs up
 

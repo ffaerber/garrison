@@ -7,7 +7,9 @@
 # exec provider, as it would through a DNS provider's API.
 #
 # In two parts (PART), as the installer runs from another computer in between
-# (step_letsencrypt in test/vm/steps.sh).
+# (step_letsencrypt in test/vm/steps.sh). The scenario domains starts with
+# the same first part, with ACME_TEST_IP, where every name leads, and
+# ACME_TEST_DNS, the name server Pebble asks, of its own.
 section_letsencrypt() {
 case ${PART:-} in before|after) "letsencrypt_$PART" ;; *) bad "PART is before or after the installer (test/vm/steps.sh)" ;; esac
 }
@@ -19,6 +21,14 @@ mkdir -p "$data" "$dir"
 # On the machine's network, as Traefik is. Every name is this machine; TXT
 # records are what the exec script sets.
 kubectl --namespace garrison-tests delete pod pebble --ignore-not-found --wait >/dev/null
+# Its settings as in its image, but for the port it looks for a proof at
+# (TLS-ALPN, for the units' own domains): the real one.
+kubectl --namespace garrison-tests create configmap pebble --from-literal 'pebble-config.json={"pebble": {
+  "listenAddress": "0.0.0.0:14000", "managementListenAddress": "0.0.0.0:15000",
+  "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+  "httpPort": 5002, "tlsPort": 443, "keyAlgorithm": "ecdsa", "retryAfter": { "authz": 3, "order": 5 },
+  "profiles": { "default": { "description": "as in its image", "validityPeriod": 7776000 } } }}' \
+  --dry-run=client --output yaml | kubectl apply --filename - >/dev/null
 kubectl apply --filename - >/dev/null <<YAML
 apiVersion: v1
 kind: Pod
@@ -29,11 +39,13 @@ spec:
   containers:
     - name: dns
       image: $img/pebble-challtestsrv:2.10.3
-      args: [-defaultIPv4, 127.0.0.1, -defaultIPv6, "", -dnsserver, ":8053", -management, ":8055", -http01, "", -https01, "", -tlsalpn01, "", -doh, ""]
+      args: [-defaultIPv4, "${ACME_TEST_IP:-127.0.0.1}", -defaultIPv6, "", -dnsserver, ":8053", -management, ":8055", -http01, "", -https01, "", -tlsalpn01, "", -doh, ""]
     - name: pebble
       image: $img/pebble:2.10.3
-      args: [-config, test/config/pebble-config.json, -dnsserver, "127.0.0.1:8053"]
+      args: [-config, /config/pebble-config.json, -dnsserver, "${ACME_TEST_DNS:-127.0.0.1:8053}"]
       env: [{ name: PEBBLE_VA_NOSLEEP, value: "1" }, { name: PEBBLE_WFE_NONCEREJECT, value: "0" }]
+      volumeMounts: [{ name: config, mountPath: /config }]
+  volumes: [{ name: config, configMap: { name: pebble } }]
 YAML
 pebble_up() { curl -sk -o /dev/null https://localhost:14000/dir && curl -sk -o "$dir/roots.pem" https://localhost:15000/roots/0 && grep -q CERTIFICATE "$dir/roots.pem"; }
 check "Pebble answers"                     until_true 300 pebble_up

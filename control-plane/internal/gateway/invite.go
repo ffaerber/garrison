@@ -48,7 +48,14 @@ func (g *Git) ProposeMember(ctx context.Context, as, unit, person, role, note st
 	if err != nil {
 		return Change{}, err
 	}
-	// The file's comments at its top stay.
+	title := fmt.Sprintf("Add %s to %s as %s", person, unit, role)
+	desc := fmt.Sprintf("%s accepted %s's invitation to %s, as %s. Merging it gives them the role; it needs the approval of an admin who did not write it.", person, as, unit, role)
+	return g.ProposeAs(ctx, as, unit, ConfigRepo, map[string]string{MembersFile: headComments(raw) + string(out)}, title, desc, "", note)
+}
+
+// headComments are the comments at the top of a file, which stay when it is
+// written anew.
+func headComments(raw string) string {
 	var head strings.Builder
 	for _, line := range strings.SplitAfter(raw, "\n") {
 		if !strings.HasPrefix(line, "#") {
@@ -56,7 +63,5 @@ func (g *Git) ProposeMember(ctx context.Context, as, unit, person, role, note st
 		}
 		head.WriteString(line)
 	}
-	title := fmt.Sprintf("Add %s to %s as %s", person, unit, role)
-	desc := fmt.Sprintf("%s accepted %s's invitation to %s, as %s. Merging it gives them the role; it needs the approval of an admin who did not write it.", person, as, unit, role)
-	return g.ProposeAs(ctx, as, unit, ConfigRepo, map[string]string{MembersFile: head.String() + string(out)}, title, desc, "", note)
+	return head.String()
 }

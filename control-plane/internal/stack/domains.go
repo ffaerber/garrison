@@ -28,7 +28,7 @@ type Domains struct {
 // <unit>.<the installation's domain>. Only main environments get one.
 type OwnDomain struct {
 	Domain string `yaml:"domain"`
-	App    string `yaml:"app"`
+	App    string `yaml:"app,omitempty"`
 }
 
 var (

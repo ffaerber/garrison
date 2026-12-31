@@ -72,6 +72,7 @@ func (s *Server) apiRoutes() []apiRoute {
 	hasBuilds := func(s *Server) bool { return s.Builds != nil }
 	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
 	hasMachine := func(s *Server) bool { return s.Machine != nil }
+	hasDomains := func(s *Server) bool { return s.Domains != nil && s.Apps != nil }
 	hasChats := func(s *Server) bool { return s.Chats != nil && s.ChatAgents != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
@@ -120,6 +121,12 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiShare, on: func(s *Server) bool { return s.Links != nil && s.Apps != nil }},
 		{Method: "DELETE", Path: "/v1/apps/links/{id}", Tag: "apps", Summary: "Take a link back, for the people of its unit and root admins: it and its guests are turned away within seconds", Returns: "",
 			Params: []apiParam{{"id", "path", "integer", "the link's ID, as /v1/apps lists it"}}, handler: s.apiUnshare, on: func(s *Server) bool { return s.Links != nil && s.Apps != nil }},
+		{Method: "GET", Path: "/v1/domains", Tag: "apps", Summary: "The units' own domains the person may see: what each stands for (app; the whole unit without), whether its DNS records lead here (state right, missing, elsewhere, unknown or refused, with detail in words), the records to set, and whether its apps answer there (live); units are those the person may propose one for", Returns: "",
+			handler: s.apiDomains, on: hasDomains},
+		{Method: "POST", Path: "/v1/domains", Tag: "apps", Summary: "Propose a domain of the unit's own for one of its apps or for all of it, for the unit's people and root admins, as a change in the unit's config for a person to approve; answers its number", Returns: "",
+			Body: []apiParam{{"unit", "body", "string", "the unit"}, {"domain", "body", "string", "the domain, e.g. freshdry.example"}, {"app", "body", "string", "the app it stands for; empty for the whole unit"}}, handler: s.apiProposeDomain, on: hasDomains},
+		{Method: "DELETE", Path: "/v1/domains/{unit}/{domain}", Tag: "apps", Summary: "Propose to give a unit's domain up, as a change in the unit's config; answers its number", Returns: "",
+			Params: []apiParam{{"unit", "path", "string", "the unit"}, {"domain", "path", "string", "the domain"}}, handler: s.apiProposeDomain, on: hasDomains},
 		{Method: "GET", Path: "/v1/storage", Tag: "storage", Summary: "Where data is: each machine's ZFS pools with their drives (model, kind nvme, ssd, hdd or file, an NVMe's PCIe link), use and health, and the volumes and shares of the person's units (every unit's for a root admin), each with its machine and pool; for root admins also spares, the disks nothing uses", Returns: "",
 			handler: s.apiStorage, on: func(s *Server) bool { return s.Storage != nil }},
 		{Method: "POST", Path: "/v1/storage/pools", Tag: "storage", Summary: "Propose a ZFS pool on disks of one machine that nothing uses, for root admins, as a change (its number in garrison/config) to merge", Returns: "",

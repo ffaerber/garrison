@@ -22,7 +22,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | the link itself: `share` (not yet: its picture in the messenger, the wish in plain words to an agent) |
 | S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
-| S13 | This app gets a domain of its own | no: begun (`domains.yaml`, the check of its DNS records, its certificate and the sign-in there; not yet on the app's page, and not tried on a machine) |
+| S13 | This app gets a domain of its own | built ([domains.md](domains.md), scenario `domains`); not with a real domain yet |
 
 ### S1. I want an app running
 
