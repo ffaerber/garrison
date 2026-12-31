@@ -95,6 +95,18 @@ http:
           - X-Auth-Request-Email
           - X-Auth-Request-Preferred-Username
           - X-Garrison-Guest
+    # The same as sso-public at a unit's own domain, where the login proxy's
+    # cookie does not reach: the door asks it (docs/domains.md).
+    sso-own-public:
+      chain:
+        middlewares: [sso-own-public-check, sso-drop-token]
+    sso-own-public-check:
+      forwardAuth:
+        address: http://door.garrison.svc.cluster.local:8064/public
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
     # Sign-in for environments with `signin: public`: the realm public's
     # login proxy, where anyone may sign up (docs/public.md). The app gets
     # the same headers as with sso; Authorization is dropped all the same.

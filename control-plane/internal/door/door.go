@@ -59,6 +59,11 @@ type Door struct {
 	Key    []byte   // signs the guests' cookies
 	Domain string
 	Now    func() time.Time
+	// SSOPublic is the login proxy of the realm public, asked at the path
+	// /public for the apps with signin: public at an own domain; may be nil.
+	SSOPublic *url.URL
+	// Domains are the units' own domains in use (own.go); nil: none.
+	Domains func(context.Context) ([]Own, error)
 
 	client http.Client
 	once   sync.Once
@@ -66,6 +71,9 @@ type Door struct {
 	mu   sync.Mutex
 	at   time.Time
 	open []events.AppLink
+
+	owned   owned
+	tickets tickets
 }
 
 // NewToken is a new link's token and the hash that is kept of it.
@@ -117,15 +125,58 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
-	// Only the path counts, never a query that names one.
-	p, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Uri"), "?")
-	if token, ok := strings.CutPrefix(p, LinkPath); ok {
-		d.openLink(w, r, host, token)
+	if host == d.address() {
+		d.atHome(w, r)
 		return
 	}
-	g, known := d.guest(r, host)
+	own, err := d.ownOf(r.Context(), host)
+	if err != nil {
+		d.unanswered(w, err)
+		return
+	}
+	// Only the path counts, never a query that names one.
+	p, query, _ := strings.Cut(r.Header.Get("X-Forwarded-Uri"), "?")
+	rl := d.people()
+	if r.URL.Path == "/public" {
+		// Asked so at own domains alone, and no share link opens these.
+		if own == nil || d.SSOPublic == nil {
+			http.Error(w, "no such address", http.StatusForbidden)
+			return
+		}
+		rl = d.public()
+	}
+	if own != nil && p == SigninPath {
+		d.back(w, r, rl, *own, host, query)
+		return
+	}
+	// ask lets a person in, or whom refused lets in if it is set.
+	ask := func(refused func()) {
+		if own != nil {
+			d.askAtOwn(w, r, rl, *own, host, refused)
+			return
+		}
+		d.ask(w, r, refused)
+	}
+	if rl.name == "public" {
+		ask(nil)
+		return
+	}
+	person := isPerson(r)
+	// Links and guests know an app by its host at the installation's domain,
+	// wherever it is opened.
+	at := host
+	if own != nil {
+		at = own.hostOf(host, d.Domain)
+		id, _ := d.session(r, rl, *own)
+		person = id != "" || r.Header.Get("Authorization") != ""
+	}
+	if token, ok := strings.CutPrefix(p, LinkPath); ok {
+		d.openLink(w, r, host, at, own, token)
+		return
+	}
+	g, known := d.guest(r, at)
 	if !known {
-		d.ask(w, r, nil)
+		ask(nil)
 		return
 	}
 	links, err := d.links(r.Context())
@@ -135,28 +186,28 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := slices.ContainsFunc(links, func(l events.AppLink) bool {
-		return l.ID == g.link && l.Unit == g.unit && l.App == g.app && slices.Contains(l.Hosts, host)
+		return l.ID == g.link && l.Unit == g.unit && l.App == g.app && slices.Contains(l.Hosts, at)
 	})
 	switch {
-	case in && isPerson(r):
+	case in && person:
 		// Someone with an account opened a link too: they are themselves
 		// while their session holds.
-		d.ask(w, r, func() { welcome(w, g) })
+		ask(func() { welcome(w, g) })
 	case in:
 		welcome(w, g)
-	case g.link != 0 && !isPerson(r) && strings.Contains(r.Header.Get("Accept"), "text/html"):
+	case g.link != 0 && !person && strings.Contains(r.Header.Get("Accept"), "text/html"):
 		// Its link ended. Said once: the browser stays the same guest, for
 		// a new link, and the next page is the sign-in's.
 		g.link = 0
-		http.SetCookie(w, d.cookie(host, g))
+		http.SetCookie(w, d.cookie(host, own, g))
 		ended(w)
 	default:
-		d.ask(w, r, nil)
+		ask(nil)
 	}
 }
 
-// openLink answers a link's own address on host.
-func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, token string) {
+// openLink answers a link's own address on host, which stands for at.
+func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, at string, own *Own, token string) {
 	links, err := d.links(r.Context())
 	if err != nil {
 		log.Printf("door: the links cannot be read: %v", err)
@@ -164,7 +215,7 @@ func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, token stri
 		return
 	}
 	hash := hashToken(strings.TrimSuffix(token, "/"))
-	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.Hash == hash && slices.Contains(l.Hosts, host) })
+	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.Hash == hash && slices.Contains(l.Hosts, at) })
 	if i < 0 {
 		ended(w)
 		return
@@ -177,34 +228,16 @@ func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, token stri
 		g = guest{id: hex.EncodeToString(b), unit: l.Unit, app: l.App}
 	}
 	g.link = l.ID
-	http.SetCookie(w, d.cookie(host, g))
-	h := w.Header()
-	h.Set("Cache-Control", "no-store")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("Location", "https://"+host+"/")
-	w.WriteHeader(http.StatusFound)
+	http.SetCookie(w, d.cookie(host, own, g))
+	away(w, "https://"+host+"/")
 }
 
 // ask passes the question on to the login proxy and gives its answer, or
 // calls refused if it has no session for the visitor.
 func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
-	d.once.Do(func() {
-		d.client = http.Client{Timeout: 30 * time.Second,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	})
-	q, err := http.NewRequestWithContext(r.Context(), r.Method, d.SSO.String(), nil)
+	resp, err := d.question(r, d.people(), "", "", nil)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	q.Header = r.Header.Clone()
-	for _, h := range []string{"Connection", "Upgrade", "Content-Length", "Transfer-Encoding", "Te", "Trailer", "Keep-Alive", "Accept-Encoding"} {
-		q.Header.Del(h)
-	}
-	resp, err := d.client.Do(q)
-	if err != nil {
-		log.Printf("door: the login proxy: %v", err)
-		http.Error(w, "the sign-in does not answer right now; try again in a moment", http.StatusServiceUnavailable)
+		d.unanswered(w, err)
 		return
 	}
 	defer resp.Body.Close()
@@ -212,6 +245,11 @@ func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
 		refused()
 		return
 	}
+	relay(w, resp)
+}
+
+// relay gives the login proxy's answer as it is.
+func relay(w http.ResponseWriter, resp *http.Response) {
 	for k, vs := range resp.Header {
 		if k != "Connection" && k != "Content-Length" && k != "Transfer-Encoding" {
 			w.Header()[k] = vs
@@ -219,6 +257,38 @@ func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+func (d *Door) unanswered(w http.ResponseWriter, err error) {
+	log.Printf("door: the sign-in: %v", err)
+	http.Error(w, "the sign-in does not answer right now; try again in a moment", http.StatusServiceUnavailable)
+}
+
+// question asks rl's login proxy about the request r. With host, it is
+// asked as for host and uri, with the session cookies given in place of r's.
+func (d *Door) question(r *http.Request, rl realm, host, uri string, session map[string]string) (*http.Response, error) {
+	d.once.Do(func() {
+		d.client = http.Client{Timeout: 30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	})
+	q, err := http.NewRequestWithContext(r.Context(), r.Method, rl.sso.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	q.Header = r.Header.Clone()
+	for _, h := range []string{"Connection", "Upgrade", "Content-Length", "Transfer-Encoding", "Te", "Trailer", "Keep-Alive", "Accept-Encoding"} {
+		q.Header.Del(h)
+	}
+	if host != "" {
+		q.Header.Set("X-Forwarded-Host", host)
+		q.Header.Set("X-Forwarded-Uri", uri)
+		q.Header.Set("X-Forwarded-Proto", "https")
+		q.Header.Del("Cookie")
+		if len(session) > 0 {
+			q.Header.Set("Cookie", cookieHeader(session))
+		}
+	}
+	return d.client.Do(q)
 }
 
 // isPerson tells whether the request carries something the login proxy may
@@ -242,13 +312,17 @@ func (d *Door) sign(payload string) string {
 }
 
 // cookie keeps g in the browser: for all of its unit's addresses, as an
-// app's back end has one of its own (api.<unit>.<domain>).
-func (d *Door) cookie(host string, g guest) *http.Cookie {
+// app's back end has one of its own (api.<unit>.<domain>); at an own domain
+// for all of that.
+func (d *Door) cookie(host string, own *Own, g guest) *http.Cookie {
 	payload := strings.Join([]string{g.id, g.unit, g.app, strconv.FormatInt(g.link, 10), strconv.FormatInt(d.now().Add(KeepGuest).Unix(), 10)}, ".")
 	c := &http.Cookie{Name: cookiePrefix + g.app, Value: payload + "." + d.sign(payload), Path: "/", MaxAge: int(KeepGuest / time.Second),
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
 	if unit := g.unit + "." + d.Domain; host == unit || strings.HasSuffix(host, "."+unit) {
 		c.Domain = unit
+	}
+	if own != nil {
+		c.Domain = own.Domain
 	}
 	return c
 }

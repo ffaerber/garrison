@@ -28,6 +28,9 @@ const (
 	// SSOPublicMiddleware is the one of the realm public, where anyone may
 	// sign up (signin: public).
 	SSOPublicMiddleware = "sso-public@file"
+	// OwnPublicMiddleware is the same at a unit's own domain, where the
+	// login proxy's cookie does not reach (internal/door).
+	OwnPublicMiddleware = "sso-own-public@file"
 	// PullSecret is the Secret pods pull the installation's images with;
 	// the deployer copies it into each app's namespace.
 	PullSecret = "registry-pull"
@@ -371,6 +374,9 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		if own := o.Domains.Hosts(s, o.Environment, name); len(own) > 0 {
 			ann := maps.Clone(ingressAnn)
 			ann["traefik.ingress.kubernetes.io/router.tls.certresolver"] = OwnResolver
+			if mw := ann["traefik.ingress.kubernetes.io/router.middlewares"]; mw != "" {
+				ann["traefik.ingress.kubernetes.io/router.middlewares"] = strings.Replace(mw, SSOPublicMiddleware, OwnPublicMiddleware, 1)
+			}
 			objs = append(objs, object{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress",
 				"metadata": meta(name+"-own", ns, labels(LabelService, name), ann),
 				"spec":     object{"rules": ingressRules(name, own), "tls": []object{{"hosts": own}}}})

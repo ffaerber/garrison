@@ -41,7 +41,7 @@ const (
 // accessOf reads it from an Ingress's middlewares.
 func accessOf(annotations map[string]string) string {
 	switch mw := annotations["traefik.ingress.kubernetes.io/router.middlewares"]; {
-	case strings.Contains(mw, render.SSOPublicMiddleware):
+	case strings.Contains(mw, render.SSOPublicMiddleware), strings.Contains(mw, render.OwnPublicMiddleware):
 		return AccessSignup
 	case strings.Contains(mw, "sso@file"), strings.Contains(mw, "sso-api@file"), strings.Contains(mw, render.SSOMiddleware):
 		return AccessPeople

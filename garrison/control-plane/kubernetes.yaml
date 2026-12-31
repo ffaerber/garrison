@@ -720,7 +720,9 @@ spec:
 # ---------- the door ----------
 # The sign-in check in front of the units' private apps (Traefik's
 # sso-app@file): Garrison's people by the login proxy, guests by the share
-# links people made (docs/sharing.md). Only Traefik asks it, by its Service.
+# links people made (docs/sharing.md). Traefik asks it, by its Service. At
+# its own address it signs people in at the units' own domains
+# (docs/domains.md); one of it, as it keeps those sessions in memory.
 apiVersion: v1
 kind: Service
 metadata:
@@ -728,6 +730,18 @@ metadata:
 spec:
   selector: { app: door }
   ports: [{ name: http, port: 8064 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: door
+  annotations:
+    garrison.io/unlisted: "true"
+spec:
+  rules:
+    - host: door.garrison.${DOMAIN}
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: door, port: { name: http } } } }]
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -166,13 +166,13 @@ spec:
 
 ---
 # The door, the sign-in check of the units' private apps, asks the login
-# proxy about Garrison's people.
+# proxies about Garrison's people, and those who signed up.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: sso-for-door
 spec:
-  podSelector: { matchLabels: { app: sso } }
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [sso, sso-public] }] }
   policyTypes: [Ingress]
   ingress:
     - from: [{ podSelector: { matchLabels: { app: door } } }]

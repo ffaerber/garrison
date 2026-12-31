@@ -147,7 +147,7 @@ func TestNobodyMakesTheirOwnGuest(t *testing.T) {
 		"another app":   {Name: cookiePrefix + "photos", Value: c.Value},
 		"another link":  {Name: c.Name, Value: strings.Join([]string{f[0], f[1], "web", "2", f[4], f[5]}, ".")},
 		"no signature":  {Name: c.Name, Value: strings.Join(f[:5], ".")},
-		"another key's": (&Door{Key: KeyFrom("other"), Domain: "home.test"}).cookie("game.home.test", guest{id: f[0], unit: "game", app: "web", link: 1}),
+		"another key's": (&Door{Key: KeyFrom("other"), Domain: "home.test"}).cookie("game.home.test", nil, guest{id: f[0], unit: "game", app: "web", link: 1}),
 	} {
 		for _, host := range []string{"game.home.test", "photos.game.home.test"} {
 			if r := w.get(host, "/", bad); r.StatusCode != 302 || r.Header.Get(id) != "" {

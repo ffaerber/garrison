@@ -799,6 +799,8 @@ func doorCmd(args []string) error {
 	fs := flag.NewFlagSet("door", flag.ExitOnError)
 	listen := fs.String("listen", ":8064", "address to serve on")
 	sso := fs.String("sso", "http://sso:4180/", "the login proxy")
+	ssoPublic := fs.String("sso-public", "http://sso-public:4180/", "the login proxy of the realm public")
+	deployer := fs.String("deployer", "http://deployer:8090", "the deployer, which knows the units' own domains")
 	config := fs.String("config", etcDir+"/install.env", "installation settings: DOMAIN")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the guests' key derives")
 	feed := eventsFlags(fs)
@@ -822,7 +824,12 @@ func doorCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	d := &door.Door{Links: store, SSO: u, Key: door.KeyFrom(strings.TrimSpace(string(password))), Domain: vars["DOMAIN"]}
+	public, err := url.Parse(*ssoPublic)
+	if err != nil {
+		return err
+	}
+	d := &door.Door{Links: store, SSO: u, SSOPublic: public, Domains: door.RemoteDomains(*deployer),
+		Key: door.KeyFrom(strings.TrimSpace(string(password))), Domain: vars["DOMAIN"]}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
 	mux.Handle("/", d)

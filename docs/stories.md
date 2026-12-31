@@ -22,7 +22,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
 | S11 | I made a game: here is the link | the link itself: `share` (not yet: its picture in the messenger, the wish in plain words to an agent) |
 | S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
-| S13 | This app gets a domain of its own | no: begun (`domains.yaml`, the check of its DNS records, its certificate; not yet the sign-in there and the app's page, and not tried on a machine) |
+| S13 | This app gets a domain of its own | no: begun (`domains.yaml`, the check of its DNS records, its certificate and the sign-in there; not yet on the app's page, and not tried on a machine) |
 
 ### S1. I want an app running
 
@@ -218,7 +218,7 @@ Edge cases: two friends with the same name; a stranger who got the link from a g
 - The unit's config says it, in `domains.yaml`: the domain and what it stands for, an app (`shop.home.example`) or a whole unit. For a unit the address rule stays as it is: `freshdry.example` is its `web`, `api.freshdry.example` its `api`, never a path. Only the environment `main`.
 - A domain belongs to one unit; one below the installation's own is refused, and so is one another unit has.
 - `{{url}}`, `{{host}}` and `{{origins}}` in a stack know the new address, so an app needs no change in its code.
-- **Signing in** is the hard part: a browser keeps the sign-in's cookie for one domain and never shows it to another. The gate sends a visitor to the sign-in at the installation's domain and back with a code that works once, and keeps a cookie of its own at the new domain. The gate needs the same for guests (S11, S12), so both are built together.
+- **Signing in** is the hard part: a browser keeps the sign-in's cookie for one domain and never shows it to another. The door (`control-plane/internal/door`) sends a visitor to its own address at the installation's domain and back with a code that works once, in that browser and at that address alone. It keeps the session itself and asks the login proxy about it at every request, so who leaves Garrison is out there too; the browser has a random name for it, at the new domain. Guests come in by their link there as well.
 - **A machine that the internet does not reach** cannot answer at the domain. There the proof goes through DNS: a second record, `_acme-challenge.freshdry.example`, leads to the installation's domain, whose DNS credentials Garrison has already (`TLS_MODE=letsencrypt`). To be tried.
 - Tested with Pebble, as `letsencrypt` is, with two domains beside `home.test`: `firstdomain.test` for an app and `seconddomain.test` for a whole unit. Not `.local`: computers look such names up by asking the devices around them (mDNS), not a DNS server.
 
