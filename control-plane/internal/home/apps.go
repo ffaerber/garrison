@@ -92,6 +92,13 @@ type appView struct {
 	// person may open their screens (MaySeeScreen).
 	VMs    []kube.VM `json:"vms,omitempty"`
 	Screen bool      `json:"screen,omitempty"`
+	// Access is who may open it: people (with an account), signup or
+	// everyone.
+	Access string `json:"access"`
+	// Share: this person may make links that open it without an account,
+	// and Links are those that work now, for the same people (sharing.go).
+	Share bool       `json:"share,omitempty"`
+	Links []linkView `json:"links,omitempty"`
 }
 
 // visibleApps are the apps this person may see, with their state.
@@ -100,6 +107,7 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 	if err != nil {
 		return nil, err
 	}
+	links := s.linksOf(ctx, v)
 	out := []appView{}
 	for _, a := range apps {
 		if !SeesApp(v, a.Unit) {
@@ -107,6 +115,12 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 		}
 		view := appView{Unit: a.Unit, App: a.App, Environment: a.Environment, Desired: a.Desired, Running: a.Running, Stack: a.Stack,
 			Snapshot: s.Snapshots != nil && a.Unit != agents.PlatformUnit && (v.All || v.Members[a.Unit])}
+		if view.Access = a.Access; view.Access == "" {
+			view.Access = "everyone"
+		}
+		if view.Share = s.Links != nil && mayShare(v, a); view.Share {
+			view.Links = links[a.Unit+"/"+a.App]
+		}
 		for _, h := range a.Hosts {
 			view.URLs = append(view.URLs, "https://"+h+"/")
 		}

@@ -290,7 +290,7 @@ environments:
 		}
 		if envOf(private, svc)[IngressKeyEnv] != "abc123" || mw == nil ||
 			mw["spec"].(map[string]any)["headers"].(map[string]any)["customRequestHeaders"].(map[string]any)["X-Garrison-Ingress"] != "abc123" ||
-			ann["traefik.ingress.kubernetes.io/router.middlewares"] != cors+"sso@file,app-homepage-todo-"+svc+"-ingress@kubernetescrd" {
+			ann["traefik.ingress.kubernetes.io/router.middlewares"] != cors+"sso-app@file,app-homepage-todo-"+svc+"-ingress@kubernetescrd" {
 			t.Errorf("%s: env %v, ingress %v, middleware %v", svc, envOf(private, svc), ing, mw)
 		}
 		rules := ing["spec"].(map[string]any)["rules"].([]any)
@@ -417,7 +417,7 @@ func TestPublicSigninEnvironments(t *testing.T) {
 	if !strings.Contains(string(out), "router.middlewares: sso-public@file,app-homepage-shop-web-ingress@kubernetescrd") {
 		t.Errorf("not behind the public sign-in with its key:\n%s", out)
 	}
-	if strings.Contains(string(out), "sso@file") {
+	if strings.Contains(string(out), "sso-app@file") {
 		t.Errorf("behind Garrison's people's sign-in:\n%s", out)
 	}
 }

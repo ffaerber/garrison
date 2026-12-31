@@ -1,13 +1,41 @@
 <script>
   // The apps the person may see, by unit, garrison's first: each
   // environment, its addresses, whether it runs, its VMs and their
-  // screens; a snapshot of its data now, for the unit's people.
-  import { get, post } from '../lib/api.js';
-  import { byUnit } from '../lib/garrison.js';
+  // screens; a snapshot of its data now, and links that open it without an
+  // account, for the unit's people.
+  import { get, post, del } from '../lib/api.js';
+  import { asksToShare, byUnit, whoOpens } from '../lib/garrison.js';
   let apps = $state(null);
   let error = $state('');
   let notice = $state('');
   let busy = $state('');
+  let sharing = $state(asksToShare(location.search)); // <unit>/<app> whose links are shown
+  let days = $state(7);
+  let made = $state(null); // a link just made, shown once
+  const id = (a) => `${a.unit}/${a.app}`;
+
+  function openShare(a) {
+    sharing = sharing === id(a) ? '' : id(a);
+    made = null;
+    days = 7;
+  }
+  async function share(a) {
+    busy = a.stack;
+    error = notice = '';
+    made = null;
+    try {
+      made = { app: id(a), title: a.app === 'web' ? a.unit : a.app, ...(await post(`/v1/apps/${a.unit}/${a.stack}/links`, { days })) };
+      await load();
+    } catch (e) { error = 'The link was not made: ' + e.message; }
+    busy = '';
+  }
+  async function takeBack(link) {
+    error = notice = '';
+    made = null;
+    try { await del(`/v1/apps/links/${link.id}`); notice = 'The link no longer works.'; await load(); } catch (e) { error = e.message; }
+  }
+  const copy = () => navigator.clipboard?.writeText(made.link);
+  const send = () => navigator.share({ title: made.title, url: made.link }).catch(() => {});
 
   async function load() {
     try { apps = await get('/v1/apps'); } catch (e) { error = e.message; }
@@ -45,8 +73,30 @@
             <div class="meta">
               <span class="status {a.state === 'up' ? 'ok' : a.state === 'starting' ? 'running' : 'failed'}">{a.state}</span>
               <span>{a.running} of {a.desired} running</span>
+              {#if a.unit !== 'garrison'}<span data-testid="access">for {whoOpens(a.access)}</span>{/if}
               {#each a.urls || [] as url}<a href={url}>{url.replace(/^https:\/\//, '').replace(/\/$/, '')}</a>{/each}
             </div>
+            {#if a.share && sharing === id(a)}
+              <div class="share" data-testid="share">
+                <p>Whoever has the link opens <b>{a.app}</b> without an account and uses it as a guest, also if the link is passed on. It opens nothing else of Garrison. You can take it back at any time.</p>
+                <p class="linkline">
+                  <label>It works for <select bind:value={days} name="days">
+                    <option value={1}>a day</option><option value={7}>a week</option><option value={30}>a month</option><option value={90}>three months</option>
+                  </select></label>
+                  <button class="small" disabled={busy === a.stack} onclick={() => share(a)} data-testid="make-link">{busy === a.stack ? 'Making…' : 'Make the link'}</button>
+                </p>
+                {#if made && made.app === id(a)}
+                  <p class="linkline" data-testid="made"><code>{made.link}</code>
+                    <button class="small" onclick={copy}>Copy</button>
+                    {#if navigator.share}<button class="small" onclick={send}>Send…</button>{/if}
+                    <span class="muted">Shown only now.</span></p>
+                {/if}
+                {#each a.links || [] as l (l.id)}
+                  <div class="meta" data-link={l.id}><span>a link by {l.by}</span><span>works until {new Date(l.expires).toLocaleString()}</span>
+                    <button class="small" onclick={() => takeBack(l)}>Take back</button></div>
+                {/each}
+              </div>
+            {/if}
             {#each a.vms || [] as vm (vm.name)}
               <div class="meta" data-vm={vm.name}>
                 <span>VM <b>{vm.name}</b></span>
@@ -62,6 +112,7 @@
               </div>
             {/each}
           </div>
+          {#if a.share}<button class="small" onclick={() => openShare(a)} data-testid="share-button">Share{a.links?.length ? ` (${a.links.length})` : ''}</button>{/if}
           {#if a.snapshot}<button class="small" disabled={busy === a.stack} onclick={() => snapshot(a)}>{busy === a.stack ? 'Taking…' : 'Snapshot now'}</button>{/if}
         </li>
       {/each}

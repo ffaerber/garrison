@@ -78,6 +78,23 @@ http:
           - X-Auth-Request-User
           - X-Auth-Request-Email
           - X-Auth-Request-Preferred-Username
+    # The units' private apps: the door (garrison/control-plane) asks the
+    # login proxy above about Garrison's people, and lets in guests who opened
+    # a share link of the app (docs/sharing.md). It names a guest in the same
+    # headers, and in X-Garrison-Guest, which Traefik replaces like the
+    # others if a browser sent it.
+    sso-app:
+      chain:
+        middlewares: [sso-app-check, sso-drop-token]
+    sso-app-check:
+      forwardAuth:
+        address: http://door.garrison.svc.cluster.local:8064/
+        addAuthCookiesToResponse: [_oauth2_proxy, _oauth2_proxy_0, _oauth2_proxy_1, _oauth2_proxy_2, _oauth2_proxy_3]
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
+          - X-Garrison-Guest
     # Sign-in for environments with `signin: public`: the realm public's
     # login proxy, where anyone may sign up (docs/public.md). The app gets
     # the same headers as with sso; Authorization is dropped all the same.

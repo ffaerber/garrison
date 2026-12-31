@@ -117,9 +117,14 @@ groups:
       - alert: DiskFullWithinADay
         # At the rate of the last six hours. A pool's room is its top
         # dataset's: what its headroom and the platform's reservations leave.
+        # Only once it has been measured for eight hours: a machine's first
+        # hours are its installation, which fills the disk once, and warned
+        # on every new machine. DiskAlmostFull holds from the start.
         expr: |
-          predict_linear(garrison_zfs_dataset_available_bytes{kind="other",dataset!~".+/.+"}[6h], 86400) < 0
-          or predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype=~"ext4|xfs|btrfs|zfs"}[6h], 86400) < 0
+          (predict_linear(garrison_zfs_dataset_available_bytes{kind="other",dataset!~".+/.+"}[6h], 86400) < 0
+            and garrison_zfs_dataset_available_bytes offset 8h)
+          or (predict_linear(node_filesystem_avail_bytes{mountpoint="/",fstype=~"ext4|xfs|btrfs|zfs"}[6h], 86400) < 0
+            and node_filesystem_avail_bytes offset 8h)
         for: 30m
         labels: { severity: warning }
         annotations:

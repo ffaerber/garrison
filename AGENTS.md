@@ -17,6 +17,7 @@ Everything runs on Kubernetes: the platform, the agents' sandboxes (pods under g
   - `home`: the dashboard at `https://garrison.<domain>/` (`internal/home`): the setup, links to join, a person's first visit and `unit.md`; every other page sends people to the front end.
   - `api`: the API at `https://api.garrison.<domain>/v1` (`internal/home/api*.go`), with its OpenAPI description and the live feed (`/v1/stream`). The front end at `https://app.garrison.<domain>/` is a Svelte app (`ui/`, its own container) with every page: feed, inbox, changes, units, agents, apps, people, secrets, models.
   - `gate`: the sign-in gate in front of apps.
+  - `door`: the sign-in check of the units' private apps, which Traefik asks about each request (`internal/door`): Garrison's people by the login proxy, guests by share links (docs/sharing.md).
   - `validate`, `render`, `apply`, `applied`, `claims`: the CLI on the host.
 - **Agents** are defined only in `garrison/config` and work in every unit. A unit gives them rights (`grants.yaml`, which gives an agent account of its own in the Git server) and routines (`routines.yaml`). The defaults come from `templates/garrison-config/agents/`: operator, commander, coder, sentry, scout, designer. Design: [docs/agents.md](docs/agents.md).
 - **People** sign in through Keycloak (realm `garrison`). The group `root-admins` may change the platform. Unit roles come from `members.yaml`, applied to the unit's `admins` and `members` in the Git server; nobody approves their own role change.

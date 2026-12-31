@@ -96,6 +96,8 @@ type Server struct {
 	// that make people or set their passwords, sent by hand.
 	People  People
 	Invites events.Invites
+	// Links, if set, backs the share links of apps (sharing.go).
+	Links events.Links
 	// Units, if set, backs the Units page: each unit's unit.md.
 	Units UnitPages
 	// Autonomy is who decides in a unit, and its switch on the unit's

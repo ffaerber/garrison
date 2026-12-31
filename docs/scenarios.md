@@ -30,6 +30,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `vms` | A virtual machine as a service of a stack (no agents) |
 | `pools` | A second pool from `pools.yaml`, and an app with a volume on it (no agents) |
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
+| `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `vmwork` | An agent working in a throwaway VM of its own (from the fixture `models`) |
@@ -524,6 +525,17 @@ Played by `signup` (`test/e2e/scenarios/signup.sh`), from the fixture `deploy`, 
 3. **Signing up:** a stranger signs up with her address and a password, is asked to confirm it, gets the mail with its link and follows it; the app then gets her address in `X-Auth-Request-Email`, with the ingress key.
 4. **Apart from Garrison:** `app.garrison.<domain>` still asks her to sign in to Garrison's realm, the Git server has no account of hers, and alice's Garrison session counts nothing at the shop.
 5. **Guarded:** forty sign-up requests from one address in a row get some 429s, and the realm lets anyone delete their account.
+
+## An app sent to friends by a link
+
+Played by `share` (`test/e2e/scenarios/share.sh`, then `test/ui/share.py` in the browser), from the fixture `deploy`, without agents. The app `game` is `traefik/whoami`, twice: its page and a back end with an address of its own; it shows the headers it got.
+
+1. **Closed:** without a session, game sends a visitor to the sign-in; alice, signed in, is alice to it.
+2. **A link:** alice makes one for a day. Two friends without an account open it: each is in at once, as `guest-<random>` with a name to go by, two different guests. The back end knows a guest by the same id. A guest who sends alice's name in the headers stays a guest.
+3. **Nothing else:** the guest's session opens neither todo's own app nor Garrison's nor its API; a made-up link opens nothing.
+4. **Taken back:** within seconds the link and the guest's page say that the link does not work any more; alice still gets in.
+5. **In the browser:** alice opens the Apps page as an agent links it (`/apps?share=todo/game`), reads who can open the app then, makes the link; ben and eve open it; she takes it back.
+6. **Gone with the app:** once game is taken down, its links are ended.
 
 ## Two people on one list
 

@@ -717,6 +717,54 @@ spec:
       services: [{ name: home, port: 8060 }]
   tls: {}
 ---
+# ---------- the door ----------
+# The sign-in check in front of the units' private apps (Traefik's
+# sso-app@file): Garrison's people by the login proxy, guests by the share
+# links people made (docs/sharing.md). Only Traefik asks it, by its Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: door
+spec:
+  selector: { app: door }
+  ports: [{ name: http, port: 8064 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: door
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: door } }
+  template:
+    metadata:
+      labels: { app: door, garrison.io/net: system }
+    spec:
+      priorityClassName: system-node-critical
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: registry-pull }]
+      containers:
+        - name: door
+          image: git.garrison.${DOMAIN}/garrison/control-plane:bootstrap
+          args:
+            - door
+            - -password-file=/run/secrets/admin-password
+            - -events-db=postgres://garrison@postgres:5432/garrison
+          ports: [{ containerPort: 8064 }]
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
+          readinessProbe:
+            httpGet: { path: /healthz, port: 8064 }
+            periodSeconds: 5
+      volumes:
+        - name: secrets
+          projected:
+            sources:
+              - { secret: { name: admin-password } }
+              - { secret: { name: garrison-db-password } }
+        - { name: install-env, hostPath: { path: "${HOST_ETC}/install.env", type: File } }
+---
 # ---------- the API ----------
 # The API's service account: it lists the apps' VMs and opens their
 # screens (KubeVirt's VNC), which it passes on to the people who may see

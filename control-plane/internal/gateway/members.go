@@ -41,6 +41,9 @@ type Members struct {
 	Wake   <-chan struct{}
 	Git    *Git
 	Events events.Recorder // the feed, told when a unit is set up; nil: none
+	// Links, when set, are the apps' share links, which end with their
+	// maker's place in the unit and with their app.
+	Links events.Links
 	// Keycloak, when set, gives each person of the realm their account on
 	// the Git server, and each agent account one of the same name there,
 	// enabled while it is unlocked.
@@ -233,6 +236,9 @@ func (m *Members) Sync(ctx context.Context) error {
 		if err := m.keepCurrent(ctx, ns.Name); err != nil {
 			errs = append(errs, fmt.Errorf("changes of %s: %w", ns.Name, err))
 		}
+	}
+	if err := m.endLinks(ctx, roots); err != nil {
+		errs = append(errs, fmt.Errorf("share links: %w", err))
 	}
 	// The agents of a unit that is gone: their accounts are locked, so
 	// a unit made again under its name starts without them.

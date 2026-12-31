@@ -171,7 +171,7 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: app-media-dev-jellyfin-admin-cors@kubernetescrd,sso@file
+    traefik.ingress.kubernetes.io/router.middlewares: app-media-dev-jellyfin-admin-cors@kubernetescrd,sso-app@file
   labels:
     garrison.app: jellyfin
     garrison.environment: dev
@@ -301,7 +301,7 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file
+    traefik.ingress.kubernetes.io/router.middlewares: sso-app@file
   labels:
     garrison.app: jellyfin
     garrison.environment: dev

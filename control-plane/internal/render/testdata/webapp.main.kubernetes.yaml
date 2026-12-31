@@ -213,7 +213,7 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: app-bakery-web-api-cors@kubernetescrd,sso@file,app-bakery-web-api-ingress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: app-bakery-web-api-cors@kubernetescrd,sso-app@file,app-bakery-web-api-ingress@kubernetescrd
   labels:
     garrison.app: web
     garrison.environment: main
@@ -426,7 +426,7 @@ kind: Ingress
 metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: websecure
-    traefik.ingress.kubernetes.io/router.middlewares: sso@file,app-bakery-web-web-ingress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: sso-app@file,app-bakery-web-web-ingress@kubernetescrd
   labels:
     garrison.app: web
     garrison.environment: main

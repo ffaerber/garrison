@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as g from '../src/lib/garrison.js';
 import { apiBase, dashboard, group, said, ago, query, merge, route, changeActions, touches, concerns, kilo, tokens, took, where, byUnit, diffSummary, screenURL, consoleURL, bytes, drives, latest } from '../src/lib/garrison.js';
 
 test('the API is at api.garrison.<domain>, the dashboard at the domain', () => {
@@ -151,4 +152,11 @@ test('poolLayouts suggests what survives a failed disk, with the room left', asy
   assert.deepEqual(of(4, 3), [['mirror', 3]]);
   assert.deepEqual(of(4, 4, 4), [['raidz1', 8], ['mirror', 4]]);
   assert.deepEqual(of(4, 4, 4, 4).map((l) => l[0]), ['raidz2', 'raidz1', 'mirror']);
+});
+
+test('an address may ask to share an app, and nothing else', () => {
+  assert.equal(g.asksToShare('?share=todo/web'), 'todo/web');
+  assert.equal(g.asksToShare('?share=<b>/web'), '');
+  assert.equal(g.asksToShare(''), '');
+  assert.equal(g.whoOpens('people'), 'people with an account');
 });

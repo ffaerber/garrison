@@ -22,7 +22,9 @@ import (
 // contract with rendered stacks; see platform/contracts.
 const (
 	TraefikEntrypoint = "websecure" // HTTPS entry point with the wildcard certificate
-	SSOMiddleware     = "sso@file"  // forward-auth middleware backed by Keycloak
+	// SSOMiddleware is the sign-in in front of private apps: Garrison's
+	// people, and guests with a share link of the app (internal/door).
+	SSOMiddleware = "sso-app@file"
 	// SSOPublicMiddleware is the one of the realm public, where anyone may
 	// sign up (signin: public).
 	SSOPublicMiddleware = "sso-public@file"

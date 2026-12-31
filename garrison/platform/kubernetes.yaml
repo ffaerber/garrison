@@ -164,6 +164,20 @@ spec:
     - from: [{ podSelector: { matchLabels: { app: sso } } }, { podSelector: { matchLabels: { app: sso-public } } }]
       ports: [{ port: 8080 }]
 
+---
+# The door, the sign-in check of the units' private apps, asks the login
+# proxy about Garrison's people.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sso-for-door
+spec:
+  podSelector: { matchLabels: { app: sso } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: door } } }]
+      ports: [{ port: 4180 }]
+
 # ---------- the agents' sandboxes ----------
 ---
 apiVersion: v1

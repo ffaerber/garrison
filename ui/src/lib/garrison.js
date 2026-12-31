@@ -197,6 +197,18 @@ export function where(t) {
   return 'in a private chat';
 }
 
+// asksToShare is the app a page's address asks to share, <unit>/<app>, as
+// agents link it (/apps?share=todo/web); '' for none.
+export function asksToShare(search) {
+  const app = new URLSearchParams(search).get('share') || '';
+  return /^[a-z0-9-]+\/[a-z0-9-]+$/.test(app) ? app : '';
+}
+
+// whoOpens says in plain words who may open an app, by its access.
+export function whoOpens(access) {
+  return { people: 'people with an account', signup: 'anyone who signs up', everyone: 'everyone, without an account' }[access] || '';
+}
+
 // byUnit groups apps by unit, garrison's first, as the dashboard does.
 export function byUnit(apps) {
   const units = [];

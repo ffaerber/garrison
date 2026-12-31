@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 
 	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/render"
@@ -27,6 +28,25 @@ type App struct {
 	Hosts       []string `json:"hosts"`
 	Desired     int      `json:"desired"`
 	Running     int      `json:"running"`
+	// Access is who may open it: AccessPeople, AccessSignup or everyone ("").
+	Access string `json:"access,omitempty"`
+}
+
+// Who may open an app, by the sign-in in front of it.
+const (
+	AccessPeople = "people" // Garrison's people, and guests with a link
+	AccessSignup = "signup" // anyone who signs up
+)
+
+// accessOf reads it from an Ingress's middlewares.
+func accessOf(annotations map[string]string) string {
+	switch mw := annotations["traefik.ingress.kubernetes.io/router.middlewares"]; {
+	case strings.Contains(mw, render.SSOPublicMiddleware):
+		return AccessSignup
+	case strings.Contains(mw, "sso@file"), strings.Contains(mw, "sso-api@file"), strings.Contains(mw, render.SSOMiddleware):
+		return AccessPeople
+	}
+	return ""
 }
 
 // Apps lists what runs behind an address, from the Ingress objects, with
@@ -46,7 +66,7 @@ func (k *Kubernetes) Apps(ctx context.Context) ([]App, error) {
 	var keys []string
 	for _, in := range ingresses {
 		l := in.Metadata.Labels
-		a := App{Unit: l[render.LabelUnit], App: l[render.LabelApp], Environment: l[render.LabelEnvironment], Stack: l[system.StackLabel]}
+		a := App{Unit: l[render.LabelUnit], App: l[render.LabelApp], Environment: l[render.LabelEnvironment], Stack: l[system.StackLabel], Access: accessOf(in.Metadata.Annotations)}
 		if a.Unit == "" {
 			if a.Stack == "" || in.Metadata.Annotations[Unlisted] == "true" {
 				continue // Kubernetes's own, or the platform's plumbing

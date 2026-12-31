@@ -956,6 +956,7 @@ func System(a Agent, domain string) string {
 	// Templates and docs write addresses as https://<name>.<unit>.<domain>;
 	// an answer that copied one gave a link nobody could open.
 	fmt.Fprintf(&b, "- Every address you give is a real one: the domain is %s (the app filebrowser of the unit photos answers at https://filebrowser.photos.%s/, Garrison's own pages at https://garrison.%s/ and below it), and list_stacks shows each app's addresses as it is deployed. Never write a placeholder such as <domain> or <name> into an answer, nor an address you have not seen.\n", domain, domain, domain)
+	fmt.Fprintf(&b, "- Someone wants to send an app to people without an account (\"give me a link for a friend\"): only a person makes such a link. Give them the page that does, https://app.garrison.%s/apps?share=<unit>/<app> with the unit's and the app's real names, e.g. ?share=photos/filebrowser, and say who could then open it (whoever has the link, as a guest, for a week unless they choose otherwise), what a guest would see there, and that they can take it back.\n", domain)
 	if a.Internet.None() {
 		b.WriteString(offline)
 	} else {

@@ -20,7 +20,7 @@ The people: **alice** runs things (a root admin, and the admin of her units); **
 | S8 | I asked, and something went wrong on the way | partly (`stories`: a restart during an update) |
 | S9 | My new unit builds itself; later I want to approve | yes (`autonomy`; `deploy`, `ui`, `journey` turn it on in their units) |
 | S10 | From a news page to a small business | no: S2 and S3 are its beginning; what is missing is listed there |
-| S11 | I made a game: here is the link | no: planned, the next to be built |
+| S11 | I made a game: here is the link | the link itself: `share` (not yet: its picture in the messenger, the wish in plain words to an agent) |
 | S12 | We play it together | no: planned, with S11 (two people in one app at once: `live`) |
 | S13 | This app gets a domain of its own | no: planned, with S11 |
 

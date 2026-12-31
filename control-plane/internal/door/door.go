@@ -1,0 +1,342 @@
+// Package door is the sign-in check in front of the units' private apps
+// (Traefik's middleware sso-app@file asks it about every request). It lets
+// in two kinds of visitors: Garrison's people, whom the login proxy knows
+// (every question about them is passed on to it, and its answer back), and
+// guests, who opened a share link (events.AppLink) of that one app
+// (docs/sharing.md).
+//
+// A link leads to the app's own address, /.garrison/link/<token>. The door
+// answers it itself: it gives the browser a cookie with a random identity
+// for this app, signed, and sends it on to the app. Nothing about a guest is
+// stored. The app gets a guest's id in the headers it gets a person's name
+// in, so one written for signed-in people works for guests.
+package door
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
+	"html"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"garrison/control-plane/internal/events"
+)
+
+const (
+	// LinkPath is where an app's share links lead, before the token.
+	LinkPath = "/.garrison/link/"
+	// GuestPrefix starts every guest's id. The rest is random and the
+	// door's own, so no guest can be someone else.
+	GuestPrefix = "guest-"
+	// GuestHeader has the name a guest goes by; only guests have it.
+	GuestHeader = "X-Garrison-Guest"
+	// KeepGuest is how long a browser stays the same guest of an app after
+	// it last opened a link of it.
+	KeepGuest = 90 * 24 * time.Hour
+
+	cookiePrefix = "_garrison_guest_"
+	peopleCookie = "_oauth2_proxy" // the login proxy's session, whole or in parts
+	fresh        = 3 * time.Second // how long the open links are not read again
+)
+
+// Door answers Traefik's forwardAuth.
+type Door struct {
+	Links  events.Links
+	SSO    *url.URL // the login proxy
+	Key    []byte   // signs the guests' cookies
+	Domain string
+	Now    func() time.Time
+
+	client http.Client
+	once   sync.Once
+
+	mu   sync.Mutex
+	at   time.Time
+	open []events.AppLink
+}
+
+// NewToken is a new link's token and the hash that is kept of it.
+func NewToken() (token, hash string) {
+	b := make([]byte, 16)
+	rand.Read(b)
+	token = base64.RawURLEncoding.EncodeToString(b)
+	return token, hashToken(token)
+}
+
+func hashToken(t string) string {
+	h := sha256.Sum256([]byte(t))
+	return hex.EncodeToString(h[:])
+}
+
+// KeyFrom is the key of the guests' cookies, from the admin password.
+func KeyFrom(password string) []byte {
+	m := hmac.New(sha256.New, []byte(password))
+	m.Write([]byte("garrison guests v1"))
+	return m.Sum(nil)
+}
+
+func (d *Door) now() time.Time {
+	if d.Now != nil {
+		return d.Now()
+	}
+	return time.Now()
+}
+
+// links are the open links, read again every few seconds: one taken back
+// stops working within that. An error is an error: nobody gets in on what
+// was true before.
+func (d *Door) links(ctx context.Context) ([]events.AppLink, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	now := d.now()
+	if d.at.IsZero() || now.Sub(d.at) >= fresh {
+		open, err := d.Links.OpenLinks(ctx)
+		if err != nil {
+			return nil, err
+		}
+		d.open, d.at = open, now
+	}
+	return slices.DeleteFunc(slices.Clone(d.open), func(l events.AppLink) bool { return !l.Open(now) }), nil
+}
+
+func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	host := strings.ToLower(r.Header.Get("X-Forwarded-Host"))
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	// Only the path counts, never a query that names one.
+	p, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Uri"), "?")
+	if token, ok := strings.CutPrefix(p, LinkPath); ok {
+		d.openLink(w, r, host, token)
+		return
+	}
+	g, known := d.guest(r, host)
+	if !known {
+		d.ask(w, r, nil)
+		return
+	}
+	links, err := d.links(r.Context())
+	if err != nil {
+		log.Printf("door: the links cannot be read: %v", err)
+		http.Error(w, "whether your link still works cannot be checked right now; try again in a moment", http.StatusServiceUnavailable)
+		return
+	}
+	in := slices.ContainsFunc(links, func(l events.AppLink) bool {
+		return l.ID == g.link && l.Unit == g.unit && l.App == g.app && slices.Contains(l.Hosts, host)
+	})
+	switch {
+	case in && isPerson(r):
+		// Someone with an account opened a link too: they are themselves
+		// while their session holds.
+		d.ask(w, r, func() { welcome(w, g) })
+	case in:
+		welcome(w, g)
+	case g.link != 0 && !isPerson(r) && strings.Contains(r.Header.Get("Accept"), "text/html"):
+		// Its link ended. Said once: the browser stays the same guest, for
+		// a new link, and the next page is the sign-in's.
+		g.link = 0
+		http.SetCookie(w, d.cookie(host, g))
+		ended(w)
+	default:
+		d.ask(w, r, nil)
+	}
+}
+
+// openLink answers a link's own address on host.
+func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, token string) {
+	links, err := d.links(r.Context())
+	if err != nil {
+		log.Printf("door: the links cannot be read: %v", err)
+		http.Error(w, "the link cannot be checked right now; try again in a moment", http.StatusServiceUnavailable)
+		return
+	}
+	hash := hashToken(strings.TrimSuffix(token, "/"))
+	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.Hash == hash && slices.Contains(l.Hosts, host) })
+	if i < 0 {
+		ended(w)
+		return
+	}
+	l := links[i]
+	g, known := d.guestOf(r, l.Unit, l.App)
+	if !known {
+		b := make([]byte, 10)
+		rand.Read(b)
+		g = guest{id: hex.EncodeToString(b), unit: l.Unit, app: l.App}
+	}
+	g.link = l.ID
+	http.SetCookie(w, d.cookie(host, g))
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Location", "https://"+host+"/")
+	w.WriteHeader(http.StatusFound)
+}
+
+// ask passes the question on to the login proxy and gives its answer, or
+// calls refused if it has no session for the visitor.
+func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
+	d.once.Do(func() {
+		d.client = http.Client{Timeout: 30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	})
+	q, err := http.NewRequestWithContext(r.Context(), r.Method, d.SSO.String(), nil)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	q.Header = r.Header.Clone()
+	for _, h := range []string{"Connection", "Upgrade", "Content-Length", "Transfer-Encoding", "Te", "Trailer", "Keep-Alive", "Accept-Encoding"} {
+		q.Header.Del(h)
+	}
+	resp, err := d.client.Do(q)
+	if err != nil {
+		log.Printf("door: the login proxy: %v", err)
+		http.Error(w, "the sign-in does not answer right now; try again in a moment", http.StatusServiceUnavailable)
+		return
+	}
+	defer resp.Body.Close()
+	if refused != nil && resp.StatusCode/100 != 2 {
+		refused()
+		return
+	}
+	for k, vs := range resp.Header {
+		if k != "Connection" && k != "Content-Length" && k != "Transfer-Encoding" {
+			w.Header()[k] = vs
+		}
+	}
+	w.WriteHeader(resp.StatusCode)
+	io.Copy(w, resp.Body)
+}
+
+// isPerson tells whether the request carries something the login proxy may
+// know: a session of its own, or an access token (an agent's browser).
+func isPerson(r *http.Request) bool {
+	return r.Header.Get("Authorization") != "" ||
+		slices.ContainsFunc(r.Cookies(), func(c *http.Cookie) bool { return strings.HasPrefix(c.Name, peopleCookie) })
+}
+
+// guest is what a guest's cookie says.
+type guest struct {
+	id        string
+	unit, app string
+	link      int64 // the link they came in by last; 0 once it was said that it ended
+}
+
+func (d *Door) sign(payload string) string {
+	m := hmac.New(sha256.New, d.Key)
+	m.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+// cookie keeps g in the browser: for all of its unit's addresses, as an
+// app's back end has one of its own (api.<unit>.<domain>).
+func (d *Door) cookie(host string, g guest) *http.Cookie {
+	payload := strings.Join([]string{g.id, g.unit, g.app, strconv.FormatInt(g.link, 10), strconv.FormatInt(d.now().Add(KeepGuest).Unix(), 10)}, ".")
+	c := &http.Cookie{Name: cookiePrefix + g.app, Value: payload + "." + d.sign(payload), Path: "/", MaxAge: int(KeepGuest / time.Second),
+		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+	if unit := g.unit + "." + d.Domain; host == unit || strings.HasSuffix(host, "."+unit) {
+		c.Domain = unit
+	}
+	return c
+}
+
+// read is the guest of a cookie, if the door signed it and it still holds.
+func (d *Door) read(c *http.Cookie) (guest, bool) {
+	app, ok := strings.CutPrefix(c.Name, cookiePrefix)
+	f := strings.Split(c.Value, ".")
+	if !ok || len(f) != 6 || !hmac.Equal([]byte(d.sign(strings.Join(f[:5], "."))), []byte(f[5])) || f[2] != app {
+		return guest{}, false
+	}
+	link, err := strconv.ParseInt(f[3], 10, 64)
+	until, err2 := strconv.ParseInt(f[4], 10, 64)
+	if err != nil || err2 != nil || d.now().Unix() >= until {
+		return guest{}, false
+	}
+	return guest{id: f[0], unit: f[1], app: app, link: link}, true
+}
+
+// guestOf is who the browser is as a guest of the app.
+func (d *Door) guestOf(r *http.Request, unit, app string) (guest, bool) {
+	for _, c := range r.Cookies() {
+		if g, ok := d.read(c); ok && g.unit == unit && g.app == app {
+			return g, true
+		}
+	}
+	return guest{}, false
+}
+
+// guest is who the browser is as a guest at host. A unit's apps share its
+// addresses' cookies, so it may be the guest of several: the one whose link
+// opens host counts, or else, for host's own app, one whose link ended.
+func (d *Door) guest(r *http.Request, host string) (guest, bool) {
+	var found []guest
+	for _, c := range r.Cookies() {
+		if g, ok := d.read(c); ok {
+			found = append(found, g)
+		}
+	}
+	if len(found) == 0 {
+		return guest{}, false
+	}
+	links, err := d.links(r.Context())
+	if err != nil {
+		return found[0], true // ServeHTTP says that it cannot be checked
+	}
+	for _, g := range found {
+		if slices.ContainsFunc(links, func(l events.AppLink) bool { return l.ID == g.link && slices.Contains(l.Hosts, host) }) {
+			return g, true
+		}
+	}
+	for _, g := range found {
+		if own := g.app + "." + g.unit + "." + d.Domain; host == own || (g.app == "web" && host == g.unit+"."+d.Domain) {
+			return g, true
+		}
+	}
+	return guest{}, false
+}
+
+// welcome lets a guest in, named to the app as the login proxy names people.
+func welcome(w http.ResponseWriter, g guest) {
+	h := w.Header()
+	h.Set("X-Auth-Request-User", GuestPrefix+g.id)
+	h.Set("X-Auth-Request-Preferred-Username", GuestPrefix+g.id)
+	h.Set(GuestHeader, NameOf(g.id))
+	w.WriteHeader(http.StatusOK)
+}
+
+var (
+	kinds   = []string{"Bright", "Brave", "Calm", "Clever", "Curious", "Gentle", "Happy", "Jolly", "Lucky", "Merry", "Nimble", "Quick", "Quiet", "Sunny", "Swift", "Witty"}
+	animals = []string{"Badger", "Beaver", "Crane", "Deer", "Falcon", "Fox", "Hare", "Hedgehog", "Heron", "Lynx", "Marten", "Otter", "Owl", "Robin", "Seal", "Wren"}
+)
+
+// NameOf is the name a guest goes by until they pick one in the app, always
+// the same for an id. Two guests may have the same: the id tells them apart.
+func NameOf(id string) string {
+	h := sha256.Sum256([]byte(id))
+	return kinds[h[0]%16] + " " + animals[h[1]%16]
+}
+
+// ended is the page of a link that does not work any more. Traefik gives it
+// to the browser because its status is not a yes.
+func ended(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusGone)
+	fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>%[1]s</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;color:#222;background:#fafafa}@media(prefers-color-scheme:dark){body{color:#eee;background:#181818}a{color:#9cf}}</style>
+<h1>%[1]s</h1><p>It ran out, or whoever sent it took it back. Ask them for a new one.</p><p><a href="/">I have an account here</a></p></html>`,
+		html.EscapeString("This link does not work any more"))
+}

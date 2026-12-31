@@ -1,0 +1,201 @@
+package door
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"garrison/control-plane/internal/events"
+)
+
+type world struct {
+	d     *Door
+	links *events.MemoryLinks
+	now   time.Time
+	asked int
+}
+
+// setup is a door before a login proxy that knows alice's session.
+func setup(t *testing.T) *world {
+	w := &world{now: time.Now()}
+	sso := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		w.asked++
+		if c, err := r.Cookie("_oauth2_proxy"); err == nil && c.Value == "alice" {
+			rw.Header().Set("X-Auth-Request-Preferred-Username", "alice")
+			rw.Header().Add("Set-Cookie", "_oauth2_proxy=alice; Path=/")
+			rw.WriteHeader(202)
+			return
+		}
+		http.Redirect(rw, r, "https://keycloak.garrison.home.test/?for="+r.Header.Get("X-Forwarded-Host"), 302)
+	}))
+	t.Cleanup(sso.Close)
+	u, _ := url.Parse(sso.URL)
+	clock := func() time.Time { return w.now }
+	w.links = &events.MemoryLinks{Now: clock}
+	w.d = &Door{Links: w.links, SSO: u, Key: KeyFrom("pw"), Domain: "home.test", Now: clock}
+	return w
+}
+
+func (w *world) link(unit, app string, hosts ...string) (string, int64) {
+	token, hash := NewToken()
+	id, _ := w.links.MakeLink(context.Background(), events.AppLink{Hash: hash, Unit: unit, App: app, Hosts: hosts, By: "bob", At: w.now, Expires: w.now.Add(7 * 24 * time.Hour)})
+	w.now = w.now.Add(fresh)
+	return token, id
+}
+
+func (w *world) get(host, uri string, cookies ...*http.Cookie) *http.Response {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Forwarded-Host", host)
+	r.Header.Set("X-Forwarded-Uri", uri)
+	r.Header.Set("Accept", "text/html")
+	for _, c := range cookies {
+		r.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	w.d.ServeHTTP(rec, r)
+	return rec.Result()
+}
+
+const id = "X-Auth-Request-Preferred-Username"
+
+func TestALinkOpensItsAppAndNothingElse(t *testing.T) {
+	w := setup(t)
+	token, _ := w.link("game", "web", "game.home.test", "web.game.home.test", "api.game.home.test")
+	if r := w.get("game.home.test", "/"); r.StatusCode != 302 || !strings.Contains(r.Header.Get("Location"), "keycloak") {
+		t.Fatalf("without a link: %d %v", r.StatusCode, r.Header)
+	}
+	r := w.get("game.home.test", LinkPath+token)
+	if r.StatusCode != 302 || r.Header.Get("Location") != "https://game.home.test/" || len(r.Cookies()) != 1 {
+		t.Fatalf("the link: %d %v", r.StatusCode, r.Header)
+	}
+	c := r.Cookies()[0]
+	if !c.Secure || !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || strings.TrimPrefix(c.Domain, ".") != "game.home.test" {
+		t.Errorf("the cookie: %+v", c)
+	}
+	r = w.get("game.home.test", "/", c)
+	who := r.Header.Get(id)
+	if r.StatusCode != 200 || !strings.HasPrefix(who, GuestPrefix) || r.Header.Get(GuestHeader) == "" {
+		t.Fatalf("the app: %d %v", r.StatusCode, r.Header)
+	}
+	if r := w.get("api.game.home.test:443", "/v1/x", c); r.StatusCode != 200 || r.Header.Get(id) != who {
+		t.Errorf("its back end: %d %v", r.StatusCode, r.Header)
+	}
+	for _, other := range []string{"photos.game.home.test", "todo.home.test", "app.garrison.home.test"} {
+		if r := w.get(other, "/", c); r.StatusCode != 302 || r.Header.Get(id) != "" {
+			t.Errorf("%s: %d %v", other, r.StatusCode, r.Header)
+		}
+		if r := w.get(other, LinkPath+token); r.StatusCode != 410 || len(r.Cookies()) != 0 {
+			t.Errorf("the link at %s: %d", other, r.StatusCode)
+		}
+	}
+	// A path in the query is no link.
+	if r := w.get("game.home.test", "/?x="+LinkPath+token); r.StatusCode != 302 || len(r.Cookies()) != 0 {
+		t.Errorf("in the query: %d %v", r.StatusCode, r.Header)
+	}
+	// Another browser is another guest; this one stays the same.
+	if r := w.get("game.home.test", LinkPath+token); w.get("game.home.test", "/", r.Cookies()[0]).Header.Get(id) == who {
+		t.Error("two browsers are one guest")
+	}
+	if r := w.get("game.home.test", LinkPath+token, c); w.get("game.home.test", "/", r.Cookies()[0]).Header.Get(id) != who {
+		t.Error("the same browser is another guest")
+	}
+}
+
+func TestALinkEnds(t *testing.T) {
+	for how, end := range map[string]func(w *world, id int64){
+		"taken back": func(w *world, id int64) { w.links.EndLink(context.Background(), id); w.now = w.now.Add(fresh) },
+		"ran out":    func(w *world, _ int64) { w.now = w.now.Add(8 * 24 * time.Hour) },
+	} {
+		w := setup(t)
+		token, id1 := w.link("game", "web", "game.home.test")
+		c := w.get("game.home.test", LinkPath+token).Cookies()[0]
+		who := w.get("game.home.test", "/", c).Header.Get(id)
+		end(w, id1)
+		if r := w.get("game.home.test", LinkPath+token); r.StatusCode != 410 {
+			t.Errorf("%s: the link: %d", how, r.StatusCode)
+		}
+		r := w.get("game.home.test", "/", c)
+		if r.StatusCode != 410 || r.Header.Get(id) != "" || len(r.Cookies()) != 1 {
+			t.Fatalf("%s: the app: %d %v", how, r.StatusCode, r.Header)
+		}
+		// Told once; then the sign-in, and a new link finds the same guest.
+		told := r.Cookies()[0]
+		if r := w.get("game.home.test", "/", told); r.StatusCode != 302 {
+			t.Errorf("%s: after being told: %d", how, r.StatusCode)
+		}
+		again, _ := w.link("game", "web", "game.home.test")
+		c = w.get("game.home.test", LinkPath+again, told).Cookies()[0]
+		if got := w.get("game.home.test", "/", c).Header.Get(id); got != who || who == "" {
+			t.Errorf("%s: with a new link %q, before %q", how, got, who)
+		}
+	}
+}
+
+func TestNobodyMakesTheirOwnGuest(t *testing.T) {
+	w := setup(t)
+	token, _ := w.link("game", "web", "game.home.test")
+	w.link("game", "photos", "photos.game.home.test")
+	c := w.get("game.home.test", LinkPath+token).Cookies()[0]
+	f := strings.Split(c.Value, ".")
+	for what, bad := range map[string]*http.Cookie{
+		"another id":    {Name: c.Name, Value: strings.Join(append([]string{"alice"}, f[1:]...), ".")},
+		"another app":   {Name: cookiePrefix + "photos", Value: c.Value},
+		"another link":  {Name: c.Name, Value: strings.Join([]string{f[0], f[1], "web", "2", f[4], f[5]}, ".")},
+		"no signature":  {Name: c.Name, Value: strings.Join(f[:5], ".")},
+		"another key's": (&Door{Key: KeyFrom("other"), Domain: "home.test"}).cookie("game.home.test", guest{id: f[0], unit: "game", app: "web", link: 1}),
+	} {
+		for _, host := range []string{"game.home.test", "photos.game.home.test"} {
+			if r := w.get(host, "/", bad); r.StatusCode != 302 || r.Header.Get(id) != "" {
+				t.Errorf("%s at %s: %d %v", what, host, r.StatusCode, r.Header)
+			}
+		}
+	}
+	w.now = w.now.Add(KeepGuest)
+	if _, ok := w.d.read(c); ok {
+		t.Error("a cookie holds for ever")
+	}
+}
+
+func TestPeopleStayThemselves(t *testing.T) {
+	w := setup(t)
+	alice := &http.Cookie{Name: "_oauth2_proxy", Value: "alice"}
+	r := w.get("game.home.test", "/", alice)
+	if r.StatusCode != 202 || r.Header.Get(id) != "alice" || len(r.Cookies()) != 1 {
+		t.Fatalf("alice: %d %v", r.StatusCode, r.Header)
+	}
+	token, _ := w.link("game", "web", "game.home.test")
+	c := w.get("game.home.test", LinkPath+token, alice).Cookies()[0]
+	if r := w.get("game.home.test", "/", c, alice); r.Header.Get(id) != "alice" {
+		t.Errorf("alice with a link: %v", r.Header)
+	}
+	lapsed := &http.Cookie{Name: "_oauth2_proxy_0", Value: "old"}
+	if r := w.get("game.home.test", "/", c, lapsed); r.StatusCode != 200 || !strings.HasPrefix(r.Header.Get(id), GuestPrefix) {
+		t.Errorf("a lapsed session with a link: %d %v", r.StatusCode, r.Header)
+	}
+}
+
+func TestADoorThatCannotCheckStaysShut(t *testing.T) {
+	w := setup(t)
+	token, _ := w.link("game", "web", "game.home.test")
+	c := w.get("game.home.test", LinkPath+token).Cookies()[0]
+	w.links.Err = errors.New("no database")
+	w.now = w.now.Add(fresh)
+	for _, uri := range []string{"/", LinkPath + token} {
+		if r := w.get("game.home.test", uri, c); r.StatusCode != 503 || r.Header.Get(id) != "" {
+			t.Errorf("%s: %d %v", uri, r.StatusCode, r.Header)
+		}
+	}
+	// People need no database.
+	if r := w.get("game.home.test", "/", &http.Cookie{Name: "_oauth2_proxy", Value: "alice"}); r.Header.Get(id) != "alice" {
+		t.Errorf("alice: %d", r.StatusCode)
+	}
+	w.d.SSO, _ = url.Parse("http://127.0.0.1:1")
+	if r := w.get("game.home.test", "/"); r.StatusCode != 503 {
+		t.Errorf("without the login proxy: %d", r.StatusCode)
+	}
+}

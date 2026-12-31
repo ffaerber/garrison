@@ -37,6 +37,7 @@ import (
 	"garrison/control-plane/internal/apply"
 	"garrison/control-plane/internal/certs"
 	"garrison/control-plane/internal/dashboards"
+	"garrison/control-plane/internal/door"
 	"garrison/control-plane/internal/evalcheck"
 	"garrison/control-plane/internal/events"
 	"garrison/control-plane/internal/filecheck"
@@ -84,6 +85,7 @@ const usage = `usage:
   garrison registry-keys [-out DIR] [-password-file FILE]   (the registry's view of the Git server's token key)
   garrison git-key [-password-file FILE]                    (prints the Git server's service key, for the installer)
   garrison gate [-listen ADDR] [-upstream URL] [-user-header NAME]   (GARRISON_INGRESS_KEY, GARRISON_WRITERS)
+  garrison door [-listen ADDR] [-sso URL] [-events-db URL] ...   (the sign-in check of the units' private apps, docs/sharing.md)
   garrison eval -llm URL -model MODEL [-agent NAME] [-case REGEXP] [-runs N]   (the agents' evals, on this machine's Docker)
 `
 
@@ -122,6 +124,8 @@ func main() {
 		err = agentsCmd(args)
 	case "gate":
 		err = gateCmd(args)
+	case "door":
+		err = doorCmd(args)
 	case "git":
 		err = gitCmd(args)
 	case "runner":
@@ -689,7 +693,7 @@ func gatewayCmd(args []string) error {
 	// they cannot be read.
 	wake := &hooks.Wake{}
 	go hooks.Follow(ctx, g.Git, wake, 2*time.Second, nil)
-	go (&gateway.Members{Git: g, Wake: wake.Subscribe(), Events: recorder(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
+	go (&gateway.Members{Git: g, Wake: wake.Subscribe(), Events: recorder(store), Links: links(store), Keycloak: tools.Keycloak}).Run(ctx, 20*time.Second)
 	catalog.Wake = wake.Subscribe()
 	go catalog.Run(ctx, 20*time.Second)
 	// A unit's page in the app, where its people talk to its agents.
@@ -778,6 +782,44 @@ func gateCmd(args []string) error {
 		Writers: gate.Writers(os.Getenv("GARRISON_WRITERS")), ReadPosts: gate.Writers(*readPosts), Closed: gate.Writers(*closed)}
 	log.Printf("gate on %s for %s; %d may change things", *listen, *upstream, len(g.Writers))
 	return (&http.Server{Addr: *listen, Handler: g, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
+}
+
+// doorCmd answers Traefik's question, for each request to a private app of
+// a unit, whether it may pass: Garrison's people by the login proxy, guests
+// by the app's share links (docs/sharing.md).
+func doorCmd(args []string) error {
+	fs := flag.NewFlagSet("door", flag.ExitOnError)
+	listen := fs.String("listen", ":8064", "address to serve on")
+	sso := fs.String("sso", "http://sso:4180/", "the login proxy")
+	config := fs.String("config", etcDir+"/install.env", "installation settings: DOMAIN")
+	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the guests' key derives")
+	feed := eventsFlags(fs)
+	fs.Parse(args)
+	store, err := feed.store()
+	if err != nil {
+		return err
+	}
+	if store == nil {
+		return errors.New("-events-db is missing: the door reads the links from it")
+	}
+	_, vars, err := readEnvFile(*config)
+	if err != nil {
+		return err
+	}
+	password, err := os.ReadFile(*passwordFile)
+	if err != nil {
+		return err
+	}
+	u, err := url.Parse(*sso)
+	if err != nil {
+		return err
+	}
+	d := &door.Door{Links: store, SSO: u, Key: door.KeyFrom(strings.TrimSpace(string(password))), Domain: vars["DOMAIN"]}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	mux.Handle("/", d)
+	log.Printf("door on %s, before %s", *listen, *sso)
+	return (&http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
 }
 
 // gitCmd runs the Git server: the repos and their database in -data, Git
@@ -1235,6 +1277,14 @@ func (f feedFlags) store() (*events.Lazy, error) {
 	return &events.Lazy{URL: u.String()}, nil
 }
 
+// links avoids a non-nil interface holding a nil store.
+func links(s *events.Lazy) events.Links {
+	if s == nil {
+		return nil
+	}
+	return s
+}
+
 // recorder avoids a non-nil interface holding a nil store.
 func recorder(s *events.Lazy) events.Recorder {
 	if s == nil {
@@ -1356,7 +1406,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 		s.Evals = g
 	}
 	if store != nil {
-		s.Traces, s.Shots = store, store
+		s.Traces, s.Shots, s.Links = store, store, store
 	}
 	s.PlatformUser, s.App = vars["ADMIN_USER"], strings.TrimSuffix(*app, "/")
 	// The chats' voice, outside Garrison like ComfyUI: answers read aloud
