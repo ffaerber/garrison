@@ -56,7 +56,7 @@ def steps():
     a.click("main button:has-text('Share')")
     look("alice shares a list with bob by the page's form: her own open page does not show him in #people within 10 s "
          "(does the page's script find and replace #people?)",
-         lambda: a.locator("#people [data-member=bob]").count() == 1)
+         lambda: a.locator("#people li[data-member=bob]").count() == 1)
     if not look("alice shares a list with bob: it does not show in the nav of his open page within 10 s",
                 lambda: o.locator("nav a", has_text=LIST).count() > 0):
         return
@@ -97,10 +97,10 @@ def steps():
     c.locator("#todos li", has_text="Seen").wait_for()
     look("carol joins by the invite link: alice's open page does not show her in #people within 10 s (does joining by "
          "/join/CODE tell everyone on the list, event: change with {\"lists\": true}, as sharing by name does?)",
-         lambda: a.locator("#people [data-member=carol]").count() == 1)
+         lambda: a.locator("#people li[data-member=carol]").count() == 1)
     yield "the owner's list page has no <button class=\"del\"> in bob's <li data-member=\"bob\"> that removes him"
     page = o.url
-    a.locator("#people [data-member=bob] button.del").click()
+    a.locator("#people li[data-member=bob] button.del").click()
     look("alice removes bob while he has the list open: it is still in the nav of his open page after 10 s",
          lambda: o.locator("nav a", has_text=LIST).count() == 0)
     look("alice removes bob while he has the list open: his open page does not say \"no longer shared with you\" in <main> "
