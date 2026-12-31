@@ -31,7 +31,7 @@ type Providers interface {
 	// choose on theirs ("" for the default), as person, in one change, and
 	// returns its number. A model not offered, or nothing to change, is
 	// models.ErrInvalidProvider.
-	ProposeModels(ctx context.Context, person, def string, choose map[string]string) (int, error)
+	ProposeModels(ctx context.Context, person, def string, choose map[string]string, sees *string) (int, error)
 }
 
 // AgentModel is an agent and the model it uses.
@@ -65,6 +65,7 @@ type providerRow struct {
 type modelsView struct {
 	Providers []providerRow
 	Default   string
+	Sees      string
 	None      bool   // garrison's config has no providers.yaml yet
 	Provider  string // the provider whose key the form is for, from ?provider=
 	Name, URL string // the form's, after an error
@@ -91,7 +92,7 @@ func (s *Server) modelsView(ctx context.Context) (*modelsView, error) {
 	if err != nil {
 		return nil, err
 	}
-	v.Default = p.Default
+	v.Default, v.Sees = p.Default, p.Sees
 	def, _, _ := p.Resolve("")
 	for _, name := range slices.Sorted(func(yield func(string) bool) {
 		for k := range p.Providers {
@@ -144,6 +145,7 @@ type modelsInput struct {
 	Include                []string
 	Default                string
 	Choose                 map[string]string
+	Sees                   *string // for choose: the model that looks at pictures; nil: as it is
 }
 
 // modelsDone is what changeModels did: a change it opened (Change), or
@@ -169,7 +171,7 @@ func (s *Server) changeModels(ctx context.Context, v events.Visibility, in model
 		return modelsDone{}, err
 	}
 	if in.Action == "choose" {
-		n, err := s.Providers.ProposeModels(ctx, v.Person, in.Default, in.Choose)
+		n, err := s.Providers.ProposeModels(ctx, v.Person, in.Default, in.Choose, in.Sees)
 		if err != nil {
 			return failed(err)
 		}

@@ -11,12 +11,12 @@
   let busy = $state(false);
   let keys = $state({});
   let add = $state({ name: '', url: '', key: '', include: '' });
-  let choice = $state({ default: '', agents: {} });
+  let choice = $state({ default: '', sees: '', agents: {} });
 
   async function load() {
     try {
       m = await get('/v1/models');
-      choice = { default: m.default, agents: Object.fromEntries(m.agents.map((a) => [a.name, a.model])) };
+      choice = { default: m.default, sees: m.sees || '', agents: Object.fromEntries(m.agents.map((a) => [a.name, a.model])) };
     } catch (e) { error = e.status === 403 ? 'Only root admins manage the LLM providers.' : e.message; }
   }
   $effect(() => { load(); });
@@ -79,6 +79,8 @@
             <select bind:value={choice.agents[a.name]}><option value="">the default</option>{#each offered as id}<option value={id}>{id}{off(id)}</option>{/each}</select>
           </label>
         {/each}
+        <label title="It says what is on a picture someone sends in a chat, for agents whose own model only reads. It must be a model that takes images.">Looks at pictures
+          <select bind:value={choice.sees} data-testid="sees"><option value="">none</option>{#each offered as id}<option value={id}>{id}{off(id)}</option>{/each}</select></label>
         <button disabled={busy}>Propose</button>
         <small>One change, for a root admin to review.</small>
       </form>

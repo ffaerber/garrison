@@ -42,7 +42,7 @@ func TestProposeModels(t *testing.T) {
 
 	// The default stays; the coder goes on GLM, which is turned on with it;
 	// the operator goes back to the default.
-	c, err := g.ProposeModels(ctx, "root", "", map[string]string{"coder": "ollama-cloud/glm-5.3", "operator": ""}, "")
+	c, err := g.ProposeModels(ctx, "root", "", map[string]string{"coder": "ollama-cloud/glm-5.3", "operator": ""}, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestProposeModels(t *testing.T) {
 	}
 
 	// A new default: providers.yaml, and nothing else when it is on already.
-	c, err = g.ProposeModels(ctx, "root", "ollama-cloud/kimi-k3", nil, "")
+	c, err = g.ProposeModels(ctx, "root", "ollama-cloud/kimi-k3", nil, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +78,21 @@ func TestProposeModels(t *testing.T) {
 		t.Errorf("default: %v", proposed)
 	}
 
+	// A model for pictures, off so far: named, and turned on; the default stays.
+	eyes := "ollama-cloud/glm-5.3"
+	c, err = g.ProposeModels(ctx, "root", "", nil, &eyes, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed = changeFiles(t, env, "garrison", "config", int64(c.Number))
+	if p := proposed["llm/providers.yaml"]; !strings.Contains(p, `sees: "ollama-cloud/glm-5.3"`) || strings.Contains(p, "kimi") ||
+		!strings.Contains(proposed["llm/models.yaml"], `"ollama-cloud/glm-5.3": {enabled: true}`) {
+		t.Errorf("pictures: %v", proposed)
+	}
+
 	// Refused: not a root admin, a model gone or unknown, an agent not
 	// there, and nothing to change.
-	if _, err := g.ProposeModels(ctx, "alice", "", map[string]string{"coder": "ollama-cloud/glm-5.3"}, ""); !errors.Is(err, ErrForbidden) {
+	if _, err := g.ProposeModels(ctx, "alice", "", map[string]string{"coder": "ollama-cloud/glm-5.3"}, nil, ""); !errors.Is(err, ErrForbidden) {
 		t.Errorf("alice: %v", err)
 	}
 	for _, c := range []struct {
@@ -92,7 +104,7 @@ func TestProposeModels(t *testing.T) {
 		{"", map[string]string{"painter": "ollama-cloud/glm-5.3"}},
 		{"", map[string]string{"coder": "", "operator": "ollama-cloud/kimi-k3"}},
 	} {
-		if _, err := g.ProposeModels(ctx, "root", c.def, c.choose, ""); !errors.Is(err, ErrInvalid) {
+		if _, err := g.ProposeModels(ctx, "root", c.def, c.choose, nil, ""); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%v: %v", c, err)
 		}
 	}

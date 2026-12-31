@@ -102,6 +102,19 @@ func SetDefault(raw, id string) ([]byte, error) {
 	return out, nil
 }
 
+// SetSees is providers.yaml with id as the model that looks at pictures;
+// "" for none.
+func SetSees(raw, id string) ([]byte, error) {
+	out, err := setTop(ProvidersFile, raw, "sees", id)
+	if err != nil {
+		return nil, err
+	}
+	if _, why := ParseProviders(string(out)); len(why) > 0 {
+		return nil, fmt.Errorf("%w: the new %s would be refused: %s", ErrInvalidProvider, ProvidersFile, strings.Join(why, "; "))
+	}
+	return out, nil
+}
+
 // SetAgentModel is an agent.yaml with model set: <provider>/<model>, or ""
 // for the default.
 func SetAgentModel(file, raw, model string) ([]byte, error) {

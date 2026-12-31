@@ -185,17 +185,34 @@ func (s *Server) appSay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Text string `json:"text"`
+		Text     string   `json:"text"`
+		Pictures [][]byte `json:"pictures"` // base64 in JSON
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" && len(in.Pictures) == 0 {
 		apiError(w, http.StatusBadRequest, "say something: text is empty")
 		return
 	}
+	if len(in.Pictures) > MaxPictures {
+		apiError(w, http.StatusBadRequest, fmt.Sprintf("at most %d pictures in one message", MaxPictures))
+		return
+	}
+	for i, raw := range in.Pictures {
+		pic, err := asJPEG(raw)
+		if err != nil {
+			apiError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Pictures[i] = pic
+	}
 	if x, ok := s.waitingQuestion(r.Context(), person.Name, id); ok {
+		if len(in.Pictures) > 0 {
+			apiError(w, http.StatusBadRequest, "a question waits here for an answer in words; answer it first, then send the picture")
+			return
+		}
 		s.answerInApp(w, r, x, in.Text)
 		return
 	}
-	turn, status, err := s.startAppTurn(r.Context(), note, person, id, in.Text, nil)
+	turn, status, err := s.startAppTurn(r.Context(), note, person, id, in.Text, nil, in.Pictures...)
 	if err != nil {
 		apiError(w, status, err.Error())
 		return
@@ -420,8 +437,8 @@ type handOver struct {
 
 // startAppTurn stores text as the person's message in chat id and starts
 // the agent's turn on it; an HTTP status with the error. from, if not
-// nil, is a hand-over the turn carries out.
-func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.Person, id int64, text string, from *handOver) (*appTurn, int, error) {
+// nil, is a hand-over the turn carries out; pictures are JPEGs sent with it.
+func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.Person, id int64, text string, from *handOver, pictures ...[]byte) (*appTurn, int, error) {
 	if s.Chats == nil {
 		return nil, http.StatusNotFound, errors.New("chats are not kept here")
 	}
@@ -465,9 +482,19 @@ func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.P
 	s.appRuns.runs[id] = turn
 	s.appRuns.mu.Unlock()
 
+	var pics []events.ChatPicture
 	history, err := s.Chats.ChatMessages(ctx, id)
 	if err == nil && (from == nil || !from.Woken) { // woken, the person said nothing
-		_, err = s.Chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: text})
+		var mid int64
+		mid, err = s.Chats.AddChatMessage(ctx, events.ChatMessage{Chat: id, Role: events.ChatPerson, Text: text})
+		for _, j := range pictures {
+			if err != nil {
+				break
+			}
+			pic := events.ChatPicture{Chat: id, Message: mid, JPEG: j}
+			pic.ID, err = s.Chats.AddChatPicture(ctx, pic)
+			pics = append(pics, pic)
+		}
 	}
 	if err != nil {
 		s.endAppTurn(id)
@@ -481,7 +508,7 @@ func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.P
 		if m.Role == events.ChatAgent {
 			role = "assistant"
 		}
-		messages = append(messages, Message{Role: role, Content: m.Text})
+		messages = append(messages, Message{Role: role, Content: s.withPictures(ctx, m.Text, m.Pictures)})
 	}
 	prompt := text
 	if from != nil {
@@ -490,7 +517,7 @@ func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.P
 	messages = append(messages, Message{Role: "user", Content: prompt})
 
 	// The turn outlives the request that started it.
-	go s.runAppTurn(context.WithoutCancel(ctx), note, person, chat, agent, messages, turn, from)
+	go s.runAppTurn(context.WithoutCancel(ctx), note, person, chat, agent, messages, turn, from, pics)
 	return turn, 0, nil
 }
 
@@ -501,11 +528,15 @@ func (s *Server) endAppTurn(id int64) {
 }
 
 // runAppTurn runs the agent's turn in chat and stores its answer.
-func (s *Server) runAppTurn(ctx context.Context, note string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn, from *handOver) {
+func (s *Server) runAppTurn(ctx context.Context, note string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn, from *handOver, pics []events.ChatPicture) {
 	defer s.endAppTurn(chat.ID)
 	ctx, cancel := context.WithTimeout(ctx, s.turnTimeout(agent))
 	defer cancel()
 	out := &appOut{turn: turn}
+	if len(pics) > 0 {
+		last := &messages[len(messages)-1]
+		last.Content = s.withPictures(ctx, last.Text(), s.lookAt(ctx, pics, out.reasoning))
+	}
 	key := AppChatPrefix + strconv.FormatInt(chat.ID, 10)
 	var err error
 	var rounds int

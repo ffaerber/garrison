@@ -390,6 +390,9 @@ func (s *Server) sandboxTools(w http.ResponseWriter, r *http.Request) {
 	if s.maySearch(r.Context(), c) {
 		specs = append(specs, searchSpec)
 	}
+	if s.mayLook(r.Context(), c) {
+		specs = append(specs, lookSpec)
+	}
 	specs = append(specs, s.vmSpecs(r.Context(), c)...)
 	writeJSON(w, specs)
 }
@@ -450,6 +453,8 @@ func (s *Server) callTool(ctx context.Context, c sandbox.Caller, name string, ar
 		return s.mediaModels(ctx, c)
 	case WebSearch:
 		return s.webSearch(ctx, c, args)
+	case LookAtPicture:
+		return s.lookAtPicture(ctx, c, args)
 	case askPersonSpec.Name:
 		return s.askPerson(ctx, c, args)
 	case VMStart, VMRun, VMStop:

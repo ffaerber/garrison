@@ -44,6 +44,7 @@ type Server struct {
 	Verifier     gateway.Verifier
 	NoteKey      string  // signs the note of who asked (gateway.NoteKey)
 	LLM          *LLM    // the LLM when Models is nil
+	Eyes         *LLM    // looks at pictures in a test, in place of the model chosen (Models.Sees)
 	Models       *Models // the providers and models of garrison's config; nil: LLM and DefaultModel
 	Gateway      *Gateway
 	Domain       string

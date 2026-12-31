@@ -1574,8 +1574,8 @@ func (h homeProviders) Agents(ctx context.Context) ([]home.AgentModel, error) {
 	return out, nil
 }
 
-func (h homeProviders) ProposeModels(ctx context.Context, person, def string, choose map[string]string) (int, error) {
-	c, err := h.g.ProposeModels(ctx, person, def, choose, "")
+func (h homeProviders) ProposeModels(ctx context.Context, person, def string, choose map[string]string, sees *string) (int, error) {
+	c, err := h.g.ProposeModels(ctx, person, def, choose, sees, "")
 	if errors.Is(err, gateway.ErrInvalid) {
 		err = fmt.Errorf("%w: %v", models.ErrInvalidProvider, err)
 	}

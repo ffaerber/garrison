@@ -59,7 +59,7 @@ type fakeProviders struct {
 }
 
 func (f *fakeProviders) Agents(context.Context) ([]AgentModel, error) { return f.agents, nil }
-func (f *fakeProviders) ProposeModels(_ context.Context, person, def string, choose map[string]string) (int, error) {
+func (f *fakeProviders) ProposeModels(_ context.Context, person, def string, choose map[string]string, sees *string) (int, error) {
 	if person != "alice" {
 		return 0, changes.ErrForbidden
 	}

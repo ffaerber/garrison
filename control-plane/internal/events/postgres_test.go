@@ -213,3 +213,54 @@ func TestPostgresSessions(t *testing.T) {
 		t.Errorf("no image: %q, %v", i, err)
 	}
 }
+
+// Pictures go with their message and chat, and are the person's alone; a
+// film is kept as one.
+func TestPostgresPictures(t *testing.T) {
+	url := os.Getenv("GARRISON_TEST_POSTGRES")
+	if url == "" {
+		t.Skip("GARRISON_TEST_POSTGRES is not set")
+	}
+	ctx := context.Background()
+	p, err := Open(ctx, url, 30*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := p.MakeChat(ctx, Chat{Person: "pia", Agent: "todo/coder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _ := p.AddChatMessage(ctx, ChatMessage{Chat: chat, Role: ChatPerson, Text: ""})
+	p.AddChatMessage(ctx, ChatMessage{Chat: chat, Role: ChatAgent, Text: "What is it?"})
+	var ids []string
+	for _, j := range []string{"one", "two"} {
+		id, err := p.AddChatPicture(ctx, ChatPicture{Chat: chat, Message: first, JPEG: []byte(j)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := p.PictureSays(ctx, ids[1], "A knife."); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := p.ChatMessages(ctx, chat)
+	if err != nil || len(msgs) != 2 || len(msgs[1].Pictures) != 0 || len(msgs[0].Pictures) != 2 || msgs[0].Pictures[0].ID != ids[0] || msgs[0].Pictures[1].Says != "A knife." {
+		t.Fatalf("%v %+v", err, msgs)
+	}
+	if c, _, _ := p.ChatOf(ctx, chat, "pia"); c.Title != "A picture" {
+		t.Errorf("title %q", c.Title)
+	}
+	if pic, found, err := p.ChatPicture(ctx, ids[0], "pia"); err != nil || !found || string(pic.JPEG) != "one" || pic.Chat != chat {
+		t.Errorf("hers: %+v %v %v", pic, found, err)
+	}
+	if _, found, err := p.ChatPicture(ctx, ids[0], "quinn"); err != nil || found {
+		t.Errorf("another person's: %v %v", found, err)
+	}
+	id, err := p.SaveShot(ctx, Shot{Unit: "todo", Person: "pia", PNG: []byte("webm"), Film: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, found, err := p.Shot(ctx, id); err != nil || !found || !s.Film || s.File() != id+".webm" {
+		t.Errorf("a film: %+v %v %v", s, found, err)
+	}
+}

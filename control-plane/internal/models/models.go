@@ -44,7 +44,10 @@ type Provider struct {
 
 // Providers is llm/providers.yaml.
 type Providers struct {
-	Default   string              `yaml:"default"` // <provider>/<model>
+	Default string `yaml:"default"` // <provider>/<model>
+	// Sees is the model that looks at pictures people send in a chat, for
+	// agents whose own only reads; "": none.
+	Sees      string              `yaml:"sees,omitempty"`
 	Providers map[string]Provider `yaml:"providers"`
 }
 
@@ -76,6 +79,11 @@ func ParseProviders(raw string) (Providers, []string) {
 	}
 	if prov, model := p.split(p.Default); prov == "" || model == "" || !strings.HasPrefix(p.Default, prov+"/") {
 		why = append(why, fmt.Sprintf("%s: default %q must be <provider>/<model> of a provider listed", ProvidersFile, p.Default))
+	}
+	if p.Sees != "" {
+		if prov, model := p.split(p.Sees); prov == "" || model == "" {
+			why = append(why, fmt.Sprintf("%s: sees %q must be <provider>/<model> of a provider listed", ProvidersFile, p.Sees))
+		}
 	}
 	return p, why
 }

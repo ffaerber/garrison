@@ -65,3 +65,20 @@ func TestEnableAndOffered(t *testing.T) {
 		t.Error("an enabled model changed the catalog")
 	}
 }
+
+func TestSetSeesNamesAModelOfAProvider(t *testing.T) {
+	raw := "# The providers.\ndefault: \"local/qwen\"\nproviders:\n  local:\n    url: \"http://10.0.0.2:11434/v1\"\n"
+	out, err := SetSees(raw, "local/eyes")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, why := ParseProviders(string(out)); len(why) > 0 || p.Sees != "local/eyes" || p.Default != "local/qwen" {
+		t.Errorf("%+v %v", p, why)
+	}
+	if out, err = SetSees(string(out), ""); err != nil || !strings.Contains(string(out), `sees: ""`) {
+		t.Errorf("none: %v\n%s", err, out)
+	}
+	if _, err := SetSees(raw, "nowhere/eyes"); err == nil {
+		t.Error("a model of no provider was taken")
+	}
+}

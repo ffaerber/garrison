@@ -32,6 +32,8 @@ The LLMs Garrison's agents use. Root admins change these files by pull request.
 
 While a single root admin person exists, as right after the setup (the platform's account does not count), nobody else could approve their changes here: theirs pass the approval check by themselves, as in a unit of one person, and merging is their review.
 
+**Pictures in a chat:** `sees: <provider>/<model>` in `providers.yaml` names a model that takes images. It looks at the pictures people send and tells the agents what is on them, whose own models may only read. The page offers it as *Looks at pictures*; without it, agents see no pictures.
+
 **One model per agent, everywhere:** agents are garrison's alone, so an agent uses the same model in every unit; units cannot choose another.
 
 An agent names its model in its `agent.yaml` as `<provider>/<model>`; a name without a known provider means the default provider. The approval check of a unit's config refuses a model that is not enabled. Agents list the models with the tool `list_models`.

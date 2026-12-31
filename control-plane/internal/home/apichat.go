@@ -226,6 +226,28 @@ func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, v events.Visibi
 	writeJSON(w, map[string]any{"chat": c, "messages": msgs})
 }
 
+// apiChatPicture: GET /v1/chats/{id}/pictures/{picture}: a picture the
+// person sent there.
+func (s *Server) apiChatPicture(w http.ResponseWriter, r *http.Request, v events.Visibility) {
+	c, ok := s.chatOf(w, r, v)
+	if !ok {
+		return
+	}
+	pic, found, err := s.Chats.ChatPicture(r.Context(), r.PathValue("picture"), v.Person)
+	if err != nil {
+		apiError(w, http.StatusBadGateway, "cannot read the picture")
+		return
+	}
+	if !found || pic.Chat != c.ID {
+		apiError(w, http.StatusNotFound, "no such picture")
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(pic.JPEG)
+}
+
 // apiChatSay: POST /v1/chats/{id}/messages {"text": ...}: the person says
 // text; the agent's answer streams back. apiChatTurn: GET
 // /v1/chats/{id}/turn: the turn running now, from its start; 204 if none.
@@ -250,9 +272,10 @@ func (s *Server) chatTurn(w http.ResponseWriter, r *http.Request, v events.Visib
 	var body []byte
 	if say {
 		var in struct {
-			Text string `json:"text"`
+			Text     string   `json:"text"`
+			Pictures []string `json:"pictures,omitempty"`
 		}
-		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32<<20)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" && len(in.Pictures) == 0 {
 			apiError(w, http.StatusBadRequest, "say something: text is empty")
 			return
 		}

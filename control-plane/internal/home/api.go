@@ -26,7 +26,7 @@ type apiRoute struct {
 	// Body is the JSON object the route takes, by field (In "body").
 	Body []apiParam
 	// Returns names the answer's schema: "Event", "[]Event", "stream" for
-	// Server-Sent Events, "audio" for MP3, "websocket" for a WebSocket, or
+	// Server-Sent Events, "audio" for MP3, "image" for a JPEG, "websocket" for a WebSocket, or
 	// "" for any JSON. A Body of one field of Type "audio" is the request's
 	// whole body, a recording.
 	Returns string
@@ -192,7 +192,7 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "DELETE", Path: "/v1/models/providers/{name}/key", Tag: "models", Summary: "Delete a provider's key", Returns: "",
 			Params: providerParams, handler: s.apiModelsDo("delete"), on: hasModels},
 		{Method: "POST", Path: "/v1/models/choice", Tag: "models", Summary: "Propose the default model and each agent's, in one change (its number) for a root admin to review", Returns: "",
-			Body:    []apiParam{{"default", "body", "string", "<provider>/<model>"}, {"agents", "body", "object", "agent name: <provider>/<model>, or empty for the default"}},
+			Body:    []apiParam{{"default", "body", "string", "<provider>/<model>"}, {"agents", "body", "object", "agent name: <provider>/<model>, or empty for the default"}, {"sees", "body", "string", "the model that looks at pictures people send in a chat, <provider>/<model>, or empty for none; left out: as it is"}},
 			handler: s.apiModelsDo("choose"), on: hasModels},
 		{Method: "GET", Path: "/v1/chats/agents", Tag: "chats", Summary: "The agents the person may talk to in a unit (its specialists); without unit, the Garrison-wide ones (the commander, beside every page)", Returns: "",
 			Params: []apiParam{{"unit", "query", "string", "the unit"}}, handler: s.apiChatAgents, on: hasChats},
@@ -203,7 +203,9 @@ func (s *Server) apiRoutes() []apiRoute {
 		{Method: "GET", Path: "/v1/chats/{id}", Tag: "chats", Summary: "A chat and its messages, the agent's with the steps it took", Returns: "",
 			Params: chatParams, handler: s.apiChat, on: hasChats},
 		{Method: "POST", Path: "/v1/chats/{id}/messages", Tag: "chats", Summary: "Say something in the chat: the agent answers as the person, and its answer streams back as Server-Sent Events (step: what it does; text: a piece of its answer; retract: drop the text so far, it was a step; done: the stored answer; failed). The turn goes on, and is stored, if the caller goes; 409 while it still answers",
-			Returns: "stream", Params: chatParams, Body: []apiParam{{"text", "body", "string", "what the person says"}}, handler: s.apiChatSay, on: hasChats},
+			Returns: "stream", Params: chatParams, Body: []apiParam{{"text", "body", "string", "what the person says"}, {"pictures", "body", "array", "up to 6 pictures, JPEG or PNG, each in base64; text may then be empty"}}, handler: s.apiChatSay, on: hasChats},
+		{Method: "GET", Path: "/v1/chats/{id}/pictures/{picture}", Tag: "chats", Summary: "A picture the person sent in the chat, as JPEG, without what the camera wrote into it", Returns: "image",
+			Params: append(slices.Clone(chatParams), apiParam{"picture", "path", "string", "its id, as the messages name it"}), handler: s.apiChatPicture, on: hasChats},
 		{Method: "GET", Path: "/v1/chats/{id}/turn", Tag: "chats", Summary: "The agent's turn running in the chat, from its start, as POST .../messages streams it; 204 when it is not answering",
 			Returns: "stream", Params: chatParams, handler: s.apiChatTurn, on: hasChats},
 		{Method: "POST", Path: "/v1/speech", Tag: "voice", Summary: "Speak a text aloud with the installation's text-to-speech service (TTS_URL), as MP3: an agent's answer read to the person. Markdown is read as plain text, code blocks are left out", Returns: "audio",
@@ -319,6 +321,8 @@ func (s *Server) openAPI() map[string]any {
 			content = map[string]any{"text/event-stream": map[string]any{"schema": map[string]any{"type": "string"}}}
 		case rt.Returns == "websocket":
 			content = nil
+		case rt.Returns == "image":
+			content = map[string]any{"image/jpeg": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
 		case rt.Returns == "audio":
 			content = map[string]any{"audio/mpeg": map[string]any{"schema": map[string]any{"type": "string", "format": "binary"}}}
 		case strings.HasPrefix(rt.Returns, "[]"):

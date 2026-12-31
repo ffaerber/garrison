@@ -152,7 +152,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |
 | 6 Arrange | agents have the library in their sandbox; the designer has ffmpeg to cut and convert | a model that sees pictures, and a test that it does; fast versions of pictures and videos; the place removed from them; public media served from the library |
 | 7 Content | the designer makes pictures and shorts | from her own material; accounts on social media stay hers |
-| 8 Photos in the chat | the chat takes text only | sending pictures in the chat, into the library; again a model that sees |
+| 8 Photos in the chat | pictures in the chat, looked at by a model that sees ([pictures.md](pictures.md)); not tried on a machine yet | from the chat into the library; the commander booking a receipt |
 | 9 Bookkeeping | designed ([ideas.md](ideas.md), "A bookkeeper") | its first part: receipts and entries, no payments |
 | 10 Link | the file browser can make links that expire | they open for people without an account only if the sign-in in front of it lets them through; a tool for agents to make one |
 | 11 Seasons | routines run on a date; dependency updates | a try: on in December, off in January; proposals without being asked |

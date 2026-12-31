@@ -44,6 +44,8 @@ type ChatMessage struct {
 	Text  string    `json:"text"`
 	Steps string    `json:"steps,omitempty"`
 	At    time.Time `json:"at"`
+	// Pictures the person sent with it.
+	Pictures []PictureOf `json:"pictures,omitempty"`
 }
 
 // ChatTitleLength is how much of the first message names a chat.
@@ -53,6 +55,9 @@ const ChatTitleLength = 80
 // cut at a word.
 func chatTitle(text string) string {
 	t := strings.TrimSpace(text)
+	if t == "" {
+		return "A picture"
+	}
 	if i := strings.IndexByte(t, '\n'); i >= 0 {
 		t = strings.TrimSpace(t[:i])
 	}
@@ -85,6 +90,11 @@ type Chats interface {
 	ChatMessages(ctx context.Context, id int64) ([]ChatMessage, error)
 	// AddChatMessage adds m to its chat; the person's first names the chat.
 	AddChatMessage(ctx context.Context, m ChatMessage) (int64, error)
+	// AddChatPicture keeps a picture with its message; its ID. ChatPicture
+	// is one in a chat of person's; PictureSays keeps what is on it.
+	AddChatPicture(ctx context.Context, p ChatPicture) (string, error)
+	ChatPicture(ctx context.Context, id, person string) (ChatPicture, bool, error)
+	PictureSays(ctx context.Context, id, says string) error
 	// SetChatWorking says whether the agent is answering in chat id.
 	SetChatWorking(ctx context.Context, id int64, working bool) error
 	// ReadChat says the person opened chat id: what the agent wrote is read.
@@ -115,7 +125,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
   at    timestamptz NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat, id);
-`
+` + pictureSchema
 
 const chatColumns = `id, person, agent, title, at, updated, working, unread`
 
@@ -188,7 +198,11 @@ func (p *Postgres) ChatMessages(ctx context.Context, id int64) ([]ChatMessage, e
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, p.withPictures(ctx, id, out)
 }
 
 func (p *Postgres) AddChatMessage(ctx context.Context, m ChatMessage) (int64, error) {
@@ -306,6 +320,7 @@ type MemoryChats struct {
 	mu       sync.Mutex
 	chats    []Chat
 	messages []ChatMessage
+	pictures []ChatPicture
 }
 
 func (m *MemoryChats) MakeChat(_ context.Context, c Chat) (int64, error) {
@@ -359,6 +374,11 @@ func (m *MemoryChats) ChatMessages(_ context.Context, id int64) ([]ChatMessage, 
 	var out []ChatMessage
 	for _, msg := range m.messages {
 		if msg.Chat == id {
+			for _, p := range m.pictures {
+				if p.Message == msg.ID {
+					msg.Pictures = append(msg.Pictures, PictureOf{p.ID, p.Says})
+				}
+			}
 			out = append(out, msg)
 		}
 	}

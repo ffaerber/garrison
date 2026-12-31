@@ -196,6 +196,11 @@ button.ask.on { background: var(--chip); }
   background: var(--panel); color: var(--text); resize: vertical; min-height: 44px; }
 .chat .actions { display: flex; gap: 6px; }
 .chat .mic { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; }
+.pics { display: flex; flex-wrap: wrap; gap: 6px; }
+.msg.me .pics { margin-bottom: 6px; } .msg.me .pics:last-child { margin-bottom: 0; }
+.msg.me .pics img { max-width: min(100%, 260px); max-height: 260px; border-radius: 2px; }
+.pics.tosend button { padding: 0; border-radius: 2px; line-height: 0; }
+.pics.tosend img { height: 64px; border-radius: 2px; }
 .chat .mic.on { background: var(--failed); color: #fff; border-color: var(--failed); animation: blink 1.2s infinite; }
 .chat .hearing, .chat .aloud { font-size: 13px; margin: 0; }
 .chat .aloud { display: flex; align-items: center; gap: 6px; cursor: pointer; }

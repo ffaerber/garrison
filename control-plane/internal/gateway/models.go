@@ -151,8 +151,9 @@ func (g *Git) ProposeProvider(ctx context.Context, as, name, apiURL string, incl
 // of choose, by name, on another (their agent.yaml's model; "" for the
 // default). Each model chosen is <provider>/<model> of models.yaml that its
 // provider still offers; the ones not on yet are turned on with it.
-// Agents left out keep theirs. Nothing to change is ErrInvalid.
-func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[string]string, note string) (Change, error) {
+// Agents left out keep theirs. sees, if not nil, is the model that looks at
+// pictures, "" for none. Nothing to change is ErrInvalid.
+func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[string]string, sees *string, note string) (Change, error) {
 	if admin, err := g.IsAdmin(ctx, as); err != nil {
 		return Change{}, err
 	} else if !admin {
@@ -192,6 +193,30 @@ func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[stri
 		said = append(said, "the default "+def)
 	}
 	enable = append(enable, def)
+	if sees != nil && *sees != l.Providers.Sees {
+		if *sees != "" {
+			if err := offered(*sees); err != nil {
+				return Change{}, err
+			}
+			enable = append(enable, *sees)
+		}
+		raw, ok := files[models.ProvidersFile]
+		if !ok {
+			if raw, err = g.File(ctx, models.Unit, models.Repo, models.ProvidersFile); err != nil {
+				return Change{}, err
+			}
+		}
+		out, err := models.SetSees(raw, *sees)
+		if err != nil {
+			return Change{}, fmt.Errorf("%w: %v", ErrInvalid, err)
+		}
+		files[models.ProvidersFile] = string(out)
+		if *sees == "" {
+			said = append(said, "none for pictures")
+		} else {
+			said = append(said, *sees+" for pictures")
+		}
+	}
 	defs, err := g.Definitions(ctx)
 	if err != nil {
 		return Change{}, err
@@ -250,8 +275,15 @@ func (g *Git) ProposeModels(ctx context.Context, as, def string, choose map[stri
 	}
 	var b strings.Builder
 	b.WriteString("Chosen on the dashboard's Models page.\n\n")
-	if _, ok := files[models.ProvidersFile]; ok {
+	if def != l.Providers.Default {
 		fmt.Fprintf(&b, "- **Default model**, for every agent whose `agent.yaml` names none: %s (was %s)\n", def, l.Providers.Default)
+	}
+	if sees != nil && *sees != l.Providers.Sees {
+		if *sees == "" {
+			b.WriteString("- **Pictures** people send in a chat are looked at by no model\n")
+		} else {
+			fmt.Fprintf(&b, "- **Pictures** people send in a chat are looked at by %s, for agents whose own model only reads\n", *sees)
+		}
 	}
 	for _, name := range sortedKeys(choose) {
 		if _, ok := files[fmt.Sprintf("%s/%s/agent.yaml", agents.Dir, name)]; !ok {

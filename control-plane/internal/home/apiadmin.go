@@ -253,6 +253,7 @@ func (s *Server) apiSecret(action string) handler {
 type modelsJSON struct {
 	None      bool                `json:"none"` // garrison's config has no providers yet
 	Default   string              `json:"default"`
+	Sees      string              `json:"sees"` // the model that looks at pictures; empty: none
 	Providers []providerJSON      `json:"providers"`
 	Offered   map[string][]string `json:"offered"` // provider: the models agents may use, <provider>/<model>
 	Enabled   []string            `json:"enabled"` // of those, the ones turned on
@@ -288,7 +289,7 @@ func (s *Server) apiModels(w http.ResponseWriter, r *http.Request, v events.Visi
 		apiError(w, http.StatusServiceUnavailable, "the providers cannot be listed right now; try again")
 		return
 	}
-	out := modelsJSON{None: view.None, Default: view.Default, Providers: []providerJSON{}, Offered: map[string][]string{},
+	out := modelsJSON{None: view.None, Default: view.Default, Sees: view.Sees, Providers: []providerJSON{}, Offered: map[string][]string{},
 		Enabled: []string{}, Agents: []agentModelJSON{}, ModelsURL: view.ModelsURL}
 	for _, p := range view.Providers {
 		out.Providers = append(out.Providers, providerJSON{p.Name, p.URL, append([]string{}, p.Include...), p.Key, p.Enabled, p.Total, p.Default, p.Pending})
@@ -318,6 +319,7 @@ func (s *Server) apiModelsDo(action string) handler {
 				Key     string            `json:"key"`
 				Include []string          `json:"include"`
 				Default string            `json:"default"`
+				Sees    *string           `json:"sees"`
 				Agents  map[string]string `json:"agents"`
 			}
 			if !readJSON(w, r, secrets.MaxValue+16<<10, &body) {
@@ -328,6 +330,7 @@ func (s *Server) apiModelsDo(action string) handler {
 			}
 			in.URL, in.Key, in.Include = strings.TrimSpace(body.URL), strings.TrimSpace(body.Key), body.Include
 			in.Default, in.Choose = strings.TrimSpace(body.Default), body.Agents
+			in.Sees = body.Sees
 			if in.Choose == nil {
 				in.Choose = map[string]string{}
 			}
