@@ -95,6 +95,8 @@ http:
           - X-Auth-Request-Email
           - X-Auth-Request-Preferred-Username
           - X-Garrison-Guest
+          # The one file a link opens (docs/sharing.md, "One file").
+          - X-Garrison-File
     # The same as sso-public at a unit's own domain, where the login proxy's
     # cookie does not reach: the door asks it (docs/domains.md).
     sso-own-public:

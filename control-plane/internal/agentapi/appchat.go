@@ -497,7 +497,7 @@ func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.P
 		}
 	}
 	if err != nil {
-		s.endAppTurn(id)
+		s.endAppTurn(id, turn)
 		return nil, http.StatusBadGateway, errors.New("cannot store the message")
 	}
 	s.Chats.SetChatWorking(ctx, id, true)
@@ -521,15 +521,18 @@ func (s *Server) startAppTurn(ctx context.Context, note string, person gateway.P
 	return turn, 0, nil
 }
 
-func (s *Server) endAppTurn(id int64) {
+// endAppTurn frees chat id for its next message, if turn still holds it.
+func (s *Server) endAppTurn(id int64, turn *appTurn) {
 	s.appRuns.mu.Lock()
-	delete(s.appRuns.runs, id)
+	if s.appRuns.runs[id] == turn {
+		delete(s.appRuns.runs, id)
+	}
 	s.appRuns.mu.Unlock()
 }
 
 // runAppTurn runs the agent's turn in chat and stores its answer.
 func (s *Server) runAppTurn(ctx context.Context, note string, person gateway.Person, chat events.Chat, agent agents.Agent, messages []Message, turn *appTurn, from *handOver, pics []events.ChatPicture) {
-	defer s.endAppTurn(chat.ID)
+	defer s.endAppTurn(chat.ID, turn)
 	ctx, cancel := context.WithTimeout(ctx, s.turnTimeout(agent))
 	defer cancel()
 	out := &appOut{turn: turn}
@@ -568,6 +571,9 @@ func (s *Server) runAppTurn(ctx context.Context, note string, person gateway.Per
 	store := context.WithoutCancel(ctx)
 	mid, serr := s.Chats.AddChatMessage(store, events.ChatMessage{Chat: chat.ID, Role: events.ChatAgent, Text: answer, Steps: steps})
 	s.Chats.SetChatWorking(store, chat.ID, false)
+	// Free before the answer is said to be done: who replies to it at once
+	// is not told that the agent is still answering.
+	s.endAppTurn(chat.ID, turn)
 	if serr != nil {
 		log.Printf("agents: %s: chat %s: cannot store the answer: %v", person.Name, key, serr)
 		turn.send(appEvent{"failed", map[string]any{"error": "the answer could not be stored"}})

@@ -139,6 +139,8 @@ details.form { display: block; }
 form.inline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .linkline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .linkline code { overflow-wrap: anywhere; }
+.linkline .grow { flex: 1; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.linkline .grow input { flex: 1; min-width: 200px; }
 .domains { margin: 8px 0 18px; }
 .domain { padding: 10px 14px; margin-bottom: 8px; }
 .domain p { margin: 6px 0; }

@@ -99,6 +99,8 @@ type appView struct {
 	// and Links are those that work now, for the same people (sharing.go).
 	Share bool       `json:"share,omitempty"`
 	Links []linkView `json:"links,omitempty"`
+	// Files: a link may also open one file of it alone.
+	Files bool `json:"files,omitempty"`
 }
 
 // visibleApps are the apps this person may see, with their state.
@@ -119,7 +121,7 @@ func (s *Server) visibleApps(ctx context.Context, v events.Visibility) ([]appVie
 			view.Access = "everyone"
 		}
 		if view.Share = s.Links != nil && mayShare(v, a); view.Share {
-			view.Links = links[a.Unit+"/"+a.App]
+			view.Links, view.Files = links[a.Unit+"/"+a.App], a.Files
 		}
 		for _, h := range s.ownFirst(a.Hosts) {
 			view.URLs = append(view.URLs, "https://"+h+"/")

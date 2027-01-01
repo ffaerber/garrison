@@ -62,6 +62,7 @@ type Service struct {
 	Desired, Running, Failed               int
 	Namespace                              string
 	Pods                                   []string // their names
+	Images                                 []string // its containers' images
 }
 
 type object struct {
@@ -73,6 +74,14 @@ type object struct {
 		Annotations map[string]string `json:"annotations"`
 	} `json:"metadata"`
 	Spec struct {
+		// Of a workload: its pods' containers.
+		Template struct {
+			Spec struct {
+				Containers []struct {
+					Image string `json:"image"`
+				} `json:"containers"`
+			} `json:"spec"`
+		} `json:"template"`
 		// Of a pod: the machine it runs on.
 		NodeName string `json:"nodeName"`
 		// Of an Ingress:
@@ -283,6 +292,9 @@ func (k *Kubernetes) collect(ctx context.Context) ([]Service, []Sandbox, error) 
 			// the alerts and the feed name it: each environment is a
 			// namespace, so the name alone says nothing of whose it is.
 			h.Service = stack + "_" + w.Metadata.Name
+		}
+		for _, c := range w.Spec.Template.Spec.Containers {
+			h.Images = append(h.Images, c.Image)
 		}
 		h.Desired = 1
 		if w.Spec.Replicas != nil {

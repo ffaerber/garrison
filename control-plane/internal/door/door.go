@@ -39,6 +39,12 @@ import (
 const (
 	// LinkPath is where an app's share links lead, before the token.
 	LinkPath = "/.garrison/link/"
+	// FilePath is where a link to one file leads, before the token
+	// (gate.FilePath).
+	FilePath = "/.garrison/file/"
+	// FileHeader names that file to the app behind, in the unit's library,
+	// escaped as a path. Traefik takes it from the door alone.
+	FileHeader = "X-Garrison-File"
 	// GuestPrefix starts every guest's id. The rest is random and the
 	// door's own, so no guest can be someone else.
 	GuestPrefix = "guest-"
@@ -109,10 +115,17 @@ func (d *Door) now() time.Time {
 	return time.Now()
 }
 
-// links are the open links, read again every few seconds: one taken back
+// links are the open links to apps. Those to one file are no way into the
+// app: only openFile knows them.
+func (d *Door) links(ctx context.Context) ([]events.AppLink, error) {
+	all, err := d.allLinks(ctx)
+	return slices.DeleteFunc(all, func(l events.AppLink) bool { return l.File != "" }), err
+}
+
+// allLinks are the open links, read again every few seconds: one taken back
 // stops working within that. An error is an error: nobody gets in on what
 // was true before.
-func (d *Door) links(ctx context.Context) ([]events.AppLink, error) {
+func (d *Door) allLinks(ctx context.Context) ([]events.AppLink, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
@@ -180,6 +193,11 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.openLink(w, r, host, at, own, token)
 		return
 	}
+	if rest, ok := strings.CutPrefix(p, FilePath); ok {
+		token, _, _ := strings.Cut(rest, "/")
+		d.openFile(w, r, at, token)
+		return
+	}
 	if g, ok := d.player(r, at); ok && own == nil {
 		welcome(w, g)
 		return
@@ -240,6 +258,30 @@ func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, at string,
 	g.link = l.ID
 	http.SetCookie(w, d.cookie(host, own, g))
 	away(w, "https://"+host+"/")
+}
+
+// openFile lets whoever has the link to one file pass to it at at, the file
+// browser's address, and names the file there; the gate in front of the file
+// browser hands out that file and nothing else (internal/gate).
+func (d *Door) openFile(w http.ResponseWriter, r *http.Request, at, token string) {
+	if m := r.Header.Get("X-Forwarded-Method"); m != "" && m != http.MethodGet && m != http.MethodHead {
+		http.Error(w, "a link only shows its file", http.StatusMethodNotAllowed)
+		return
+	}
+	links, err := d.allLinks(r.Context())
+	if err != nil {
+		log.Printf("door: the links cannot be read: %v", err)
+		http.Error(w, "the link cannot be checked right now; try again in a moment", http.StatusServiceUnavailable)
+		return
+	}
+	hash := hashToken(token)
+	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.File != "" && l.Hash == hash && slices.Contains(l.Hosts, at) })
+	if i < 0 {
+		ended(w)
+		return
+	}
+	w.Header().Set(FileHeader, url.PathEscape(links[i].File))
+	w.WriteHeader(http.StatusOK)
 }
 
 // ask passes the question on to the login proxy and gives its answer, or

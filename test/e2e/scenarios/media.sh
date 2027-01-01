@@ -124,6 +124,35 @@ past() {
   grep -q ' 403 ' <<<"$out"
 }
 check "past the sign-in, it takes nothing" past
+
+echo "# a link to one file, for someone without an account"
+mlinks=/v1/apps/media/filebrowser.media/links
+short=$(cd "$lib" && ls demo/shorts/short-*.mp4 | head -n1)
+check "alice makes one to the short"       test "$(api_send alice POST $mlinks "$(json_obj "file=/data/media/$short")")" = 200
+link=$(api_answer alice link)
+check "its page shows the video"           bash -c 'grep -q "<video src=" <<<"$0"' "$(web "$link")"
+web -o "$tmp/linked.mp4" "$link/short.mp4"
+check "and it is the short, whole"         cmp "$tmp/linked.mp4" "$lib/$short"
+check "a part of it, as a player asks"     test "$(web -r 0-9 -o /dev/null -w '%{http_code} %{size_download}' "$link/short.mp4")" = "206 10"
+check "a header that names another file is not believed" bash -c '! grep -q hello <<<"$0"' "$(web -H 'X-Garrison-File: demo%2Fnotes.txt' "$link/x")"
+check "nor one without a link"             test "$(web -o /dev/null -w '%{http_code}' -H 'X-Garrison-File: demo%2Fnotes.txt' "https://filebrowser.media.$DOMAIN/")" = 302
+check "it opens nothing of the file browser" test "$(web -o /dev/null -w '%{http_code}' "$fb/files?path=demo")" = 302
+check "and is no link to all of it"        test "$(web -o /dev/null -w '%{http_code}' "${link/garrison\/file/garrison/link}")" = 410
+check "nor of another app"                 test "$(api_send alice POST /v1/apps/media/nothing.media/links '{"file":"x"}')" = 404
+check "a file that is gone is said so"     test "$(api_send alice POST $mlinks '{"file":"demo/never.mp4"}')" = 200
+check "in plain words"                     bash -c 'grep -q "not there any more" <<<"$0"' "$(web "$(api_answer alice link)")"
+id=$(api_as alice /v1/apps | jval 'next(l["id"] for a in d if a["app"]=="filebrowser" for l in a["links"] if "short-" in l.get("file",""))')
+check "alice takes it back"                test "$(api_send alice DELETE "/v1/apps/links/$id")" = 200
+file_over() { [ "$(web -o /dev/null -w '%{http_code}' "$link/short.mp4")" = 410 ]; }
+check "and it opens nothing"               until_true 30 file_over
+# An agent makes no link: it finds the file and leads to the page that does.
+leads() { grep -qE "apps\?share=media/filebrowser&(amp;)?file=[^ )]*short-" <<<"$1"; }
+answer=$(ask_agent media alice "A friend asked me for the short video of the fox. Give me a link I can send them; they have no account here." operator)
+if ! leads "$answer"; then
+  printf 'retry no link to the page; it said: %s\n' "$(head -c 400 <<<"$answer" | tr '\n' ' ')"
+  answer=$(ask_agent media alice "Please look in /data/media/demo/shorts for the short video, and give me the address of the page where I make a link to that one file." operator)
+fi
+check "asked in plain words, an agent leads to it" leads "$answer"
 kill $comfy_pid 2>/dev/null || true
 
 echo "# a chain of command: software updates"

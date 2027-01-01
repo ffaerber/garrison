@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -30,6 +31,9 @@ type App struct {
 	Running     int      `json:"running"`
 	// Access is who may open it: AccessPeople, AccessSignup or everyone ("").
 	Access string `json:"access,omitempty"`
+	// Files: it is a file browser of its unit's library (files/), whose gate
+	// opens links to one file.
+	Files bool `json:"files,omitempty"`
 }
 
 // Who may open an app, by the sign-in in front of it.
@@ -103,6 +107,7 @@ func (k *Kubernetes) Apps(ctx context.Context) ([]App, error) {
 			}
 			a.Desired += s.Desired
 			a.Running += s.Running
+			a.Files = a.Files || a.Unit != agents.PlatformUnit && slices.ContainsFunc(s.Images, showsFiles)
 		}
 		// The shortest first: an app's short address before its full one.
 		sort.Slice(a.Hosts, func(i, j int) bool {
@@ -121,6 +126,15 @@ func (k *Kubernetes) Apps(ctx context.Context) ([]App, error) {
 		return out[i].Environment < out[j].Environment
 	})
 	return out, nil
+}
+
+// showsFiles tells whether image is the platform's file browser.
+func showsFiles(image string) bool {
+	name, _, _ := strings.Cut(image, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name = name[:i]
+	}
+	return strings.HasSuffix(name, "/"+agents.PlatformUnit+"/files")
 }
 
 func contains(list []string, s string) bool {

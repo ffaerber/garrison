@@ -93,3 +93,41 @@ func TestSharingAnApp(t *testing.T) {
 		t.Errorf("still open: %v", open)
 	}
 }
+
+// A link to one file is made on a file browser, for a file named within its
+// library.
+func TestSharingOneFile(t *testing.T) {
+	s, m := server()
+	s.Access = access{"bob": {Members: map[string]bool{"shop": true}}}
+	links := &events.MemoryLinks{}
+	s.Links = links
+	s.Apps = someApps{
+		{Unit: "shop", App: "filebrowser", Environment: "main", Stack: "filebrowser.shop", Hosts: []string{"filebrowser.shop.home.test"}, Access: health.AccessPeople, Files: true},
+		{Unit: "shop", App: "web", Environment: "main", Stack: "web.shop", Hosts: []string{"shop.home.test"}, Access: health.AccessPeople},
+	}
+	h := s.APIHandler("https://app.garrison.home.test")
+	for _, c := range [][2]string{{"web.shop", "a.mp4"}, {"filebrowser.shop", "../a.mp4"}, {"filebrowser.shop", "a/../../b"}, {"filebrowser.shop", "/"}, {"filebrowser.shop", "/data/media"}, {"filebrowser.shop", "a\\u0000"}} {
+		if w := apiSend(h, "POST", "bob", "/v1/apps/shop/"+c[0]+"/links", `{"file":"`+c[1]+`"}`); w.Code != 400 {
+			t.Errorf("%v: %d %s", c, w.Code, w.Body)
+		}
+	}
+	for _, name := range []string{"videos/x.mp4", "/data/media/videos/x.mp4", "/videos//x.mp4"} {
+		w := apiSend(h, "POST", "bob", "/v1/apps/shop/filebrowser.shop/links", `{"file":"`+name+`","days":1}`)
+		if w.Code != 200 || !strings.Contains(w.Body.String(), "https://filebrowser.shop.home.test"+door.FilePath) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	open, _ := links.OpenLinks(context.Background())
+	for _, l := range open {
+		if l.File != "videos/x.mp4" {
+			t.Errorf("opens %q", l.File)
+		}
+	}
+	if w := apiGet(h, "bob", "/v1/apps"); len(open) != 3 || strings.Count(w.Body.String(), `"file":"videos/x.mp4"`) != 3 || strings.Count(w.Body.String(), `"files":true`) != 1 {
+		t.Errorf("listed: %s", w.Body)
+	}
+	es, _ := m.List(context.Background(), events.Query{Visibility: events.Visibility{All: true}, Limit: 1})
+	if !strings.Contains(es[0].Title, "the file videos/x.mp4 of shop") {
+		t.Errorf("the feed: %s", es[0].Title)
+	}
+}

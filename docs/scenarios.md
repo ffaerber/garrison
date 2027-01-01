@@ -122,6 +122,7 @@ The modules are those of `test/vm/modules.sh`: a change runs the ones it touches
 | Jobs at a deploy and migrations of data: before and after the rollout, a failure stopping it, a change of data once | `jobs` | apps |
 | The pattern web-app: an API and a front end of their own repos as one stack, their tests as its jobs | `webapp` | apps |
 | Media library, file browser, ComfyUI, shorts, software updates; a channel with five shorts and its website | `media`, `animalfacts` | media; `animalfacts` only by name |
+| A link to one file of the library: it opens that file, whole and in parts, and nothing of the file browser, whatever header a visitor sends; taken back it opens nothing; an agent asked for one leads to the page that makes it | `media` | media |
 | More machines: placement, snapshots there, reboot, moves, data on two machines refused with its ways out, migrations, shares between units, copies, an app back from its copy while its machine is down, off-site, mirrors, the Storage dashboard | `nodes` | machines |
 
 **Not tested end to end** (each with the reason, or a Go test only):

@@ -223,3 +223,45 @@ func TestAPlayerIsAGuestOfItsUnit(t *testing.T) {
 		t.Error("the player got in after its time")
 	}
 }
+
+// A link to one file passes to that file's address, names it there, and is
+// no way into the file browser or anything else.
+func TestALinkToOneFile(t *testing.T) {
+	w := setup(t)
+	token, hash := NewToken()
+	id, _ := w.links.MakeLink(context.Background(), events.AppLink{Hash: hash, Unit: "shop", App: "filebrowser", Hosts: []string{"filebrowser.shop.home.test"}, File: "videos/süß & 1.mp4", By: "bob", At: w.now, Expires: w.now.Add(time.Hour)})
+	whole, _ := w.link("shop", "filebrowser", "filebrowser.shop.home.test")
+	const host = "filebrowser.shop.home.test"
+	for _, path := range []string{token, token + "/x.mp4"} {
+		r := w.get(host, FilePath+path)
+		if name, _ := url.PathUnescape(r.Header.Get(FileHeader)); r.StatusCode != 200 || name != "videos/süß & 1.mp4" || len(r.Cookies()) != 0 || r.Header.Get("X-Auth-Request-Preferred-Username") != "" {
+			t.Errorf("%s: %d %v", path, r.StatusCode, r.Header)
+		}
+	}
+	for what, r := range map[string]*http.Response{
+		"as a link to the app":     w.get(host, LinkPath+token),
+		"a link to the app as one": w.get(host, FilePath+whole),
+		"made up":                  w.get(host, FilePath+"AAAA"),
+		"at another app":           w.get("web.shop.home.test", FilePath+token),
+	} {
+		if r.StatusCode != 410 || r.Header.Get(FileHeader) != "" || len(r.Cookies()) != 0 {
+			t.Errorf("%s: %d %v", what, r.StatusCode, r.Header)
+		}
+	}
+	if r := w.get(host, "/"); r.StatusCode != 302 {
+		t.Errorf("the file browser: %d", r.StatusCode)
+	}
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-Forwarded-Host", host)
+	r.Header.Set("X-Forwarded-Uri", FilePath+token)
+	r.Header.Set("X-Forwarded-Method", "POST")
+	rec := httptest.NewRecorder()
+	if w.d.ServeHTTP(rec, r); rec.Code != 405 {
+		t.Errorf("written to: %d", rec.Code)
+	}
+	w.links.EndLink(context.Background(), id)
+	w.now = w.now.Add(fresh)
+	if r := w.get(host, FilePath+token); r.StatusCode != 410 {
+		t.Errorf("taken back: %d", r.StatusCode)
+	}
+}

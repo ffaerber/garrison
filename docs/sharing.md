@@ -14,6 +14,20 @@ A link ends when its time is over, when it is taken back (within seconds), when 
 
 A link opens nothing from the outside by itself: the machine must be reachable from there, under a domain whose certificate browsers trust ([public.md](public.md), "What it needs").
 
+## One file
+
+*"Someone asked me for the video of the strawberries."* A link to one file of the unit's library opens that file for whoever has it, and nothing else: neither the file browser nor the file beside it.
+
+It is made in the same place, on the unit's file browser: **Share**, and the file's path in the library, such as `videos/strawberries.mp4`. An agent asked for such a link finds the file and gives the page with the path filled in (`/apps?share=shop/filebrowser&file=videos/strawberries.mp4`); making it stays with a person. Ends, lists and the way back are those of every link.
+
+The link is a page with the picture, the video or the sound, its name and a download. A messenger shows a picture from it beside the message. What a browser could run as a program (a web page, an SVG) is only downloaded.
+
+**A JPEG photo loses what the phone wrote into it:** place, time, phone and the small copy inside. Only how it is turned stays. Other files go as they are, and a video or an iPhone's HEIC photo may hold the place where it was taken; the page says so before the link is made. To be sure, have an agent make a clean copy.
+
+The link names the file by its path: moved or deleted, the link says that it is not there any more; replaced, it shows the new one. Garrison does not look whether the file is there when the link is made, so **Look at it** beside the new link opens it.
+
+How: the door checks the link and names its file in a header only it can set (`X-Garrison-File`); the gate in front of the file browser (`garrison gate`, `control-plane/internal/gate`) hands out that file from the library itself. So the file browser never sees the visitor, who is no guest and gets no cookie.
+
 ## Guests
 
 Whoever opens the link is a **guest** of that app: `guest-<random>`, in the headers a person's name comes in (`X-Auth-Request-User` and `X-Auth-Request-Preferred-Username`), with the ingress key as always. So an app written for signed-in people works for guests as it is, and each guest has things of their own in it. `X-Garrison-Guest` holds a name to show, such as "Swift Otter"; only guests have that header. Names may repeat; the id does not. An app gives a guest no rights by a name they picked.
@@ -32,4 +46,4 @@ Traefik asks the **door** (`garrison door`, `control-plane/internal/door`) about
 
 If the links cannot be read, guests stay out; people with an account do not notice.
 
-Tested in the scenario `share`.
+Tested in the scenarios `share` and, for one file, `media`.

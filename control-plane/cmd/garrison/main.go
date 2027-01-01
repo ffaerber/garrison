@@ -777,6 +777,7 @@ func gateCmd(args []string) error {
 	userHeader := fs.String("user-header", "X-Garrison-User", "the header the app reads the person from")
 	readPosts := fs.String("read-posts", "", "paths everyone signed in may POST to, comma-separated, e.g. a sign-in that makes a session")
 	closed := fs.String("closed", "/api/shares,/api/public,/api/users", "path prefixes nobody reaches, comma-separated: public links would open files past the sign-in, and the people are Garrison's")
+	files := fs.String("files", "", "the library's folder, of which a share link opens one file; empty: no such links")
 	fs.Parse(args)
 	up, err := url.Parse(*upstream)
 	if err != nil {
@@ -787,7 +788,7 @@ func gateCmd(args []string) error {
 		return fmt.Errorf("%s is not set: the gate needs a private environment", render.IngressKeyEnv)
 	}
 	g := &gate.Gate{Upstream: up, Key: key, Header: render.IngressHeader, UserHeader: *userHeader,
-		Writers: gate.Writers(os.Getenv("GARRISON_WRITERS")), ReadPosts: gate.Writers(*readPosts), Closed: gate.Writers(*closed)}
+		Writers: gate.Writers(os.Getenv("GARRISON_WRITERS")), ReadPosts: gate.Writers(*readPosts), Closed: gate.Writers(*closed), Files: *files}
 	log.Printf("gate on %s for %s; %d may change things", *listen, *upstream, len(g.Writers))
 	return (&http.Server{Addr: *listen, Handler: g, ReadHeaderTimeout: 10 * time.Second}).ListenAndServe()
 }

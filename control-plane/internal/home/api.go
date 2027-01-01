@@ -128,7 +128,7 @@ func (s *Server) apiRoutes() []apiRoute {
 			handler: s.apiVMAction, on: func(s *Server) bool { return s.Screens != nil && s.Apps != nil }},
 		{Method: "POST", Path: "/v1/apps/{unit}/{stack}/links", Tag: "apps", Summary: "Make a link that opens the app for whoever has it, without an account, for the unit's people and root admins: a guest of this app only, until the link ends or is taken back. The link is answered once", Returns: "",
 			Params:  []apiParam{{"unit", "path", "string", "the app's unit"}, {"stack", "path", "string", "the environment's stack, as /v1/apps names it"}},
-			Body:    []apiParam{{"days", "body", "integer", "how long it works, 1 to 90 days; 7 if left out"}},
+			Body:    []apiParam{{"days", "body", "integer", "how long it works, 1 to 90 days; 7 if left out"}, {"file", "body", "string", "of a file browser: the one file of the unit's library the link opens, and nothing else, e.g. videos/strawberries.mp4"}},
 			handler: s.apiShare, on: func(s *Server) bool { return s.Links != nil && s.Apps != nil }},
 		{Method: "DELETE", Path: "/v1/apps/links/{id}", Tag: "apps", Summary: "Take a link back, for the people of its unit and root admins: it and its guests are turned away within seconds", Returns: "",
 			Params: []apiParam{{"id", "path", "integer", "the link's ID, as /v1/apps lists it"}}, handler: s.apiUnshare, on: func(s *Server) bool { return s.Links != nil && s.Apps != nil }},

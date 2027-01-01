@@ -204,6 +204,13 @@ export function asksToShare(search) {
   return /^[a-z0-9-]+\/[a-z0-9-]+$/.test(app) ? app : '';
 }
 
+// asksForFile is the one file of its library such an address asks to share
+// (&file=videos/x.mp4); '' for the app itself.
+export function asksForFile(search) {
+  const q = new URLSearchParams(search);
+  return asksToShare(search) ? (q.get('file') || '').replace(/^\/?(data\/media\/)?/, '').slice(0, 1000) : '';
+}
+
 // asksDomains is the unit whose domains a page's address asks to show, as
 // agents link it (/apps?domains=todo); '' for none.
 export function asksDomains(search) {

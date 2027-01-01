@@ -18,6 +18,7 @@ type AppLink struct {
 	Unit    string
 	App     string   // the stack's name in the unit; its environment is main
 	Hosts   []string // the app's addresses when it was made: what it opens
+	File    string   // one file of the unit's library, which is all it opens then
 	By      string   // who made it
 	At      time.Time
 	Expires time.Time // when it ends, or ended if it was taken back
@@ -47,23 +48,24 @@ CREATE TABLE IF NOT EXISTS app_links (
   at      timestamptz NOT NULL,
   expires timestamptz NOT NULL
 );
+ALTER TABLE app_links ADD COLUMN IF NOT EXISTS file text NOT NULL DEFAULT '';
 `
 
 func (p *Postgres) MakeLink(ctx context.Context, l AppLink) (int64, error) {
 	var id int64
-	err := p.Pool.QueryRow(ctx, `INSERT INTO app_links (hash, unit, app, hosts, made_by, at, expires)
-VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`, l.Hash, l.Unit, l.App, l.Hosts, l.By, l.At.UTC(), l.Expires.UTC()).Scan(&id)
+	err := p.Pool.QueryRow(ctx, `INSERT INTO app_links (hash, unit, app, hosts, made_by, at, expires, file)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`, l.Hash, l.Unit, l.App, l.Hosts, l.By, l.At.UTC(), l.Expires.UTC(), l.File).Scan(&id)
 	return id, err
 }
 
 func (p *Postgres) OpenLinks(ctx context.Context) ([]AppLink, error) {
-	rows, err := p.Pool.Query(ctx, `SELECT id, hash, unit, app, hosts, made_by, at, expires FROM app_links WHERE expires > now() ORDER BY id DESC`)
+	rows, err := p.Pool.Query(ctx, `SELECT id, hash, unit, app, hosts, made_by, at, expires, file FROM app_links WHERE expires > now() ORDER BY id DESC`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (AppLink, error) {
 		var l AppLink
-		err := row.Scan(&l.ID, &l.Hash, &l.Unit, &l.App, &l.Hosts, &l.By, &l.At, &l.Expires)
+		err := row.Scan(&l.ID, &l.Hash, &l.Unit, &l.App, &l.Hosts, &l.By, &l.At, &l.Expires, &l.File)
 		return l, err
 	})
 }

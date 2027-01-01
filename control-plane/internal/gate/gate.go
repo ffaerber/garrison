@@ -37,6 +37,10 @@ type Gate struct {
 	// which would open files to people not signed in.
 	Closed []string
 
+	// Files is the library's folder, for links to one file (file.go); "":
+	// there are none.
+	Files string
+
 	// proxy is made at the first request, once: requests come several at
 	// a time.
 	once  sync.Once
@@ -47,6 +51,15 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	g.once.Do(func() { g.proxy = httputil.NewSingleHostReverseProxy(g.Upstream) })
 	if g.Key == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get(g.Header)), []byte(g.Key)) != 1 {
 		http.Error(w, "only through the installation's sign-in", http.StatusForbidden)
+		return
+	}
+	if strings.HasPrefix(r.URL.Path, FilePath) {
+		g.file(w, r)
+		return
+	}
+	if r.Header.Get(FileHeader) != "" {
+		// The door names a file only for its own address.
+		http.Error(w, "only the file of the link", http.StatusForbidden)
 		return
 	}
 	who := ""

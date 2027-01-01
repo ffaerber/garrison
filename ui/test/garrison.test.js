@@ -158,6 +158,10 @@ test('an address may ask to share an app, and nothing else', () => {
   assert.equal(g.asksToShare('?share=todo/web'), 'todo/web');
   assert.equal(g.asksToShare('?share=<b>/web'), '');
   assert.equal(g.asksToShare(''), '');
+  assert.equal(g.asksForFile('?share=shop/filebrowser&file=videos/a%20b.mp4'), 'videos/a b.mp4');
+  assert.equal(g.asksForFile('?share=shop/filebrowser&file=/data/media/x.jpg'), 'x.jpg');
+  assert.equal(g.asksForFile('?share=shop/filebrowser'), '');
+  assert.equal(g.asksForFile('?file=x.jpg'), '');
   assert.equal(g.whoOpens('people'), 'people with an account');
 });
 
