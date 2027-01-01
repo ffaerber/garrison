@@ -605,6 +605,13 @@ func podOf(s *stack.Stack, o Options, name string, svc stack.Service, key string
 		container["readinessProbe"] = object{"httpGet": object{"path": svc.Health, "port": svc.Port},
 			"periodSeconds": 5, "failureThreshold": 3}
 	}
+	if svc.Port > 0 && len(svc.Volumes) == 0 {
+		// Replaced while the new pod runs already: requests still come to
+		// the old one for a moment, until Traefik has heard of it, and are
+		// answered, not lost. With volumes it stops before the new one
+		// starts, and waiting would only make that longer.
+		container["lifecycle"] = object{"preStop": object{"sleep": object{"seconds": 5}}}
+	}
 	pod := object{
 		"initContainers":               []object{WaitForRules(time.Minute, true)},
 		"containers":                   []object{container},

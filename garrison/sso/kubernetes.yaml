@@ -85,6 +85,9 @@ spec:
             - { name: OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS, value: "true" }
           ports: [{ containerPort: 4180 }]
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /ping, port: 4180 }
             periodSeconds: 5
@@ -166,6 +169,9 @@ spec:
             - { name: OAUTH2_PROXY_SKIP_PROVIDER_BUTTON, value: "true" }
           ports: [{ containerPort: 4180 }]
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }]
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /ping, port: 4180 }
             periodSeconds: 5
