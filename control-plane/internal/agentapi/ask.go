@@ -85,6 +85,23 @@ func chainNamed(task string) string {
 	return ""
 }
 
+// notItsLead says why target is not the one to ask when task has a chain
+// run that another agent leads; "" if it is. The lead alone has the chain's
+// steps in the order they belong: the commander once had the coder run
+// software-updates, whose sentry decides what is updated.
+func notItsLead(asker, target agents.Agent, run sandbox.Run, task string) string {
+	name := chainNamed(task)
+	if name == "" || run.Follows != "" {
+		return ""
+	}
+	for _, c := range slices.Concat(asker.Chains, target.Chains) {
+		if c.Name == name && c.Lead != target.Name && c.Lead != asker.Name {
+			return fmt.Sprintf("not done: the chain %s is run by its lead, %s, who asks %s for its step. Ask %s with this same task; %s was not asked.", name, c.Lead, target.Name, c.Lead, target.Name)
+		}
+	}
+	return ""
+}
+
 // statusAsk is what the asked agent is told about its last line.
 const statusAsk = "End your answer with one line on how far you got: \"Status: done\", \"Status: partial: <what is missing>\" or \"Status: stuck: <what blocked you, e.g. no results, a page that would not load, an unclear task, a tool or right you lack>\". Be honest: whoever asked you decides by it whether to ask again."
 
@@ -267,6 +284,9 @@ func (s *Server) askAgent(ctx context.Context, c sandbox.Caller, raw json.RawMes
 	}
 	if which := s.whichApp(ctx, c, asker.Unit, target.Unit); which != "" {
 		return which, true
+	}
+	if why := notItsLead(asker, target, c.Run, in.Task); why != "" {
+		return why, true
 	}
 	n := c.Run.Asks.Add(target.ID())
 	if n > MaxAsks {

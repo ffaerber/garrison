@@ -1519,3 +1519,31 @@ func TestAnAskerWithALongTurnDoesNotWaitItOut(t *testing.T) {
 		t.Errorf("the asker waited on: %s", all)
 	}
 }
+
+// A chain is handed to the agent that leads it, and to no other; the lead
+// asks the others for their steps.
+func TestAChainGoesToItsLead(t *testing.T) {
+	updates := agents.Chain{Name: "software-updates", Lead: "sentry"}
+	commander := agents.Agent{Unit: "garrison", Name: "commander"}
+	sentry := agents.Agent{Unit: "media", Name: "sentry", Chains: []agents.Chain{updates}}
+	coder := agents.Agent{Unit: "media", Name: "coder", Chains: []agents.Chain{updates}}
+	const task = "Run the chain software-updates for the unit media."
+	for _, c := range []struct {
+		what          string
+		asker, target agents.Agent
+		follows, task string
+		refused       bool
+	}{
+		{"the coder in its place", commander, coder, "", task, true},
+		{"the lead", commander, sentry, "", task, false},
+		{"the lead asks for a step", sentry, coder, "", "For step 4 I run the chain software-updates: propose whoami v1.12.0.", false},
+		{"within a chain", commander, coder, "software-updates", task, false},
+		{"another task", commander, coder, "", "Change the colour.", false},
+		{"a chain nobody knows", commander, coder, "", "Run the chain nothing.", false},
+	} {
+		why := notItsLead(c.asker, c.target, sandbox.Run{Follows: c.follows}, c.task)
+		if (why != "") != c.refused || c.refused && !strings.Contains(why, "Ask sentry with this same task") {
+			t.Errorf("%s: %q", c.what, why)
+		}
+	}
+}
