@@ -66,10 +66,21 @@ func asJPEG(raw []byte) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// noneFor is how long "no model sees" holds without asking again: whoever
+// has just chosen one sends the next picture at once.
+const noneFor = 3 * time.Second
+
 // Sees is the model that looks at pictures, and its name at its provider;
 // false if none is chosen, or the one chosen may not be used any more.
 func (m *Models) Sees(ctx context.Context) (*LLM, string, bool) {
-	l, ok := m.current(ctx)
+	if llm, name, ok := m.seesWithin(ctx, cacheFor); ok {
+		return llm, name, true
+	}
+	return m.seesWithin(ctx, noneFor)
+}
+
+func (m *Models) seesWithin(ctx context.Context, age time.Duration) (*LLM, string, bool) {
+	l, ok := m.within(ctx, age)
 	if !ok || l.Providers.Sees == "" {
 		return nil, "", false
 	}

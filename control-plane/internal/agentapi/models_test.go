@@ -133,6 +133,17 @@ func TestModelsRouteAndSeed(t *testing.T) {
 	if ch := pulls()[0]; len(commits()) != 2 || ch.Title != "Models: local: 1 retired" {
 		t.Errorf("gone: %v %q", commits(), ch.Title)
 	}
+
+	// Chosen to look at pictures a moment ago: a picture sent now finds it,
+	// though the files read before are kept for a minute.
+	if _, _, ok := m.Sees(ctx); ok {
+		t.Error("a model looks at pictures, and none was chosen")
+	}
+	env.Write("garrison", "config", "main", "Pictures", map[string]string{"llm/providers.yaml": file("llm/providers.yaml") + "\nsees: \"local/small\"\n"})
+	m.read = m.read.Add(-2 * noneFor)
+	if llm, name, ok := m.Sees(ctx); !ok || name != "small" || llm.URL != provider.URL+"/v1" {
+		t.Errorf("just chosen: %v %s", ok, name)
+	}
 }
 
 func TestOnlyAdded(t *testing.T) {
