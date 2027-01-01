@@ -146,7 +146,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | Step | Today | Missing |
 | --- | --- | --- |
 | 1 News page | works, tested | |
-| 2 Public | a stack without `private: true` is open to anyone who reaches the machine; a person always confirms the change that opens it | the wish in plain words, tested; a public address with Let's Encrypt on a real domain, not tried yet |
+| 2 Public | a stack without `private` is open to anyone who reaches the machine; a person always confirms the change that opens it | the wish in plain words, tested; a public address with Let's Encrypt on a real domain, not tried yet |
 | 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval; the blueprint `business` (website, blog, library) | that blueprint tried on a machine |
 | 4 Inventory | designed ([ontology.md](ontology.md); [ideas.md](ideas.md), "Selling") | to be built; it can begin as a small app of the unit |
 | 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |
@@ -170,7 +170,7 @@ An order that gives something to use at each step: sharing an app by a link, and
 4. The friend taps it and plays: no account, no sign-in, nothing to install.
 5. The app's page lists its links: who made each, until when, and a button to take it back. Once it is taken back, the link says so in plain words.
 
-Three ways to open an app, from narrow to wide: people with an account (as every new app); **anyone with the link**, until it ends; everyone (public). A file of the library is shared by the same kind of link (S10, step 10).
+Four ways to open an app, from narrow to wide: the unit's people (as every new app); everyone with an account; **anyone with the link**, until it ends; everyone (public). A file of the library is shared by the same kind of link (S10, step 10).
 
 What it needs: the gate in front of apps lets a visitor with a valid link in, to that app only, as a guest (S12 says who a guest is); a rule in code that a person confirms each link and each opening to the public, also where agents decide; and the machine reachable from the internet under a real domain, as a link to a home network's address opens nowhere else.
 

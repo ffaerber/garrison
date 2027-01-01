@@ -85,3 +85,40 @@ environments:
 		t.Errorf("cors %v", cors)
 	}
 }
+
+// An app for its unit's people asks the door for them at each of its
+// addresses, an own domain's too, and is never behind less.
+func TestAnAppForItsUnit(t *testing.T) {
+	for private, want := range map[string]string{"unit": SSOUnitMiddleware, "true": SSOMiddleware} {
+		s, err := stack.ParseIn([]byte("entrypoint: page\nservices:\n  page: { image: \"x/y:1\", port: 80 }\n  back: { image: \"x/y:1\", port: 80, public: api }\nenvironments:\n  main: { private: "+private+" }\n"), "todo", "web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := Kubernetes(s, Options{Environment: "main", Domain: "home.test", IngressKey: "abc", CertResolver: ACMEResolver,
+			Domains: &stack.Domains{Domains: []stack.OwnDomain{{Domain: "firstdomain.test"}}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		signed := 0
+		for dec := yaml.NewDecoder(strings.NewReader(string(out))); ; {
+			var o map[string]any
+			if dec.Decode(&o) != nil {
+				break
+			}
+			if o["kind"] != "Ingress" {
+				continue
+			}
+			meta := o["metadata"].(map[string]any)
+			mw, _ := meta["annotations"].(map[string]any)["traefik.ingress.kubernetes.io/router.middlewares"].(string)
+			if strings.Contains(mw, "moved") {
+				continue // leads to the address that is checked
+			}
+			if signed++; !strings.Contains(mw, want) {
+				t.Errorf("private: %s, %v: %q", private, meta["name"], mw)
+			}
+		}
+		if signed < 3 {
+			t.Errorf("private: %s: %d addresses", private, signed)
+		}
+	}
+}

@@ -227,7 +227,7 @@ export function domainSays(d) {
 
 // whoOpens says in plain words who may open an app, by its access.
 export function whoOpens(access) {
-  return { people: 'people with an account', signup: 'anyone who signs up', everyone: 'everyone, without an account' }[access] || '';
+  return { unit: 'the unit’s people', people: 'everyone with an account', signup: 'anyone who signs up', everyone: 'everyone, without an account' }[access] || '';
 }
 
 // byUnit groups apps by unit, garrison's first, as the dashboard does.

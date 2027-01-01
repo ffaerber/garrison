@@ -273,8 +273,12 @@
           "description": "Optional. Must be the stack name on main and <environment>-<stack> elsewhere."
         },
         "private": {
-          "type": "boolean",
-          "description": "Put the environment behind the Keycloak login, for Garrison's people."
+          "enum": [
+            true,
+            false,
+            "unit"
+          ],
+          "description": "Put the environment behind Garrison's sign-in. unit: for the unit's people (members.yaml) and root admins alone, as a new app should be. true: for everyone with an account in Garrison. Share links open both."
         },
         "signin": {
           "enum": [

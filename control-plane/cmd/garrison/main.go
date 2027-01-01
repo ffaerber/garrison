@@ -684,7 +684,7 @@ func gatewayCmd(args []string) error {
 	}
 	tools.LoginsDir = *loginsDir
 	if *browser != "" {
-		tools.Browser = &gateway.Browser{URL: *browser, Domain: domain, Private: tools.PrivateHost,
+		tools.Browser = &gateway.Browser{URL: *browser, Domain: domain, Private: tools.PrivateHost, Unit: tools.UnitOnlyAt,
 			Web: *webBrowser, ProxyKey: serviceKey, PlayerKey: door.KeyFrom(adminPassword)}
 	}
 	mcp := &gateway.MCP{
@@ -802,6 +802,7 @@ func doorCmd(args []string) error {
 	sso := fs.String("sso", "http://sso:4180/", "the login proxy")
 	ssoPublic := fs.String("sso-public", "http://sso-public:4180/", "the login proxy of the realm public")
 	deployer := fs.String("deployer", "http://deployer:8090", "the deployer, which knows the units' own domains")
+	gitURL := fs.String("git", "http://git:3000", "the Git server, which knows who is in a unit")
 	config := fs.String("config", etcDir+"/install.env", "installation settings: DOMAIN")
 	passwordFile := fs.String("password-file", etcDir+"/admin-password", "the admin password, from which the guests' key derives")
 	feed := eventsFlags(fs)
@@ -829,7 +830,8 @@ func doorCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	d := &door.Door{Links: store, SSO: u, SSOPublic: public, Domains: door.RemoteDomains(*deployer),
+	git := &gitserver.Client{URL: *gitURL, ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password)))}
+	d := &door.Door{Links: store, People: door.UnitPeople(git, nil), SSO: u, SSOPublic: public, Domains: door.RemoteDomains(*deployer),
 		Key: door.KeyFrom(strings.TrimSpace(string(password))), Domain: vars["DOMAIN"]}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })

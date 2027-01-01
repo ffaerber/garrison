@@ -15,4 +15,5 @@ services:
     resources: { memory: 2Gi }
 
 environments:
+  # Everyone with an account: the household watches, also who is not in the unit.
   main: { private: true }

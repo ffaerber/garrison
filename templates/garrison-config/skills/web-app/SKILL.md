@@ -46,7 +46,7 @@ Each template's README says what its files do and what to keep: read it before c
 
 - **Environments are branches** of the API's repo (the stack's `source`): `main` at `https://<unit>.<domain>`, `dev` at `https://dev-web.<unit>.<domain>` with its API at `https://dev-api.<unit>.<domain>`, a pull request as a preview. The front end's image is its repo's commit on the same branch (`{{commit:web}}`), else its main. A push to either repo deploys again.
 - **The API** has `public: api` (its own address), `health: /health` (2xx only while its database answers; the front end's is `/healthz`), and `replicas: 2` once people use it, so a deploy or a crash of one copy is not noticed.
-- **Both environments `private: true`,** behind the sign-in. A page for the public leaves `private` out of its environment (`main: {}`), which opens the API's address with it: the API then refuses whatever needs a person. An admin always merges that change.
+- **Both environments `private: unit`,** behind the sign-in, for the unit's people; `private: true` when everyone with an account in Garrison should use it. A page for the public leaves `private` out of its environment (`main: {}`), which opens the API's address with it: the API then refuses whatever needs a person. An admin always merges that change.
 - **Logs** go to stdout, one line per event worth knowing (a request that failed, a job's result), never personal data or secrets. Loki keeps them; Grafana's Stack and Logs dashboards show them by stack and service, and Traffic shows the requests and errors Traefik counts by route. A dashboard of the app's own is a `dashboards/<app>.json` in the API's repo, which Garrison puts in the unit's Grafana folder.
 
 ## Building one, in order

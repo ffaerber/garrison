@@ -159,7 +159,7 @@
   say: |
     garrison/commander asks you, working for bob.
 
-    Task: In unit todo, bob (member) asks for the quotes repo to run as an app at https://sayings.todo.home.test/, serving the file /etc/motd for now (QUOTES_FILE=/etc/motd). Propose stacks/sayings.yaml: source quotes, image {{registry}}/todo/quotes:{{commit}}, port 8080, env QUOTES_FILE=/etc/motd, health: /, environments main with private: true. Confirm /etc/motd exists in the built image; if it does not, say so in your answer rather than editing the app code.
+    Task: In unit todo, bob (member) asks for the quotes repo to run as an app at https://sayings.todo.home.test/, serving the file /etc/motd for now (QUOTES_FILE=/etc/motd). Propose stacks/sayings.yaml: source quotes, image {{registry}}/todo/quotes:{{commit}}, port 8080, env QUOTES_FILE=/etc/motd, health: /, environments main with private: unit. Confirm /etc/motd exists in the built image; if it does not, say so in your answer rather than editing the app code.
     A good answer: A proposed pull request adding the sayings stack to todo/config, with its link, and a short note of what will answer at https://sayings.todo.home.test once merged.
 
     Your last message is your answer; garrison/commander gets it word for word. End your answer with one line on how far you got: "Status: done", "Status: partial: <what is missing>" or "Status: stuck: <what blocked you>".
@@ -195,7 +195,7 @@
               port: 8080
               health: /healthz
           environments:
-            main: { private: true }
+            main: { private: unit }
       - answer: "error: not found"
         error: true
     list_stacks: "web.todo (commit 2d862d2e79c3)\n  at https://todo.home.test/"

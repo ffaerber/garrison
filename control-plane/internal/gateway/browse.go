@@ -29,9 +29,9 @@ import (
 const BrowseIdle = 5 * time.Minute
 
 type tab struct {
-	web     bool       // the public web's browser, through the proxy
-	mu      sync.Mutex // one action at a time
-	token   atomic.Value
+	web     bool         // the public web's browser, through the proxy
+	mu      sync.Mutex   // one action at a time
+	in      atomic.Value // SignIn
 	ctx     context.Context
 	cancel  func()
 	last    time.Time
@@ -182,7 +182,7 @@ func (b *Browser) webTab(ctx context.Context, key, agent string) (*tab, error) {
 	return t, nil
 }
 
-func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
+func (b *Browser) tab(ctx context.Context, key string, in SignIn) (*tab, error) {
 	b.browsing.mu.Lock()
 	defer b.browsing.mu.Unlock()
 	if b.browsing.tabs == nil {
@@ -190,7 +190,7 @@ func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
 		go b.reap()
 	}
 	if t := b.browsing.tabs[key]; t != nil && t.ctx.Err() == nil {
-		t.token.Store(token)
+		t.in.Store(in)
 		return t, nil
 	}
 	devtools, err := b.devtools(ctx)
@@ -200,12 +200,12 @@ func (b *Browser) tab(ctx context.Context, key, token string) (*tab, error) {
 	actx, cancelAlloc := remote.NewAllocator(context.Background(), devtools)
 	tctx, cancelTab := chromedp.NewContext(actx, chromedp.WithNewBrowserContext())
 	t := &tab{ctx: tctx, cancel: func() { cancelTab(); cancelAlloc() }, last: time.Now()}
-	t.token.Store(token)
+	t.in.Store(in)
 	intercept(tctx, &t.blocked, func(e *fetch.EventRequestPaused) (fetch.ContinueRequestParams, bool) {
 		if !b.Allowed(e.Request.URL) {
 			return fetch.ContinueRequestParams{}, false
 		}
-		return b.continueAs(e, t.token.Load().(string)), true
+		return b.continueAs(e, t.in.Load().(SignIn)), true
 	})
 	if err := chromedp.Do(tctx, enableFetch(false), chromedp.EmulateViewport(1280, 900)); err != nil {
 		t.cancel()
@@ -233,10 +233,10 @@ func (b *Browser) reap() {
 }
 
 // Browse does one action in the tab of key and returns the page as it is
-// then: on the installation's own pages as the account whose token token
-// gives, on the public web as agent, anonymous, through the internet proxy.
+// then: on the installation's own pages as signIn
+// says, on the public web as agent, anonymous, through the internet proxy.
 // Without a url, it acts where key's last page was.
-func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (string, error), a Action) (p Page, err error) {
+func (b *Browser) Browse(ctx context.Context, key, agent string, signIn func() (SignIn, error), a Action) (p Page, err error) {
 	b.browsing.mu.Lock()
 	web := b.browsing.web[key]
 	b.browsing.mu.Unlock()
@@ -255,11 +255,11 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, token func() (s
 	if web {
 		t, err = b.webTab(ctx, key, agent)
 	} else {
-		var tok string
-		if tok, err = token(); err != nil {
+		var in SignIn
+		if in, err = signIn(); err != nil {
 			return Page{}, err
 		}
-		t, err = b.tab(ctx, key, tok)
+		t, err = b.tab(ctx, key, in)
 	}
 	if err != nil {
 		return Page{}, err

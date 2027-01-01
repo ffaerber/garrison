@@ -209,14 +209,14 @@ func TestAnAgentSignsInAsItself(t *testing.T) {
 	agent := &agents.Agent{Unit: "todo", Name: "designer", Tools: []string{"browse", "screenshot"}}
 	routine := Person{Name: AgentAccount(agent), Unattended: true, Owner: "bob"}
 	tools := &Tools{Keycloak: &Keycloak{URL: srv.URL, User: "root", Password: "pw"}}
-	if tok, err := tools.signIn(context.Background(), routine, agent); err != nil || tok != "token-of-agent-todo-designer" {
-		t.Errorf("routine: %q %v", tok, err)
+	if tok, err := tools.signIn(context.Background(), routine, agent); err != nil || tok.Token != "token-of-agent-todo-designer" {
+		t.Errorf("routine: %q %v", tok.Token, err)
 	}
-	if tok, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, agent); err != nil || tok != "token-of-agent-todo-designer" {
-		t.Errorf("for a person: %q %v", tok, err)
+	if tok, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, agent); err != nil || tok.Token != "token-of-agent-todo-designer" {
+		t.Errorf("for a person: %q %v", tok.Token, err)
 	}
-	if tok, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, nil); err != nil || tok != "bobs" {
-		t.Errorf("bob's own program: %q %v", tok, err)
+	if tok, err := tools.signIn(context.Background(), Person{Name: "bob", Token: "bobs"}, nil); err != nil || tok.Token != "bobs" {
+		t.Errorf("bob's own program: %q %v", tok.Token, err)
 	}
 	// Garrison's own pages need a sign-in, which a routine without Keycloak
 	// has not; screenshots are refused before anything runs.

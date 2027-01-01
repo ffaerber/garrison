@@ -33,4 +33,4 @@ environments:
   main: {}
 ```
 
-`main: { private: true }` puts it behind the installation's sign-in instead, for the unit's people to look first.
+`main: { private: unit }` puts it behind the installation's sign-in instead, for the unit's people to look first.

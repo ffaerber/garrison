@@ -25,6 +25,9 @@ const (
 	// SSOMiddleware is the sign-in in front of private apps: Garrison's
 	// people, and guests with a share link of the app (internal/door).
 	SSOMiddleware = "sso-app@file"
+	// SSOUnitMiddleware is the same for apps that only their unit's people
+	// open (private: unit), and guests with a share link.
+	SSOUnitMiddleware = "sso-unit@file"
 	// SSOPublicMiddleware is the one of the realm public, where anyone may
 	// sign up (signin: public).
 	SSOPublicMiddleware = "sso-public@file"
@@ -357,7 +360,10 @@ func Kubernetes(s *stack.Stack, o Options) ([]byte, error) {
 		}
 		if env.SignedIn() {
 			mw := SSOMiddleware
-			if !env.Private {
+			switch env.Private {
+			case stack.ForUnit:
+				mw = SSOUnitMiddleware
+			case stack.ForNobody:
 				mw = SSOPublicMiddleware
 			}
 			if key != "" {

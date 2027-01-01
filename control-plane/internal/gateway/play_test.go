@@ -180,7 +180,7 @@ func TestPlayIsForTheUnitsApps(t *testing.T) {
 	tools := &Tools{WorkDir: dir, Browser: &Browser{Domain: "home.test"}}
 	for u, want := range map[string]string{"https://game.todo.home.test/": "todo true", "https://news.todo.home.test/x": "todo false",
 		"https://api.garrison.home.test/": "garrison false", "https://gone.todo.home.test/": " false", "https://example.org/": " false"} {
-		unit, private := tools.appAt(u)
+		unit, private, _ := tools.appAt(u)
 		if got := fmt.Sprintf("%s %t", unit, private); got != want {
 			t.Errorf("%s: %q, want %q", u, got, want)
 		}

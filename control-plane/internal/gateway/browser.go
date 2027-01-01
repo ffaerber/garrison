@@ -18,6 +18,8 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
+
+	"garrison/control-plane/internal/door"
 )
 
 // Browser takes screenshots with the control plane's headless Chrome, with
@@ -47,8 +49,13 @@ type Browser struct {
 	// agent comes (BrowserProxyPassword).
 	ProxyKey string
 
+	// Unit is the unit whose app answers at a hostname, "" for none: for the
+	// passes to apps that only their unit's people open.
+	Unit func(host string) string
+
 	// PlayerKey signs the cookies that make the players of play guests of a
-	// private app (door.KeyFrom); nil: they come as strangers.
+	// private app, and those passes (door.KeyFrom); nil: they come as
+	// strangers, and there are no passes.
 	PlayerKey []byte
 
 	browsing browsing // tabs of browse, by person and agent
@@ -71,6 +78,32 @@ func (b *Browser) Public(u string) bool {
 		return false
 	}
 	return !b.Allowed("https://" + p.Host + "/")
+}
+
+// SignIn is who the browser is at the installation's own pages.
+type SignIn struct {
+	Token string // the account's, in Keycloak
+	// May tells whether it may open unit's apps that are for the unit's
+	// people alone, for whom it works (Tools.signIn); nil: the door knows by
+	// the account.
+	May func(unit string) bool
+}
+
+// pass is what the door lets the browser into the app at host by, if in may
+// open it and the door cannot know that by its account; "" for none.
+func (b *Browser) pass(u string, in SignIn) string {
+	if in.May == nil || b.Unit == nil || len(b.PlayerKey) == 0 {
+		return ""
+	}
+	p, err := url.Parse(u)
+	if err != nil {
+		return ""
+	}
+	unit := b.Unit(strings.TrimSuffix(strings.ToLower(p.Hostname()), "."+b.Domain))
+	if unit == "" || !in.May(unit) {
+		return ""
+	}
+	return door.Pass(b.PlayerKey, unit, time.Now())
 }
 
 // Shot is a screenshot and what the page was.
@@ -112,14 +145,17 @@ func (b *Browser) SendsToken(u string) bool {
 
 // continueAs lets a paused request go on: with the token where
 // SendsToken says so, as the page made it elsewhere.
-func (b *Browser) continueAs(e *fetch.EventRequestPaused, token string) fetch.ContinueRequestParams {
+func (b *Browser) continueAs(e *fetch.EventRequestPaused, in SignIn) fetch.ContinueRequestParams {
 	p := fetch.ContinueRequestParams{RequestID: e.RequestID}
 	if !b.SendsToken(e.Request.URL) {
 		return p
 	}
-	headers := []*fetch.HeaderEntry{{Name: "Authorization", Value: "Bearer " + token}}
+	headers := []*fetch.HeaderEntry{{Name: "Authorization", Value: "Bearer " + in.Token}}
+	if pass := b.pass(e.Request.URL, in); pass != "" {
+		headers = append(headers, &fetch.HeaderEntry{Name: door.PassHeader, Value: pass})
+	}
 	for k, v := range e.Request.Headers {
-		if !strings.EqualFold(k, "Authorization") {
+		if !strings.EqualFold(k, "Authorization") && !strings.EqualFold(k, door.PassHeader) {
 			headers = append(headers, &fetch.HeaderEntry{Name: k, Value: fmt.Sprint(v)})
 		}
 	}
@@ -188,9 +224,9 @@ func devtoolsOf(ctx context.Context, base string) (string, error) {
 	return u.String(), nil
 }
 
-// Shoot loads page as the account whose token this is and takes a
+// Shoot loads page as in and takes a
 // screenshot: of the window, or of the whole page.
-func (b *Browser) Shoot(ctx context.Context, token, page string, width, height int, fullPage bool) (Shot, error) {
+func (b *Browser) Shoot(ctx context.Context, in SignIn, page string, width, height int, fullPage bool) (Shot, error) {
 	if !b.Allowed(page) {
 		return Shot{}, fmt.Errorf("%w: only pages at https://<name>.%s can be shot", ErrInvalid, b.Domain)
 	}
@@ -210,7 +246,7 @@ func (b *Browser) Shoot(ctx context.Context, token, page string, width, height i
 		if !b.Allowed(e.Request.URL) {
 			return fetch.ContinueRequestParams{}, false
 		}
-		return b.continueAs(e, token), true
+		return b.continueAs(e, in), true
 	})
 
 	var shot Shot

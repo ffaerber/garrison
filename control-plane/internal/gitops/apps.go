@@ -47,8 +47,10 @@ type App struct {
 	Spec    string            `json:"spec,omitempty"` // a hash of the stack file, which redeploys when it changes
 	// Private: the environment is behind the sign-in, at Hosts, its
 	// hostnames: the entry point's and those of its public services.
-	Private bool     `json:"private,omitempty"`
-	Hosts   []string `json:"hosts,omitempty"`
+	Private bool `json:"private,omitempty"`
+	// UnitOnly: only the unit's people open it (private: unit).
+	UnitOnly bool     `json:"unit_only,omitempty"`
+	Hosts    []string `json:"hosts,omitempty"`
 	// Held: a restore failed partway and could not be undone, so its data
 	// are of mixed times; it is not deployed, which would start it, until
 	// a restore of it is done. Why, for the feed.
@@ -514,7 +516,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 					spec = commitsSpec(spec, commits)
 				}
 				app := App{Unit: ns, Repo: name, Environment: env, Stack: render.StackName(s, env), Commit: commit, Commits: commits, Source: s.Source, Spec: spec,
-					Private: s.Environments[env].Private}
+					Private: s.Environments[env].Private != stack.ForNobody, UnitOnly: s.Environments[env].Private == stack.ForUnit}
 				for _, svc := range s.ServiceNames() {
 					app.Hosts = append(app.Hosts, s.ServiceHostnames(env, svc)...)
 				}
@@ -536,7 +538,7 @@ func (c *Config) syncApps(ctx context.Context, force bool, prev map[string]App) 
 				}
 				if old, ok := prev[key]; ok && !c.redo[key] && old.Spec == spec && (s.Source == "" || old.Commit == commit) {
 					// State written before these were kept gets them here.
-					old.Private, old.Hosts = app.Private, app.Hosts
+					old.Private, old.UnitOnly, old.Hosts = app.Private, app.UnitOnly, app.Hosts
 					next[key] = old
 					continue
 				}

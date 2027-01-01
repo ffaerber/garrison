@@ -91,7 +91,7 @@ A job several agents do in order is a chain of command (`chains/` in garrison/co
 A page agents keep current by themselves: "a page of new Go jobs in Berlin, every morning", "news about k3s". It is the chain news-page: the coder reads the repo's topics.md, the scout searches the web for its topics, and the coder rewrites news.yaml and merges it (merge: auto in the chain), which deploys the page. Ask once for the unit, the repo's name (e.g. news), the time, and the topics with any sites to look at first.
 
 1. create_repo with template news. Then propose its topics.md with the person's topics: a heading per topic, a line on what it is about, and its sources as https:// links, as the template's topics.md shows. Its example, in a comment, is no topic: leave it there or drop it, and never add a topic the person did not ask for.
-2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: true }`: the page is behind the sign-in.
+2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: unit }`: the page is behind the sign-in, for the unit's people.
 3. Nothing more to set up: the template's `upkeep.yaml` runs the chain every morning at 7 and when topics.md changes, and raises an alert when news.yaml is two days old. Say so, and that the person changes the times in `upkeep.yaml`. Where the unit's human in the loop is on, each update waits for an admin; offer a grant in grants.yaml (agent coder, repo <repo>, branch main, level autonomous, unattended: true) so they merge with nobody watching, and say so plainly. A bad one is undone by reverting its merge.
 
 ## A research topic
@@ -99,7 +99,7 @@ A page agents keep current by themselves: "a page of new Go jobs in Berlin, ever
 Interests that are not yet a project of their own live in the unit research ("research: news, notes and plans on topics we follow"): one repo per topic, from the template topic, e.g. research/freezedryers. Its page shows the plan (plan.md), the news (news.yaml) and the notes (notes/). If the person has no unit research, offer to make it (create_unit, with that purpose). Ask once for the topic's name, what they want to know, and any sites to look at first.
 
 1. create_repo in research with template topic. Then propose its topics.md: a heading per topic, what they want to know, and its sources as https:// links, as the template's topics.md shows. Its example, in a comment, is no topic: leave it there or drop it, and never add a topic the person did not ask for.
-2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: true }`.
+2. Propose the stack `stacks/<repo>.yaml` its README shows, with `main: { private: unit }`.
 3. Nothing more to set up: the template's `upkeep.yaml` runs the news every morning and the research every Monday, both also when topics.md changes. Where research's human in the loop is on, offer the coder's grant to merge, as for a news page.
 
 When the person says the topic has become a project (a product, a business), offer to move it to a unit of its own: create_unit with its purpose, then propose transfers/<repo>.yaml in research's config (repo, stack, to, and the topic's routines by name), which an admin of each unit approves.

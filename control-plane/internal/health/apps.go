@@ -29,7 +29,8 @@ type App struct {
 	Hosts       []string `json:"hosts"`
 	Desired     int      `json:"desired"`
 	Running     int      `json:"running"`
-	// Access is who may open it: AccessPeople, AccessSignup or everyone ("").
+	// Access is who may open it: AccessUnit, AccessPeople, AccessSignup or
+	// everyone ("").
 	Access string `json:"access,omitempty"`
 	// Files: it is a file browser of its unit's library (files/), whose gate
 	// opens links to one file.
@@ -38,7 +39,8 @@ type App struct {
 
 // Who may open an app, by the sign-in in front of it.
 const (
-	AccessPeople = "people" // Garrison's people, and guests with a link
+	AccessUnit   = "unit"   // the unit's people, and guests with a link
+	AccessPeople = "people" // everyone with an account, and guests with a link
 	AccessSignup = "signup" // anyone who signs up
 )
 
@@ -49,6 +51,8 @@ func accessOf(annotations map[string]string) string {
 		return AccessSignup
 	case strings.Contains(mw, "sso@file"), strings.Contains(mw, "sso-api@file"), strings.Contains(mw, render.SSOMiddleware):
 		return AccessPeople
+	case strings.Contains(mw, render.SSOUnitMiddleware):
+		return AccessUnit
 	}
 	return ""
 }

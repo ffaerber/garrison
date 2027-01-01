@@ -89,7 +89,7 @@ One Garrison account for everything, on the phone and the TV too. Each ready par
 |---|---|---|---|
 | `oidc` | the app itself offers "sign in with Garrison", through Keycloak | the browser, and phone apps that support it; no second login | not built |
 | `ldap` | the app asks for name and password and checks them against Garrison's accounts | apps on a TV or phone without `oidc`; typed once per device | not built; Keycloak does not speak LDAP to apps, so it needs a small service beside it, or a plugin of the app: which one is maintained is to be checked |
-| `gate` | Garrison's sign-in stands in front of the app | every app in the browser; one with a login of its own asks twice | what `private: true` does |
+| `gate` | Garrison's sign-in stands in front of the app | every app in the browser; one with a login of its own asks twice | what `private: unit` and `private: true` do |
 | `own` | only the app's own accounts | the last resort, chosen openly by a person | possible without `private` |
 
 - **Garrison makes the connection.** For `oidc` the deployer makes the client in Keycloak, for that app's address alone, and gives the app its ID and secret as a secret of its environment, as it makes database passwords. Nobody copies them by hand, and no agent sees them.

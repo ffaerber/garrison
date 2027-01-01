@@ -56,6 +56,11 @@ check "nobody sees the site without an account" status_is 302 "$unit" / 180
 shop_login() { sso_login "$tmp/shop-$1.jar" "$site/" "$TEST_PASSWORD" "$tmp/shop-$1.html" "$1" >/dev/null 2>&1 && sso_login "$tmp/shop-$1.jar" "https://filebrowser.$unit.$DOMAIN/" "$TEST_PASSWORD" "$tmp/shop-fb.html" "$1" >/dev/null 2>&1; }
 page() { web -b "$tmp/shop-alice.jar" -L "$@"; }
 check "alice opens it"                     until_true 180 shop_login alice
+# She said that only she should see it: an account alone opens neither.
+shop_login bob || true
+bob_gets() { [ "$(web -b "$tmp/shop-bob.jar" -o /dev/null -w '%{http_code}' "$1")" = 403 ]; }
+check "bob, who has an account, does not get in" until_true 60 bob_gets "$site/"
+check "nor to her photos"                  until_true 60 bob_gets "https://filebrowser.$unit.$DOMAIN/"
 # shows WORD...: the start page, or a page it links to, has every WORD.
 shows() {
   page "$site/" > "$tmp/shop.html"

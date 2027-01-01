@@ -53,7 +53,7 @@ func (m *Members) linkOver(ctx context.Context, l events.AppLink, roots []string
 	} else if err != nil {
 		return "", err
 	}
-	if s, err := stack.ParseIn([]byte(data), l.Unit, l.App); err == nil && !s.Environments[stack.MainEnvironment].Private {
+	if s, err := stack.ParseIn([]byte(data), l.Unit, l.App); err == nil && s.Environments[stack.MainEnvironment].Private == stack.ForNobody {
 		return "the app is not behind the sign-in any more", nil
 	}
 	if slices.Contains(roots, l.By) {

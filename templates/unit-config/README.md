@@ -24,7 +24,7 @@ services:
       data: { dataset: database, size: 1Gi, path: /database }
     resources: { memory: 128Mi }
 environments:
-  main: { private: true }
+  main: { private: unit }   # for this unit's people; true: for everyone with an account
 ```
 
 An app's name is its file's name, for what it is (`filebrowser`, `shop`), never the unit's own. The page people see is `web`, which answers at `https://<unit>.<domain>` too. An app's address and its data carry its unit: `https://filebrowser.<unit>.<domain>`, `garrison/ns/<unit>/stacks/filebrowser/filebrowser.<unit>.database`, so that every unit has its own. A domain of the unit's own, for an app or the whole unit, is an entry of `domains.yaml` (`domains: [{ domain: freshdry.example, app: shop }]`); the Apps page lists the DNS records it needs. The data here are the file browser's own database (its users and settings), never the media, which is the unit's share.

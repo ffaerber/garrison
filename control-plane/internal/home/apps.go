@@ -92,7 +92,7 @@ type appView struct {
 	// person may open their screens (MaySeeScreen).
 	VMs    []kube.VM `json:"vms,omitempty"`
 	Screen bool      `json:"screen,omitempty"`
-	// Access is who may open it: people (with an account), signup or
+	// Access is who may open it: unit (its people), people (with an account), signup or
 	// everyone.
 	Access string `json:"access"`
 	// Share: this person may make links that open it without an account,

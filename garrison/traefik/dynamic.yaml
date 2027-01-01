@@ -67,6 +67,8 @@ http:
       headers:
         customRequestHeaders:
           Authorization: ""
+          # The agents' browser shows it to the door alone (sso-unit).
+          X-Garrison-Pass: ""
     sso-check:
       forwardAuth:
         address: http://sso.garrison.svc.cluster.local:4180/
@@ -96,6 +98,21 @@ http:
           - X-Auth-Request-Preferred-Username
           - X-Garrison-Guest
           # The one file a link opens (docs/sharing.md, "One file").
+          - X-Garrison-File
+    # The same for apps that only their unit's people open (private: unit):
+    # the door looks up who is in the unit, which the address names.
+    sso-unit:
+      chain:
+        middlewares: [sso-unit-check, sso-drop-token]
+    sso-unit-check:
+      forwardAuth:
+        address: http://door.garrison.svc.cluster.local:8064/unit
+        addAuthCookiesToResponse: [_oauth2_proxy, _oauth2_proxy_0, _oauth2_proxy_1, _oauth2_proxy_2, _oauth2_proxy_3]
+        authResponseHeaders:
+          - X-Auth-Request-User
+          - X-Auth-Request-Email
+          - X-Auth-Request-Preferred-Username
+          - X-Garrison-Guest
           - X-Garrison-File
     # The same as sso-public at a unit's own domain, where the login proxy's
     # cookie does not reach: the door asks it (docs/domains.md).

@@ -1,5 +1,4 @@
-# The file browser over the unit's library: everyone signed in looks, the
-# unit's people change files.
+# The file browser over the unit's library, for the unit's people.
 entrypoint: web
 
 services:
@@ -13,4 +12,4 @@ services:
       data: { dataset: database, size: 1Gi, path: /database }
 
 environments:
-  main: { private: true }
+  main: { private: unit }

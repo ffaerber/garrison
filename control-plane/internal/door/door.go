@@ -79,6 +79,9 @@ type Door struct {
 	SSOPublic *url.URL
 	// Domains are the units' own domains in use (own.go); nil: none.
 	Domains func(context.Context) ([]Own, error)
+	// People tells whether a person is in a unit, or a root admin (unit.go);
+	// nil: nobody opens the apps for a unit's people but by a link.
+	People func(ctx context.Context, unit, name string) (bool, error)
 
 	// pause waits; nil: time passes as it does. Tests move their clock.
 	pause func(context.Context, time.Duration)
@@ -174,24 +177,32 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.back(w, r, rl, *own, host, query)
 		return
 	}
-	// ask lets a person in, or whom refused lets in if it is set.
-	ask := func(refused func()) {
-		if own != nil {
-			d.askAtOwn(w, r, rl, *own, host, refused)
-			return
-		}
-		d.ask(w, r, refused)
-	}
-	if rl.name == "public" {
-		ask(nil)
-		return
-	}
-	person := isPerson(r)
-	// Links and guests know an app by its host at the installation's domain,
-	// wherever it is opened.
+	// Links, guests and units know an app by its host at the installation's
+	// domain, wherever it is opened.
 	at := host
 	if own != nil {
 		at = own.hostOf(host, d.Domain)
+	}
+	// askFor lets a person in whom may lets, if it is set, or whom refused
+	// lets in if that is.
+	askFor := func(may func(http.Header) bool, refused func()) {
+		if own != nil {
+			d.askAtOwn(w, r, rl, *own, host, may, refused)
+			return
+		}
+		d.ask(w, r, may, refused)
+	}
+	// ask lets in the people the app is for.
+	ask := func() { askFor(nil, nil) }
+	if r.URL.Path == UnitPath {
+		ask = func() { askFor(func(answer http.Header) bool { return d.inUnit(w, r, d.unitAt(at), answer) }, nil) }
+	}
+	if rl.name == "public" {
+		ask()
+		return
+	}
+	person := isPerson(r)
+	if own != nil {
 		id, _ := d.session(r, rl, *own)
 		person = id != "" || r.Header.Get("Authorization") != ""
 	}
@@ -210,7 +221,7 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	g, known := d.guest(r, at)
 	if !known {
-		ask(nil)
+		ask()
 		return
 	}
 	links, err := d.links(r.Context())
@@ -225,8 +236,8 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case in && person:
 		// Someone with an account opened a link too: they are themselves
-		// while their session holds.
-		ask(func() { welcome(w, g) })
+		// while their session holds, and the link opens it to them too.
+		askFor(nil, func() { welcome(w, g) })
 	case in:
 		welcome(w, g)
 	case g.link != 0 && !person && strings.Contains(r.Header.Get("Accept"), "text/html"):
@@ -236,7 +247,7 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, d.cookie(host, own, g))
 		ended(w)
 	default:
-		ask(nil)
+		ask()
 	}
 }
 
@@ -328,8 +339,9 @@ func (d *Door) openFile(w http.ResponseWriter, r *http.Request, at, token string
 }
 
 // ask passes the question on to the login proxy and gives its answer, or
-// calls refused if it has no session for the visitor.
-func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
+// calls refused if it has no session for the visitor. may, if set, looks at
+// whom it knows, and answers those itself who may not pass.
+func (d *Door) ask(w http.ResponseWriter, r *http.Request, may func(http.Header) bool, refused func()) {
 	resp, err := d.question(r, d.people(), "", "", nil)
 	if err != nil {
 		d.unanswered(w, err)
@@ -339,6 +351,14 @@ func (d *Door) ask(w http.ResponseWriter, r *http.Request, refused func()) {
 	if refused != nil && resp.StatusCode/100 != 2 {
 		refused()
 		return
+	}
+	if may != nil && resp.StatusCode/100 == 2 {
+		// A session the login proxy renewed is the browser's either way.
+		renewed := resp.Header.Values("Set-Cookie")
+		w.Header()["Set-Cookie"] = renewed
+		if !may(resp.Header) {
+			return
+		}
 	}
 	relay(w, resp)
 }
@@ -529,8 +549,11 @@ func ended(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusGone)
-	fmt.Fprintf(w, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>%[1]s</title>
-<style>body{font:18px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;color:#222;background:#fafafa}@media(prefers-color-scheme:dark){body{color:#eee;background:#181818}a{color:#9cf}}</style>
-<h1>%[1]s</h1><p>It ran out, or whoever sent it took it back. Ask them for a new one.</p><p><a href="/">I have an account here</a></p></html>`,
-		html.EscapeString("This link does not work any more"))
+	fmt.Fprintf(w, page, html.EscapeString("This link does not work any more"),
+		`<p>It ran out, or whoever sent it took it back. Ask them for a new one.</p><p><a href="/">I have an account here</a></p>`)
 }
+
+// page is a page of the door's own: its title, and what it says, as HTML.
+const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>%[1]s</title>
+<style>body{font:18px/1.5 system-ui,sans-serif;max-width:32rem;margin:20vh auto;padding:0 1.5rem;color:#222;background:#fafafa}@media(prefers-color-scheme:dark){body{color:#eee;background:#181818}a{color:#9cf}}</style>
+<h1>%[1]s</h1>%[2]s</html>`

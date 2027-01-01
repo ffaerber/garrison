@@ -8,7 +8,8 @@ Public contracts other repos may rely on. The deployer renders stacks against th
 | `traefik` | Traefik stack | The IngressClass of the routes; the default one. |
 | `websecure` | Traefik stack | HTTPS entry point serving the wildcard certificate. |
 | `sso@file` | Traefik stack, login proxy | Login check backed by Keycloak, for Garrison's own pages. |
-| `sso-app@file` | Traefik stack, the door | The sign-in of `private` environments: Garrison's people by the login proxy, and guests with a share link of that app (docs/sharing.md). A guest's name in the headers is `guest-<random>`, with a name to show in `X-Garrison-Guest`, which only guests have. The app receives `X-Auth-Request-User`, `X-Auth-Request-Email` and `X-Auth-Request-Preferred-Username`; Traefik overwrites any such header a client sends. |
+| `sso-unit@file` | Traefik stack, the door | As `sso-app@file`, for environments with `private: unit`: of Garrison's people only those in the unit, by the Git server, and root admins. |
+| `sso-app@file` | Traefik stack, the door | The sign-in of environments with `private: true`: everyone with an account in Garrison by the login proxy, and guests with a share link of that app (docs/sharing.md). A guest's name in the headers is `guest-<random>`, with a name to show in `X-Garrison-Guest`, which only guests have. The app receives `X-Auth-Request-User`, `X-Auth-Request-Email` and `X-Auth-Request-Preferred-Username`; Traefik overwrites any such header a client sends. |
 | `sso-public@file` | Traefik stack, the realm public's login proxy | The same check, of the realm `public`, where anyone may sign up with a confirmed email address (docs/public.md). Applied to environments with `signin: public`, with the same headers and ingress key. Its people are not Garrison's. |
 | `*.<domain>` | Traefik stack, installer (CoreDNS) | Inside the cluster every name of the installation resolves to Traefik's Service, so pods reach Keycloak and the apps at their public URLs. |
 | `registry-pull` | installer (installer/git.sh), deployer | The Secret pods pull the installation's images with; the deployer copies it into each app's namespace. |
@@ -21,7 +22,7 @@ What the deployer makes of a routed service `<service>` of an environment, in it
 Deployment <service>       its pod, labelled garrison.io/service=<service>
 Service <service>          headless; port "http" when the service has a port
 Ingress <service>          host <host>.<domain>, entry point websecure
-  traefik.ingress.kubernetes.io/router.middlewares: sso-app@file,app-<stack>-<service>-ingress@kubernetescrd   # private environments only (sso-public@file with signin: public)
+  traefik.ingress.kubernetes.io/router.middlewares: sso-app@file,app-<stack>-<service>-ingress@kubernetescrd   # private environments only (sso-unit@file with private: unit, sso-public@file with signin: public)
 Middleware <service>-ingress   customRequestHeaders X-Garrison-Ingress: <key>                             # private environments only
 ```
 

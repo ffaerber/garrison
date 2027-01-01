@@ -46,7 +46,7 @@ const linkTime = "2006-01-02T15:04:05Z"
 // its unit or a root admin, for a main environment behind the sign-in. What
 // is open already needs none, and the platform is never shared.
 func mayShare(v events.Visibility, a health.App) bool {
-	return a.Unit != agents.PlatformUnit && a.Environment == stack.MainEnvironment && a.Access == health.AccessPeople && (v.All || v.Members[a.Unit])
+	return a.Unit != agents.PlatformUnit && a.Environment == stack.MainEnvironment && (a.Access == health.AccessPeople || a.Access == health.AccessUnit) && (v.All || v.Members[a.Unit])
 }
 
 // linksOf are the links that work, by <unit>/<app>. Without the database

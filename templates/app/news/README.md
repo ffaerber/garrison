@@ -29,7 +29,7 @@ services:
     resources: { memory: 64Mi }
 
 environments:
-  main: { private: true }
+  main: { private: unit }
 ```
 
 ## Keeping it current

@@ -227,8 +227,8 @@ func (d *Door) session(r *http.Request, rl realm, o Own) (string, map[string]str
 
 // askAtOwn answers for a visitor at host, an address at the own domain o:
 // the login proxy is asked about the session kept for them, and one without
-// is sent to sign in, or let in by guest if that is set.
-func (d *Door) askAtOwn(w http.ResponseWriter, r *http.Request, rl realm, o Own, host string, guest func()) {
+// is sent to sign in, or let in by guest if that is set. may is as in ask.
+func (d *Door) askAtOwn(w http.ResponseWriter, r *http.Request, rl realm, o Own, host string, may func(http.Header) bool, guest func()) {
 	id, cookies := d.session(r, rl, o)
 	if id != "" || r.Header.Get("Authorization") != "" {
 		resp, err := d.question(r, rl, host, r.Header.Get("X-Forwarded-Uri"), cookies)
@@ -239,6 +239,9 @@ func (d *Door) askAtOwn(w http.ResponseWriter, r *http.Request, rl realm, o Own,
 		defer resp.Body.Close()
 		if resp.StatusCode/100 == 2 {
 			d.refreshed(id, rl, resp.Cookies())
+			if may != nil && !may(resp.Header) {
+				return
+			}
 			for k, vs := range resp.Header {
 				if strings.HasPrefix(k, "X-Auth-Request-") && k != "X-Auth-Request-Access-Token" {
 					w.Header()[k] = vs

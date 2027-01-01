@@ -552,7 +552,7 @@ func TestThePublicWeb(t *testing.T) {
 			t.Errorf("Public(%q) = %v, want %v", u, got, want)
 		}
 	}
-	none := func() (string, error) { return "", nil }
+	none := func() (SignIn, error) { return SignIn{}, nil }
 	if _, err := b.Browse(context.Background(), "k", "todo/scout", none, Action{URL: "https://example.org/"}); err == nil || !strings.Contains(err.Error(), "only pages at https://<name>.example.com") {
 		t.Errorf("without a browser for the web: %v", err)
 	}
@@ -659,6 +659,45 @@ func TestTheTokenGoesOnlyToPrivatePages(t *testing.T) {
 	}
 	if (&Browser{Domain: "example.com"}).SendsToken("https://todo.example.com/") {
 		t.Error("the token went out without knowing what is private")
+	}
+}
+
+// An agent's browser gets into an app for the unit's people by a pass, only
+// for someone who is one of them.
+func TestThePassIsForWhomTheAgentWorks(t *testing.T) {
+	m, _ := setup(t)
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "applied.json"), []byte(`{"apps":{
+		"homepage/todo@main":{"unit":"homepage","stack":"todo","private":true,"unit_only":true,"hosts":["todo.homepage"]},
+		"homepage/blog@main":{"unit":"homepage","stack":"blog","private":true,"hosts":["blog.homepage"]}}}`), 0o644)
+	tools := m.Tools
+	tools.WorkDir = dir
+	b := &Browser{Domain: "example.com", Private: tools.PrivateHost, Unit: tools.UnitOnlyAt, PlayerKey: []byte("k")}
+	sentry := &agents.Agent{Unit: "garrison", Name: "sentry"}
+	theirs := &agents.Agent{Unit: "homepage", Name: "coder"}
+	others := &agents.Agent{Unit: "shop", Name: "coder"}
+	for what, c := range map[string]struct {
+		p     Person
+		agent *agents.Agent
+		url   string
+		want  bool
+	}{
+		"alice of the unit":                   {Person{Name: "alice"}, sentry, "https://todo.homepage.example.com/", true},
+		"a stranger through a wide agent":     {Person{Name: "mallory"}, sentry, "https://todo.homepage.example.com/", false},
+		"a stranger through the unit's agent": {Person{Name: "mallory"}, theirs, "https://todo.homepage.example.com/", false},
+		"a root admin":                        {Person{Name: "root", Admin: true}, sentry, "https://todo.homepage.example.com/", true},
+		"the unit's agent by itself":          {Person{Name: "agent-homepage-coder", Unattended: true}, theirs, "https://todo.homepage.example.com/", true},
+		"another unit's agent by itself":      {Person{Name: "agent-shop-coder", Unattended: true}, others, "https://todo.homepage.example.com/", false},
+		"an app for everyone needs none":      {Person{Name: "alice"}, sentry, "https://blog.homepage.example.com/", false},
+		"a page elsewhere":                    {Person{Name: "alice"}, sentry, "https://todo.homepage.example.com.evil.org/", false},
+	} {
+		got := b.pass(c.url, SignIn{Token: "t", May: tools.mayOpen(t.Context(), c.p, c.agent)})
+		if (got != "") != c.want {
+			t.Errorf("%s: pass %q", what, got)
+		}
+	}
+	if !tools.PrivateHost("blog.homepage") || tools.UnitOnlyAt("blog.homepage") != "" || tools.UnitOnlyAt("todo.homepage") != "homepage" {
+		t.Error("which apps are for the unit alone")
 	}
 }
 

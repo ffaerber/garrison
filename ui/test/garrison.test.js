@@ -162,7 +162,8 @@ test('an address may ask to share an app, and nothing else', () => {
   assert.equal(g.asksForFile('?share=shop/filebrowser&file=/data/media/x.jpg'), 'x.jpg');
   assert.equal(g.asksForFile('?share=shop/filebrowser'), '');
   assert.equal(g.asksForFile('?file=x.jpg'), '');
-  assert.equal(g.whoOpens('people'), 'people with an account');
+  assert.equal(g.whoOpens('unit'), 'the unit’s people');
+  assert.equal(g.whoOpens('people'), 'everyone with an account');
 });
 
 test('a domain says in words where it stands', () => {

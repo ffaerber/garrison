@@ -7,8 +7,8 @@ for:
 gives: >-
   A website of your own: what you make, with photos and prices, and a blog of
   what is happening. You send photos from your phone into one place, and your
-  agents put them on the site. Only people with an account here see it, until
-  you say that everyone may.
+  agents put them on the site. Only you and whoever works on it with you
+  see it, until you say that everyone may.
 parts:
   - name: library
     place: where the photos and videos lie, for the site, for you and for the agents
@@ -23,15 +23,15 @@ parts:
     kind: ready
     software: Garrison's file browser
     stack: filebrowser
-    how: The unit's people add and remove files; everyone else signed in only looks.
+    how: Only the unit's people open it; they add and remove files.
   - name: site
     place: the website with the blog
     kind: written
     template: web
     how: >-
       Named web, so that it answers at the unit's own address. Its stack mounts
-      the share media read-only at /library, and is private until the person
-      decides otherwise. Products and posts are files in its repo, so each is a
+      the share media read-only at /library, and is private: unit, for the
+      unit's people alone, until the person decides otherwise. Products and posts are files in its repo, so each is a
       change someone can read first. The herald writes the posts. What a
       product costs and what is in it comes from the person, never from an agent.
     brief: >-
@@ -67,7 +67,7 @@ done_when:
   - The site opens at the unit's address with the business's name and a product.
   - A photo uploaded from a phone is on the site after asking for it, and its copy there says nothing of where it was taken.
   - A post written by the herald is on the blog after the person agreed to it.
-  - Someone without an account does not see the site until the person opened it.
+  - Nobody outside the unit sees the site, with an account or without, until the person opened it.
 next:
   - opening it to everyone, and a domain of its own
   - counting what is in stock

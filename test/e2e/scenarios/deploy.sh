@@ -107,13 +107,34 @@ check "behind the sign-in there as well"   status_is 302 todo / 10
 check "dev has no short address"           test "$(web -o /dev/null -w '%{http_code}' "https://dev-todo.$DOMAIN/")" = 404
 todo_api() { web -b "$tmp/$1.jar" -H "Origin: https://$1.$DOMAIN" -H 'Content-Type: application/json' "${@:2}"; }
 check "alice adds a todo"                  grep -q '"created_by":"alice"' <<<"$(todo_api web.todo -X POST -d '{"title":"Water the plants"}' "https://web.todo.$DOMAIN/api/todos")"
+# todo is for its people (private: unit), and bob has an account but is not
+# one of them. An agent's browser gets in, as it works for them.
+bob_gets() { sso_login "$tmp/todo-$1.jar" "https://$1.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo-$1.html" bob >/dev/null 2>&1; [ "$(web -b "$tmp/todo-$1.jar" -o "$tmp/todo-$1.html" -w '%{http_code}' "https://$1.$DOMAIN/")" = "$2" ]; }
+check "bob, who is not in todo, does not get in" until_true 120 bob_gets web.todo 403
+check "he is told whose page it is"        grep -q "people of todo" "$tmp/todo-web.todo.html"
+check "nor at its short address"           bob_gets todo 403
+todo_looks() {
+  local key
+  key=$(python3 -c 'import hmac,hashlib,sys; print(hmac.new(sys.argv[1].encode(), b"garrison agent service v1", hashlib.sha256).hexdigest())' "$PASSWORD")
+  sys_curl -sS --max-time 90 -H "X-Garrison-Service: $key" -H "X-Garrison-Owner: alice" -H "X-Garrison-Started-By: routine todo/sentry/e2e" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d "$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"browse","arguments":{"url":sys.argv[1]}}}))' "https://web.todo.$DOMAIN/")" \
+    "http://gateway:8080/mcp/$1/sentry" > "$tmp/todo-looks"
+  grep -q 'Page: Todo' "$tmp/todo-looks"
+}
+check "todo's sentry sees it in its browser" until_true 120 todo_looks todo
+# A unit opens its app to everyone with an account, for an admin to merge.
+git_api "" "$api/repos/todo/config/raw/stacks/web.yaml?ref=main" > "$tmp/todo-unit.yaml"
+sed 's/private: unit/private: true/' "$tmp/todo-unit.yaml" > "$tmp/todo-all.yaml"
+check "the stack says that it is for the unit" grep -q 'private: unit' "$tmp/todo-unit.yaml"
+check "alice opens it to everyone with an account" set_stack todo web "$tmp/todo-all.yaml"
 # Bob signs in too: everyone has a list of their own.
 bob_api() { web -b "$tmp/todo-bob.jar" -H "Origin: https://web.todo.$DOMAIN" -H 'Content-Type: application/json' "$@"; }
 bob_login() {
   sso_login "$tmp/todo-bob.jar" "https://web.todo.$DOMAIN/" "$TEST_PASSWORD" "$tmp/todo-bob.html" bob >/dev/null 2>&1
   [ "$(bob_api -o /dev/null -w '%{http_code}' "https://web.todo.$DOMAIN/api/todos")" = 200 ]
 }
-check "bob signs in to todo too"           until_true 120 bob_login
+check "bob signs in to todo too"           until_true 300 bob_login
 check "his list is empty: alice's todo is hers" test "$(bob_api "https://web.todo.$DOMAIN/api/todos")" = "[]"
 check "he adds his own"                    grep -q '"created_by":"bob"' <<<"$(bob_api -X POST -d '{"title":"Fix the bike"}' "https://web.todo.$DOMAIN/api/todos")"
 check "alice does not see it"              bash -c '! grep -q "Fix the bike" <<<"$0"' "$(todo_api web.todo "https://web.todo.$DOMAIN/api/todos")"

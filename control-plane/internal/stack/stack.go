@@ -187,11 +187,42 @@ func (v Volume) MountPath(name string) string {
 
 type Environment struct {
 	Hostname string `yaml:"hostname"`
-	Private  bool   `yaml:"private"`
+	// Private puts the environment behind Garrison's sign-in, for everyone
+	// with an account there, or with ForUnit for the unit's people alone.
+	Private Private `yaml:"private"`
 	// Signin public puts the environment behind the realm public's sign-in,
 	// where anyone may sign up (docs/public.md), in place of Garrison's
 	// people's (Private).
 	Signin string `yaml:"signin,omitempty"`
+}
+
+// Private is who of Garrison's people may open an environment: true in the
+// file, everyone with an account; unit, the unit's people and root admins.
+type Private string
+
+const (
+	ForNobody Private = ""     // not private: the sign-in is not asked
+	ForPeople Private = "true" // everyone with an account
+	ForUnit   Private = "unit"
+)
+
+// UnmarshalYAML reads true, false or unit.
+func (p *Private) UnmarshalYAML(unmarshal func(any) error) error {
+	var v any
+	if err := unmarshal(&v); err != nil {
+		return err
+	}
+	switch v {
+	case true:
+		*p = ForPeople
+	case false, nil:
+		*p = ForNobody
+	case string(ForUnit):
+		*p = ForUnit
+	default:
+		return fmt.Errorf("private is true (everyone with an account), or unit (the unit's people), not %v", v)
+	}
+	return nil
 }
 
 // SigninPublic is Signin for the realm public, where anyone may sign up.
@@ -199,7 +230,7 @@ const SigninPublic = "public"
 
 // SignedIn tells whether the environment is behind a sign-in, Garrison's
 // (Private) or the public realm's.
-func (e Environment) SignedIn() bool { return e.Private || e.Signin == SigninPublic }
+func (e Environment) SignedIn() bool { return e.Private != ForNobody || e.Signin == SigninPublic }
 
 var compiled = sync.OnceValue(func() *jsonschema.Schema {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schemas.Stack))
@@ -442,7 +473,7 @@ func (s *Stack) check() error {
 		if previewName.MatchString(env) {
 			fail("environment %q: pr-<number> are the previews of pull requests; name the branch otherwise", env)
 		}
-		if e := s.Environments[env]; e.Private && e.Signin == SigninPublic {
+		if e := s.Environments[env]; e.Private != ForNobody && e.Signin == SigninPublic {
 			fail("environment %q: private is for Garrison's people, signin: public for anyone who signs up; not both", env)
 		}
 		want := s.Hostname(env)

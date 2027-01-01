@@ -96,7 +96,7 @@ type Tools struct {
 	UnitChannel func(ctx context.Context, ns string) (string, error)
 
 	privateMu sync.Mutex
-	private   map[string]bool // hostnames of private environments, read a few seconds ago
+	private   map[string]string // hostnames of private environments, read a few seconds ago
 	privateAt time.Time
 }
 
@@ -617,11 +617,11 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 		}
 		// The agent's sign-in only for Garrison's own pages; the public web
 		// sees it anonymous.
-		token := func() (string, error) {
+		in := func() (SignIn, error) {
 			// An agent that reaches the whole web may have read a page
 			// that steers it: it never signs in to Garrison's pages.
 			if agent != nil && agent.Internet.All {
-				return "", refused{agent.Name + " reaches the whole web, so it does not use Garrison's pages; ask the sentry or the operator for those"}
+				return SignIn{}, refused{agent.Name + " reaches the whole web, so it does not use Garrison's pages; ask the sentry or the operator for those"}
 			}
 			return t.signIn(ctx, p, agent)
 		}
@@ -636,7 +636,7 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 				return "", err
 			}
 		}
-		page, err := t.Browser.Browse(ctx, p.Name+"\x00"+agentID(agent), as, token, act)
+		page, err := t.Browser.Browse(ctx, p.Name+"\x00"+agentID(agent), as, in, act)
 		if err != nil {
 			if page.URL != "" {
 				return "", fmt.Errorf("%w\n%s", err, page)
@@ -742,20 +742,52 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 	return "", fmt.Errorf("%w: unknown tool %q", ErrInvalid, name)
 }
 
-// signIn is the token the browser shows: that of the agent's own account in
+// signIn is who the browser is: its token is that of the agent's own account in
 // Keycloak, never the person's. What an agent tries out in an app is then
 // its own there and not the person's (one ticked off a todo of alice's to
 // see whether it works), and it still gets in late in its work: a person's
 // token lasts five minutes, a turn longer. Without an agent, a person's own
 // program calls the tool, as them.
-func (t *Tools) signIn(ctx context.Context, p Person, agent *agents.Agent) (string, error) {
+func (t *Tools) signIn(ctx context.Context, p Person, agent *agents.Agent) (SignIn, error) {
 	if agent == nil && !p.Unattended {
-		return p.Token, nil
+		return SignIn{Token: p.Token}, nil
 	}
 	if t.Keycloak == nil || agent == nil {
-		return "", refused{"there is no account of the agent to sign in with"}
+		return SignIn{}, refused{"there is no account of the agent to sign in with"}
 	}
-	return t.Keycloak.Token(ctx, AgentAccount(agent), agent.ID())
+	token, err := t.Keycloak.Token(ctx, AgentAccount(agent), agent.ID())
+	return SignIn{Token: token, May: t.mayOpen(ctx, p, agent)}, err
+}
+
+// mayOpen tells for which units an agent may open the apps that only the
+// unit's people open: for a person, where that person may, so nobody sees
+// through an agent what is closed to them; in a run without one, its own
+// unit's, and Garrison's own agents every unit's. Each unit is looked up
+// once: the browser asks at every request of a page.
+func (t *Tools) mayOpen(ctx context.Context, p Person, agent *agents.Agent) func(unit string) bool {
+	ctx = context.WithoutCancel(ctx)
+	var mu sync.Mutex
+	known := map[string]bool{}
+	return func(unit string) bool {
+		if p.Unattended && agent != nil {
+			return agent.Unit == PlatformUnit || agent.Unit == unit
+		}
+		if p.Admin {
+			return true
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		may, ok := known[unit]
+		if !ok {
+			role, err := t.Git.Role(ctx, unit, p.Name)
+			if err != nil {
+				return false // asked again at the next request
+			}
+			may = role != ""
+			known[unit] = may
+		}
+		return may
+	}
 }
 
 // screenshot shoots a page with the agent's own sign-in, and proposes the PNG: as the person if they may write to the repo,
@@ -791,11 +823,11 @@ func (t *Tools) screenshot(ctx context.Context, p Person, agent *agents.Agent, a
 	if err != nil {
 		return "", err
 	}
-	token, err := t.signIn(ctx, p, agent)
+	in, err := t.signIn(ctx, p, agent)
 	if err != nil {
 		return "", err
 	}
-	shot, err := t.Browser.Shoot(ctx, token, a.URL, w, h, a.FullPage)
+	shot, err := t.Browser.Shoot(ctx, in, a.URL, w, h, a.FullPage)
 	if err != nil {
 		return "", err
 	}
@@ -1115,12 +1147,16 @@ func (t *Tools) play(ctx context.Context, p Person, agent *agents.Agent, a args)
 	default:
 		return "", fmt.Errorf("%w: screen is phone or computer", ErrInvalid)
 	}
-	unit, private := t.appAt(a.URL)
+	unit, private, unitOnly := t.appAt(a.URL)
 	switch unit {
 	case PlatformUnit:
 		return "", refused{"Garrison's own pages are not played: play is for the units' apps"}
 	case "":
 		return "", fmt.Errorf("%w: no app is deployed at %s; list_stacks shows each app's address", ErrInvalid, a.URL)
+	}
+	// Its players are let in by the gateway, so it looks for whom.
+	if unitOnly && !t.mayOpen(ctx, p, agent)(unit) {
+		return "", refused{"only the people of " + unit + " open this app, and " + p.Name + " is not one of them"}
 	}
 	guests := ""
 	if private {
@@ -1155,41 +1191,61 @@ func (t *Tools) play(ctx context.Context, p Person, agent *agents.Agent, a args)
 }
 
 // appAt is the unit whose app answers at the page u, and whether that is
-// behind the sign-in; "" if none is deployed there.
-func (t *Tools) appAt(u string) (unit string, private bool) {
+// behind the sign-in, and for the unit's people alone; "" if none is
+// deployed there.
+func (t *Tools) appAt(u string) (unit string, private, unitOnly bool) {
 	p, err := url.Parse(u)
 	if err != nil || t.Browser == nil || !t.Browser.Allowed(u) {
-		return "", false
+		return "", false, false
 	}
 	host := strings.TrimSuffix(strings.ToLower(p.Hostname()), "."+t.Browser.Domain)
 	if host == PlatformUnit || strings.HasSuffix(host, "."+PlatformUnit) {
-		return PlatformUnit, false
+		return PlatformUnit, false, false
 	}
 	state, err := gitops.ReadState(t.WorkDir)
 	if err != nil {
-		return "", false
+		return "", false, false
 	}
 	for _, a := range state.Apps {
 		if slices.Contains(a.Hosts, host) || a.Stack == host {
-			return a.Unit, a.Private
+			return a.Unit, a.Private, a.UnitOnly
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // PrivateHost tells whether host, the first label of a name of the
 // installation, is a hostname of a deployed private environment, as the
 // deployer last wrote: for the browser, which sends the person's token
 // only there.
-func (t *Tools) PrivateHost(host string) bool {
+func (t *Tools) PrivateHost(host string) bool { return t.privateUnit(host) != "" }
+
+// UnitOnlyAt is the unit whose people alone open the app at host, as in
+// PrivateHost; "" for any other.
+func (t *Tools) UnitOnlyAt(host string) string {
+	if unit, only := strings.CutPrefix(t.privateUnit(host), "only "); only {
+		return unit
+	}
+	return ""
+}
+
+// privateUnit is the unit of the private app at host, after "only " if it is
+// for the unit's people alone; "" if there is none.
+func (t *Tools) privateUnit(host string) string {
 	t.privateMu.Lock()
 	defer t.privateMu.Unlock()
 	if time.Since(t.privateAt) > 5*time.Second {
-		hosts := map[string]bool{}
+		hosts := map[string]string{}
 		if state, err := gitops.ReadState(t.WorkDir); err == nil {
 			for _, a := range state.Apps {
+				unit := a.Unit
+				if a.UnitOnly {
+					unit = "only " + unit
+				}
 				for _, h := range a.Hosts {
-					hosts[h] = a.Private
+					if a.Private {
+						hosts[h] = unit
+					}
 				}
 			}
 		}
@@ -1596,11 +1652,11 @@ func (t *Tools) showShot(ctx context.Context, p Person, agent *agents.Agent, a a
 	if unit == "" && agent != nil {
 		unit = agent.Unit
 	}
-	token, err := t.signIn(ctx, p, agent)
+	in, err := t.signIn(ctx, p, agent)
 	if err != nil {
 		return "", err
 	}
-	shot, err := t.Browser.Shoot(ctx, token, a.URL, w, h, a.FullPage)
+	shot, err := t.Browser.Shoot(ctx, in, a.URL, w, h, a.FullPage)
 	if err != nil {
 		return "", err
 	}

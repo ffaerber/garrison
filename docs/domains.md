@@ -40,7 +40,7 @@ If the machine's own address changes, the A record has to follow. Garrison does 
 - **The certificate:** Traefik asks Let's Encrypt for it, whatever the installation's `TLS_MODE` is, and renews it. Let's Encrypt asks for a proof at the domain itself on port 443 (TLS-ALPN), so the internet must reach the machine there. No DNS password is needed.
 - **The addresses:** the app's page is at the new domain, and its old address leads there, with the same path. A back end's old address goes on answering.
 - **The app's code** needs no change: `{{url}}`, `{{host}}` and `{{url:<service>}}` in a stack name the new address, and `{{origins}}` both.
-- **Who may open it** stays as it was: a private app asks for the sign-in there too.
+- **Who may open it** stays as it was: a private app asks for the sign-in there too, and one for the unit's people lets in only them.
 
 Giving a domain up, on the same page, is a change as well. Then the apps are at their own addresses again and links to the domain no longer work.
 

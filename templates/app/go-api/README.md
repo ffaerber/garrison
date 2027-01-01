@@ -86,6 +86,6 @@ jobs:
     timeout: 5m
 
 environments:
-  main: { private: true }   # behind the sign-in: the API needs to know who you are
-  dev: { private: true }
+  main: { private: unit }   # behind the sign-in, for the unit's people; true: for everyone with an account
+  dev: { private: unit }
 ```

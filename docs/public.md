@@ -11,11 +11,11 @@ environments:
   main: { signin: public }
 ```
 
-Without a session, a visitor is sent to the sign-in of the realm `public` in Keycloak, which offers to sign up. Once in, the app gets the same headers as an app with `private: true` does from Garrison's sign-in: `X-Auth-Request-Email`, `X-Auth-Request-User` and `X-Auth-Request-Preferred-Username`, and the ingress key in `X-Garrison-Ingress`, which the app compares with `GARRISON_INGRESS_KEY` before it believes them (garrison/platform/contracts). So an app made for `private` works for strangers unchanged. An environment is one or the other: `private` and `signin: public` together are refused.
+Without a session, a visitor is sent to the sign-in of the realm `public` in Keycloak, which offers to sign up. Once in, the app gets the same headers as a private app does from Garrison's sign-in: `X-Auth-Request-Email`, `X-Auth-Request-User` and `X-Auth-Request-Preferred-Username`, and the ingress key in `X-Garrison-Ingress`, which the app compares with `GARRISON_INGRESS_KEY` before it believes them (garrison/platform/contracts). So an app made for `private` works for strangers unchanged. An environment is one or the other: `private` and `signin: public` together are refused.
 
 ## Who decides
 
-Opening an app is a person's to confirm, always: a change of a stack that opens an address to people without an account, with `signin: public` or without any sign-in (`main: {}`), is never merged by an agent, also where the unit's agents decide or one has a grant. It waits for an admin of the unit under Waiting for you. A new version of an app that is open already, and closing one, go the usual way.
+Opening an app is a person's to confirm, always: a change of a stack that opens an address to people without an account, with `signin: public` or without any sign-in (`main: {}`), or one for the unit's people (`private: unit`) to everyone with an account (`private: true`), is never merged by an agent, also where the unit's agents decide or one has a grant. It waits for an admin of the unit under Waiting for you. A new version of an app that is open already, and closing one, go the usual way.
 
 ## Apart from Garrison
 

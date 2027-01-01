@@ -43,7 +43,7 @@ func TestAppFilesNews(t *testing.T) {
 			t.Errorf("no %s in %v", p, keys(files))
 		}
 	}
-	if !strings.Contains(files["README.md"], "source: headlines") || !strings.Contains(files["README.md"], "main: { private: true }") {
+	if !strings.Contains(files["README.md"], "source: headlines") || !strings.Contains(files["README.md"], "main: { private: unit }") {
 		t.Errorf("README.md: %s", files["README.md"])
 	}
 	// The pipeline is web's: one way to build an app.
