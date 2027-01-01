@@ -47,10 +47,13 @@ type Models struct {
 // cacheFor is how long the model files are kept before reading them again.
 const cacheFor = time.Minute
 
-func (m *Models) current(ctx context.Context) (gateway.LLM, bool) {
+func (m *Models) current(ctx context.Context) (gateway.LLM, bool) { return m.within(ctx, cacheFor) }
+
+// within is the model files as they were at most age ago.
+func (m *Models) within(ctx context.Context, age time.Duration) (gateway.LLM, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.read.IsZero() && time.Since(m.read) < cacheFor {
+	if !m.read.IsZero() && time.Since(m.read) < age {
 		return m.l, m.ok
 	}
 	l, ok, err := m.Git.LLM(ctx, "main")
