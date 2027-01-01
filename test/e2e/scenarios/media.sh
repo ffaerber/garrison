@@ -24,7 +24,9 @@ check "alice adds the file browser of its README" set_stack media filebrowser "$
 files_up() { garrison applied | grep -q "^app media/filebrowser@main filebrowser.media "; }
 check "the deployer deploys it"            until_true 600 files_up
 check "which makes the media library"      zfs list "$lib_ds"
-mkdir -p "$lib" && mount -t zfs "$lib_ds" "$lib"
+mkdir -p "$lib"
+# Just made, it is busy for a moment, while a pod gets it too.
+check "which the checks can read"          until_true 60 mount -t zfs "$lib_ds" "$lib"
 
 echo "# ComfyUI, outside Garrison"
 # COMFYUI_URL (from .env, see test/vm/steps.sh): a real one, which really

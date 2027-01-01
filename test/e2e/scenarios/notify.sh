@@ -6,7 +6,7 @@
 # so one of its own stands in (test/e2e/pushservice.py); the browser opens
 # what it got as a real one would, which shows that the encryption holds.
 section_notify() {
-local ip port=11600 pid
+local ip port=11600 pid asking
 ip=$(hostname -I | awk '{print $1}')
 echo "# a push service"
 python3 test/e2e/pushservice.py $port > "$tmp/pushservice.log" 2>&1 &
@@ -18,7 +18,20 @@ subscribe() { api_send alice POST /v1/push "$(python3 -c 'import json,sys; print
 check "an address that is no push service is refused" test "$(subscribe "http://$ip:$port/alice")" = 400
 sed -i '/^PUSH_SERVICES=/d' $ETC/install.env
 echo "PUSH_SERVICES=http://$ip:$port" >> $ETC/install.env
+# Meanwhile a browser goes on asking, 20 times a second: no request is lost
+# while the API is replaced (the question before a DELETE needs no sign-in).
+( while [ ! -e "$tmp/replaced" ]; do
+    web --max-time 8 -o /dev/null -w '%{http_code}\n' -X OPTIONS -H "Origin: https://app.garrison.$DOMAIN" \
+      -H 'Access-Control-Request-Method: DELETE' "https://api.garrison.$DOMAIN/v1/push/x" >> "$tmp/asked" &
+    sleep 0.05
+  done; wait ) &
+asking=$!
+sleep 2
 kubectl --namespace garrison rollout restart deployment/api >/dev/null && kubectl --namespace garrison rollout status deployment/api --timeout 300s >/dev/null 2>&1
+sleep 8
+touch "$tmp/replaced"; wait $asking
+printf 'asked while it was replaced: %s\n' "$(sort "$tmp/asked" | uniq -c | xargs)"
+check "no request is lost while the API is replaced" test "$(sort -u "$tmp/asked")" = 204
 taken() { [ "$(subscribe "http://$ip:$port/spare")" = 201 ]; }
 check "the test's own is taken, once it is named" until_true 120 taken
 check "and removed again"                  test "$(api_send alice DELETE "/v1/push/$(api_answer alice id)")" = 200

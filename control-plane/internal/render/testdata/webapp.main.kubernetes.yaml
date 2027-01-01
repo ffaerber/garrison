@@ -106,6 +106,10 @@ spec:
             - name: PAGE_ORIGINS
               value: https://web.bakery.example.com,https://bakery.example.com
           image: git.garrison.example.com/bakery/shop-api:0123456789ab
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           name: api
           ports:
             - containerPort: 8081
@@ -358,6 +362,10 @@ spec:
             - name: GARRISON_INGRESS_KEY
               value: abc123
           image: git.garrison.example.com/bakery/shop:0123456789ab
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           name: web
           ports:
             - containerPort: 8080

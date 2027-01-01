@@ -442,6 +442,9 @@ spec:
             - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
             - { name: state, mountPath: /var/lib/garrison/deployer, readOnly: true }
             - { name: logins, mountPath: /etc/garrison/logins, readOnly: true }
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             periodSeconds: 5
@@ -656,6 +659,9 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8060 }
             periodSeconds: 5
@@ -768,6 +774,9 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8064 }
             periodSeconds: 5
@@ -901,6 +910,9 @@ spec:
           volumeMounts:
             - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: install-env, mountPath: /etc/garrison/install.env, readOnly: true }
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8062 }
             periodSeconds: 5
@@ -938,6 +950,9 @@ spec:
             - { name: URL, value: /v1/openapi.json }
             - { name: WITH_CREDENTIALS, value: "true" }
           ports: [{ containerPort: 8080 }]
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /, port: 8080 }
             periodSeconds: 10
@@ -987,6 +1002,9 @@ spec:
         - name: app
           image: git.garrison.${DOMAIN}/garrison/app:bootstrap
           ports: [{ containerPort: 8080 }]
+          # When it is replaced, requests still come here for a moment, until
+          # Traefik has heard of it: they are answered, not lost.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           readinessProbe:
             httpGet: { path: /healthz, port: 8080 }
             periodSeconds: 10

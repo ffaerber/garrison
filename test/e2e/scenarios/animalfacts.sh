@@ -46,7 +46,9 @@ check "alice adds the file browser of its README" set_stack animalfacts filebrow
 af_files_up() { garrison applied | grep -q "^app animalfacts/filebrowser@main filebrowser.animalfacts "; }
 check "the deployer deploys it"            until_true 600 af_files_up
 check "which makes the media library"      zfs list "$lib_ds"
-mkdir -p "$lib" && mount -t zfs "$lib_ds" "$lib"
+mkdir -p "$lib"
+# Just made, it is busy for a moment, while a pod gets it too.
+check "which the checks can read"          until_true 60 mount -t zfs "$lib_ds" "$lib"
 
 echo "# ComfyUI and the voice, outside Garrison"
 sed -i '/^COMFYUI_URL=/d; /^TTS_URL=/d' $ETC/install.env
