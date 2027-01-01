@@ -75,7 +75,7 @@ def turn_on() -> bool:
     return "It is on" in p.get_by_test_id("push-said").inner_text()
 
 
-def shown(n: dict) -> list:
+def shown(n: dict) -> bool:
     """The phone shows n: the service worker gets it as from the browser."""
     p = alice.page
     regs = []
@@ -84,7 +84,7 @@ def shown(n: dict) -> list:
     cdp.send("ServiceWorker.enable")
     until(10, lambda: p.wait_for_timeout(200) or regs)
     cdp.send("ServiceWorker.deliverPushMessage", {"origin": APP, "registrationId": regs[0]["registrationId"], "data": json.dumps(n)})
-    return until(10, lambda: p.evaluate("() => navigator.serviceWorker.ready.then(r => r.getNotifications()).then(l => l.map(n => n.title))"))
+    return until(10, lambda: n["title"] in p.evaluate("() => navigator.serviceWorker.ready.then(r => r.getNotifications()).then(l => l.map(n => n.title))"))
 
 
 def tap(path: str) -> bool:
@@ -96,9 +96,12 @@ def tap(path: str) -> bool:
       e.notification = { close() {}, data: { path } };
       self.dispatchEvent(e);
     }""", path)
-    alice.page.wait_for_url(f"{APP}{path}", timeout=15_000)
+    p = alice.page
+    p.wait_for_url(f"{APP}{path}", timeout=15_000)
+    p.wait_for_timeout(1000)
     alice.snap("tapped")
-    return True
+    # The commander, which she left open, does not lie over it.
+    return p.get_by_test_id("commander").count() == 0
 
 
 def bob_proposes() -> int:
@@ -116,13 +119,13 @@ def quiet(seconds: int) -> bool:
 section("alice turns it on for her phone")
 check("one button, and it is on", turn_on)
 first = check("a first message comes", told, 30) or {}
-check("which the phone shows", lambda: "It works" in shown(first))
+check("which the phone shows", lambda: first["title"] == "It works" and shown(first))
 
 section("a change waits for her")
 number = check("bob proposes a change", bob_proposes)
 n = check("her phone is told", told) or {}
 check("little: no name, no unit, no title", lambda: n["title"] == "A change waits for you" and not any(w in (n["title"] + n["body"]).lower() for w in ("bob", "todo", "note")))
-check("the phone shows it", lambda: "A change waits for you" in shown(n))
+check("the phone shows it", lambda: shown(n))
 check("a tap opens the change", tap, f"/c/todo/config/{number}")
 check("she is told once", quiet, 30)
 

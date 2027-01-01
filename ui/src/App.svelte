@@ -35,10 +35,13 @@
   // person, something that failed. Each goes after a while.
   let notices = $state([]);
 
-  // The commander beside every page, open as the person left it.
+  // The commander beside every page, open as the person left it. On a phone
+  // it lies over the page (app.css), so a page that opens, e.g. by a tap on a
+  // notification, closes it, and it does not open by itself.
+  const narrow = () => matchMedia('(max-width: 900px)').matches;
   let commander = $state(null); // its agent, if the person may talk to it
   let side = $state(false);
-  try { side = localStorage.getItem('garrison.commander') === 'open'; } catch { /* no storage */ }
+  try { side = localStorage.getItem('garrison.commander') === 'open' && !narrow(); } catch { /* no storage */ }
   $effect(() => {
     try { localStorage.setItem('garrison.commander', side ? 'open' : 'closed'); } catch { /* no storage */ }
   });
@@ -56,6 +59,7 @@
   }
 
   function go(path) {
+    if (narrow()) side = false;
     history.pushState({}, '', path);
     where = route(location.pathname);
     scrollTo(0, 0);
