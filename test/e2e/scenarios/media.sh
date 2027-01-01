@@ -134,13 +134,16 @@ check "its page shows the video"           bash -c 'grep -q "<video src=" <<<"$0
 web -o "$tmp/linked.mp4" "$link/short.mp4"
 check "and it is the short, whole"         cmp "$tmp/linked.mp4" "$lib/$short"
 check "a part of it, as a player asks"     test "$(web -r 0-9 -o /dev/null -w '%{http_code} %{size_download}' "$link/short.mp4")" = "206 10"
-check "a header that names another file is not believed" bash -c '! grep -q hello <<<"$0"' "$(web -H 'X-Garrison-File: demo%2Fnotes.txt' "$link/x")"
+web -H 'X-Garrison-File: demo%2Fnotes.txt' -o "$tmp/forged.mp4" "$link/x"
+check "a header that names another file is not believed" cmp "$tmp/forged.mp4" "$lib/$short"
 check "nor one without a link"             test "$(web -o /dev/null -w '%{http_code}' -H 'X-Garrison-File: demo%2Fnotes.txt' "https://filebrowser.media.$DOMAIN/")" = 302
 check "it opens nothing of the file browser" test "$(web -o /dev/null -w '%{http_code}' "$fb/files?path=demo")" = 302
 check "and is no link to all of it"        test "$(web -o /dev/null -w '%{http_code}' "${link/garrison\/file/garrison/link}")" = 410
 check "nor of another app"                 test "$(api_send alice POST /v1/apps/media/nothing.media/links '{"file":"x"}')" = 404
 check "a file that is gone is said so"     test "$(api_send alice POST $mlinks '{"file":"demo/never.mp4"}')" = 200
-check "in plain words"                     bash -c 'grep -q "not there any more" <<<"$0"' "$(web "$(api_answer alice link)")"
+code=$(web -o "$tmp/gone.html" -w '%{http_code}' "$(api_answer alice link)")
+check "in plain words"                     bash -c '[ "$0" = 404 ] && grep -q "not there any more" "$1"' "$code" "$tmp/gone.html"
+[ "$code" = 404 ] || printf 'note  status %s: %s\n' "$code" "$(head -c 300 "$tmp/gone.html")"
 id=$(api_as alice /v1/apps | jval 'next(l["id"] for a in d if a["app"]=="filebrowser" for l in a["links"] if "short-" in l.get("file",""))')
 check "alice takes it back"                test "$(api_send alice DELETE "/v1/apps/links/$id")" = 200
 file_over() { [ "$(web -o /dev/null -w '%{http_code}' "$link/short.mp4")" = 410 ]; }

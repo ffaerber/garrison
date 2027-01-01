@@ -265,3 +265,30 @@ func TestALinkToOneFile(t *testing.T) {
 		t.Errorf("taken back: %d", r.StatusCode)
 	}
 }
+
+// A link opened the moment it is made works, though the door read the links
+// just before; and made-up ones do not have it read them for each.
+func TestALinkWorksAtOnce(t *testing.T) {
+	w := setup(t)
+	const host = "filebrowser.shop.home.test"
+	w.get(host, LinkPath+"AAAA") // the links are read, and there are none
+	make := func(file string) string {
+		token, hash := NewToken()
+		w.links.MakeLink(context.Background(), events.AppLink{Hash: hash, Unit: "shop", App: "filebrowser", Hosts: []string{host}, File: file, By: "bob", At: w.now, Expires: w.now.Add(time.Hour)})
+		w.now = w.now.Add(again)
+		return token
+	}
+	if r := w.get(host, LinkPath+make("")); r.StatusCode != 302 || len(r.Cookies()) != 1 {
+		t.Errorf("the app: %d", r.StatusCode)
+	}
+	if r := w.get(host, FilePath+make("x.mp4")); r.StatusCode != 200 {
+		t.Errorf("the file: %d", r.StatusCode)
+	}
+	read := w.d.at
+	for range 5 {
+		w.get(host, FilePath+"AAAA")
+	}
+	if !w.d.at.Equal(read) {
+		t.Error("read again for made-up links within a moment")
+	}
+}

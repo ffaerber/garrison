@@ -62,6 +62,9 @@ const (
 	playing      = -1              // and in place of the link
 	peopleCookie = "_oauth2_proxy" // the login proxy's session, whole or in parts
 	fresh        = 3 * time.Second // how long the open links are not read again
+	// again is how long they are not when a link is not among them: it may
+	// have been made a moment ago.
+	again = 250 * time.Millisecond
 )
 
 // Door answers Traefik's forwardAuth.
@@ -118,18 +121,18 @@ func (d *Door) now() time.Time {
 // links are the open links to apps. Those to one file are no way into the
 // app: only openFile knows them.
 func (d *Door) links(ctx context.Context) ([]events.AppLink, error) {
-	all, err := d.allLinks(ctx)
+	all, err := d.allLinks(ctx, fresh)
 	return slices.DeleteFunc(all, func(l events.AppLink) bool { return l.File != "" }), err
 }
 
-// allLinks are the open links, read again every few seconds: one taken back
-// stops working within that. An error is an error: nobody gets in on what
+// allLinks are the open links, as they were at most age ago: one taken back
+// stops working within fresh. An error is an error: nobody gets in on what
 // was true before.
-func (d *Door) allLinks(ctx context.Context) ([]events.AppLink, error) {
+func (d *Door) allLinks(ctx context.Context, age time.Duration) ([]events.AppLink, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
-	if d.at.IsZero() || now.Sub(d.at) >= fresh {
+	if d.at.IsZero() || now.Sub(d.at) >= age {
 		open, err := d.Links.OpenLinks(ctx)
 		if err != nil {
 			return nil, err
@@ -234,21 +237,35 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// find is the open link of token that opens at, to an app or to a file.
+func (d *Door) find(ctx context.Context, token, at string, file bool) (events.AppLink, bool, error) {
+	hash := hashToken(token)
+	for _, age := range []time.Duration{fresh, again} {
+		links, err := d.allLinks(ctx, age)
+		if err != nil {
+			return events.AppLink{}, false, err
+		}
+		for _, l := range links {
+			if l.Hash == hash && (l.File != "") == file && slices.Contains(l.Hosts, at) {
+				return l, true, nil
+			}
+		}
+	}
+	return events.AppLink{}, false, nil
+}
+
 // openLink answers a link's own address on host, which stands for at.
 func (d *Door) openLink(w http.ResponseWriter, r *http.Request, host, at string, own *Own, token string) {
-	links, err := d.links(r.Context())
+	l, ok, err := d.find(r.Context(), strings.TrimSuffix(token, "/"), at, false)
 	if err != nil {
 		log.Printf("door: the links cannot be read: %v", err)
 		http.Error(w, "the link cannot be checked right now; try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
-	hash := hashToken(strings.TrimSuffix(token, "/"))
-	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.Hash == hash && slices.Contains(l.Hosts, at) })
-	if i < 0 {
+	if !ok {
 		ended(w)
 		return
 	}
-	l := links[i]
 	g, known := d.guestOf(r, l.Unit, l.App)
 	if !known {
 		b := make([]byte, 10)
@@ -268,19 +285,17 @@ func (d *Door) openFile(w http.ResponseWriter, r *http.Request, at, token string
 		http.Error(w, "a link only shows its file", http.StatusMethodNotAllowed)
 		return
 	}
-	links, err := d.allLinks(r.Context())
+	l, ok, err := d.find(r.Context(), token, at, true)
 	if err != nil {
 		log.Printf("door: the links cannot be read: %v", err)
 		http.Error(w, "the link cannot be checked right now; try again in a moment", http.StatusServiceUnavailable)
 		return
 	}
-	hash := hashToken(token)
-	i := slices.IndexFunc(links, func(l events.AppLink) bool { return l.File != "" && l.Hash == hash && slices.Contains(l.Hosts, at) })
-	if i < 0 {
+	if !ok {
 		ended(w)
 		return
 	}
-	w.Header().Set(FileHeader, url.PathEscape(links[i].File))
+	w.Header().Set(FileHeader, url.PathEscape(l.File))
 	w.WriteHeader(http.StatusOK)
 }
 
