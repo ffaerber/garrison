@@ -8,6 +8,8 @@ mark() { sleep 1; date -u +%Y-%m-%dT%H:%M:%SZ; }
 talk_setup || return 0
 echo "# bob asks the marketing agent for a screenshot"
 # The marketing agent comes with a shared skill for homepage screenshots.
+# Its pictures have fixed names: todo's app is its repo web, so a name made of
+# the app's could rightly be todo-desktop.png or web-desktop.png.
 cat > "$tmp/skill.md" <<'SKILL'
 ---
 name: homepage-screenshots
@@ -15,8 +17,8 @@ description: Screenshots of an app for the homepage, one for desktop and one for
 ---
 For the app asked about, take two screenshots of https://<app>.<domain>/ with the screenshot tool, into the repo with the app's code (ask if you do not know it):
 
-1. Desktop: width 1440, height 900, path docs/screenshots/<app>-desktop.png, title "Desktop screenshot of <app>".
-2. Phone: width 390, height 844, path docs/screenshots/<app>-phone.png, title "Phone screenshot of <app>".
+1. Desktop: width 1440, height 900, path docs/screenshots/homepage-desktop.png, title "Desktop screenshot of <app>".
+2. Phone: width 390, height 844, path docs/screenshots/homepage-phone.png, title "Phone screenshot of <app>".
 
 Each becomes its own pull request. Give both links.
 SKILL
@@ -77,16 +79,16 @@ echo "# the marketing agent follows its skill"
 since=$(last_pr web)
 at=$(mark)
 answer=$(ask_agent todo bob "Make the homepage screenshots of the todo app, new ones: earlier ones were closed. Its code is in the repo web." marketing)
-if ! pr_with web bob "$since" docs/screenshots/todo-phone.png >/dev/null || ! pr_with web bob "$since" docs/screenshots/todo-desktop.png >/dev/null; then
+if ! pr_with web bob "$since" docs/screenshots/homepage-phone.png >/dev/null || ! pr_with web bob "$since" docs/screenshots/homepage-desktop.png >/dev/null; then
   printf 'retry the agent did not make both; it said: %s\n' "$(head -c 300 <<<"$answer" | tr '\n' ' ')"
   answer=$(ask_agent todo bob "Please load your skill homepage-screenshots and follow it for the app todo now, into the repo web: both screenshots." marketing)
 fi
 # Its sandbox keeps the conversation: a skill loaded for 4b is still known.
 check "it has loaded the skill, as bob"    grep -q "mcp: bob: load_skill" <<<"$(mcp_calls "$shooter_from" bob)"
-read -r dpr dsha <<<"$(pr_with web bob "$since" docs/screenshots/todo-desktop.png)"
-read -r ppr psha <<<"$(pr_with web bob "$since" docs/screenshots/todo-phone.png)"
-check "the desktop screenshot is 1440x900" test "$(png_size web docs/screenshots/todo-desktop.png "$dsha")" = 1440x900
-check "the phone screenshot is 390x844"    test "$(png_size web docs/screenshots/todo-phone.png "$psha")" = 390x844
+read -r dpr dsha <<<"$(pr_with web bob "$since" docs/screenshots/homepage-desktop.png)"
+read -r ppr psha <<<"$(pr_with web bob "$since" docs/screenshots/homepage-phone.png)"
+check "the desktop screenshot is 1440x900" test "$(png_size web docs/screenshots/homepage-desktop.png "$dsha")" = 1440x900
+check "the phone screenshot is 390x844"    test "$(png_size web docs/screenshots/homepage-phone.png "$psha")" = 390x844
 for n in $dpr $ppr; do
   git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"state":"closed"}' "$hp/web/changes/$n"
 done
