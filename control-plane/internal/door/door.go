@@ -63,7 +63,7 @@ const (
 	peopleCookie = "_oauth2_proxy" // the login proxy's session, whole or in parts
 	fresh        = 3 * time.Second // how long the open links are not read again
 	// again is how long they are not when a link is not among them: it may
-	// have been made a moment ago.
+	// have been made a moment ago, so its visitor waits for the next read.
 	again = 250 * time.Millisecond
 )
 
@@ -79,6 +79,9 @@ type Door struct {
 	SSOPublic *url.URL
 	// Domains are the units' own domains in use (own.go); nil: none.
 	Domains func(context.Context) ([]Own, error)
+
+	// pause waits; nil: time passes as it does. Tests move their clock.
+	pause func(context.Context, time.Duration)
 
 	client http.Client
 	once   sync.Once
@@ -237,10 +240,24 @@ func (d *Door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// find is the open link of token that opens at, to an app or to a file.
+// find is the open link of token that opens at, to an app or to a file. It
+// says no only by what was read after it was asked: made before, the link is
+// found. However many made-up ones come, they share a read.
 func (d *Door) find(ctx context.Context, token, at string, file bool) (events.AppLink, bool, error) {
 	hash := hashToken(token)
+	asked := d.now()
 	for _, age := range []time.Duration{fresh, again} {
+		if age == again {
+			d.mu.Lock()
+			last := d.at
+			d.mu.Unlock()
+			if last.After(asked) {
+				break
+			}
+			if wait := again - asked.Sub(last); wait > 0 {
+				d.sleep(ctx, wait)
+			}
+		}
 		links, err := d.allLinks(ctx, age)
 		if err != nil {
 			return events.AppLink{}, false, err
@@ -252,6 +269,17 @@ func (d *Door) find(ctx context.Context, token, at string, file bool) (events.Ap
 		}
 	}
 	return events.AppLink{}, false, nil
+}
+
+func (d *Door) sleep(ctx context.Context, t time.Duration) {
+	if d.pause != nil {
+		d.pause(ctx, t)
+		return
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(t):
+	}
 }
 
 // openLink answers a link's own address on host, which stands for at.

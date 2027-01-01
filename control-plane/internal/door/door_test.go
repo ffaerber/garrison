@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -38,6 +40,7 @@ func setup(t *testing.T) *world {
 	clock := func() time.Time { return w.now }
 	w.links = &events.MemoryLinks{Now: clock}
 	w.d = &Door{Links: w.links, SSO: u, Key: KeyFrom("pw"), Domain: "home.test", Now: clock}
+	w.d.pause = func(_ context.Context, t time.Duration) { w.now = w.now.Add(t) }
 	return w
 }
 
@@ -266,6 +269,16 @@ func TestALinkToOneFile(t *testing.T) {
 	}
 }
 
+type countLinks struct {
+	*events.MemoryLinks
+	read atomic.Int64
+}
+
+func (c *countLinks) OpenLinks(ctx context.Context) ([]events.AppLink, error) {
+	c.read.Add(1)
+	return c.MemoryLinks.OpenLinks(ctx)
+}
+
 // A link opened the moment it is made works, though the door read the links
 // just before; and made-up ones do not have it read them for each.
 func TestALinkWorksAtOnce(t *testing.T) {
@@ -275,7 +288,6 @@ func TestALinkWorksAtOnce(t *testing.T) {
 	make := func(file string) string {
 		token, hash := NewToken()
 		w.links.MakeLink(context.Background(), events.AppLink{Hash: hash, Unit: "shop", App: "filebrowser", Hosts: []string{host}, File: file, By: "bob", At: w.now, Expires: w.now.Add(time.Hour)})
-		w.now = w.now.Add(again)
 		return token
 	}
 	if r := w.get(host, LinkPath+make("")); r.StatusCode != 302 || len(r.Cookies()) != 1 {
@@ -284,11 +296,23 @@ func TestALinkWorksAtOnce(t *testing.T) {
 	if r := w.get(host, FilePath+make("x.mp4")); r.StatusCode != 200 {
 		t.Errorf("the file: %d", r.StatusCode)
 	}
-	read := w.d.at
-	for range 5 {
-		w.get(host, FilePath+"AAAA")
+	// Made-up ones, many at once, share their reads.
+	var wg sync.WaitGroup
+	counted := &countLinks{MemoryLinks: w.links}
+	w.d = &Door{Links: counted, SSO: w.d.SSO, Key: w.d.Key, Domain: w.d.Domain}
+	for range 50 {
+		wg.Go(func() {
+			r := httptest.NewRequest("GET", "/", nil)
+			r.Header.Set("X-Forwarded-Host", host)
+			r.Header.Set("X-Forwarded-Uri", FilePath+"AAAA")
+			rec := httptest.NewRecorder()
+			if w.d.ServeHTTP(rec, r); rec.Code != 410 {
+				t.Errorf("made up: %d", rec.Code)
+			}
+		})
 	}
-	if !w.d.at.Equal(read) {
-		t.Error("read again for made-up links within a moment")
+	wg.Wait()
+	if n := counted.read.Load(); n > 4 {
+		t.Errorf("read %d times for 50 made-up links", n)
 	}
 }
