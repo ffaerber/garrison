@@ -170,6 +170,14 @@ func (s *Server) sandboxTurn(ctx context.Context, run sandbox.Run, person, chat,
 		defer cancel()
 		s.next.set(chat, nil)
 		h := &harness{out: out, run: run, max: max, stop: cancel, where: a.ID() + ": chat " + chat}
+		h.tell = func(text string) {
+			// Not awaited: this is called where Pi's events are read.
+			go func() {
+				if err := pi.Steer(turn, text); err != nil {
+					log.Printf("agents: %s: not told that its tool calls run out: %v", h.where, err)
+				}
+			}()
+		}
 		err = pi.Prompt(turn, text, images, func(ev sandbox.Event) {
 			tr.event(ev)
 			h.on(ev)

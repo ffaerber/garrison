@@ -27,7 +27,10 @@ type Config struct {
 	Model  string // the model every agent runs on here
 	Docker *sandbox.Docker
 	Image  string // the sandbox image
-	Domain string // home.test by default
+	// Network is the Docker network of the sandboxes, which this process is
+	// on too: an internal one (test/evals.sh makes it).
+	Network string
+	Domain  string // home.test by default
 	// Sampling, if set, is over every agent's own: to compare settings.
 	Sampling agents.Sampling
 }
@@ -62,13 +65,18 @@ func Local(ctx context.Context, cfg Config) (*Runner, error) {
 	if _, err := r.set.unit(ctx, agents.PlatformUnit); err != nil {
 		return nil, err
 	}
-	// The sandboxes run on the host's network: they reach this process's
-	// sandbox API on the loopback.
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	// The sandboxes' bash is real, and an agent that looks for something
+	// tries what it can reach. Their network leads nowhere but to this
+	// process: not to the internet, this computer or its home network.
+	here, err := ownAddress(ctx, cfg.Docker, cfg.Network)
 	if err != nil {
 		return nil, err
 	}
-	mgr := &sandbox.Manager{Engine: cfg.Docker, Image: cfg.Image, Network: "host", API: "http://" + ln.Addr().String(),
+	ln, err := net.Listen("tcp", net.JoinHostPort(here, "0"))
+	if err != nil {
+		return nil, err
+	}
+	mgr := &sandbox.Manager{Engine: cfg.Docker, Image: cfg.Image, Network: cfg.Network, API: "http://" + ln.Addr().String(),
 		Memory: 2 << 30, CPUs: 2, Pids: 1024, Ready: 2 * time.Minute, PerPerson: 4}
 	s := &agentapi.Server{Agents: r.set, LLM: cfg.LLM, DefaultModel: cfg.Model, Domain: cfg.Domain, Sandboxes: mgr, MaxToolCalls: 40}
 	srv := &http.Server{Handler: s.SandboxHandler()}
@@ -85,6 +93,31 @@ func Local(ctx context.Context, cfg Config) (*Runner, error) {
 	r.turns = s
 	r.close = func() { clean(); srv.Close() }
 	return r, nil
+}
+
+// ownAddress is this process's address on network, which must be internal:
+// one without a way out.
+func ownAddress(ctx context.Context, d *sandbox.Docker, network string) (string, error) {
+	internal, err := d.Internal(ctx, network)
+	if err != nil {
+		return "", fmt.Errorf("the sandboxes' network %q: %w", network, err)
+	}
+	if !internal {
+		return "", fmt.Errorf("the sandboxes' network %q is not internal: the agents' commands would reach this computer's network", network)
+	}
+	subnets, err := d.Subnets(ctx, network)
+	if err != nil {
+		return "", err
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return "", err
+	}
+	here := sandbox.OwnAddress(addrs, subnets)
+	if here == "" {
+		return "", fmt.Errorf("this process is not on the sandboxes' network %q", network)
+	}
+	return here, nil
 }
 
 // Close stops the Runner.

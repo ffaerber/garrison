@@ -39,6 +39,7 @@ func evalCmd(args []string) error {
 	model := fl.String("model", os.Getenv("EVAL_MODEL"), "the model every agent runs on")
 	socket := fl.String("docker", "/var/run/docker.sock", "the Docker daemon's socket, where the sandboxes run")
 	image := fl.String("image", "garrison-sandbox:eval", "the sandbox image (docker build -t garrison-sandbox:eval sandbox)")
+	network := fl.String("network", "garrison-evals", "the sandboxes' Docker network, an internal one that this process is on too")
 	out := fl.String("out", "", "write each case's runs, with their calls and answers, as JSON into this folder")
 	var sampling agents.Sampling
 	fl.Func("temperature", "over every agent's own sampling (agent.yaml): the temperature, 0 to 2", floatFlag(&sampling.Temperature))
@@ -129,7 +130,7 @@ func evalCmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	llm := &agentapi.LLM{URL: *llmURL, Key: os.Getenv("EVAL_LLM_KEY"), KeyFile: *keyFile}
-	r, err := evals.Local(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image, Sampling: sampling})
+	r, err := evals.Local(ctx, evals.Config{Files: all, LLM: llm, Model: *model, Docker: &sandbox.Docker{Socket: *socket}, Image: *image, Network: *network, Sampling: sampling})
 	if err != nil {
 		return err
 	}

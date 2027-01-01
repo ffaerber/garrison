@@ -16,10 +16,11 @@ import (
 // same code runs a live turn (sandboxTurn) and a recorded one (Replay).
 type harness struct {
 	out   output
-	run   sandbox.Run // Before, Question and Repeats
-	max   int         // tool calls of a turn
-	stop  func()      // ends the turn early
-	where string      // agent and chat, for the log
+	run   sandbox.Run  // Before, Question and Repeats
+	max   int          // tool calls of a turn
+	stop  func()       // ends the turn early
+	tell  func(string) // says something to the agent during the turn; nil in a replay
+	where string       // agent and chat, for the log
 
 	calls, running int
 	capped, looped bool
@@ -110,6 +111,11 @@ func (h *harness) on(ev sandbox.Event) {
 	case "tool_execution_start":
 		h.calls++
 		h.running++
+		// An agent does not know its limit: some looked for what cannot be
+		// found until it was reached, and the person had no answer at all.
+		if h.tell != nil && h.calls == h.max-h.max/4 {
+			h.tell(nearlyUsedUp(h.calls, h.max))
+		}
 		h.out.reasoning(fmt.Sprintf("%s(%s)\n", ev.ToolName, shorten(string(ev.Args), 200)))
 	case "tool_execution_end":
 		// Used up: stopped once its last call is done, not in the middle of
@@ -152,6 +158,12 @@ func (h *harness) on(ev sandbox.Event) {
 	case "extension_error":
 		log.Printf("agents: %s: extension error: %s", h.where, ev.Error)
 	}
+}
+
+// nearlyUsedUp is what an agent hears when most of its turn's tool calls
+// are used.
+func nearlyUsedUp(calls, max int) string {
+	return fmt.Sprintf("This is from Garrison, not from the person: this turn has used %d of its %d tool calls, and after %d it ends without an answer. Stop looking for what you have not found by now. Finish what matters most of what was asked with the calls left, then answer: what you did, what is left, and what you could not check.", calls, max, max)
 }
 
 // end is how the turn ended: err, Pi's, unless the harness stopped it, or

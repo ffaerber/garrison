@@ -198,6 +198,13 @@ func (d *Docker) Subnets(ctx context.Context, network string) ([]*net.IPNet, err
 	return out, nil
 }
 
+// Internal says whether a network is one without a way out.
+func (d *Docker) Internal(ctx context.Context, network string) (bool, error) {
+	var n struct{ Internal bool }
+	err := d.do(ctx, http.MethodGet, "/networks/"+url.PathEscape(network), nil, nil, nil, &n)
+	return n.Internal, err
+}
+
 // Pull pulls an image; auth is the X-Registry-Auth value, or empty.
 func (d *Docker) Pull(ctx context.Context, image, auth string) error {
 	h := http.Header{}

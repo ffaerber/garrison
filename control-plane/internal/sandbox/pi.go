@@ -265,6 +265,13 @@ func SetIdlePoll(d time.Duration) { idlePoll = d }
 // ErrStillRunning is a turn that could not start: Pi still runs an earlier one.
 var ErrStillRunning = errors.New("the previous turn is still running in the sandbox, in a long tool call; ask again in a minute")
 
+// Steer says something to the agent during its turn: it reads it after the
+// tool calls it is at, before it goes on.
+func (p *Pi) Steer(ctx context.Context, message string) error {
+	_, err := p.Command(ctx, map[string]any{"type": "steer", "message": message})
+	return err
+}
+
 // idle makes sure Pi runs no turn. One given up earlier whose tool call
 // outlasted its abort (a long render) is still running: it is aborted
 // again and waited for, up to IdleWait. Otherwise Pi refuses the new

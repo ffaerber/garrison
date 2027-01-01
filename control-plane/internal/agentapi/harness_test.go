@@ -2,6 +2,7 @@ package agentapi
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"unicode/utf8"
 
@@ -28,6 +29,22 @@ func TestTheLastToolCallIsDone(t *testing.T) {
 	h.on(end)
 	if ctx.Err() == nil || !h.capped {
 		t.Error("goes on past its limit")
+	}
+}
+
+// An agent hears once, in time to answer, that its tool calls run out.
+func TestItHearsThatItsToolCallsRunOut(t *testing.T) {
+	var told []string
+	h := &harness{out: &collect{}, run: sandbox.Run{Repeats: &sandbox.Repeats{}}, max: 8, stop: func() {}, tell: func(s string) { told = append(told, s) }}
+	for n := 1; n <= 8; n++ {
+		h.on(sandbox.Event{Type: "tool_execution_start", ToolName: "bash"})
+		if want := n >= 6; (len(told) == 1) != want {
+			t.Errorf("after %d of 8 calls it was told %d times", n, len(told))
+		}
+		h.on(sandbox.Event{Type: "tool_execution_end", ToolName: "bash"})
+	}
+	if len(told) != 1 || !strings.Contains(told[0], "used 6 of its 8 tool calls") {
+		t.Errorf("it heard %q", told)
 	}
 }
 
