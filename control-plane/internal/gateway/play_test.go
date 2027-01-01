@@ -127,7 +127,7 @@ document.onkeydown=e=>{if(!e.repeat)k.dataset.t=performance.now()};document.onke
 	defer srv.CloseClientConnections()
 
 	b := &Browser{URL: chrome, Domain: "home.test", PlayerKey: []byte("k")}
-	out, err := b.Play(context.Background(), "https://game.home.test/", "game", []string{"Anna", "Ben"}, []PlayStep{
+	out, err := b.Play(context.Background(), "https://taps.game.home.test/", "game", []string{"Anna", "Ben"}, []PlayStep{
 		{Player: "Ben", Sees: "players: 2"},
 		{Player: "Anna", TypeInto: "Your name", Text: "Anna"},
 		{Player: "Anna", Click: "Tap"},

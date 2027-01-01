@@ -127,9 +127,10 @@ own_url() { kubectl --namespace app-todo-game get deployment web --output 'jsonp
 check "the app is told its new address"    until_true 120 own_url
 
 echo "# signing in there"
+# The door sends only who opens a page to the sign-in, never a page's call.
 as_alice() { sso_login "$jar" "$first/" "$TEST_PASSWORD" "$tmp/own-alice.html" alice >/dev/null && grep -qi '^X-Auth-Request-Preferred-Username: alice' "$tmp/own-alice.html"; }
 check "alice signs in at firstdomain.test, and the app knows her" until_true 60 as_alice
-knows() { web -L -b "$jar" -c "$jar" -o "$tmp/own.html" "$1" && grep -qi '^X-Auth-Request-Preferred-Username: alice' "$tmp/own.html"; }
+knows() { web -L -H 'Accept: text/html' -b "$jar" -c "$jar" -o "$tmp/own.html" "$1" && grep -qi '^X-Auth-Request-Preferred-Username: alice' "$tmp/own.html"; }
 there() { [ "$(status -b "$jar" "$first/")" = 200 ] && [ "$(status -b "$jar" https://echo.firstdomain.test/)" = 200 ]; }
 check "she stays signed in, at its back end too" there
 check "the old address brings her there, signed in" knows "$old/"

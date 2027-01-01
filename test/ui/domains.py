@@ -22,7 +22,7 @@ def entry(domain: str):
 def records() -> bool:
     e = entry("firstdomain.test")
     alice.snap("the records to set")
-    said = e.inner_text()
+    said = e.inner_text().lower()  # the style shows a state in capitals
     return "waiting for its records" in said and "echo.firstdomain.test" in e.locator("[data-testid=domain-records]").inner_text()
 
 

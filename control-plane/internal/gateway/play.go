@@ -579,7 +579,9 @@ func (b *Browser) seat(p *player, unit string, width, height int, began time.Tim
 	}
 	if unit != "" && len(b.PlayerKey) > 0 {
 		name, value, _ := door.PlayerCookie(b.PlayerKey, unit, time.Now())
-		if _, err := chromedp.Call(p.ctx, network.SetCookie, network.SetCookieParams{Name: name, Value: value, Domain: unit + "." + b.Domain, Path: "/", Secure: new(true), HTTPOnly: new(true)}); err != nil {
+		// The dot: without it Chrome keeps the cookie for that one address,
+		// not for the apps below it (taps.<unit>.<domain>).
+		if _, err := chromedp.Call(p.ctx, network.SetCookie, network.SetCookieParams{Name: name, Value: value, Domain: "." + unit + "." + b.Domain, Path: "/", Secure: new(true), HTTPOnly: new(true)}); err != nil {
 			return err
 		}
 	}

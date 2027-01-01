@@ -122,6 +122,8 @@ code { font: 13px var(--mono); }
 button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 2px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
 button:disabled { opacity: .6; cursor: default; }
 button.small { font-size: 13px; padding: 4px 10px; white-space: nowrap; }
+/* What one can do with an app, in its row's last column. */
+.does { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-self: start; }
 input:not([type=search]) { font: inherit; font-size: 14px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 2px; background: var(--panel); color: var(--text); min-width: 0; }
 .form { padding: 14px 16px; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .form h2, .form summary { flex-basis: 100%; margin: 0; font-size: 15px; font-weight: 600; }

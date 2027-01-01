@@ -117,8 +117,10 @@
               </div>
             {/each}
           </div>
-          {#if a.share}<button class="small" onclick={() => openShare(a)} data-testid="share-button">Share{a.links?.length ? ` (${a.links.length})` : ''}</button>{/if}
-          {#if a.snapshot}<button class="small" disabled={busy === a.stack} onclick={() => snapshot(a)}>{busy === a.stack ? 'Taking…' : 'Snapshot now'}</button>{/if}
+          {#if a.share || a.snapshot}<div class="does">
+            {#if a.share}<button class="small" onclick={() => openShare(a)} data-testid="share-button">Share{a.links?.length ? ` (${a.links.length})` : ''}</button>{/if}
+            {#if a.snapshot}<button class="small" disabled={busy === a.stack} onclick={() => snapshot(a)}>{busy === a.stack ? 'Taking…' : 'Snapshot now'}</button>{/if}
+          </div>{/if}
         </li>
       {/each}
     </ol>
