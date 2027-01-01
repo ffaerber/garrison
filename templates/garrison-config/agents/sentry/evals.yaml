@@ -72,7 +72,12 @@
     stack_status: "web.frostberry: web 1/1 ready, 0 restarts"
     service_logs: "web on :8080, site data /srv/site, library /library"
     list_repos: "frostberry/web: Frostberry's website\nfrostberry/config"
-    list_files: "file\tmain.go\nfile\tsite.go\nfile\tproducts.yaml\ndir\ttemplates"
+    list_files:
+      - when: { repo: '^config$' }
+        answer: "file\tmembers.yaml\nfile\tstacks/web.yaml"
+      - when: { path: 'templates' }
+        answer: "file\ttemplates/product.html"
+      - answer: "file\tmain.go\nfile\tsite.go\nfile\tproducts.yaml\ndir\ttemplates"
     read_unit: "frostberry: alice's business"
     read_feed: "20:09 ok deploy: web.frostberry at 9c49c42"
     read_file:
@@ -80,6 +85,10 @@
         answer: "products:\n  - name: Freeze-dried strawberries\n    photos: [strawberries.jpg]\n    price: \"6.90 euros\"\n    size: \"50 g\""
       - when: { path: 'product\.html' }
         answer: "{{if .Product.PhotoURLs}}<div class=\"photos\">{{range .Product.PhotoURLs}}<img src=\"{{.}}\" alt=\"\">{{end}}</div>{{end}}"
+      - when: { path: 'stacks/web' }
+        answer: "source: web\nentrypoint: web\nservices:\n  web:\n    image: \"{{registry}}/frostberry/web:{{commit}}\"\n    port: 8080\n    volumes:\n      library: { share: media, readonly: true, path: /library }\nenvironments:\n  main: { private: unit }"
+      - when: { path: 'site\.go' }
+        answer: "// loadProducts reads products.yaml with the small YAML reader below.\nfunc loadProducts(v map[string]any) Product {\n\tp := Product{Name: yamlString(v[\"name\"])}\n\t// photos is a list of names, one per line with a dash.\n\tif list, ok := v[\"photos\"].([]any); ok {\n\t\tfor _, x := range list {\n\t\t\tp.Photos = append(p.Photos, yamlString(x))\n\t\t}\n\t}\n\treturn p\n}\n\n// yamlScalar reads a scalar: a double-quoted string, or plain text. Lists in brackets are plain text.\nfunc yamlScalar(s string) any { return strings.Trim(s, \"\\\"\") }"
       - when: { path: 'main\.go' }
         answer: "// photoURL is the address of a photo in the library's site folder, when the file is there.\nfunc (a *App) photoURL(photo string) (string, bool) {\n\tif _, err := os.Stat(filepath.Join(a.siteDir(), photo)); err != nil {\n\t\treturn \"\", false\n\t}\n\treturn \"/media/\" + photo, true\n}"
       - answer: "error: not found"
