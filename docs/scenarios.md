@@ -32,6 +32,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `signup` | Someone from outside signs up to an app of todo for anyone (`signin: public`), confirming her address by mail (no agents) |
 | `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser, where she first opens every page of the app as a root admin) |
 | `play` | An agent plays a private game with two players at once, each a guest of their own, and shows alice the film, which plays in her chat |
+| `photos` | alice sends the operator a photo of a receipt: without a model that looks at pictures it says so, with one it knows the total; the picture stays hers alone (needs `SEES_MODEL`) |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `domains` | Two domains of todo's own, `firstdomain.test` for an app and `seconddomain.test` for the unit: asked for on the Apps page, the records set, then their certificates, the sign-in and a guest there, and one given up; Pebble stands in for Let's Encrypt (no agents) |
@@ -559,6 +560,15 @@ Played by `play` (`test/e2e/scenarios/play.sh`, then `test/ui/play.py` in the br
 3. **Who played:** by the game's own log, two guests or more tapped, and nobody else: neither alice nor the agent's account.
 
 The tool itself, with its failures and times, is tried without a VM by `test/play.sh`, in the Chrome image the platform runs.
+
+## A receipt in the chat (5.30)
+
+Played by `photos` (`test/e2e/scenarios/photos.sh`, then `test/ui/photos.py` in the browser), from the fixture `deploy`, with the model `SEES_MODEL` names.
+
+1. **Nobody looks yet:** alice sends the operator a photo of a receipt and asks what she spent. No model is chosen for pictures: the answer names no amount.
+2. **Chosen:** she picks the model on the Models page, in one change, which a root admin approves.
+3. **Looked at:** the same photo and question: the total, and the most expensive line with its price. Asked on, the operator knows another line and the day.
+4. **Hers alone:** the picture stays in her chat, as a JPEG without where it was taken; bob and who is not signed in cannot open it.
 
 ## Two people on one list
 
