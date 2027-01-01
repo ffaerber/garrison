@@ -73,12 +73,16 @@ check "it loads nothing from other sites"  loads_others
 echo "# a photo from her phone"
 fb=https://filebrowser.$unit.$DOMAIN/api/files
 put() { web -b "$tmp/shop-alice.jar" -H 'X-Requested-With: XMLHttpRequest' -o /dev/null -w '%{http_code}' -X POST --data-binary "@$1" "$fb/upload?path=$2"; }
-mkdir -p "$tmp/photo" && image_pod phone -a designer -v "$tmp/photo:/p" -- ffmpeg -loglevel error -y -f lavfi -i 'testsrc2=size=3000x2000,format=yuvj420p' -frames:v 1 /p/a.jpg
+mkdir -p "$tmp/photo"
+# Its output is the picture: a folder of the box is read-only in the pod.
+image_pod phone -a designer -- sh -c 'ffmpeg -loglevel quiet -f lavfi -i testsrc2=size=3000x2000,format=yuvj420p -frames:v 1 -c:v mjpeg -f image2pipe - 2>/dev/null | base64' | base64 -d > "$tmp/photo/a.jpg"
 # As a phone writes it: the place in the Exif, here as words to look for.
 python3 -c 'import struct,sys
-b=open(sys.argv[1],"rb").read(); t=b"taken at 52.5200N 13.4050E\x00"
+b=open(sys.argv[1],"rb").read(); assert b[:2]==b"\xff\xd8" and len(b)>50000, "no picture"; t=b"taken at 52.5200N 13.4050E\x00"
 e=b"Exif\x00\x00MM\x00*\x00\x00\x00\x08\x00\x01\x01\x0e\x00\x02"+struct.pack(">II",len(t),26)+b"\x00\x00\x00\x00"+t
 open(sys.argv[2],"wb").write(b[:2]+b"\xff\xe1"+struct.pack(">H",len(e)+2)+e+b[2:])' "$tmp/photo/a.jpg" "$tmp/photo/strawberries.jpg"
+check "the test has a photo"               test -s "$tmp/photo/strawberries.jpg"
+[ -s "$tmp/photo/strawberries.jpg" ] || return 0
 web -b "$tmp/shop-alice.jar" -H 'X-Requested-With: XMLHttpRequest' -o /dev/null -X POST "$fb/mkdir?path=inbox"
 check "she uploads it with the file browser" test "$(put "$tmp/photo/strawberries.jpg" inbox/strawberries.jpg)" = 201
 tell "I put a photo into the inbox, strawberries.jpg. Please put it on the site, with the strawberries."
@@ -96,7 +100,7 @@ if ! until_true 600 served; then
   tell "I still see no photo on the site. The file is inbox/strawberries.jpg of the unit $unit's library, /data/media/inbox/strawberries.jpg for your agents. Please have a smaller copy of it, without the place it was taken, put into the library's folder site and shown with the strawberries."
 fi
 check "it is on the site"                  until_true 900 served
-check "without where it was taken"         bash -c '! grep -qa "52.5200N" "$0"' "$tmp/served"
+check "without where it was taken"         bash -c 'test -s "$0" && ! grep -qa "52.5200N" "$0"' "$tmp/served"
 check "and smaller than it came"           test "$(stat -c %s "$tmp/served")" -lt "$(stat -c %s "$tmp/photo/strawberries.jpg")"
 check "hers is still in the inbox, as it was" cmp "$tmp/photo/strawberries.jpg" <(web -b "$tmp/shop-alice.jar" "$fb/download?path=inbox/strawberries.jpg")
 # The rest of the library, by every spelling of its address.
@@ -118,7 +122,12 @@ post_change() {
     git_api "" "$api/repos/$unit/web/changes/$n/files" | python3 -c 'import json,sys; sys.exit(0 if any(f["path"].startswith("posts/") for f in json.load(sys.stdin) or []) else 1)' && { echo "$n"; break; }
   done | grep .
 }
-if ! until_true 600 post_change >/dev/null; then
+# She asked to read it first: it may be shown in the chat before it is proposed.
+if ! until_true 30 post_change >/dev/null; then
+  check "she reads it in the chat first" grep -qi strawberr <<<"$answer"
+  tell "That reads well, thank you. Yes, please go ahead with it."
+fi
+if ! until_true 300 post_change >/dev/null; then
   printf 'retry no post is proposed; it said: %s\n' "$(head -c 400 <<<"$(plain "$answer")")"
   tell "Please ask $unit/herald to propose it as a file in posts/ of the repo web of $unit."
 fi
