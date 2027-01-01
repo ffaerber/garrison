@@ -33,6 +33,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `share` | alice sends an app of todo to two friends by a link; without an account they are two guests of that app, at its page and its back end, and nowhere else; she takes the link back (no agents; the same clicked in the browser, where she first opens every page of the app as a root admin) |
 | `play` | An agent plays a private game with two players at once, each a guest of their own, and shows alice the film, which plays in her chat |
 | `photos` | alice sends the commander a photo of a receipt: without a model that looks at pictures it says so, with one it knows the total; the picture stays hers alone (needs `SEES_MODEL`) |
+| `notify` | alice's phone tells her, while Garrison is closed, that a change waits for her and that the commander answered; a tap opens it; the message says little, and only her phone can read it |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `domains` | Two domains of todo's own, `firstdomain.test` for an app and `seconddomain.test` for the unit: asked for on the Apps page, the records set, then their certificates, the sign-in and a guest there, and one given up; Pebble stands in for Let's Encrypt (no agents) |
@@ -569,6 +570,16 @@ Played by `photos` (`test/e2e/scenarios/photos.sh`, then `test/ui/photos.py` in 
 2. **Chosen:** she picks the model on the Models page, in one change, which a root admin approves.
 3. **Looked at:** the same photo and question: the total, and the most expensive line with its price. Asked on, the commander knows another line and the day.
 4. **Hers alone:** the picture stays in her chat, as a JPEG without where it was taken; bob and who is not signed in cannot open it.
+
+## Told on the phone (5.31)
+
+Played by `notify` (`test/e2e/scenarios/notify.sh`, then `test/ui/notify.py` in a whole Chromium of a phone's size), from the fixture `deploy`. The browser makers' push services take nothing from a test: one of its own (`test/e2e/pushservice.py`) keeps what Garrison sends, and the browser opens it with the phone's key and hands it to the service worker.
+
+1. **Where messages may go:** an address that is no browser maker's is refused; the test's own only once `PUSH_SERVICES` names it.
+2. **Turned on:** alice turns it on in her inbox with one button, and a first message comes.
+3. **A change waits:** bob proposes one in todo. Her phone is told once, without a name, the unit or the title; a tap opens the change.
+4. **An answer:** she asks the commander and leaves the page. When the answer is there her phone is told, and a tap opens the chat with it.
+5. **Turned off:** one button; no device is left, and the API's log holds no device's address.
 
 ## Two people on one list
 

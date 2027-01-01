@@ -61,6 +61,10 @@
     scrollTo(0, 0);
   }
 
+  // opened counts the pages a notification opened here: part of a chat's
+  // key, so another chat of the same agent replaces the one on screen.
+  let opened = $state(0);
+
   onMount(() => {
     get('/v1/me').then((m) => (me = m)).catch((e) => {
       // Someone without an account yet: the dashboard's first visit makes
@@ -96,9 +100,11 @@
       if (a.origin === location.origin) { ev.preventDefault(); go(a.pathname + a.search); return; }
       if (/^https?:$/.test(a.protocol)) { a.target = '_blank'; a.rel = 'noopener'; }
     };
+    const onTap = (ev) => { if (typeof ev.data?.open === 'string' && /^\/(?!\/)/.test(ev.data.open)) { opened++; go(ev.data.open); } };
+    navigator.serviceWorker?.addEventListener('message', onTap); // from public/sw.js
     addEventListener('popstate', onPop);
     document.addEventListener('click', onClick);
-    return () => { stop(); removeEventListener('popstate', onPop); document.removeEventListener('click', onClick); };
+    return () => { stop(); removeEventListener('popstate', onPop); navigator.serviceWorker?.removeEventListener('message', onTap); document.removeEventListener('click', onClick); };
   });
 
   $effect(() => {
@@ -137,7 +143,7 @@
   {:else if where.page === 'event'}
     {#key where.id}<EventPage id={where.id} />{/key}
   {:else if where.page === 'talk'}
-    {#key where.unit + '/' + where.agent}<Talk unit={where.unit} agent={where.agent} />{/key}
+    {#key `${where.unit}/${where.agent}/${opened}`}<Talk unit={where.unit} agent={where.agent} />{/key}
   {:else if where.page === 'units'}
     {#key where.unit}<Units unit={where.unit} {me} {go} />{/key}
   {:else if where.page === 'apps'}

@@ -616,12 +616,18 @@ class Person:
         return p.evaluate("() => getComputedStyle(document.body).backgroundColor")
 
 
-def browser(*args: str, domains: tuple = ()):
+def browser(*args: str, domains: tuple = (), whole: bool = False):
     """Chromium, with every name of the installation on this machine, and
-    those of domains, a unit's own."""
+    those of domains, a unit's own; whole: not its headless shell, which
+    shows no notifications."""
     pw = sync_playwright().start()
     rules = ", ".join(f"MAP *.{d} {GARRISON_IP}, MAP {d} {GARRISON_IP}" for d in (DOMAIN, *domains))
-    return pw.chromium.launch(args=[f"--host-resolver-rules={rules}", *args])
+    args = [f"--host-resolver-rules={rules}", *args]
+    if whole:
+        # Its certificate is the test's: a service worker needs one the
+        # browser trusts, or this.
+        return pw.chromium.launch(channel="chromium", args=[*args, "--ignore-certificate-errors"])
+    return pw.chromium.launch(args=args)
 
 
 def voice_browser(wav: str):

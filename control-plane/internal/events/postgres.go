@@ -66,7 +66,7 @@ func Open(ctx context.Context, url string, wait time.Duration) (*Postgres, error
 	}
 	deadline := time.Now().Add(wait)
 	for {
-		_, err = pool.Exec(ctx, schema+notifySchema+routineSchema+questionSchema+traceSchema+inviteSchema+shotSchema+chatSchema+mergeWaitSchema+sessionSchema+linkSchema)
+		_, err = pool.Exec(ctx, schema+notifySchema+routineSchema+questionSchema+traceSchema+inviteSchema+shotSchema+chatSchema+mergeWaitSchema+sessionSchema+linkSchema+pushSchema)
 		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
 			break
 		}
@@ -274,6 +274,7 @@ func (p *Postgres) Prune(ctx context.Context) {
 		p.PruneTraces(ctx)
 		p.PruneInvites(ctx)
 		p.PruneLinks(ctx)
+		p.PrunePushes(ctx)
 		p.PruneShots(ctx)
 		select {
 		case <-ctx.Done():

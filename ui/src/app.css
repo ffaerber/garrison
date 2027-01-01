@@ -133,6 +133,9 @@ details.form { display: block; }
 .form form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 10px; }
 .form label { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
 .form small, .loop small { color: var(--muted); flex-basis: 100%; }
+.notify p { flex-basis: 100%; margin: 0; }
+.notify .kind { flex-basis: 100%; flex-wrap: nowrap; align-items: baseline; color: var(--text); }
+.notify input { flex: none; }
 form.inline { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .linkline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .linkline code { overflow-wrap: anywhere; }

@@ -202,7 +202,8 @@ func (s *Server) chatOf(w http.ResponseWriter, r *http.Request, v events.Visibil
 	return c, true
 }
 
-// apiChat: GET /v1/chats/{id}: a chat and its messages.
+// apiChat: GET /v1/chats/{id}: a chat and its messages. It counts as read
+// then, unless ?peek=1: a page nobody looks at keeps itself up to date.
 func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, v events.Visibility) {
 	c, ok := s.chatOf(w, r, v)
 	if !ok {
@@ -218,7 +219,7 @@ func (s *Server) apiChat(w http.ResponseWriter, r *http.Request, v events.Visibi
 		msgs = []events.ChatMessage{}
 	}
 	// Opened: what the agent wrote is read now.
-	if c.Unread {
+	if c.Unread && r.URL.Query().Get("peek") == "" {
 		if err := s.Chats.ReadChat(r.Context(), c.ID); err == nil {
 			c.Unread = false
 		}

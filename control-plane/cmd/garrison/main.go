@@ -1332,6 +1332,7 @@ func apiCmd(args []string) error {
 	if err != nil {
 		return err
 	}
+	go s.RunPush(ctx)
 	return serve(ctx, "api: the API", listen, s.APIHandler("https://app.garrison."+s.Domain))
 }
 
@@ -1423,6 +1424,7 @@ func newHome(ctx context.Context, name, listenDefault string, args []string) (*h
 	}
 	if store != nil {
 		s.Traces, s.Shots, s.Links = store, store, store
+		s.Push = &home.Push{Store: store, Extra: strings.FieldsFunc(vars["PUSH_SERVICES"], func(r rune) bool { return r == ',' || r == ' ' })}
 	}
 	s.PlatformUser, s.App = vars["ADMIN_USER"], strings.TrimSuffix(*app, "/")
 	// The chats' voice, outside Garrison like ComfyUI: answers read aloud

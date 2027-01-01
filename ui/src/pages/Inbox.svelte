@@ -4,6 +4,7 @@
   import { ago } from '../lib/garrison.js';
   import { get } from '../lib/api.js';
   import Entry from '../lib/Entry.svelte';
+  import Notify from '../lib/Notify.svelte';
   let { inbox, reload } = $props();
   let now = $state(Date.now());
   // unread: the person's chats an agent wrote in since they last opened them
@@ -82,3 +83,4 @@
     </ol>
   {/if}
 {/if}
+<Notify />

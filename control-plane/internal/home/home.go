@@ -115,6 +115,9 @@ type Server struct {
 	Snapshots Snapshots
 	// Shots, if set, serves the screenshots agents showed in a chat.
 	Shots events.Shots
+	// Push, if set, tells people on their phones and browsers of what is
+	// new in their inbox (push.go); RunPush does it.
+	Push *Push
 	// Voice, if set, reads answers aloud and writes down what people say to
 	// the agents (speech.go).
 	Voice *Voice

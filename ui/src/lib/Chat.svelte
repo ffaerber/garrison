@@ -131,12 +131,17 @@
     if (list) list.scrollTop = list.scrollHeight;
   }
 
+  // read reads the chat from the API. Before the person's eyes, what the
+  // agent wrote counts as read; in a page behind others it does not, so
+  // their phone tells them of it (docs/notifications.md).
+  const read = () => get(`/v1/chats/${chatId}${document.hidden ? '?peek=1' : ''}`);
+
   // load reads the chat; one working is followed, unless again is false:
   // after a follow that found no turn, which would ask once more and again.
   async function load(again = true) {
     if (!chatId) return;
     try {
-      const c = await get(`/v1/chats/${chatId}`);
+      const c = await read();
       messages = c.messages;
       scroll();
       if (c.chat.working && !live && again) follow();
@@ -160,7 +165,10 @@
     } catch { /* the next look, or what the person does, says it */ }
   }
   const looking = setInterval(look, 10000);
-  onDestroy(() => clearInterval(looking));
+  // Back before the person: read, and new at once.
+  const back = () => look();
+  document.addEventListener('visibilitychange', back);
+  onDestroy(() => { clearInterval(looking); document.removeEventListener('visibilitychange', back); });
 
   // run reads a turn's stream into live, then the stored messages.
   async function run(method, path, body) {
@@ -205,7 +213,7 @@
     for (let i = 1; i <= 5; i++) {
       await new Promise((ok) => setTimeout(ok, 1500 * i));
       try {
-        const c = await get(`/v1/chats/${chatId}`);
+        const c = await read();
         messages = c.messages;
         error = '';
         scroll();

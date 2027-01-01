@@ -73,9 +73,20 @@ func (s *Server) apiRoutes() []apiRoute {
 	hasModels := func(s *Server) bool { return s.Providers != nil && s.Secrets != nil }
 	hasMachine := func(s *Server) bool { return s.Machine != nil }
 	hasDomains := func(s *Server) bool { return s.Domains != nil && s.Apps != nil }
+	hasPush := func(s *Server) bool { return s.Push != nil }
 	hasChats := func(s *Server) bool { return s.Chats != nil && s.ChatAgents != nil }
 	return []apiRoute{
 		{Method: "GET", Path: "/v1/me", Tag: "people", Summary: "Who is signed in, and what they see: root admin, their units and repos", Returns: "Me", handler: s.apiMe, on: always},
+		{Method: "GET", Path: "/v1/push", Tag: "inbox", Summary: "The person's devices that are told of what is new in the inbox, and the key a browser subscribes with (Web Push)", Returns: "",
+			handler: s.apiPush, on: hasPush},
+		{Method: "POST", Path: "/v1/push", Tag: "inbox", Summary: "Tell the person on this browser, with the subscription it gave; again with the same one to change what of", Returns: "",
+			Body: []apiParam{{"endpoint", "body", "string", "the push service's address for the browser"}, {"p256dh", "body", "string", "the browser's public key, base64url"}, {"auth", "body", "string", "its secret, base64url"},
+				{"name", "body", "string", "the device, as the person knows it"}, {"kinds", "body", "array", "what of: waits (questions, changes), done (an agent wrote), alerts (alerts, failed deploys)"}},
+			handler: s.apiPushKeep, on: hasPush},
+		{Method: "DELETE", Path: "/v1/push/{id}", Tag: "inbox", Summary: "Tell the person no more on that device of theirs", Returns: "",
+			Params: []apiParam{{"id", "path", "string", "the device's ID"}}, handler: s.apiPushDrop, on: hasPush},
+		{Method: "POST", Path: "/v1/push/{id}/try", Tag: "inbox", Summary: "Send a message to that device of the person's now, to see that it arrives", Returns: "",
+			Params: []apiParam{{"id", "path", "string", "the device's ID"}}, handler: s.apiPushTry, on: hasPush},
 		{Method: "GET", Path: "/v1/events", Tag: "feed", Summary: "The feed's events the person may see, newest first", Returns: "[]Event",
 			Params:  append(slices.Clone(feedParams), apiParam{"before", "query", "integer", "only events before this ID: the next page"}, apiParam{"limit", "query", "integer", "at most this many, up to 500; 100 by default"}),
 			handler: s.apiList, on: always},
@@ -200,8 +211,8 @@ func (s *Server) apiRoutes() []apiRoute {
 			Params: []apiParam{{"agent", "query", "string", "only those with this agent, unit/name"}}, handler: s.apiChats, on: hasChats},
 		{Method: "POST", Path: "/v1/chats", Tag: "chats", Summary: "Start a chat with an agent the person may talk to", Returns: "",
 			Body: []apiParam{{"agent", "body", "string", "<unit>/<agent>, as /v1/chats/agents names it"}}, handler: s.apiNewChat, on: hasChats},
-		{Method: "GET", Path: "/v1/chats/{id}", Tag: "chats", Summary: "A chat and its messages, the agent's with the steps it took", Returns: "",
-			Params: chatParams, handler: s.apiChat, on: hasChats},
+		{Method: "GET", Path: "/v1/chats/{id}", Tag: "chats", Summary: "A chat and its messages, the agent's with the steps it took; what the agent wrote counts as read then", Returns: "",
+			Params: append(slices.Clone(chatParams), apiParam{"peek", "query", "string", "1: it does not count as read"}), handler: s.apiChat, on: hasChats},
 		{Method: "POST", Path: "/v1/chats/{id}/messages", Tag: "chats", Summary: "Say something in the chat: the agent answers as the person, and its answer streams back as Server-Sent Events (step: what it does; text: a piece of its answer; retract: drop the text so far, it was a step; done: the stored answer; failed). The turn goes on, and is stored, if the caller goes; 409 while it still answers",
 			Returns: "stream", Params: chatParams, Body: []apiParam{{"text", "body", "string", "what the person says"}, {"pictures", "body", "array", "up to 6 pictures, JPEG or PNG, each in base64; text may then be empty"}}, handler: s.apiChatSay, on: hasChats},
 		{Method: "GET", Path: "/v1/chats/{id}/pictures/{picture}", Tag: "chats", Summary: "A picture the person sent in the chat, as JPEG, without what the camera wrote into it", Returns: "image",
