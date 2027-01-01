@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# photos: alice sends the operator a receipt in the chat (docs/pictures.md).
+# photos: alice sends the commander a receipt in the chat (docs/pictures.md).
 # First no model looks at pictures, and the agent says so instead of making
 # something up. Then she chooses one on the Models page (SEES_MODEL, from
 # test/vm/steps.sh, out of .env), and it knows the total. The picture is hers

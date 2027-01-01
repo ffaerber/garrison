@@ -16,6 +16,10 @@
   // right after a new chat began (shown still 0) starts another one.
   let fresh = $state(0);
   let error = $state('');
+  // starts: the person may start a chat with it here. Not with one that
+  // serves all of Garrison (the operator): the commander hands it work, and
+  // only the chats of that are here.
+  let starts = $state(true);
   // chosen: the person has begun already (a chat picked, New, a word in
   // the box) when the list comes: no other chat is opened over it.
   let chosen = false;
@@ -37,6 +41,7 @@
     // (a hand-over to the operator lands here too).
     Promise.all([get(`/v1/chats/agents?unit=${unit}`), get('/v1/chats/agents')]).then(([here, wide]) => {
       about = [...here, ...wide].find((a) => a.id === id || a.name === agent) || null;
+      starts = [...here, ...wide].some((a) => a.id === id);
     }).catch(() => {});
     // ?chat=N opens that chat: where a hand-over links.
     const asked = +new URLSearchParams(location.search).get('chat') || 0;
@@ -52,14 +57,20 @@
 <h1>{agent} <small class="muted">in {unit}</small></h1>
 {#if about?.description}<p class="muted">{about.description}</p>{/if}
 {#if error}<p class="error" data-testid="error">{error}</p>{/if}
+{#if starts || chats.length}
 <div class="talk" oninput={() => (chosen = true)}>
   <nav class="chats" aria-label="Chats">
-    <button class:on={active === 0} onclick={() => pick(0)}>+ New chat</button>
+    {#if starts}<button class:on={active === 0} onclick={() => pick(0)}>+ New chat</button>{/if}
     {#each chats as c (c.id)}
       <button class:on={active === c.id} onclick={() => pick(c.id)} title={c.title}>{#if c.unread && active !== c.id}<span class="dot" title="New from the agent"></span>{/if}{c.title || 'A chat'}{#if c.working} <i class="busy">working</i>{/if}</button>
     {/each}
   </nav>
-  {#key `${shown}:${fresh}`}
-    <Chat agent={id} id={shown} started={(c) => { chosen = true; active = c; list(); }} placeholder="Ask {agent} about {unit}…" />
-  {/key}
+  {#if starts || shown}
+    {#key `${shown}:${fresh}`}
+      <Chat agent={id} id={shown} started={(c) => { chosen = true; active = c; list(); }} placeholder="Ask {agent} about {unit}…" />
+    {/key}
+  {/if}
 </div>
+{:else}
+  <p class="muted" data-testid="by-commander">The {agent} gets its work from the commander. Ask the commander, at the top of the page; what the {agent} does for you in {unit} then shows here.</p>
+{/if}

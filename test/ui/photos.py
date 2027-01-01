@@ -28,14 +28,13 @@ def receipt() -> bytes:
 
 
 def send(text: str) -> str:
-    """alice adds the photo to her message with the camera button's picker."""
-    p = alice.app("/u/todo/operator")
-    p.get_by_role("button", name="+ New chat", exact=True).click()
-    chat = p.locator("main [data-testid=chat], .talk [data-testid=chat]").first
+    """alice adds the photo to her message to the commander, in a new chat,
+    with the camera button's picker."""
+    chat = alice._commander_panel(True).get_by_test_id("chat")
     chat.get_by_test_id("pictures").set_input_files({"name": "receipt.jpg", "mimeType": "image/jpeg", "buffer": receipt()})
     chat.get_by_test_id("to-send").locator("img").wait_for(timeout=30_000)
     alice.snap("a receipt to send")
-    return alice.talk("todo", "operator", text)
+    return alice.commander(text)
 
 
 def has(text: str, number: str) -> bool:
@@ -46,6 +45,7 @@ def kept() -> bool:
     """Reloaded, the chat still shows the picture; its address is noted."""
     p = alice.page
     p.reload()
+    alice._commander_panel(False)
     img = p.locator("[data-testid=said] img").last
     img.wait_for(timeout=30_000)
     p.wait_for_function("() => [...document.querySelectorAll('[data-testid=said] img')].at(-1).naturalWidth > 300", timeout=30_000)
@@ -57,16 +57,16 @@ def kept() -> bool:
 
 if os.environ.get("UI_PART") == "blind":
     section("a receipt, and no model that sees")
-    answer = check("the operator answers", send, ASK) or ""
+    answer = check("the commander answers", send, ASK) or ""
     print(f"it said: {answer[:300]!r}", flush=True)
     check("it makes no total up", lambda: bool(answer) and not re.search(r"\d+[.,]\d\d\b", answer))
 else:
     section("a receipt, and a model that sees")
-    answer = check("the operator answers", send, ASK) or ""
+    answer = check("the commander answers", send, ASK) or ""
     print(f"it said: {answer[:300]!r}", flush=True)
     check("with the total", has, answer, "34.80")
     check("and the most expensive, the bags", lambda: "bag" in answer.lower() and has(answer, "15.50"))
-    more = check("asked on, it knows the rest", alice.talk, "todo", "operator", "And the paper? What did that cost, and on which day was I there?") or ""
+    more = check("asked on, it knows the rest", alice.commander, "And the paper? What did that cost, and on which day was I there?") or ""
     print(f"it said: {more[:300]!r}", flush=True)
     check("the paper's price and the day", lambda: has(more, "6.40") and bool(re.search(r"2027|january|\b0?2\.0?1\b", more.lower())))
     check("the picture stays in the chat", kept)
