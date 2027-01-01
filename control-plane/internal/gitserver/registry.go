@@ -149,7 +149,7 @@ func (s *Server) imageActions(c *Caller, name string, asked []string) []string {
 // nothing: the registry then refuses).
 func (s *Server) registryToken(w http.ResponseWriter, r *http.Request) {
 	c, err := s.caller(r)
-	if err != nil || c == nil {
+	if err != nil || c == nil || c.limited() {
 		w.Header().Set("WWW-Authenticate", `Basic realm="Garrison registry"`)
 		writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "sign in with your name and a token"})
 		return

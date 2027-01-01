@@ -32,6 +32,7 @@ type changeJSON struct {
 	Title      string      `json:"title"`
 	Body       string      `json:"body"`
 	Author     string      `json:"author"`
+	Via        string      `json:"via,omitempty"` // the author's program that proposed it from outside
 	Base       string      `json:"base"`
 	URL        string      `json:"url"`
 	Created    time.Time   `json:"created"`
@@ -43,10 +44,11 @@ type changeJSON struct {
 	NoApproval bool        `json:"no_approval"`
 	Mine       bool        `json:"mine"`
 	Approved   bool        `json:"approved"`
-	Auto       string      `json:"auto,omitempty"` // whom it is merged for by itself once it is green
-	Building   bool        `json:"building"`       // its build has not ended: merging it now waits for that
-	Deploys    bool        `json:"deploys"`        // merging it deploys something
-	Waits      string      `json:"waits"`          // what it waits for, in a sentence, from the person's side
+	Auto       string      `json:"auto,omitempty"`   // whom it is merged for by itself once it is green
+	Review     string      `json:"review,omitempty"` // an agent's, of a change from outside: failure where a person decides
+	Building   bool        `json:"building"`         // its build has not ended: merging it now waits for that
+	Deploys    bool        `json:"deploys"`          // merging it deploys something
+	Waits      string      `json:"waits"`            // what it waits for, in a sentence, from the person's side
 }
 
 type fileJSON struct {
@@ -62,9 +64,9 @@ type checkJSON struct {
 }
 
 func changeOf(c changes.Card) changeJSON {
-	j := changeJSON{Unit: c.Unit, Repo: c.Repo, Number: c.Number, Title: c.Title, Body: c.Body, Author: c.Author, Base: c.Base,
+	j := changeJSON{Unit: c.Unit, Repo: c.Repo, Number: c.Number, Title: c.Title, Body: c.Body, Author: c.Author, Via: c.Via, Base: c.Base,
 		URL: c.URL, Created: c.Created, Approvals: c.Approvals, Merged: c.Merged, Closed: c.Closed, NoApproval: c.NoApproval,
-		Mine: c.Mine, Approved: c.Approved, Auto: c.Auto, Building: c.Building, Deploys: c.Deploys(), Waits: c.Waits(), Files: []fileJSON{}, Checks: []checkJSON{}}
+		Mine: c.Mine, Approved: c.Approved, Auto: c.Auto, Review: c.Review, Building: c.Building, Deploys: c.Deploys(), Waits: c.Waits(), Files: []fileJSON{}, Checks: []checkJSON{}}
 	if j.Approvals == nil {
 		j.Approvals = []string{}
 	}

@@ -129,6 +129,8 @@ input:not([type=search]) { font: inherit; font-size: 14px; padding: 6px 8px; bor
 .form { padding: 14px 16px; margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
 .form h2, .form summary { flex-basis: 100%; margin: 0; font-size: 15px; font-weight: 600; }
 .form summary { cursor: pointer; }
+.checks { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px 16px; border: 1px solid var(--line); padding: 8px 12px; margin: 0; }
+.checks legend { color: var(--muted); font-size: 14px; padding: 0 4px; }
 details.form { display: block; }
 .form form { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-top: 10px; }
 .form label { display: flex; gap: 6px; align-items: center; font-size: 14px; color: var(--muted); flex-wrap: wrap; }

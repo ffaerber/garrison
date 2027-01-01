@@ -149,7 +149,7 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 	if !c.Platform {
 		level = LevelOf(c.Account, unitV, repo)
 	}
-	if level < Read {
+	if level < Read || !c.inScope(repo.ID) {
 		http.Error(w, "no such repo", http.StatusNotFound)
 		return
 	}
@@ -264,6 +264,10 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 			} else if tip, _ := s.bare(r).Branch(ctx, base); tip == "" {
 				why[cmd.Ref] = "there is no branch " + base + " to propose to yet: push it"
 			}
+			continue
+		}
+		if c.limited() {
+			why[cmd.Ref] = "this token only proposes: git push origin HEAD:" + ForPrefix + "main"
 			continue
 		}
 		if !isBranch {

@@ -310,6 +310,33 @@ func TestWhatCameFromOutsideIsRead(t *testing.T) {
 	if _, err := ts.c.As("alice").Merge(ctx, "todo", "app", 2, MergeIn{}); err != nil {
 		t.Fatalf("alice decides: %v", err)
 	}
+	// The same while its build runs: her word counts for this commit alone.
+	ts.Builds = func([]byte, string, []string) (bool, error) { return true, nil }
+	git(t, p.dir, "fetch", "-q", "origin")
+	git(t, p.dir, "reset", "-q", "--hard", "origin/main")
+	p.commit(BuildFile, allBuild, "A build")
+	p.push("refs/for/main")
+	ts.autos.Wait()
+	review(ts.change(t, 3).HeadSHA, Failure)
+	if _, err := ts.c.As("alice").EditChange(ctx, "todo", "app", 3, ChangeEdit{Auto: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	p.commit("e.txt", "1", "Another")
+	p.push("refs/for/main")
+	ts.autos.Wait()
+	review(ts.change(t, 3).HeadSHA, Failure)
+	ts.check(t, ts.change(t, 3).HeadSHA, Success)
+	if ts.change(t, 3).State != Open {
+		t.Fatal("her word held for another commit")
+	}
+	if _, err := ts.c.As("alice").EditChange(ctx, "todo", "app", 3, ChangeEdit{Auto: ptr(true)}); err != nil {
+		t.Fatal(err)
+	}
+	ts.autos.Wait()
+	if ts.change(t, 3).State != Merged {
+		t.Fatal("alice decided, and it is still open")
+	}
+	ts.Builds = nil
 	// Made through the control plane, as agents' changes are.
 	if _, err := ts.c.As("alice").Commit(ctx, "todo", "app", CommitIn{Branch: "main", NewBranch: "inside", Message: "In", Files: []FileChange{file("c.txt", "x")}}); err != nil {
 		t.Fatal(err)

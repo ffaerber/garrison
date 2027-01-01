@@ -659,11 +659,35 @@ func (g *Git) Tokens(ctx context.Context, person string) ([]gitserver.Token, err
 
 // MakeToken makes person a token named name, as them: the Git server
 // lets an account make only its own. Its secret is in the answer only.
-func (g *Git) MakeToken(ctx context.Context, person, name string) (*gitserver.TokenOut, error) {
+func (g *Git) MakeToken(ctx context.Context, person string, in gitserver.TokenIn) (*gitserver.TokenOut, error) {
 	if !userName.MatchString(person) {
 		return nil, fmt.Errorf("%w: user %q", ErrInvalid, person)
 	}
-	return g.as(person).MakeToken(ctx, person, name)
+	return g.as(person).MakeTokenIn(ctx, person, in)
+}
+
+// Writable lists the repos person may write to, as <unit>/<repo>, which a
+// limited token may be for.
+func (g *Git) Writable(ctx context.Context, person string) ([]string, error) {
+	c := g.as(person)
+	units, err := c.Units(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, u := range units {
+		repos, err := c.Repos(ctx, u.Name)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range repos {
+			if r.Level >= gitserver.Write && !r.Archived {
+				out = append(out, r.Full())
+			}
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // DeleteToken deletes person's token id, as them.

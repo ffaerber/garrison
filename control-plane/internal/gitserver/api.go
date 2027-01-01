@@ -27,6 +27,10 @@ type AccountIn struct {
 // TokenIn names a new token.
 type TokenIn struct {
 	Name string `json:"name"`
+	// Days is how long it works; 0: until it is deleted.
+	Days int `json:"days,omitempty"`
+	// Repos, as <unit>/<repo>, make it a limited token (limited.go).
+	Repos []string `json:"repos,omitempty"`
 }
 
 // TokenOut is a new token: its secret is shown only here.
@@ -198,6 +202,10 @@ func (s *Server) api(h handler) http.HandlerFunc {
 		c, err := s.caller(r)
 		if err != nil || c == nil {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"message": "sign in"})
+			return
+		}
+		if err := s.mayAsk(c, r); err != nil {
+			writeErr(w, r, err)
 			return
 		}
 		if err := h(w, r, c); err != nil {
@@ -381,6 +389,9 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request, c *Caller) er
 			return err
 		}
 		tok.Account = a.Name
+		if err := tx.limit(tok, a, in); err != nil {
+			return err
+		}
 		return tx.PutToken(tok)
 	})
 	if err != nil {
@@ -1148,7 +1159,7 @@ func (s *Server) newChange(ctx context.Context, c *Caller, repo *Repo, in Change
 	if in, _ := b.IsAncestor(ctx, head, base); in {
 		return nil, fmt.Errorf("%w: nothing to propose: the commits are in the base already", ErrInvalid)
 	}
-	ch := &Change{Title: in.Title, Body: in.Body, Author: c.Name(), Head: in.Head, Base: in.Base, HeadSHA: head, BaseSHA: base, State: Open}
+	ch := &Change{Title: in.Title, Body: in.Body, Author: c.Name(), Via: c.via(), Head: in.Head, Base: in.Base, HeadSHA: head, BaseSHA: base, State: Open}
 	if in.Auto {
 		ch.Auto = &Auto{By: c.Name(), At: time.Now().UTC()}
 	}
@@ -1334,6 +1345,7 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 			return err
 		}
 	}
+	found := s.reviewState(repo, ch.HeadSHA) // what its review says, which the caller knows
 	// Reopened, it is of its branches as they are now: pushes while it was
 	// closed did not move it, and its diff and merge are of what it holds.
 	var tips map[string]string
@@ -1356,10 +1368,13 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 		if in.Body != nil && *in.Body != cur.Body {
 			cur.Body, edited = *in.Body, true
 		}
-		if in.Auto != nil && *in.Auto != (cur.Auto != nil) {
+		if in.Auto != nil && (*in.Auto || cur.Auto != nil) {
 			cur.Auto, edited = nil, true
 			if *in.Auto {
 				cur.Auto = &Auto{By: c.Name(), At: time.Now().UTC()}
+				if found == Failure || found == Errored {
+					cur.Auto.Anyway = cur.HeadSHA
+				}
 			}
 		}
 		if edited {

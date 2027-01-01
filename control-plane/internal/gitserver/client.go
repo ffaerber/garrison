@@ -160,8 +160,13 @@ func (c *Client) DeleteAccount(ctx context.Context, name string) error {
 }
 
 func (c *Client) MakeToken(ctx context.Context, account, name string) (*TokenOut, error) {
+	return c.MakeTokenIn(ctx, account, TokenIn{Name: name})
+}
+
+// MakeTokenIn is MakeToken for a token that ends, or is limited.
+func (c *Client) MakeTokenIn(ctx context.Context, account string, in TokenIn) (*TokenOut, error) {
 	var t TokenOut
-	return &t, c.do(ctx, "POST", "/v1/accounts/"+esc(account)+"/tokens", TokenIn{Name: name}, &t)
+	return &t, c.do(ctx, "POST", "/v1/accounts/"+esc(account)+"/tokens", in, &t)
 }
 
 func (c *Client) Tokens(ctx context.Context, account string) ([]Token, error) {

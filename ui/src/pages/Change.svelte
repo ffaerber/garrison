@@ -52,7 +52,7 @@
 {#if error}<p class="error" data-testid="error">{error}</p>{/if}
 {#if c}
   <div class="panel head">
-    <div class="meta"><span class="chip">{c.unit}/{c.repo} #{c.number}</span> into <code>{c.base}</code> · proposed as <span class="pe">{c.author}</span></div>
+    <div class="meta"><span class="chip">{c.unit}/{c.repo} #{c.number}</span> into <code>{c.base}</code> · proposed as <span class="pe">{c.author}</span>{#if c.via} by their program <span class="pe">{c.via}</span>{/if}</div>
     <h1>{c.title}</h1>
     {#if c.merged}<p class="status ok">merged</p>{:else if c.closed}<p class="status failed">closed</p>{/if}
     {#if c.waits}<p class="waits" data-testid="waits">{c.waits}</p>{/if}
@@ -80,7 +80,7 @@
     {/if}
     <div class="actions">
       {#each changeActions(c) as [action, label], i}
-        <button class:primary={i === 0} disabled={busy} onclick={() => act(action, label)}>{label}</button>
+        <button class:primary={i === 0 && action !== 'hold'} disabled={busy} onclick={() => act(action, label)}>{label}</button>
       {/each}
     </div>
   </div>

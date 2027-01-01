@@ -224,7 +224,7 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 				ch.HeadSHA = sha
 				dirty = true
 				ch.Outside = ch.Outside || c.outside()
-				if ch.Auto != nil && !strings.EqualFold(ch.Auto.By, c.Name()) {
+				if ch.Auto != nil && (c.limited() || !strings.EqualFold(ch.Auto.By, c.Name())) {
 					ch.Auto = nil // they did not ask for this commit
 				}
 				events = append(events, Event{Kind: EvChangeUpdated, Unit: r.Unit, Repo: r.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Head: ch.Head, Base: ch.Base, After: sha})

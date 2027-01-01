@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Server serves the repos to git and the API to the control plane.
@@ -161,7 +162,7 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 		if err != nil {
 			return err
 		}
-		if a.Locked {
+		if a.Locked || tok.Expires != nil && !time.Now().Before(*tok.Expires) {
 			return ErrForbidden
 		}
 		c = &Caller{Account: a, Token: tok}

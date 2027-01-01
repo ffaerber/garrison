@@ -88,6 +88,12 @@ type Token struct {
 	Hash    string    `json:"-"`
 	Last4   string    `json:"last4"`
 	Created time.Time `json:"created"`
+	// Expires is when it stops working; nil: never.
+	Expires *time.Time `json:"expires,omitempty"`
+	// RepoIDs make it a limited token, for these repos alone (limited.go);
+	// Repos are their names as it was made.
+	RepoIDs []int64  `json:"repo_ids,omitempty"`
+	Repos   []string `json:"repos,omitempty"`
 }
 
 // Unit is an organisation of people: its admins and members, and further
@@ -184,6 +190,9 @@ type Change struct {
 	State   string `json:"state"`    // open, closed, merged
 	// Outside: commits of it were pushed from outside Garrison.
 	Outside bool `json:"outside,omitempty"`
+	// Via is the limited token it was proposed with: a program of its
+	// author's (limited.go).
+	Via string `json:"via,omitempty"`
 	// Auto: it is merged as soon as it may be, for who asked for that.
 	Auto      *Auto      `json:"auto,omitempty"`
 	Merged    *Merge     `json:"merged,omitempty"`
@@ -201,6 +210,9 @@ type Change struct {
 type Auto struct {
 	By string    `json:"by"`
 	At time.Time `json:"at"`
+	// Anyway is the commit they have merged though its review holds it back:
+	// they asked for it knowing what it says.
+	Anyway string `json:"anyway,omitempty"`
 }
 
 // Change states.

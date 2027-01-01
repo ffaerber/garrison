@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 )
@@ -111,7 +110,7 @@ func (s *Server) propose(ctx context.Context, c *Caller, r *Repo, u *Unit, ref, 
 	}
 	for i := range all {
 		ch := &all[i]
-		if ch.State != Open || ch.Base != base || ch.Auto == nil || !strings.EqualFold(ch.Author, c.Name()) || !strings.HasPrefix(ch.Head, ProposedBranch) || before[ch.Head] == "" {
+		if ch.State != Open || ch.Base != base || ch.Via != c.via() || ch.Auto == nil && !c.limited() || !strings.EqualFold(ch.Author, c.Name()) || !strings.HasPrefix(ch.Head, ProposedBranch) || before[ch.Head] == "" {
 			continue
 		}
 		if on, _ := b.IsAncestor(ctx, before[ch.Head], sha); !on {
@@ -168,6 +167,8 @@ func (s *Server) proposed(r *Repo, ch *Change) string {
 // green: it is for people, who could merge it themselves then.
 func mayAuto(c *Caller, u *Unit, r *Repo, base string) error {
 	switch {
+	case c.limited():
+		return fmt.Errorf("%w: what a program proposes, a person merges", ErrForbidden)
 	case c.Account == nil || c.Account.Kind != KindPerson && !c.Platform:
 		return fmt.Errorf("%w: only a person has a change merged when it is green", ErrForbidden)
 	case !mayMerge(c, u, r, base):
@@ -221,7 +222,7 @@ func (s *Server) mergeWaiting(ctx context.Context, id int64) {
 		if err != nil || c.Account.Locked || mayAuto(c, unit, repo, ch.Base) != nil {
 			continue // whoever asked may not merge it now
 		}
-		if rule := repo.Rule(ch.Base); rule != nil && rule.Review && ch.Outside && !s.reviewed(repo, ch.HeadSHA) {
+		if rule := repo.Rule(ch.Base); rule != nil && rule.Review && ch.Outside && ch.Auto.Anyway != ch.HeadSHA && s.reviewState(repo, ch.HeadSHA) != Success {
 			continue // until an agent read it, or a person merges it
 		}
 		var ae *apiError
@@ -236,13 +237,18 @@ func (s *Server) mergeWaiting(ctx context.Context, id int64) {
 	}
 }
 
-// reviewed tells whether an agent read the commit and found nothing serious.
-func (s *Server) reviewed(r *Repo, sha string) bool {
+// reviewState is the state of ReviewContext on the commit; "" for none.
+func (s *Server) reviewState(r *Repo, sha string) string {
 	var checks []Check
 	if err := s.Store.View(func(tx *Tx) (err error) { checks, err = tx.Checks(r.ID, sha); return }); err != nil {
-		return false
+		return ""
 	}
-	return slices.ContainsFunc(checks, func(c Check) bool { return c.Context == ReviewContext && c.State == Success })
+	for _, c := range checks {
+		if c.Context == ReviewContext {
+			return c.State
+		}
+	}
+	return ""
 }
 
 // wakeAllAutos looks at every repo once, at the start: what a change waited

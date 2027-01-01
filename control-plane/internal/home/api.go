@@ -177,7 +177,7 @@ func (s *Server) apiRoutes() []apiRoute {
 			Returns: "stream", Params: []apiParam{{"ns", "path", "string", "the unit"}, {"repo", "path", "string", "the repo"}, {"id", "path", "integer", "the build's ID"}, {"from", "query", "integer", "the log's byte to start at"}}, handler: s.apiBuildStream, on: hasBuilds},
 		{Method: "GET", Path: "/v1/tokens", Tag: "people", Summary: "The person's own tokens for git over HTTPS, without their secrets, and how to clone with one", Returns: "",
 			handler: s.apiTokens, on: hasTokens},
-		{Method: "POST", Path: "/v1/tokens", Tag: "people", Summary: "Make the person a token for git over HTTPS; its secret is in this answer only", Returns: "",
+		{Method: "POST", Path: "/v1/tokens", Tag: "people", Summary: "Make the person a token for git over HTTPS; its secret is in this answer only. days ends it; repos makes it one for a program: it reads those alone and proposes changes to them, which a person merges", Returns: "",
 			Body: []apiParam{{"name", "body", "string", "what it is for, e.g. laptop"}}, handler: s.apiMakeToken, on: hasTokens},
 		{Method: "DELETE", Path: "/v1/tokens/{id}", Tag: "people", Summary: "Delete one of the person's tokens: git stops taking it at once", Returns: "",
 			Params: []apiParam{{"id", "path", "integer", "the token's ID, as /v1/tokens lists it"}}, handler: s.apiDeleteToken, on: hasTokens},

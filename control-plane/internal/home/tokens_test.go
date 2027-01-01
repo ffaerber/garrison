@@ -20,12 +20,17 @@ func (f *fakeTokens) Tokens(_ context.Context, person string) ([]gitserver.Token
 	return f.by[person], nil
 }
 
-func (f *fakeTokens) MakeToken(_ context.Context, person, name string) (*gitserver.TokenOut, error) {
+func (f *fakeTokens) Writable(context.Context, string) ([]string, error) {
+	return []string{"todo/web"}, nil
+}
+
+func (f *fakeTokens) MakeToken(_ context.Context, person string, in gitserver.TokenIn) (*gitserver.TokenOut, error) {
+	name := in.Name
 	if name == "" {
 		return nil, &gitserver.Error{Status: 400, Message: "a token needs a name"}
 	}
 	f.next++
-	t := gitserver.Token{ID: f.next, Account: person, Name: name, Last4: "abcd", Created: time.Unix(0, 0)}
+	t := gitserver.Token{ID: f.next, Account: person, Name: name, Repos: in.Repos, Last4: "abcd", Created: time.Unix(0, 0)}
 	f.by[person] = append(f.by[person], t)
 	return &gitserver.TokenOut{Token: t, Secret: "gt_secret_abcd"}, nil
 }

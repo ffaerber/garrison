@@ -43,6 +43,22 @@ The server puts the commits on a branch of their own, opens the change, and answ
 - **What comes from outside is read by an agent.** A change whose commits someone pushed with git, or a program of theirs did, merges itself only once the `reviewer` has read it (`garrison/review`, `control-plane/internal/agentapi/reviews.go`). If it finds something serious, such as a secret, a sign-in taken away or data lost, it says so in the unit's feed and in a comment, and the change waits until a person merges it or pushes a repair, which is read anew. A person's **Merge** counts without it. The reviewer only reads: a change may be written to mislead it, so it is a second look and no wall. Root admins switch it off in `garrison/config`; then nothing waits for it. What agents make, and what people do in the app, is not read again.
 - Left alone: branches such as `dev`, which take pushes; and the first commit of an empty repo.
 
+## A program of yours
+
+A coding agent on your computer, or any other program outside Garrison, gets a token of its own instead of yours: People, "Your tokens for git", **only propose changes, for a program**, with the repos it is for and how long (a week to a year). With it the program
+
+- clones and fetches those repos, and sees no other;
+- proposes with `git push origin HEAD:refs/for/main`, and pushes nothing else: no branch, no tag;
+- reads those repos' changes, checks and builds with their logs over the API (`https://git.garrison.<domain>/v1`), so it sees why a build failed and pushes a repair to the same change;
+- cannot merge, approve, make another token, or reach the registry.
+
+Its change shows whose it is and the program's name, its build runs, the reviewer reads it, and **a person merges it**: also when they said "merge it when it is green" and the program then adds commits. The token ends by itself, on its day or when its person leaves the unit, and can be deleted at any time. In a repo's instructions for such an agent (`AGENTS.md`), two lines are enough:
+
+```
+Propose your work with: git push origin HEAD:refs/for/main
+Never push to another branch. A person reads and merges what you propose.
+```
+
 ## Builds: `.garrison/build.yaml`
 
 ```yaml

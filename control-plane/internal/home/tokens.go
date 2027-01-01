@@ -18,7 +18,9 @@ import (
 // (gateway.Git).
 type Tokens interface {
 	Tokens(ctx context.Context, person string) ([]gitserver.Token, error)
-	MakeToken(ctx context.Context, person, name string) (*gitserver.TokenOut, error)
+	MakeToken(ctx context.Context, person string, in gitserver.TokenIn) (*gitserver.TokenOut, error)
+	// Writable are the repos a limited token of theirs may be for.
+	Writable(ctx context.Context, person string) ([]string, error)
 	DeleteToken(ctx context.Context, person string, id int64) error
 }
 
@@ -28,7 +30,11 @@ type tokenJSON struct {
 	Name    string `json:"name"`
 	Last4   string `json:"last4"`
 	Created string `json:"created"`
-	Secret  string `json:"secret,omitempty"`
+	// Expires is when it stops working; Repos, if any, are the only ones it
+	// reads and proposes changes to (gitserver, limited.go).
+	Expires string   `json:"expires,omitempty"`
+	Repos   []string `json:"repos,omitempty"`
+	Secret  string   `json:"secret,omitempty"`
 }
 
 // tokensJSON is a person's tokens and how git uses them.
@@ -37,17 +43,24 @@ type tokensJSON struct {
 	// Clone is how to clone with one, e.g. https://git.garrison.example.com/<unit>/<repo>.git.
 	Clone string `json:"clone"`
 	User  string `json:"user"`
+	// Repos are those a token may be limited to.
+	Repos []string `json:"repos"`
 }
 
 func tokenOf(t gitserver.Token) tokenJSON {
-	return tokenJSON{ID: t.ID, Name: t.Name, Last4: t.Last4, Created: t.Created.UTC().Format("2006-01-02T15:04:05Z")}
+	const at = "2006-01-02T15:04:05Z"
+	out := tokenJSON{ID: t.ID, Name: t.Name, Last4: t.Last4, Created: t.Created.UTC().Format(at), Repos: t.Repos}
+	if t.Expires != nil {
+		out.Expires = t.Expires.UTC().Format(at)
+	}
+	return out
 }
 
 // tokenRefused answers what the Git server refused, in plain words.
 func tokenRefused(w http.ResponseWriter, what string, err error) {
 	switch {
 	case errors.Is(err, gitserver.ErrInvalid):
-		apiError(w, http.StatusBadRequest, "A token needs a name, up to 100 characters.")
+		apiError(w, http.StatusBadRequest, "A token needs a name, up to 100 characters; one for a program also repos you may write to, and an end within a year.")
 	case errors.Is(err, gitserver.ErrForbidden):
 		apiError(w, http.StatusForbidden, "Only you manage your tokens.")
 	case errors.Is(err, gitserver.ErrNotFound):
@@ -78,6 +91,10 @@ func (s *Server) apiTokens(w http.ResponseWriter, r *http.Request, v events.Visi
 		return
 	}
 	out := tokensJSON{Tokens: []tokenJSON{}, Clone: "https://git.garrison." + s.Domain + "/<unit>/<repo>.git", User: v.Person}
+	if out.Repos, err = s.Tokens.Writable(r.Context(), v.Person); err != nil {
+		tokenRefused(w, "repos of "+v.Person, err)
+		return
+	}
 	for _, t := range list {
 		out.Tokens = append(out.Tokens, tokenOf(t))
 	}
@@ -88,13 +105,12 @@ func (s *Server) apiMakeToken(w http.ResponseWriter, r *http.Request, v events.V
 	if !s.mayHaveTokens(w, v.Person) {
 		return
 	}
-	var in struct {
-		Name string `json:"name"`
-	}
-	if !readJSON(w, r, 4096, &in) {
+	var in gitserver.TokenIn
+	if !readJSON(w, r, 16384, &in) {
 		return
 	}
-	t, err := s.Tokens.MakeToken(r.Context(), v.Person, strings.TrimSpace(in.Name))
+	in.Name = strings.TrimSpace(in.Name)
+	t, err := s.Tokens.MakeToken(r.Context(), v.Person, in)
 	if err != nil {
 		tokenRefused(w, "a token of "+v.Person, err)
 		return

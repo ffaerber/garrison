@@ -216,7 +216,7 @@ func (s *Server) buildFor(r *http.Request, c *Caller) (*Build, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !c.Platform && LevelOf(c.Account, u, repo) < Read {
+	if !c.inScope(repo.ID) || !c.Platform && LevelOf(c.Account, u, repo) < Read {
 		return nil, fmt.Errorf("build %d: %w", id, ErrNotFound)
 	}
 	b.Unit, b.Name = repo.Unit, repo.Name

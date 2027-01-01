@@ -31,7 +31,7 @@ func (g *Git) Card(ctx context.Context, person, ns, repo string, n int) (changes
 	}
 	c := changes.Card{Unit: ns, Repo: repo, Number: int(p.Number), Title: p.Title, Body: p.Body, Author: p.Author,
 		Base: p.Base, URL: p.URL, Created: p.Created, Merged: p.State == gitserver.Merged, Closed: p.State == gitserver.Closed,
-		Mine: p.Author == person}
+		Mine: p.Author == person, Via: p.Via}
 	files, err := git.ChangeFiles(ctx, ns, repo, p.Number)
 	if err != nil {
 		return c, cardErr(err)
@@ -63,6 +63,9 @@ func (g *Git) Card(ctx context.Context, person, ns, repo string, n int) (changes
 		}
 	}
 	for _, k := range p.Status.Checks {
+		if k.Context == gitserver.ReviewContext {
+			c.Review = k.State
+		}
 		c.Checks = append(c.Checks, changes.Check{Name: k.Context, State: k.State, Detail: k.Description})
 	}
 	return c, nil

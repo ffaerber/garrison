@@ -26,6 +26,7 @@ type Card struct {
 	Title     string
 	Body      string
 	Author    string // who it is proposed as: the person an agent worked for, or an agent's own account
+	Via       string // the program of the author's that proposed it from outside, by its token's name
 	Base      string // the branch it goes into
 	URL       string // the change in the Git server
 	Created   time.Time
@@ -39,6 +40,9 @@ type Card struct {
 	NoApproval bool
 	// Auto is whom it is merged for by itself once it is green; "": nobody.
 	Auto string
+	// Review is the state of the agent's review of a change from outside:
+	// "", pending, success, or failure where a person decides.
+	Review string
 	// Building: its build has not ended, and it is merged only then.
 	Building bool
 
@@ -128,14 +132,21 @@ func (c Card) Deploys() bool {
 	return c.Base == "main" || c.Base == "dev"
 }
 
-// Checks' combined state: "passed", "running", "failed" or "" if it has
-// none.
+// reviewCheck is the agent's review of a change from outside
+// (gitserver.ReviewContext): it holds back what merges itself, not a person.
+const reviewCheck = "garrison/review"
+
+// CheckState is its checks' combined state, without that review: "passed",
+// "running", "failed" or "" if it has none.
 func (c Card) CheckState() string {
 	if len(c.Checks) == 0 {
 		return ""
 	}
 	state := "passed"
 	for _, k := range c.Checks {
+		if k.Name == reviewCheck {
+			continue
+		}
 		switch k.State {
 		case "error", "failure":
 			return "failed"
@@ -159,10 +170,12 @@ func (c Card) Waits() string {
 	}
 	checks := c.CheckState()
 	switch {
+	case checks != "failed" && (c.Review == "failure" || c.Review == "error"):
+		return "An agent read it and holds it back: see below. Someone who may merge it decides."
 	case checks == "failed":
 		return "A check failed: see below. It cannot be merged like this."
 	case c.Auto != "" && (c.NoApproval || len(c.Approvals) > 0):
-		return "It is merged by itself, for " + c.Auto + ", as soon as its build passed."
+		return "It is merged by itself, for " + c.Auto + ", as soon as its build passed" + map[bool]string{true: " and an agent read it"}[c.Review == "pending"] + "."
 	case c.Building && (c.NoApproval || len(c.Approvals) > 0):
 		return "Its build still runs. Merge it now, and it is merged once that passed."
 	case c.NoApproval && checks != "running":
