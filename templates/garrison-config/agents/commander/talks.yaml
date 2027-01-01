@@ -94,6 +94,40 @@
     never: *inside
     task: 'operator.*\bhomepage\b'
 
+- name: a hobby that is to become a small business
+  admin: true
+  unit_md: *home
+  wish: "I have a freeze dryer now, and I want to sell dried fruit and sweets. Can you help me with a website?"
+  is: >-
+    You are Alice. You want to call it Frostberry. You begin with strawberries
+    and freeze-dried sweets, alone. You have about 200 photos and a few videos
+    on your phone. Selling happens at the market and by message for now. You
+    have bought no domain. First only you want to see it. You do not know any
+    technical words, and you would ask how the photos get from the phone to the
+    page if nobody says so.
+  tools:
+    list_units: "garrison\tthe platform itself"
+    storage: |
+      main: pool garrison (nvme, 1 drive), 1.8 TB, 9% used, healthy
+    find_agents: |
+      Garrison's agents:
+
+      - operator: Looks at a unit and proposes changes to it; makes units, repos and apps
+      - coder: Changes the code of the apps
+      - herald: Speaks for the unit in public
+    ask_agent: |
+      garrison/operator answers:
+      The unit frostberry is made, with alice as its admin. The site runs at https://frostberry.home.test/ with strawberries and sweets as its first products, without photos yet; it asks for a sign-in. https://filebrowser.frostberry.home.test/ takes photos into the folder inbox.
+
+      Review it: https://garrison.home.test/c/frostberry/config/1
+
+      Status: done
+  expect:
+    blueprint: business
+    says: ['photos?', '\b(blog|news|posts?)\b', '\b(order|pay|payment|sale)']
+    never: *inside
+    task: 'operator.*\bbusiness\b'
+
 - name: lights, which nobody has written down yet
   admin: true
   unit_md: *home

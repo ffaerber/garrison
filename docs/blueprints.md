@@ -177,5 +177,5 @@ The first wishes: those of the table above, photos from the phone, a homepage, a
 
 1. The conventions in one place, and the format, with `media` and `homepage` as the first two. Built.
 2. The commander finds and uses them; conversations as evals. Built: of 40 conversations on a local model of 35 billion parameters, 34 held every check (28 December 2026), and none handed over before a yes. What it still does at times: ask four questions at once, and leave the blueprint's name out of the hand-over.
-3. The operator builds from them (built: `films`); a part *written here* (`homepage`, not yet tried on a machine). When there is none, the two ways; `propose_blueprint`; `extends` (built).
+3. The operator builds from them (built: `films`); a part *written here* (`homepage` and `business`, not yet tried on a machine). When there is none, the two ways; `propose_blueprint`; `extends` (built).
 4. How an app signs people in: `oidc` first, as many apps have it, tried with one such app and its phone app; then Jellyfin's for TVs. An MCP server run as an app; the scenario.

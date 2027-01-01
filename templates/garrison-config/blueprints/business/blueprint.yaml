@@ -1,0 +1,75 @@
+areas: [selling, making]
+for:
+  - I want to sell what I make
+  - a website for my small business
+  - a shop window on the internet for what we grow or cook
+  - a website with a blog and our own photos
+gives: >-
+  A website of your own: what you make, with photos and prices, and a blog of
+  what is happening. You send photos from your phone into one place, and your
+  agents put them on the site. Only people with an account here see it, until
+  you say that everyone may.
+parts:
+  - name: library
+    place: where the photos and videos lie, for the site, for you and for the agents
+    kind: there
+    how: >-
+      The unit's share media. What people upload goes into inbox/, in any
+      format and size. Only site/ is on the website: agents put copies there,
+      made smaller and rid of what a phone writes into a file (the place, the
+      time), and never the original.
+  - name: files
+    place: brings photos from a phone or computer into the library
+    kind: ready
+    software: Garrison's file browser
+    stack: filebrowser
+    how: The unit's people add and remove files; everyone else signed in only looks.
+  - name: site
+    place: the website with the blog
+    kind: written
+    template: web
+    how: >-
+      Named web, so that it answers at the unit's own address. Its stack mounts
+      the share media read-only at /library, and is private until the person
+      decides otherwise. Products and posts are files in its repo, so each is a
+      change someone can read first. The herald writes the posts. What a
+      product costs and what is in it comes from the person, never from an agent.
+    brief: >-
+      A start page with what the business is, its products and the newest posts;
+      a page per product (name, text, photos, price, what is in it) from
+      products.yaml; a blog from posts/<date>-<name>.md, newest first, with a
+      feed; a page that says who is behind it and how to reach them, from
+      about.yaml. Photos and videos come from /library/site and from nowhere
+      else in the library. Every page answers without a sign-in, as the stack
+      decides who reaches it. Good on a phone, loads nothing from other sites,
+      no cookies.
+    tests:
+      - every product and post is on its page, and a post dated later than today is not shown yet
+      - a photo in /library/site is served, and nothing else of the library is, by no spelling of an address
+      - a product without a name, or whose photo is missing, is shown without breaking the page
+      - text in products and posts is shown as text, never run
+ask:
+  - question: What do you sell, and what is it called?
+    else: one page for the business with a made-up example that says it is one
+  - question: Who works on it with you?
+    else: only the person asking
+needs:
+  - room for the photos, about 5 GB for a thousand, far more for videos
+  - what the law asks a seller's website to say where they live (name, address, for food also what is in it); they know it or ask, the agents only put it there
+not_yet:
+  - what: Nobody can order or pay on the site.
+    instead: The page says how to reach you, and you agree on the sale yourselves.
+  - what: The stock is not counted.
+    instead: Say when something has run out, and the site says so.
+  - what: To be found on the internet the machine needs a domain and a way in from outside.
+    instead: Start at home and show it with a link; the domain can come later.
+done_when:
+  - The site opens at the unit's address with the business's name and a product.
+  - A photo uploaded from a phone is on the site after asking for it, and its copy there says nothing of where it was taken.
+  - A post written by the herald is on the blog after the person agreed to it.
+  - Someone without an account does not see the site until the person opened it.
+next:
+  - opening it to everyone, and a domain of its own
+  - counting what is in stock
+  - receipts and what it all costs
+  - a different look for a season
