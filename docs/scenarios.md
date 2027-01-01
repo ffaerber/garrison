@@ -35,6 +35,7 @@ Each scenario starts from a fixture: `deploy` (todo with its apps deployed, alic
 | `play` | An agent plays a private game with two players at once, each a guest of their own, and shows alice the film, which plays in her chat |
 | `photos` | alice sends the commander a photo of a receipt: without a model that looks at pictures it says so, with one it knows the total; the picture stays hers alone (needs `SEES_MODEL`) |
 | `notify` | alice's phone tells her, while Garrison is closed, that a change waits for her and that the commander answered; a tap opens it; the message says little, and only her phone can read it |
+| `outside` | a program of alice's with a token that only proposes, and alice pushing from her computer: what is harmless merges itself once it was read and built, a password in a file is held back until she decides |
 | `live` | Shared lists its agents add to todo's app, with a short look in a browser (`test/ui/live_ready.py`) telling them what does not work yet; then two people on one list, side by side in two browsers: what one does shows on the other's page at once |
 | `letsencrypt` | The installer run again to switch to certificates by ACME DNS challenge, with Pebble standing in for Let's Encrypt (no agents) |
 | `domains` | Two domains of todo's own, `firstdomain.test` for an app and `seconddomain.test` for the unit: asked for on the Apps page, the records set, then their certificates, the sign-in and a guest there, and one given up; Pebble stands in for Let's Encrypt (no agents) |
@@ -582,6 +583,15 @@ Played by `notify` (`test/e2e/scenarios/notify.sh`, then `test/ui/notify.py` in 
 3. **A change waits:** bob proposes one in todo. Her phone is told once, without a name, the unit or the title; a tap opens the change.
 4. **An answer:** she asks the commander and leaves the page. When the answer is there her phone is told, and a tap opens the chat with it.
 5. **Turned off:** one button; no device is left, and the API's log holds no device's address.
+
+## From outside (5.33)
+
+Played by `outside` (`test/e2e/scenarios/outside.sh`), from the fixture `deploy`, with real git against `git.garrison.<domain>` ([git.md](git.md), "main" and "A program of yours").
+
+1. **A program's token:** alice makes one for todo/web, for a week. With it the program clones that repo and no other; it pushes no branch, no tag and not `main`; it makes no token and sets no check.
+2. **It proposes:** its change says whose program it was. The reviewer reads it, its build runs, and it waits: alice merges it, not the program.
+3. **Alice pushes:** a line in the README merges itself once it was read and built.
+4. **A password in a file:** the reviewer holds the change back, without repeating the password, and the unit's feed tells it. Green as its build is, it is not merged. Proposed anew without the file, it merges itself.
 
 ## Two people on one list
 

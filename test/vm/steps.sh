@@ -91,7 +91,7 @@ SCENARIO_GB=${SCENARIO_GB:-8}   # a scenario's VM: its guest used under 4G
 # HEAVY scenarios run alone, one after another: no other VM of ours runs
 # beside one (start_vm). Theirs are the agents' sandboxes and browsers, the
 # designer's videos, an agent's VM; two at once ran short on the host.
-HEAVY=" agents films shop wishes ui live updates sysupdate stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork faults soak crowd late rights longchat incident rotation smallbiz club "
+HEAVY=" agents films shop outside wishes ui live updates sysupdate stories change chats leaving threads people commander guided media research autonomy animalfacts vmwork faults soak crowd late rights longchat incident rotation smallbiz club "
 # Scenarios that need more than SCENARIO_GB, by name in GB; each has a
 # VM of its own (OWN), as a lane keeps its size. vmwork's agent starts a VM
 # of 2 GiB beside the platform's pods, whose requests, with those of Talos's
@@ -132,6 +132,7 @@ cd "$ROOT"
 #                                                                                   +- 5.29 play
 #                                                                                   +- 5.30 photos
 #                                                                                   +- 5.31 notify
+#                                                                                   +- 5.33 outside
 #                                                                                   +- 5.4 team [F] -+- 6.1 roles
 #                                                                                                    +- 6.2 change
 #                                                                                                    +- 6.3 marketing
@@ -165,12 +166,12 @@ cd "$ROOT"
 # Each scenario is test/e2e/scenarios/<name>.sh (see docs/scenarios.md).
 # The trunk (base, install, login) lives in $VM; every other fixture and
 # scenario in a VM of its own, $VM-<step>, cloned from its parent's.
-STEPS=(base install login platform crud ui releases webapp rollback models media animalfacts agents onboarding films shop vmwork sysupdate deploy cve letsencrypt domains pools rename nodes signup share play photos notify live wishes updates journey people research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
+STEPS=(base install login platform crud ui releases webapp rollback models media animalfacts agents onboarding films shop vmwork sysupdate deploy cve letsencrypt domains pools rename nodes signup share play photos notify outside live wishes updates journey people research transfer vms team roles change marketing routines commander operator leaving guided threads invites stories autonomy crew chats voice faults soak crowd late rights longchat incident rotation smallbiz club jobs reboot)
 declare -A PARENT=([base]="" [install]=base [login]=install [platform]=login [crud]=login [ui]=login [releases]=login [webapp]=login [rollback]=login
-  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [films]=models [shop]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [signup]=deploy [share]=deploy [play]=deploy [photos]=deploy [notify]=deploy [live]=deploy [wishes]=deploy [updates]=deploy [cve]=deploy [letsencrypt]=deploy [domains]=deploy [rename]=deploy [nodes]=deploy [team]=deploy [reboot]=deploy
+  [models]=login [media]=models [animalfacts]=models [agents]=models [onboarding]=models [films]=models [shop]=models [vmwork]=models [sysupdate]=models [deploy]=models [journey]=deploy [people]=deploy [research]=deploy [transfer]=deploy [vms]=deploy [pools]=deploy [signup]=deploy [share]=deploy [play]=deploy [photos]=deploy [notify]=deploy [outside]=deploy [live]=deploy [wishes]=deploy [updates]=deploy [cve]=deploy [letsencrypt]=deploy [domains]=deploy [rename]=deploy [nodes]=deploy [team]=deploy [reboot]=deploy
   [roles]=team [change]=team [marketing]=team [routines]=team [commander]=team [operator]=team [leaving]=team [guided]=team [threads]=team [invites]=team [stories]=team [autonomy]=team [crew]=team [chats]=team [voice]=team [faults]=team [soak]=team [crowd]=team [late]=team [rights]=team [longchat]=team [incident]=team [rotation]=team [smallbiz]=team [club]=team [jobs]=team)
 declare -A NUMBER=([base]=1 [install]=2 [login]=3 [platform]=4.1 [crud]=4.2 [ui]=4.3 [releases]=4.6 [webapp]=4.8 [rollback]=4.9
-  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [films]=5.25 [shop]=5.32 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [signup]=5.17 [share]=5.27 [play]=5.29 [photos]=5.30 [notify]=5.31 [live]=5.18 [wishes]=5.26 [updates]=5.19 [cve]=5.20 [letsencrypt]=5.22 [domains]=5.28 [rename]=5.23 [nodes]=5.24 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
+  [models]=4.4 [media]=5.1 [animalfacts]=5.7 [agents]=5.8 [onboarding]=5.11 [films]=5.25 [shop]=5.32 [vmwork]=5.13 [deploy]=4.5 [journey]=5.2 [people]=5.3 [research]=5.6 [transfer]=5.9 [vms]=5.12 [pools]=5.14 [signup]=5.17 [share]=5.27 [play]=5.29 [photos]=5.30 [notify]=5.31 [outside]=5.33 [live]=5.18 [wishes]=5.26 [updates]=5.19 [cve]=5.20 [letsencrypt]=5.22 [domains]=5.28 [rename]=5.23 [nodes]=5.24 [sysupdate]=5.21 [team]=5.4 [reboot]=5.10
   [roles]=6.1 [change]=6.2 [marketing]=6.3 [routines]=6.4 [commander]=6.5 [operator]=6.6 [leaving]=6.7 [guided]=6.8 [threads]=6.9 [invites]=6.10 [stories]=6.11 [autonomy]=6.12 [crew]=6.13 [chats]=6.14 [voice]=6.15 [faults]=6.16 [soak]=6.17 [crowd]=6.18 [late]=6.19 [rights]=6.20 [longchat]=6.21 [incident]=6.22 [rotation]=6.23 [smallbiz]=6.24 [club]=6.25 [jobs]=6.26)
 FIXTURES=" base install login models deploy team "
 # Scenarios with a VM of their own instead of their fixture's lane: reboot
@@ -427,6 +428,8 @@ step_photos()    { browser_scenario photos photos_smoke; }
 photos_smoke()   { in_vm sudo bash -c "cd garrison && SEES_MODEL='$SEES_MODEL' WAIT_READY=600 test/e2e/smoke.sh photos"; }
 # What is new, told on alice's phone while Garrison is closed.
 step_notify()    { browser_scenario notify; }
+# What is pushed from outside Garrison: proposed, read, and merged or held.
+step_outside()   { scenario outside; }
 
 step_stories()   { browser_scenario stories; }
 step_autonomy()  { browser_scenario autonomy; }

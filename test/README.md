@@ -51,7 +51,7 @@ Every scenario belongs to one module, the part of Garrison it tests:
 | --- | --- | --- |
 | `system` | Garrison itself: the platform, the installer, its updates | `platform`, `crud`, `releases`, `rollback`, `cve`, `sysupdate`, `letsencrypt` |
 | `apps` | a unit's apps: built, deployed, their jobs, updates and moves | `webapp`, `jobs`, `updates`, `transfer`, `vms` |
-| `people` | people, units and what each may do | `roles`, `invites`, `people`, `leaving`, `rights`, `signup`, `share`, `domains`, `notify`, `autonomy`, `club`, `rotation` |
+| `people` | people, units and what each may do | `roles`, `invites`, `people`, `leaving`, `rights`, `signup`, `share`, `domains`, `notify`, `outside`, `autonomy`, `club`, `rotation` |
 | `agents` | the agents: talking, working, handing over, and what breaks partway | `agents`, `onboarding`, `vmwork`, `change`, `marketing`, `routines`, `commander`, `operator`, `play`, `photos`, `guided`, `threads`, `crew`, `chats`, `faults`, `late`, `longchat`, `crowd`, `soak` |
 | `app` | the app's pages, in the browser | `ui`, `stories` |
 | `media` | the designer and the voice | `media`, `voice`, `animalfacts` |
