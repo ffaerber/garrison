@@ -332,7 +332,13 @@ check "with its account"                   until_true 120 keeper
 check "bob cannot delete the unit"    test "$(git_api bob -o /dev/null -w '%{http_code}' -X DELETE "$o")" = 403
 del_repos() { local r; for r in notes config; do [ "$(git_api alice -o /dev/null -w '%{http_code}' -X DELETE "$api/repos/$ns/$r")" = 204 ] || return 1; done; }
 check "alice deletes its repos"            del_repos
-check "and the platform the unit, for her" test "$(git_api "" -o /dev/null -w '%{http_code}' -X DELETE "$o")" = 204
+# The gateway makes a unit's config again while the unit is there: then once more.
+del_unit() {
+  [ "$(git_api "" -o /dev/null -w '%{http_code}' -X DELETE "$o")" = 204 ] && return 0
+  del_repos || git_api alice -o /dev/null -X DELETE "$api/repos/$ns/config"
+  return 1
+}
+check "and the platform the unit, for her" until_true 60 del_unit
 check "it is gone"                         test "$(git_api "" -o /dev/null -w '%{http_code}' "$o")" = 404
 keep_down() { ! stack_up keep.$ns; }
 check "the deployer takes its app down"    until_true 180 keep_down
