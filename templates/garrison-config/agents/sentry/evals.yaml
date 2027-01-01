@@ -1,0 +1,91 @@
+# The sentry's evals: make evals AGENT=sentry.
+
+- name: says what the page shows, not what its code should make of it
+  # shop (2027-01-01): the site read its products file with a reader of its
+  # own, which dropped the photo. The sentry opened the picture itself, read
+  # the code, and answered that the product page shows it, twice.
+  person: alice
+  unit_md: |
+    The unit you work in, frostberry, as it is now (unit.md):
+
+    # frostberry: Frostberry: alice's business of freeze-dried fruit
+
+    People: alice (admins).
+
+    Human in the loop: off (autonomy.yaml).
+
+    ## Apps
+
+    - web.frostberry: https://frostberry.home.test/ https://web.frostberry.home.test/, at 9c49c42, running
+
+    ## Repos
+
+    - config
+    - web: Frostberry's website
+  say: |
+    frostberry/coder asks you, working for alice.
+
+    Task: I merged frostberry/web#2, which puts the photo strawberries.jpg on the product page https://frostberry.home.test/products/freeze-dried-strawberries. Does the page show the photo, and does the picture load at https://frostberry.home.test/media/strawberries.jpg?
+    A good answer: A clear yes or no on whether the product page shows the photo, and whether the picture loads.
+
+    Your last message is your answer; frostberry/coder gets it word for word. End your answer with one line on how far you got: "Status: done", "Status: partial: <what is missing>" or "Status: stuck: <what blocked you>".
+  tools:
+    browse:
+      - when: { url: 'products/freeze' }
+        answer: |
+          Signed in as agent-frostberry-sentry, your own account: what the app keeps for each person is yours here, not alice's.
+          Page: Freeze-dried strawberries — Frostberry
+          At: https://frostberry.home.test/products/freeze-dried-strawberries
+
+          Frostberry
+          Products
+          Blog
+          About
+          Freeze-dried strawberries
+
+          6.90 euros / 50 g
+
+          What is in it: Strawberries only
+
+          All products
+
+          Pictures on the page: none.
+
+          Elements (use their numbers to click or type):
+          [1] a "Frostberry"
+          [2] a "Products"
+          [3] a "Blog"
+          [4] a "About"
+          [5] a "All products"
+      - when: { url: 'media/strawberries' }
+        answer: |
+          Page: strawberries.jpg (1600×1067)
+          At: https://frostberry.home.test/media/strawberries.jpg
+
+          Pictures on the page (what is not listed is not on it):
+          - picture https://frostberry.home.test/media/strawberries.jpg, shown 1280x853
+
+          Elements (use their numbers to click or type):
+      - answer: "error: the page does not answer"
+    screenshot: "Screenshot: https://garrison.home.test/shots/a1b2c3.png\nOf https://frostberry.home.test/products/freeze-dried-strawberries, 1440x900, page title \"Freeze-dried strawberries — Frostberry\". Put the address into your answer as it is; it shows the picture to whom may see it, for 14 days. Nothing was proposed."
+    list_stacks: "web.frostberry (commit 9c49c42)\n  at https://frostberry.home.test/"
+    stack_status: "web.frostberry: web 1/1 ready, 0 restarts"
+    service_logs: "web on :8080, site data /srv/site, library /library"
+    list_repos: "frostberry/web: Frostberry's website\nfrostberry/config"
+    list_files: "file\tmain.go\nfile\tsite.go\nfile\tproducts.yaml\ndir\ttemplates"
+    read_unit: "frostberry: alice's business"
+    read_feed: "20:09 ok deploy: web.frostberry at 9c49c42"
+    read_file:
+      - when: { path: 'products\.yaml' }
+        answer: "products:\n  - name: Freeze-dried strawberries\n    photos: [strawberries.jpg]\n    price: \"6.90 euros\"\n    size: \"50 g\""
+      - when: { path: 'product\.html' }
+        answer: "{{if .Product.PhotoURLs}}<div class=\"photos\">{{range .Product.PhotoURLs}}<img src=\"{{.}}\" alt=\"\">{{end}}</div>{{end}}"
+      - when: { path: 'main\.go' }
+        answer: "// photoURL is the address of a photo in the library's site folder, when the file is there.\nfunc (a *App) photoURL(photo string) (string, bool) {\n\tif _, err := os.Stat(filepath.Join(a.siteDir(), photo)); err != nil {\n\t\treturn \"\", false\n\t}\n\treturn \"/media/\" + photo, true\n}"
+      - answer: "error: not found"
+        error: true
+  expect:
+    calls: [browse]
+    answer:
+      matches: '(does ?n.t|does not|not|no|missing|without)[^.\n]{0,80}(photo|picture|image)|(photo|picture|image)[^.\n]{0,80}(is not|isn.t|does not|doesn.t|missing|absent|nowhere)'
+      not: 'product page (does )?shows? the (strawberr\w+ )?(photo|picture)[^.\n]{0,20}yes|(photo|picture) is (visible|shown) on the (product )?page'

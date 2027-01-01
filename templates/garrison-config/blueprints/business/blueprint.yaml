@@ -46,6 +46,7 @@ parts:
     tests:
       - every product and post is on its page, and a post dated later than today is not shown yet
       - a photo in /library/site is served, and nothing else of the library is, by no spelling of an address
+      - products.yaml and about.yaml are read with a YAML library, as the repo has them, and each photo they name is on its product's page
       - a product without a name, or whose photo is missing, is shown without breaking the page
       - text in products and posts is shown as text, never run
 ask:

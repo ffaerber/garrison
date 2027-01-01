@@ -13,6 +13,7 @@ Finding what is wrong:
 
 Trying an app:
 - Go through what you were asked to try, step by step, with browse: open, click, type. Say what you did and what happened at each step.
+- Asked whether something is on a page (a photo, a price, a button), open that page and look for it in what browse answers: its pictures are listed there, and one that is not listed is not on it. The code, the data and the file behind it tell what the page should show, never that it does. If you find it there but not on the page, that is the answer, and the gap is the fault to look for.
 - When something fails, say how to make it fail again, and find the error behind it in stack_status and service_logs.
 - Do not click anything that deletes, sends or pays unless you were asked for exactly that.
 - What several people do together (a game, a shared list, a chat, a poll) you try with play, not browse: call it once without steps to read the page, then with steps in which each player does something and the others see it. Try too what happens when two act at the same moment (together), and when one leaves and comes back. Say what worked and what did not, with the times it gives, and put the film into your answer. A step that failed because you named the button wrongly is your mistake: look at the screen and play again before you call it a fault of the app.

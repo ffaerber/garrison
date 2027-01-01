@@ -64,6 +64,18 @@ type Page struct {
 	URL      string    `json:"url"`
 	Text     string    `json:"text"`
 	Elements []Element `json:"elements"`
+	// Pictures are its pictures and videos, which Text does not tell of: an
+	// agent asked whether a photo is on a page took the code's word for it.
+	Pictures []Picture `json:"pictures"`
+}
+
+// Picture is a picture or video on a page, and how it came out.
+type Picture struct {
+	Kind  string `json:"kind"` // picture, video, or background
+	Src   string `json:"src"`
+	Alt   string `json:"alt,omitempty"`
+	State string `json:"state"`          // shown, hidden, loading or broken
+	Size  string `json:"size,omitempty"` // as shown, e.g. 220x147
 }
 
 // Element is a thing on a page to click or type into, numbered.
@@ -127,7 +139,19 @@ const snapshot = `(() => {
     out.push(el);
     if (n >= 150) break;
   }
-  return JSON.stringify({title: document.title, url: location.href,
+  const pictures = [];
+  const add = (kind, src, alt, state, r) => { if (pictures.length < 40) pictures.push({kind, src: String(src || '').slice(0, 200), alt: String(alt || '').trim().slice(0, 80), state,
+    size: state === 'shown' ? Math.round(r.width) + 'x' + Math.round(r.height) : ''}); };
+  for (const e of document.querySelectorAll('img, video')) {
+    const video = e.tagName === 'VIDEO', src = e.currentSrc || e.src || '';
+    const broken = video ? !!e.error : e.complete && !e.naturalWidth, loading = video ? false : !e.complete;
+    add(video ? 'video' : 'picture', src.startsWith('data:') ? 'data:…' : src, e.alt || e.title, broken ? 'broken' : loading ? 'loading' : seen(e) ? 'shown' : 'hidden', e.getBoundingClientRect());
+  }
+  for (const e of [...document.querySelectorAll('body, body *')].slice(0, 2000)) {
+    const m = /url\("?(https?:[^")]+)/.exec(getComputedStyle(e).backgroundImage);
+    if (m && seen(e)) add('background', m[1], '', 'shown', e.getBoundingClientRect());
+  }
+  return JSON.stringify({pictures, title: document.title, url: location.href,
     text: (document.body ? document.body.innerText : '').replace(/\n{3,}/g, '\n\n').slice(0, 6000), elements: out});
 })()`
 
@@ -356,7 +380,31 @@ func (b *Browser) Browse(ctx context.Context, key, agent string, signIn func() (
 // String is the page as the agent reads it.
 func (p Page) String() string {
 	var s strings.Builder
-	fmt.Fprintf(&s, "Page: %s\nAt: %s\n\n%s\n\nElements (use their numbers to click or type):\n", p.Title, p.URL, strings.TrimSpace(p.Text))
+	fmt.Fprintf(&s, "Page: %s\nAt: %s\n\n%s\n\n", p.Title, p.URL, strings.TrimSpace(p.Text))
+	if len(p.Pictures) == 0 {
+		s.WriteString("Pictures on the page: none.\n\n")
+	} else {
+		s.WriteString("Pictures on the page (what is not listed is not on it):\n")
+		for _, x := range p.Pictures {
+			fmt.Fprintf(&s, "- %s %s", x.Kind, x.Src)
+			if x.Alt != "" {
+				fmt.Fprintf(&s, " %q", x.Alt)
+			}
+			switch x.State {
+			case "shown":
+				fmt.Fprintf(&s, ", shown %s", x.Size)
+			case "broken":
+				s.WriteString(", BROKEN: it did not load, people see none")
+			case "loading":
+				s.WriteString(", not loaded yet")
+			default:
+				s.WriteString(", hidden")
+			}
+			s.WriteString("\n")
+		}
+		s.WriteString("\n")
+	}
+	s.WriteString("Elements (use their numbers to click or type):\n")
 	for _, e := range p.Elements {
 		fmt.Fprintf(&s, "[%d] %s", e.N, e.Tag)
 		if e.Type != "" {
