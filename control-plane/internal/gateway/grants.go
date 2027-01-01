@@ -362,6 +362,21 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 			return "", notGreen("its build", state, pr.HeadSHA, "an agent merges only once it passed: read why, and fix it on the same branch")
 		}
 	}
+	// Pushed from outside, and nobody of Garrison's people looks at it here:
+	// an agent's reading stands between it and main (agentapi.Reviews).
+	if pr.Outside && (decided || p.Unattended || p.Merge == agents.MergeAuto) {
+		state, err := g.CommitStatus(ctx, org, repo, pr.HeadSHA, gitserver.ReviewContext)
+		if err != nil {
+			return "", err
+		}
+		switch state {
+		case gitserver.Success:
+		case "", gitserver.Pending:
+			return "", notGreen("the review of what was pushed from outside", gitserver.Pending, pr.HeadSHA, "")
+		default:
+			return "", refused{fmt.Sprintf("%s/%s#%d was pushed from outside, and the review found something serious in it (the check %s says what): leave it open and give its link, a person decides", org, repo, number, gitserver.ReviewContext)}
+		}
+	}
 	// A chain merging by itself (merge: auto) merges code only once its
 	// pipeline passed on the proposal: nobody looked at it, so the tests
 	// are what stands between it and main.

@@ -58,6 +58,16 @@ type Caller struct {
 	Account *Account
 	// Platform: the platform itself, which may do anything rules allow.
 	Platform bool
+	// Token is the token the account showed; nil for what comes through the
+	// control plane, which names the account itself.
+	Token *Token
+}
+
+// outside tells whether the caller works from outside Garrison: a person, or
+// a program of theirs, with a token. What agents make and what people do in
+// the app comes through the control plane.
+func (c *Caller) outside() bool {
+	return c.Token != nil && c.Account != nil && c.Account.Kind == KindPerson
 }
 
 // Name is the caller's name for logs and commits.
@@ -154,7 +164,7 @@ func (s *Server) caller(r *http.Request) (*Caller, error) {
 		if a.Locked {
 			return ErrForbidden
 		}
-		c = &Caller{Account: a}
+		c = &Caller{Account: a, Token: tok}
 		return nil
 	})
 	if err != nil {

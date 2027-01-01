@@ -231,7 +231,7 @@ In the app (`app.garrison.<domain>`), the commander is beside every page, for al
 
 ## The crew
 
-The agents are a small crew with one culture and roles that do not overlap: people decide; the commander routes work; the coder and the designer make; the operator and the sentry keep things running and watch; the scout brings the outside world in; the herald takes the unit's work out.
+The agents are a small crew with one culture and roles that do not overlap: people decide; the commander routes work; the coder and the designer make; the operator and the sentry keep things running and watch; the scout brings the outside world in; the herald takes the unit's work out; the reviewer reads what people and their programs push from outside ([git.md](git.md), "main").
 
 - **Blueprints:** the commander's prompt has the areas of [blueprints.md](blueprints.md) and how to answer a wish from one, the operator's how to build from one; no other agent hears of them.
 - **Conventions** (`conventions.md` beside it, optional, at most 4000 bytes): how things are done in Garrison unless a person wants otherwise ([blueprints.md](blueprints.md)), in every system prompt after the agent's own prompt and before how Garrison works.

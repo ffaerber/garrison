@@ -1167,6 +1167,7 @@ func (s *Server) newChange(ctx context.Context, c *Caller, repo *Repo, in Change
 			}
 		}
 		*repo = *cur
+		ch.Outside = cur.Outside[ch.Head]
 		return tx.PutChange(cur, ch)
 	})
 	if err != nil {

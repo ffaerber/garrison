@@ -223,6 +223,7 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 			if sha, ok := moved[ch.Head]; ok && sha != ch.HeadSHA {
 				ch.HeadSHA = sha
 				dirty = true
+				ch.Outside = ch.Outside || c.outside()
 				if ch.Auto != nil && !strings.EqualFold(ch.Auto.By, c.Name()) {
 					ch.Auto = nil // they did not ask for this commit
 				}
@@ -274,10 +275,22 @@ func (s *Server) notePushers(c *Caller, r *Repo, before, moved map[string]string
 				cur.Pushers[name] = append(cur.Pushers[name], who)
 			}
 		}
+		for name := range moved {
+			if before[name] == "" {
+				delete(cur.Outside, name)
+			}
+			if c.outside() {
+				if cur.Outside == nil {
+					cur.Outside = map[string]bool{}
+				}
+				cur.Outside[name] = true
+			}
+		}
 		for _, name := range deleted {
 			delete(cur.Pushers, name)
+			delete(cur.Outside, name)
 		}
-		r.Pushers = cur.Pushers
+		r.Pushers, r.Outside = cur.Pushers, cur.Outside
 		return tx.PutRepo(cur)
 	})
 	if err != nil {

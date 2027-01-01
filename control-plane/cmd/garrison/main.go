@@ -1195,6 +1195,9 @@ func agentsCmd(args []string) error {
 		if *evalsEvery > 0 {
 			go (&evalcheck.Checker{Git: g, Turns: srv, Units: srv.Units, Poster: srv.Poster}).Run(ctx, *evalsEvery)
 		}
+		// What people and their programs push from outside is read by an
+		// agent before it merges itself.
+		go (&agentapi.Reviews{Git: g.Git, Agents: srv.Agents, Turn: srv.ReviewTurn, Poster: srv.Poster}).Run(ctx, 10*time.Second)
 		routines := &agentapi.Routines{Server: srv, Git: g, Location: zone(vars["TIMEZONE"])}
 		if store != nil {
 			// Agents say in the person's chat when their changes are merged and live.

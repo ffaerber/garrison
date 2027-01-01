@@ -259,3 +259,75 @@ func TestAWaitingChangeOutlivesARestart(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 }
+
+// What was pushed from outside waits for an agent's reading, what the
+// control plane made does not, and a person decides over what it found.
+func TestWhatCameFromOutsideIsRead(t *testing.T) {
+	ts := newServer(t)
+	rules := []Rule{{Branch: "main", Build: true, Review: true, Rejections: true}}
+	if _, err := ts.c.PutRepo(ctx, "todo", "app", RepoIn{Rules: &rules}); err != nil {
+		t.Fatal(err)
+	}
+	p := ts.clone(t, "alice")
+	p.commit("a.txt", "1", "One")
+	if out, err := p.push("refs/for/main"); err != nil || !strings.Contains(out, "an agent read it") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	ts.autos.Wait()
+	ch := ts.change(t, 1)
+	if ch.State != Open || !ch.Outside {
+		t.Fatalf("unread: %+v", ch.Change)
+	}
+	review := func(sha, state string) {
+		t.Helper()
+		if err := ts.c.SetCheck(ctx, "todo", "app", sha, CheckIn{Context: ReviewContext, State: state}); err != nil {
+			t.Fatal(err)
+		}
+		ts.autos.Wait()
+	}
+	review(ch.HeadSHA, Failure)
+	if ts.change(t, 1).State != Open {
+		t.Fatal("merged though something serious is in it")
+	}
+	// A repair is read anew.
+	p.commit("a.txt", "2", "Two")
+	p.push("refs/for/main")
+	ts.autos.Wait()
+	if ch = ts.change(t, 1); ch.State != Open {
+		t.Fatal("the repair was merged unread")
+	}
+	review(ch.HeadSHA, Success)
+	if ts.change(t, 1).State != Merged {
+		t.Fatal("read and fine, and still open")
+	}
+	// A person merges what the review held.
+	git(t, p.dir, "fetch", "-q", "origin")
+	git(t, p.dir, "reset", "-q", "--hard", "origin/main")
+	p.commit("b.txt", "1", "Three")
+	p.push("refs/for/main")
+	ts.autos.Wait()
+	review(ts.change(t, 2).HeadSHA, Failure)
+	if _, err := ts.c.As("alice").Merge(ctx, "todo", "app", 2, MergeIn{}); err != nil {
+		t.Fatalf("alice decides: %v", err)
+	}
+	// Made through the control plane, as agents' changes are.
+	if _, err := ts.c.As("alice").Commit(ctx, "todo", "app", CommitIn{Branch: "main", NewBranch: "inside", Message: "In", Files: []FileChange{file("c.txt", "x")}}); err != nil {
+		t.Fatal(err)
+	}
+	in, err := ts.c.As("alice").OpenChange(ctx, "todo", "app", ChangeIn{Title: "In", Head: "inside", Auto: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts.autos.Wait()
+	if got := ts.change(t, in.Number); got.Outside || got.State != Merged {
+		t.Errorf("from inside: %+v", got.Change)
+	}
+	// Opened in the app, of a branch pushed from outside.
+	p.commit("d.txt", "x", "Four")
+	if out, err := p.push("mine"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if mine, err := ts.c.As("alice").OpenChange(ctx, "todo", "app", ChangeIn{Title: "Mine", Head: "mine"}); err != nil || !mine.Outside {
+		t.Errorf("a branch from outside: %+v %v", mine, err)
+	}
+}

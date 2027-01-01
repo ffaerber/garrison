@@ -40,6 +40,7 @@ The server puts the commits on a branch of their own, opens the change, and answ
 - It is for people. Agents merge with their tool, by their grants and the unit's autonomy.
 - Only the platform sets checks; nobody can say themselves that their build passed.
 - The platform's own account still pushes to `main`: the installer fills repos by it. Garrison's own system repos (`garrison/*`) have no such rule yet: their builds push to `main`, and only root admins write there.
+- **What comes from outside is read by an agent.** A change whose commits someone pushed with git, or a program of theirs did, merges itself only once the `reviewer` has read it (`garrison/review`, `control-plane/internal/agentapi/reviews.go`). If it finds something serious, such as a secret, a sign-in taken away or data lost, it says so in the unit's feed and in a comment, and the change waits until a person merges it or pushes a repair, which is read anew. A person's **Merge** counts without it. The reviewer only reads: a change may be written to mislead it, so it is a second look and no wall. Root admins switch it off in `garrison/config`; then nothing waits for it. What agents make, and what people do in the app, is not read again.
 - Left alone: branches such as `dev`, which take pushes; and the first commit of an empty repo.
 
 ## Builds: `.garrison/build.yaml`

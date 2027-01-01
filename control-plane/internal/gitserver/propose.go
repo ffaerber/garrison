@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -149,8 +150,13 @@ func (s *Server) propose(ctx context.Context, c *Caller, r *Repo, u *Unit, ref, 
 // proposed tells a pusher of their change.
 func (s *Server) proposed(r *Repo, ch *Change) string {
 	what := "it is merged into " + ch.Base + " by itself as soon as its build passed"
-	if rule := r.Rule(ch.Base); rule != nil && rule.Approvals > 0 {
-		what += " and it is approved"
+	if rule := r.Rule(ch.Base); rule != nil {
+		if rule.Review {
+			what = strings.Replace(what, "its build passed", "its build passed, an agent read it", 1)
+		}
+		if rule.Approvals > 0 {
+			what += " and it is approved"
+		}
 	}
 	if ch.Auto == nil {
 		what = "someone who may merge into " + ch.Base + " does it there"
@@ -215,6 +221,9 @@ func (s *Server) mergeWaiting(ctx context.Context, id int64) {
 		if err != nil || c.Account.Locked || mayAuto(c, unit, repo, ch.Base) != nil {
 			continue // whoever asked may not merge it now
 		}
+		if rule := repo.Rule(ch.Base); rule != nil && rule.Review && ch.Outside && !s.reviewed(repo, ch.HeadSHA) {
+			continue // until an agent read it, or a person merges it
+		}
 		var ae *apiError
 		switch err := s.mergeNow(ctx, c, repo, ch, MergeIn{Head: ch.HeadSHA}); {
 		case err == nil:
@@ -225,6 +234,15 @@ func (s *Server) mergeWaiting(ctx context.Context, id int64) {
 			log.Printf("git: %s#%d, to be merged when green: %v", repo.Full(), ch.Number, err)
 		}
 	}
+}
+
+// reviewed tells whether an agent read the commit and found nothing serious.
+func (s *Server) reviewed(r *Repo, sha string) bool {
+	var checks []Check
+	if err := s.Store.View(func(tx *Tx) (err error) { checks, err = tx.Checks(r.ID, sha); return }); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(checks, func(c Check) bool { return c.Context == ReviewContext && c.State == Success })
 }
 
 // wakeAllAutos looks at every repo once, at the start: what a change waited

@@ -632,7 +632,7 @@ func (m *Members) protect(ctx context.Context, ns string, mergers []string, appr
 	return m.setRule(ctx, ns, ConfigRepo, &gitserver.Rule{
 		Branch: "main", Push: []string{m.Git.User},
 		Approvals: approvals, Approvers: mergers, Mergers: merge,
-		Checks: []string{ApprovalContext}, Rejections: true, DismissStale: true,
+		Checks: []string{ApprovalContext}, Review: true, Rejections: true, DismissStale: true,
 	})
 }
 
@@ -670,7 +670,7 @@ func sameRule(a, b *gitserver.Rule) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return a.Branch == b.Branch && a.Approvals == b.Approvals && a.Rejections == b.Rejections && a.DismissStale == b.DismissStale && a.Build == b.Build &&
+	return a.Branch == b.Branch && a.Approvals == b.Approvals && a.Rejections == b.Rejections && a.DismissStale == b.DismissStale && a.Build == b.Build && a.Review == b.Review &&
 		sameNames(a.Push, b.Push) && sameNames(a.Approvers, b.Approvers) && sameNames(a.Mergers, b.Mergers) && sameNames(a.Checks, b.Checks)
 }
 
@@ -685,7 +685,7 @@ func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, age
 	for _, p := range slices.Concat(roster.Admins, roster.Members) {
 		people[p] = true
 	}
-	rule := &gitserver.Rule{Branch: "main", Push: []string{m.Git.User}, Build: true, Rejections: true, DismissStale: true}
+	rule := &gitserver.Rule{Branch: "main", Push: []string{m.Git.User}, Build: true, Review: true, Rejections: true, DismissStale: true}
 	// Where agents decide (autonomy.yaml), main takes changes without an
 	// approval, as in a unit of one person.
 	if len(people) > 1 && !agentsDecide {

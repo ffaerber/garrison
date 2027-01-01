@@ -42,6 +42,10 @@ const Running = "running"
 // BuildContext is the check a build sets on its commit.
 const BuildContext = "build"
 
+// ReviewContext is the check of an agent that read a change pushed from
+// outside (agentapi.Reviews): success if it found nothing serious.
+const ReviewContext = "garrison/review"
+
 // BuildFile is where a repo says what its build does (runner.File).
 const BuildFile = ".garrison/build.yaml"
 

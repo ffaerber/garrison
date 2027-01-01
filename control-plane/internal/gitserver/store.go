@@ -117,6 +117,9 @@ type Rule struct {
 	Checks []string `json:"checks,omitempty"`
 	// Build: where the repo has a build for the change, it must have passed.
 	Build bool `json:"build,omitempty"`
+	// Review: a change pushed from outside is merged by itself only once an
+	// agent read it and found nothing serious (ReviewContext).
+	Review bool `json:"review,omitempty"`
 	// Rejections block a merge while a reviewer asks for changes.
 	Rejections bool `json:"rejections,omitempty"`
 	// Stale approvals, of an older head, do not count.
@@ -141,6 +144,8 @@ type Repo struct {
 	// Pushers are who pushed to each branch since it was made: a change
 	// names only who opened it, and anyone who may write adds to it.
 	Pushers map[string][]string `json:"pushers,omitempty"`
+	// Outside are the branches someone pushed to from outside (Caller.outside).
+	Outside map[string]bool `json:"outside,omitempty"`
 }
 
 // Mirror is a copy of a repo elsewhere, pushed after every push.
@@ -177,6 +182,8 @@ type Change struct {
 	HeadSHA string `json:"head_sha"`
 	BaseSHA string `json:"base_sha"` // where base was when the change last moved
 	State   string `json:"state"`    // open, closed, merged
+	// Outside: commits of it were pushed from outside Garrison.
+	Outside bool `json:"outside,omitempty"`
 	// Auto: it is merged as soon as it may be, for who asked for that.
 	Auto      *Auto      `json:"auto,omitempty"`
 	Merged    *Merge     `json:"merged,omitempty"`
