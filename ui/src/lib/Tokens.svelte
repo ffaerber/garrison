@@ -38,6 +38,7 @@
   <label>For <input name="token-name" bind:value={name} placeholder="e.g. laptop" maxlength="100" required /></label>
   <button disabled={busy || !name.trim()}>Make a token</button>
 </form>
+<p class="hint"><code>main</code> takes no pushes. <code>git push origin HEAD:refs/for/main</code> proposes your commits, and they are merged by themselves once their build passed.</p>
 {#if t}
   <ol class="feed panel" data-testid="tokens">
     {#each t.tokens as x (x.id)}

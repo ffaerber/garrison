@@ -120,18 +120,24 @@ echo "# main of a repo, alone and with others"
 notes=$api/repos/$ns/notes
 # put_main NAME: alice writes the file NAME onto notes' main directly; prints the status.
 put_main() { git_post alice "$notes/commits" '{"branch":"main","message":"'"$1"'","files":[{"path":"'"$1"'.txt","content":"bm90ZQo="}]}'; }
-check "alone in crud, alice pushes to notes' main" test "$(put_main alone)" = 201
+# The first commit of an empty repo goes there; from the members sync's next
+# round on, main changes only by changes, for one person too.
+put_main alone >/dev/null
+refused_main() { [ "$(put_main "direct-$(date +%s%N)")" != 201 ]; }
+check "alone in crud, alice cannot push to notes' main" until_true 90 refused_main
+printf 'note\n' > "$tmp/alone.txt"
+check "she proposes, and it is merged by itself, unapproved" green_main "$notes" "Alone" "mine.txt=$tmp/alone.txt"
 check "alice adds bob as a member"         change_config $ns "" members.yaml="$(put_file m5 'admins: [alice]\nmembers: [bob]\n')"
-# A new unit starts with the human in the loop off: its main takes pushes
-# and merges without approvals, with two people too. Once it is on, it
-# takes only changes another of them approved.
+# A new unit starts with the human in the loop off: its main takes changes
+# without approvals, with two people too. Once it is on, it takes only
+# changes another of them approved.
 starts_off() { git_api "" -f "$api/repos/$ns/config/raw/autonomy.yaml" | grep -q '^decide: agents'; }
 check "crud started with the human in the loop off" starts_off
-sleep 20 # the members sync's next round, which would protect main if it should
-check "so with two people, main still takes a push" test "$(put_main "off-$(date +%s%N)")" = 201
+sleep 20 # the members sync's next round, which would ask for approvals if it should
+check "so with two people, a change still needs no approval" green_main "$notes" "Two" "two.txt=$tmp/alone.txt"
 check "alice turns the human in the loop on, on crud's page" human_on $ns
-refused_main() { [ "$(put_main "shared-$(date +%s%N)")" != 201 ]; }
-check "with two people, main takes no direct push" until_true 60 refused_main
+asks_approval() { git_api "" "$notes" | python3 -c 'import json,sys; sys.exit(0 if any(r["branch"]=="main" and r["approvals"]==1 for r in json.load(sys.stdin).get("rules") or []) else 1)'; }
+check "with two people, main now asks for an approval" until_true 60 asks_approval
 check "alice proposes a change instead"    test "$(git_post alice "$notes/commits" '{"branch":"main","new_branch":"tidy","message":"Tidy","files":[{"path":"tidy.txt","content":"bm90ZQo="}]}')" = 201
 npr=$(open_change alice "$notes" tidy Tidy)
 nmerge() { merge_at alice "$notes" "$npr"; }
@@ -142,8 +148,8 @@ check "then alice merges it"               test "$(nmerge)" = 200
 check "the merge deletes its branch"        no_branch "$notes" "tidy"
 check "other branches stay free"           test "$(git_post alice "$notes/commits" '{"branch":"main","new_branch":"more","message":"more","files":[{"path":"more.txt","content":"bm90ZQo="}]}')" = 201
 check "alice removes bob again"            change_config $ns "" members.yaml="$(put_file m6 'admins: [alice]\nmembers: []\n')"
-free_main() { [ "$(put_main "alone-$(date +%s%N)")" = 201 ]; }
-check "alone again, she pushes to main freely" until_true 60 free_main
+unapproved() { ! asks_approval; }
+check "alone again, nobody has to approve" until_true 60 unapproved
 
 echo "# every push is checked: a file Garrison cannot read is never merged (garrison/files)"
 # on_branch BRANCH NEW PATH CONTENT: alice commits PATH to BRANCH of notes

@@ -104,6 +104,11 @@ func (s *Server) status(ctx context.Context, r *Repo, c *Change, checks []Check)
 			}
 		}
 	}
+	if rule != nil && rule.Build && c.HeadSHA != "" {
+		if why := s.buildWhy(ctx, r, c, checks); why != "" {
+			st.Why = append(st.Why, why)
+		}
+	}
 	// Files that do not parse, or that Garrison would refuse, are never
 	// merged, whatever the rule (FilesContext).
 	for _, ck := range checks {
@@ -218,6 +223,9 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 			if sha, ok := moved[ch.Head]; ok && sha != ch.HeadSHA {
 				ch.HeadSHA = sha
 				dirty = true
+				if ch.Auto != nil && !strings.EqualFold(ch.Auto.By, c.Name()) {
+					ch.Auto = nil // they did not ask for this commit
+				}
 				events = append(events, Event{Kind: EvChangeUpdated, Unit: r.Unit, Repo: r.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Head: ch.Head, Base: ch.Base, After: sha})
 			}
 			if base, ok := moved[ch.Base]; ok {
@@ -243,6 +251,7 @@ func (s *Server) afterPush(ctx context.Context, c *Caller, r *Repo, before map[s
 	for _, e := range events {
 		s.Events.Publish(e)
 	}
+	s.wakeAuto(r.ID)
 	s.mirror(ctx, r)
 }
 

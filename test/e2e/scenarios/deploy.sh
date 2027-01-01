@@ -159,9 +159,40 @@ check "alice opens dev-web"               until_true 120 app_login dev-web.todo
 dev_empty() { [ "$(todo_api dev-web.todo "https://dev-web.todo.$DOMAIN/api/todos")" = "[]" ]; }
 check "dev has its own, empty database"    until_true 60 dev_empty
 
+echo "# nobody breaks main by a push"
+# alice works on her computer, with git and a token of hers.
+mine=$tmp/laptop
+(umask 077; mkdir -p "$mine"; printf 'machine git.garrison.%s login alice password %s\n' "$DOMAIN" \
+  "$(git_api alice -X POST -H 'Content-Type: application/json' -d '{"name":"laptop"}' "$api/accounts/alice/tokens" | jval 'd["secret"]')" > "$mine/.netrc")
+my_git() {
+  HOME=$mine GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -c http.sslCAInfo="$ETC/trust.crt" \
+    -c "http.curloptResolve=git.garrison.$DOMAIN:443:127.0.0.1" -c user.name=alice -c user.email=alice@home.test -C "$mine" "$@" 2>&1
+}
+check "alice clones todo/web with a token of hers" my_git clone -q "https://git.garrison.$DOMAIN/todo/web.git" web
+printf 'package main\n\nimport "testing"\n\nfunc TestBreaks(t *testing.T) { t.Fatal("on purpose") }\n' > "$mine/web/breaks_test.go"
+my_git -C web add . >/dev/null; my_git -C web commit -qm "Break it" >/dev/null
+protected() { said=$(my_git -C web push origin HEAD:main) && return 1; grep -q "git push origin HEAD:refs/for/main" <<<"$said"; }
+check "her push to main is refused, and says how to propose it" until_true 90 protected
+said=$(my_git -C web push origin HEAD:refs/for/main)
+mynr=$(sed -n 's/.*change #\([0-9]*\):.*/\1/p' <<<"$said" | head -n1)
+check "so she proposes it, and is told its change" test -n "$mynr"
+build_failed() { git_api "" "$repo/changes/${mynr:-0}" | python3 -c 'import json,sys; sys.exit(0 if any("its build failed" in w for w in json.load(sys.stdin)["status"].get("why") or []) else 1)'; }
+check "its build fails"                    until_true 900 build_failed
+check "so it is not merged"                change_is "$repo" "${mynr:-0}" open
+check "and main is as it was"              test "$(head_of main)" = "$good"
+rm "$mine/web/breaks_test.go"; printf '\nA note by alice.\n' >> "$mine/web/README.md"
+my_git -C web add . >/dev/null; my_git -C web commit -qm "Repair it, and a note" >/dev/null
+check "she pushes the repair to the same change" grep -q "change #$mynr:" <<<"$(my_git -C web push origin HEAD:refs/for/main)"
+check "which is merged by itself once its build passed" until_true 900 change_is "$repo" "${mynr:-0}" merged
+good=$(head_of main)
+until_true 900 pipeline_done "$good"
+check "and is deployed"                    until_true 300 deployed main "$good"
+
 echo "# a failing test stops the deploy"
+# Past the rule, as only the platform's account can push to main: what is
+# built there and fails is not deployed either.
 printf 'package main\n\nimport "testing"\n\nfunc TestFailsOnPurpose(t *testing.T) { t.Fatal("on purpose") }\n' > "$tmp/fail_test.go"
-git_post alice "$repo/commits" "$(files_json main main "Add a failing test" "fail_test.go=$tmp/fail_test.go")" >/dev/null
+git_post "" "$repo/commits" "$(files_json main main "Add a failing test" "fail_test.go=$tmp/fail_test.go")" >/dev/null
 bad=$(head_of main)
 until_true 900 pipeline_done "$bad"
 check "the pipeline fails"                 pipeline_is "$bad" failure
@@ -169,7 +200,7 @@ check "no image is built for it"           test "$(image_of todo/web "${bad:0:12
 sleep 30
 check "main keeps running the last good commit" deployed main "$good"
 check "todo still answers"                 up web.todo
-git_post alice "$repo/commits" "$(files_json main main "Remove the failing test" "fail_test.go=-")" >/dev/null
+git_post "" "$repo/commits" "$(files_json main main "Remove the failing test" "fail_test.go=-")" >/dev/null
 fixed=$(head_of main)
 until_true 900 pipeline_done "$fixed"
 [ "$(pipeline "$fixed")" = success ] || pipeline_logs "$fixed"
@@ -232,12 +263,12 @@ echo "# the user runner's limits"
 git_api "" -o /dev/null -X DELETE "$api/repos/todo/escape"
 git_api alice -o /dev/null -X PUT -H 'Content-Type: application/json' -d '{}' "$api/repos/todo/escape"
 printf 'steps:\n  - name: out\n    image: alpine:3.25\n    options: --pid=host --cap-add SYS_PTRACE\n    run: cat /proc/1/cmdline\n' > "$tmp/out.yaml"
-git_post alice "$api/repos/todo/escape/commits" "$(files_json main main "Try to get out" ".garrison/build.yaml=$tmp/out.yaml")" >/dev/null
+git_post "" "$api/repos/todo/escape/commits" "$(files_json main main "Try to get out" ".garrison/build.yaml=$tmp/out.yaml")" >/dev/null
 escape_state() { builds_of "$api/repos/todo/escape" | jval 'd[0]["state"] if d else ""'; }
 escape_failed() { escape_state | grep -qx 'failure\|error'; }
 check "a build asking for the host's processes fails" until_true 300 escape_failed
 printf 'steps:\n  - name: look\n    image: alpine:3.25\n    run: tr "\\\\0" " " < /proc/1/cmdline; echo\n' > "$tmp/look.yaml"
-git_post alice "$api/repos/todo/escape/commits" "$(files_json main main "Look around" ".garrison/build.yaml=$tmp/look.yaml")" >/dev/null
+git_post "" "$api/repos/todo/escape/commits" "$(files_json main main "Look around" ".garrison/build.yaml=$tmp/look.yaml")" >/dev/null
 look_done() { escape_state | grep -qx 'success\|failure\|error'; }
 look_log() { git_api "" "$api/builds/$(builds_of "$api/repos/todo/escape" | jval 'd[0]["id"]')/log"; }
 check "a plain step runs"                  until_true 300 look_done

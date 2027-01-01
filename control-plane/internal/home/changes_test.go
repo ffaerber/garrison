@@ -12,11 +12,14 @@ import (
 
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/gitserver"
 )
 
 // fakeChanges: todo/config#4, alice's routine, waits for an approval; bob
 // is todo's other admin, dave may not read it.
 type fakeChanges struct {
+	building bool
+	auto     string
 	card     changes.Card
 	approved []string
 	merged   bool
@@ -85,8 +88,41 @@ func (f *fakeChanges) Merge(_ context.Context, person, ns, repo string, n int) e
 		f.checking--
 		return errors.New("git: 409 #4 cannot be merged: the check garrison/approval is pending")
 	}
+	if f.building {
+		return errors.New("git: 409 #4 cannot be merged: " + gitserver.NotEnded)
+	}
 	f.merged = true
 	return nil
+}
+
+func (f *fakeChanges) WhenGreen(_ context.Context, person, ns, repo string, n int, on bool) error {
+	f.auto = ""
+	if on {
+		f.auto = person
+	}
+	return nil
+}
+
+// A merge during the build is one for when it passed, and can be taken back.
+func TestAMergeDuringTheBuildWaitsForIt(t *testing.T) {
+	s, m := server()
+	f := newFakeChanges()
+	f.approved, f.building = []string{"bob"}, true
+	s.Changes = f
+	h := s.APIHandler("https://app.garrison.home.test")
+	act := func(action string) *httptest.ResponseRecorder {
+		return apiDo(h, "POST", "alice", "/v1/changes/todo/config/4/"+action, "Origin", "https://app.garrison.home.test")
+	}
+	if w := act("merge"); w.Code != 200 || f.merged || f.auto != "alice" {
+		t.Fatalf("%d merged=%v auto=%q %s", w.Code, f.merged, f.auto, w.Body.String())
+	}
+	es, _ := m.List(context.Background(), events.Query{Visibility: events.Visibility{All: true}, Limit: 50})
+	if len(es) == 0 || es[0].Title != "alice has todo/config#4 merged once its build passed" {
+		t.Errorf("the feed: %+v", es)
+	}
+	if w := act("hold"); w.Code != 200 || f.auto != "" {
+		t.Errorf("held: %d %q", w.Code, f.auto)
+	}
 }
 
 // Each person's inbox holds the changes waiting for them, or theirs.

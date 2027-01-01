@@ -115,6 +115,8 @@ type Rule struct {
 	Mergers []string `json:"mergers,omitempty"`
 	// Checks must have passed on the change's head.
 	Checks []string `json:"checks,omitempty"`
+	// Build: where the repo has a build for the change, it must have passed.
+	Build bool `json:"build,omitempty"`
 	// Rejections block a merge while a reviewer asks for changes.
 	Rejections bool `json:"rejections,omitempty"`
 	// Stale approvals, of an older head, do not count.
@@ -165,16 +167,18 @@ func (r *Repo) Rule(branch string) *Rule {
 
 // Change is a pull request: a branch proposed for merging into another.
 type Change struct {
-	Repo      int64      `json:"-"`
-	Number    int64      `json:"number"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body,omitempty"`
-	Author    string     `json:"author"`
-	Head      string     `json:"head"`
-	Base      string     `json:"base"`
-	HeadSHA   string     `json:"head_sha"`
-	BaseSHA   string     `json:"base_sha"` // where base was when the change last moved
-	State     string     `json:"state"`    // open, closed, merged
+	Repo    int64  `json:"-"`
+	Number  int64  `json:"number"`
+	Title   string `json:"title"`
+	Body    string `json:"body,omitempty"`
+	Author  string `json:"author"`
+	Head    string `json:"head"`
+	Base    string `json:"base"`
+	HeadSHA string `json:"head_sha"`
+	BaseSHA string `json:"base_sha"` // where base was when the change last moved
+	State   string `json:"state"`    // open, closed, merged
+	// Auto: it is merged as soon as it may be, for who asked for that.
+	Auto      *Auto      `json:"auto,omitempty"`
 	Merged    *Merge     `json:"merged,omitempty"`
 	Reviews   []Review   `json:"reviews,omitempty"`
 	Comments  []Comment  `json:"comments,omitempty"`
@@ -183,6 +187,13 @@ type Change struct {
 	Closed    *time.Time `json:"closed,omitempty"`
 	Labels    []string   `json:"labels,omitempty"`
 	Assignees []string   `json:"assignees,omitempty"`
+}
+
+// Auto is who has a change merged when it is green, and since when. A
+// commit someone else adds to its branch ends it.
+type Auto struct {
+	By string    `json:"by"`
+	At time.Time `json:"at"`
 }
 
 // Change states.

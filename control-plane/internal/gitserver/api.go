@@ -138,6 +138,7 @@ type ChangeIn struct {
 	Body  string `json:"body,omitempty"`
 	Head  string `json:"head"`
 	Base  string `json:"base"`
+	Auto  bool   `json:"auto,omitempty"` // merge it when it is green
 }
 
 // ChangeOut is a change, with whether it may be merged.
@@ -154,6 +155,8 @@ type ChangeEdit struct {
 	Title *string `json:"title,omitempty"`
 	Body  *string `json:"body,omitempty"`
 	State *string `json:"state,omitempty"`
+	// Auto: merge it, for the caller, as soon as it may be; or not any more.
+	Auto *bool `json:"auto,omitempty"`
 }
 
 // ReviewIn approves (approved), asks for changes (changes) or comments.
@@ -1100,7 +1103,7 @@ func (s *Server) changeOut(ctx context.Context, repo *Repo, ch *Change) ChangeOu
 }
 
 func (s *Server) openChange(w http.ResponseWriter, r *http.Request, c *Caller) error {
-	repo, _, _, err := s.repoFor(r, c, Write)
+	repo, u, _, err := s.repoFor(r, c, Write)
 	if err != nil {
 		return err
 	}
@@ -1108,26 +1111,48 @@ func (s *Server) openChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
+	if in.Auto {
+		base := in.Base
+		if base == "" {
+			base = "main"
+		}
+		if err := mayAuto(c, u, repo, base); err != nil {
+			return err
+		}
+	}
+	ch, err := s.newChange(r.Context(), c, repo, in)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, 201, s.changeOut(r.Context(), repo, ch))
+	return nil
+}
+
+// newChange opens a change of in's branches for c.
+func (s *Server) newChange(ctx context.Context, c *Caller, repo *Repo, in ChangeIn) (*Change, error) {
 	if in.Base == "" {
 		in.Base = "main"
 	}
 	if strings.TrimSpace(in.Title) == "" {
-		return fmt.Errorf("%w: a change needs a title", ErrInvalid)
+		return nil, fmt.Errorf("%w: a change needs a title", ErrInvalid)
 	}
 	if in.Head == in.Base {
-		return fmt.Errorf("%w: a change goes from one branch into another", ErrInvalid)
+		return nil, fmt.Errorf("%w: a change goes from one branch into another", ErrInvalid)
 	}
 	b := s.bare(repo)
-	head, _ := b.Branch(r.Context(), in.Head)
-	base, _ := b.Branch(r.Context(), in.Base)
+	head, _ := b.Branch(ctx, in.Head)
+	base, _ := b.Branch(ctx, in.Base)
 	if head == "" || base == "" {
-		return fmt.Errorf("%w: both branches must exist (%s, %s)", ErrNotFound, in.Head, in.Base)
+		return nil, fmt.Errorf("%w: both branches must exist (%s, %s)", ErrNotFound, in.Head, in.Base)
 	}
-	if in, _ := b.IsAncestor(r.Context(), head, base); in {
-		return fmt.Errorf("%w: nothing to propose: the commits are in the base already", ErrInvalid)
+	if in, _ := b.IsAncestor(ctx, head, base); in {
+		return nil, fmt.Errorf("%w: nothing to propose: the commits are in the base already", ErrInvalid)
 	}
 	ch := &Change{Title: in.Title, Body: in.Body, Author: c.Name(), Head: in.Head, Base: in.Base, HeadSHA: head, BaseSHA: base, State: Open}
-	err = s.Store.Update(func(tx *Tx) error {
+	if in.Auto {
+		ch.Auto = &Auto{By: c.Name(), At: time.Now().UTC()}
+	}
+	err := s.Store.Update(func(tx *Tx) error {
 		cur, err := tx.RepoByID(repo.ID)
 		if err != nil {
 			return err
@@ -1145,11 +1170,11 @@ func (s *Server) openChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 		return tx.PutChange(cur, ch)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	s.Events.Publish(Event{Kind: EvChangeOpened, Unit: repo.Unit, Repo: repo.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Body: ch.Body, Head: ch.Head, Base: ch.Base, After: head})
-	writeJSON(w, 201, s.changeOut(r.Context(), repo, ch))
-	return nil
+	s.wakeAuto(repo.ID)
+	return ch, nil
 }
 
 func (s *Server) listChanges(w http.ResponseWriter, r *http.Request, c *Caller) error {
@@ -1295,11 +1320,18 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 	if err := readJSON(r, &in); err != nil {
 		return err
 	}
-	if !c.Platform && !strings.EqualFold(c.Name(), ch.Author) && LevelOf(c.Account, u, repo) < Admin {
+	// Having it merged when green takes the right to merge it, no more.
+	onlyAuto := in.Auto != nil && in.Title == nil && in.Body == nil && in.State == nil && mayMerge(c, u, repo, ch.Base)
+	if !c.Platform && !onlyAuto && !strings.EqualFold(c.Name(), ch.Author) && LevelOf(c.Account, u, repo) < Admin {
 		return fmt.Errorf("%w: only its author or the unit's admins change a change", ErrForbidden)
 	}
 	if ch.State == Merged {
 		return fmt.Errorf("%w: #%d is merged", ErrConflict, ch.Number)
+	}
+	if in.Auto != nil && *in.Auto {
+		if err := mayAuto(c, u, repo, ch.Base); err != nil {
+			return err
+		}
 	}
 	// Reopened, it is of its branches as they are now: pushes while it was
 	// closed did not move it, and its diff and merge are of what it holds.
@@ -1322,6 +1354,12 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 		}
 		if in.Body != nil && *in.Body != cur.Body {
 			cur.Body, edited = *in.Body, true
+		}
+		if in.Auto != nil && *in.Auto != (cur.Auto != nil) {
+			cur.Auto, edited = nil, true
+			if *in.Auto {
+				cur.Auto = &Auto{By: c.Name(), At: time.Now().UTC()}
+			}
 		}
 		if edited {
 			events = append(events, Event{Kind: EvChangeEdited, Change: cur.Number, Title: cur.Title})
@@ -1358,6 +1396,7 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, c *Caller) e
 		e.Unit, e.Repo, e.Actor, e.Head, e.Base = repo.Unit, repo.Name, c.Name(), ch.Head, ch.Base
 		s.Events.Publish(e)
 	}
+	s.wakeAuto(repo.ID)
 	writeJSON(w, 200, s.changeOut(r.Context(), repo, ch))
 	return nil
 }
@@ -1412,6 +1451,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request, c *Caller) error
 	}
 	kind := map[string]string{Approved: EvApproved, Rejected: EvRejected, Commented: EvReviewed}[in.State]
 	s.Events.Publish(Event{Kind: kind, Unit: repo.Unit, Repo: repo.Name, Actor: c.Name(), Change: ch.Number, Title: ch.Title, Body: in.Body, Head: ch.Head, Base: ch.Base, After: ch.HeadSHA})
+	s.wakeAuto(repo.ID)
 	writeJSON(w, 201, rv)
 	return nil
 }
@@ -1468,8 +1508,23 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, c *Caller) error 
 		return fmt.Errorf("%w: you may not merge into %s of %s", ErrForbidden, ch.Base, repo.Full())
 	}
 	defer s.lock(repo.ID)()
-	ctx := r.Context()
-	if err := s.Store.View(func(tx *Tx) (err error) { ch, err = tx.Change(repo.ID, ch.Number); return }); err != nil {
+	if err := s.mergeNow(r.Context(), c, repo, ch, in); err != nil {
+		return err
+	}
+	writeJSON(w, 200, s.changeOut(r.Context(), repo, ch))
+	return nil
+}
+
+// mergeNow merges ch as c, who may, if it may be merged now; the caller holds
+// the repo's lock. ch is as it is after.
+func (s *Server) mergeNow(ctx context.Context, c *Caller, repo *Repo, ch *Change, in MergeIn) error {
+	if err := s.Store.View(func(tx *Tx) error {
+		cur, err := tx.Change(repo.ID, ch.Number)
+		if err == nil {
+			*ch = *cur
+		}
+		return err
+	}); err != nil {
 		return err
 	}
 	if in.Head != "" && in.Head != ch.HeadSHA {
@@ -1530,7 +1585,6 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request, c *Caller) error 
 		}
 	}
 	s.afterPush(context.WithoutCancel(ctx), c, repo, before)
-	writeJSON(w, 200, s.changeOut(ctx, repo, ch))
 	return nil
 }
 
@@ -1608,6 +1662,11 @@ func (s *Server) setCheck(w http.ResponseWriter, r *http.Request, c *Caller) err
 	if in.Context == "" || len(in.Context) > 200 {
 		return fmt.Errorf("%w: a check needs a context", ErrInvalid)
 	}
+	// A check is what a merge relies on: nobody says themselves that theirs
+	// passed.
+	if !c.Platform {
+		return fmt.Errorf("%w: only Garrison sets checks", ErrForbidden)
+	}
 	if in.Context == FilesContext {
 		return fmt.Errorf("%w: %s is the Git server's own check, set on every push", ErrForbidden, FilesContext)
 	}
@@ -1616,6 +1675,7 @@ func (s *Server) setCheck(w http.ResponseWriter, r *http.Request, c *Caller) err
 		return err
 	}
 	s.Events.Publish(Event{Kind: EvCheck, Unit: repo.Unit, Repo: repo.Name, Actor: c.Name(), After: sha, Context: in.Context, State: in.State, Body: in.Description, URL: in.URL})
+	s.wakeAuto(repo.ID)
 	writeJSON(w, 201, ck)
 	return nil
 }

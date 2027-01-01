@@ -119,6 +119,7 @@ export function diffSummary(files) {
 // may let them do. It decides; the API answers why not.
 export function changeActions(c) {
   if (c.merged || c.closed) return [];
+  if (c.auto) return [...(c.mine || c.approved || c.no_approval ? [] : [['approve', 'Approve']]), ['hold', 'Do not merge it by itself']];
   if (c.mine || c.approved || c.no_approval) return [['merge', 'Merge']];
   return [['approve-and-merge', 'Approve and merge'], ['approve', 'Approve only']];
 }

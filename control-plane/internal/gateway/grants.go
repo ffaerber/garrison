@@ -434,6 +434,8 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		switch {
 		case errors.Is(err, gitserver.ErrForbidden):
 			return "", refused{fmt.Sprintf("the Git server refused the merge by %s; its account may not be set up yet (the gateway sets it up within a minute of the grant): %v", account, err)}
+		case strings.HasSuffix(err.Error(), "cannot be merged: "+gitserver.NotEnded):
+			return "", notGreen("its build", gitserver.Pending, pr.HeadSHA, "")
 		case errors.Is(err, gitserver.ErrConflict):
 			return "", refused{fmt.Sprintf("%s/%s#%d cannot be merged now: %v", org, repo, number, err)}
 		}

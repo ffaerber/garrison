@@ -155,7 +155,7 @@ sys.exit(0 if ok else 1)'
 # update REASON: alice changes topics.md on main, which starts the chain.
 update() {
   printf '\n<!-- %s -->\n' "$1" >> "$tmp/zorblat/topics.md"
-  case $(set_file zorblat main topics.md "$tmp/zorblat/topics.md" "$1") in 200|201) ;; *) return 1 ;; esac
+  green_main "$hp/zorblat" "$1" "topics.md=$tmp/zorblat/topics.md"
 }
 # The chain's merge is awaited on alice's live feed (the dashboard's
 # stream), from before the change that starts it.

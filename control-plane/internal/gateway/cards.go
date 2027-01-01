@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"garrison/control-plane/internal/gitserver"
+	"slices"
 	"sync"
 
 	"garrison/control-plane/internal/changes"
@@ -51,6 +52,10 @@ func (g *Git) Card(ctx context.Context, person, ns, repo string, n int) (changes
 			}
 		}
 	}
+	if p.Auto != nil && c.Open() {
+		c.Auto = p.Auto.By
+	}
+	c.Building = slices.Contains(p.Status.Why, gitserver.NotEnded)
 	c.Approvals = p.Status.Approvers
 	for _, a := range c.Approvals {
 		if a == person {
@@ -159,6 +164,19 @@ func (g *Git) Approve(ctx context.Context, person, ns, repo string, n int) error
 		return err
 	}
 	_, err := g.as(person).Review(ctx, ns, repo, int64(n), gitserver.ReviewIn{State: gitserver.Approved, Body: "Approved in the app."})
+	return gerr(err)
+}
+
+// WhenGreen has a change merged for person as soon as it may be, or with on
+// false not any more.
+func (g *Git) WhenGreen(ctx context.Context, person, ns, repo string, n int, on bool) error {
+	if err := validOrg(ns); err != nil {
+		return err
+	}
+	if err := validRepo(repo); err != nil {
+		return err
+	}
+	_, err := g.as(person).EditChange(ctx, ns, repo, int64(n), gitserver.ChangeEdit{Auto: &on})
 	return gerr(err)
 }
 

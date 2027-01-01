@@ -42,6 +42,9 @@ const Running = "running"
 // BuildContext is the check a build sets on its commit.
 const BuildContext = "build"
 
+// BuildFile is where a repo says what its build does (runner.File).
+const BuildFile = ".garrison/build.yaml"
+
 // BuildIn starts a build. Once: only if the commit on that branch has no
 // build yet; one there is answered instead, as Existing.
 type BuildIn struct {
@@ -291,6 +294,9 @@ func (s *Server) editBuild(w http.ResponseWriter, r *http.Request, c *Caller) er
 	}
 	s.builds.poke(b.ID)
 	s.Events.Publish(Event{Kind: EvBuild, Unit: b.Unit, Repo: b.Name, Branch: b.Branch, After: b.SHA, State: b.State, Build: b.ID, URL: s.buildURL(b)})
+	if end {
+		s.wakeAuto(b.Repo)
+	}
 	writeJSON(w, 200, BuildOut{Build: *b, URL: s.buildURL(b)})
 	return nil
 }

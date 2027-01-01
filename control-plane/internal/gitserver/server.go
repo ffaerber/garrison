@@ -41,10 +41,16 @@ type Server struct {
 	// nil: no FilesContext is posted.
 	CheckFiles func(unit, repo string, files map[string][]byte) []string
 
+	// Builds tells whether a push of branch that changes files builds, by
+	// the repo's BuildFile as it has it (runner.Parse); nil: no build is
+	// waited for before it has started.
+	Builds func(data []byte, branch string, files []string) (bool, error)
+
 	Events *Hub
 
 	repoLocks sync.Map // repo id -> *sync.Mutex: one change of a repo's refs at a time
 	builds    buildWake
+	autos     sync.WaitGroup // merges when green, going on (wakeAuto)
 }
 
 // Caller is who sends a request.
@@ -164,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	s.routes(mux)
+	s.wakeAllAutos()
 	return mux
 }
 

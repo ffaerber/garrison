@@ -169,9 +169,9 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 		r.Header.Del("Content-Encoding")
 	}
 	var cmds []refUpdate
+	var caps []string
 	if what == "git-receive-pack" {
 		br := bufio.NewReader(body)
-		var caps []string
 		var raw []byte
 		cmds, caps, raw, err = readCommands(br)
 		if err != nil {
@@ -208,10 +208,31 @@ func (s *Server) gitHTTP(w http.ResponseWriter, r *http.Request) {
 		Stderr: logWriter{},
 	}
 	r.URL.Path = fmt.Sprintf("/%d.git/%s", repo.ID, what)
-	h.ServeHTTP(w, r)
-	if len(cmds) > 0 {
-		s.afterPush(context.WithoutCancel(r.Context()), c, repo, before)
+	if len(cmds) == 0 {
+		h.ServeHTTP(w, r)
+		return
 	}
+	answer := &held{header: http.Header{}}
+	h.ServeHTTP(answer, r)
+	ctx := context.WithoutCancel(r.Context())
+	s.afterPush(ctx, c, repo, before)
+	var says []string
+	for _, cmd := range cmds {
+		base, ok := proposes(cmd.Ref)
+		if !ok {
+			continue
+		}
+		if at, _ := b.Resolve(ctx, cmd.Ref); at != cmd.New {
+			continue // git refused it, and says so
+		}
+		say, err := s.propose(ctx, c, repo, unitV, cmd.Ref, base)
+		if err != nil {
+			log.Printf("git: %s: %s proposes to %s: %v", repo.Full(), c.Name(), base, err)
+			say = "your commits arrived, but no change could be opened: " + err.Error()
+		}
+		says = append(says, say)
+	}
+	answer.send(w, caps, says)
 }
 
 type logWriter struct{}
@@ -237,6 +258,14 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 	why := map[string]string{}
 	for _, cmd := range cmds {
 		branch, isBranch := cmd.branch()
+		if base, ok := proposes(cmd.Ref); ok {
+			if ValidBranch(base) != nil || cmd.New == ZeroSHA {
+				why[cmd.Ref] = "not a branch to propose to"
+			} else if tip, _ := s.bare(r).Branch(ctx, base); tip == "" {
+				why[cmd.Ref] = "there is no branch " + base + " to propose to yet: push it"
+			}
+			continue
+		}
 		if !isBranch {
 			if !strings.HasPrefix(cmd.Ref, "refs/tags/") {
 				why[cmd.Ref] = "only branches and tags may be pushed"
@@ -263,7 +292,7 @@ func (s *Server) checkPush(ctx context.Context, c *Caller, u *Unit, r *Repo, cmd
 				continue
 			}
 		}
-		why[cmd.Ref] = "protected: it changes only by merging a change (push another branch and propose it)"
+		why[cmd.Ref] = "protected: it changes only by merging a change. Propose yours with: git push origin HEAD:" + ForPrefix + branch
 	}
 	return why
 }

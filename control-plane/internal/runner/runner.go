@@ -121,6 +121,16 @@ func (f *BuildFile) Wants(branch string, files []string) bool {
 	return true
 }
 
+// Builds tells whether a push of branch, changing files, builds by the
+// repo's build file data (gitserver.Server.Builds).
+func Builds(data []byte, branch string, files []string) (bool, error) {
+	f, err := Parse(data)
+	if err != nil {
+		return false, err
+	}
+	return f.Wants(branch, files), nil
+}
+
 // Runner takes builds of the units For says.
 type Runner struct {
 	Git    *gitserver.Client

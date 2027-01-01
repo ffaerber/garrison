@@ -55,6 +55,8 @@ test('the routes', () => {
 
 test('a change offers what the person may do', () => {
   assert.deepEqual(changeActions({ merged: true }), []);
+  assert.deepEqual(changeActions({ mine: true, auto: 'alice' }).map((a) => a[0]), ['hold']);
+  assert.deepEqual(changeActions({ auto: 'bob' }).map((a) => a[0]), ['approve', 'hold']);
   assert.deepEqual(changeActions({ mine: true }).map((a) => a[0]), ['merge']);
   assert.deepEqual(changeActions({}).map((a) => a[0]), ['approve-and-merge', 'approve']);
 });

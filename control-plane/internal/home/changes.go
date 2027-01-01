@@ -18,6 +18,8 @@ type Changes interface {
 	Waiting(ctx context.Context, person string, limit int) ([]changes.Card, error)
 	Approve(ctx context.Context, person, ns, repo string, n int) error
 	Merge(ctx context.Context, person, ns, repo string, n int) error
+	// WhenGreen has it merged for person once its build passed, or not.
+	WhenGreen(ctx context.Context, person, ns, repo string, n int, on bool) error
 	Diff(ctx context.Context, person, ns, repo string, n int) (string, error)
 }
 

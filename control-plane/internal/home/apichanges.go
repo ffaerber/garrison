@@ -14,6 +14,7 @@ import (
 
 	"garrison/control-plane/internal/changes"
 	"garrison/control-plane/internal/events"
+	"garrison/control-plane/internal/gitserver"
 )
 
 // inboxJSON is what /v1/inbox answers.
@@ -42,8 +43,10 @@ type changeJSON struct {
 	NoApproval bool        `json:"no_approval"`
 	Mine       bool        `json:"mine"`
 	Approved   bool        `json:"approved"`
-	Deploys    bool        `json:"deploys"` // merging it deploys something
-	Waits      string      `json:"waits"`   // what it waits for, in a sentence, from the person's side
+	Auto       string      `json:"auto,omitempty"` // whom it is merged for by itself once it is green
+	Building   bool        `json:"building"`       // its build has not ended: merging it now waits for that
+	Deploys    bool        `json:"deploys"`        // merging it deploys something
+	Waits      string      `json:"waits"`          // what it waits for, in a sentence, from the person's side
 }
 
 type fileJSON struct {
@@ -61,7 +64,7 @@ type checkJSON struct {
 func changeOf(c changes.Card) changeJSON {
 	j := changeJSON{Unit: c.Unit, Repo: c.Repo, Number: c.Number, Title: c.Title, Body: c.Body, Author: c.Author, Base: c.Base,
 		URL: c.URL, Created: c.Created, Approvals: c.Approvals, Merged: c.Merged, Closed: c.Closed, NoApproval: c.NoApproval,
-		Mine: c.Mine, Approved: c.Approved, Deploys: c.Deploys(), Waits: c.Waits(), Files: []fileJSON{}, Checks: []checkJSON{}}
+		Mine: c.Mine, Approved: c.Approved, Auto: c.Auto, Building: c.Building, Deploys: c.Deploys(), Waits: c.Waits(), Files: []fileJSON{}, Checks: []checkJSON{}}
 	if j.Approvals == nil {
 		j.Approvals = []string{}
 	}
@@ -167,6 +170,18 @@ func (s *Server) apiAct(action string) handler {
 		ctx := r.Context()
 		approved := fmt.Sprintf("%s approved %s/%s#%d in the app", v.Person, ns, repo, n)
 		merged := fmt.Sprintf("%s merged %s/%s#%d in the app", v.Person, ns, repo, n)
+		// whenGreen takes a merge that only a running build holds back: it is
+		// merged for the person once that passed.
+		whenGreen := func(err error) error {
+			if err == nil || !strings.HasSuffix(err.Error(), "cannot be merged: "+gitserver.NotEnded) {
+				return err
+			}
+			if err := s.Changes.WhenGreen(ctx, v.Person, ns, repo, n, true); err != nil {
+				return err
+			}
+			merged = fmt.Sprintf("%s has %s/%s#%d merged once its build passed", v.Person, ns, repo, n)
+			return nil
+		}
 		var err error
 		switch action {
 		case "approve":
@@ -174,15 +189,19 @@ func (s *Server) apiAct(action string) handler {
 				s.record(r, ns, repo, n, v.Person, approved)
 			}
 		case "merge":
-			if err = s.Changes.Merge(ctx, v.Person, ns, repo, n); err == nil {
+			if err = whenGreen(s.Changes.Merge(ctx, v.Person, ns, repo, n)); err == nil {
 				s.record(r, ns, repo, n, v.Person, merged)
+			}
+		case "hold":
+			if err = s.Changes.WhenGreen(ctx, v.Person, ns, repo, n, false); err == nil {
+				s.record(r, ns, repo, n, v.Person, fmt.Sprintf("%s no longer has %s/%s#%d merged by itself", v.Person, ns, repo, n))
 			}
 		case "approve-and-merge":
 			if err = s.Changes.Approve(ctx, v.Person, ns, repo, n); err != nil {
 				break
 			}
 			s.record(r, ns, repo, n, v.Person, approved)
-			if err = s.mergeSoon(ctx, v.Person, ns, repo, n); err == nil {
+			if err = whenGreen(s.mergeSoon(ctx, v.Person, ns, repo, n)); err == nil {
 				s.record(r, ns, repo, n, v.Person, merged)
 			} else {
 				err = fmt.Errorf("approved, not merged yet: %s Merge it once it can be", changes.Plain(err))

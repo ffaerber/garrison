@@ -874,7 +874,7 @@ func gitCmd(args []string) error {
 	}
 	defer st.Close()
 	s := &gitserver.Server{Store: st, Root: filepath.Join(*data, "repos"), URL: *public, App: *app, Platform: vars["ADMIN_USER"],
-		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password))), CheckFiles: filecheck.Check}
+		ServiceKey: gitserver.KeyFrom(strings.TrimSpace(string(password))), CheckFiles: filecheck.Check, Builds: runner.Builds}
 	log.Printf("git: serving %s on %s, as %s", *data, *listen, *public)
 	return (&http.Server{Addr: *listen, Handler: s.Handler(), ReadHeaderTimeout: 30 * time.Second}).ListenAndServe()
 }

@@ -23,6 +23,25 @@ One more role of the control plane's binary, `garrison git`, at `https://git.gar
 
 People sign in only to the app, through Keycloak. The Git server knows a person by their Keycloak username; the members sync makes their account within a minute of their first visit, which waits for it.
 
+## main
+
+`main` of every app repo changes only by a change whose build passed, in every unit: also of one person, and where the agents decide. So a push breaks nothing that runs. Where people decide and the unit has more than one person, another of them approves it too. The gateway keeps the rule on every repo (`protectApps`); a repo without a `.garrison/build.yaml`, or whose build does not want the files, has nothing to wait for.
+
+Working on a clone, with a token of one's own (People, "Your tokens for git"):
+
+```
+git push origin HEAD:refs/for/main
+```
+
+The server puts the commits on a branch of their own, opens the change, and answers with its number and address. It merges the change by itself, in the pusher's name, as soon as the rule allows: at once where there is no build, after the build where there is one, after the approval where one is needed. If the build fails, nothing is merged: commit the repair on top and push again, which goes on the same change. A push to `main` itself is refused with this command in the answer.
+
+- On the change's page, **Merge** during the build means the same, and **Do not merge it by itself** takes it back.
+- A commit that someone else adds to the branch ends it: nobody has merged in their name what they have not seen.
+- It is for people. Agents merge with their tool, by their grants and the unit's autonomy.
+- Only the platform sets checks; nobody can say themselves that their build passed.
+- The platform's own account still pushes to `main`: the installer fills repos by it. Garrison's own system repos (`garrison/*`) have no such rule yet: their builds push to `main`, and only root admins write there.
+- Left alone: branches such as `dev`, which take pushes; and the first commit of an empty repo.
+
 ## Builds: `.garrison/build.yaml`
 
 ```yaml

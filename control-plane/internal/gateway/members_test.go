@@ -205,31 +205,37 @@ func TestAppReposOfSeveralPeopleNeedApprovals(t *testing.T) {
 		return nil
 	}
 
-	// alice alone: nothing to protect.
-	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}, false); err != nil || rule("example") != nil {
-		t.Fatalf("alone: %v %+v", err, rule("example"))
+	// alice alone: main of each app repo, not config, takes only changes
+	// whose build passed, and nobody has to approve.
+	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}}, false); err != nil {
+		t.Fatal(err)
 	}
-	// bob joins: main of each app repo, not config, takes approved changes only.
+	if r := rule("example"); rule("config") != nil || r == nil || !r.Build || r.Approvals != 0 || !slices.Equal(r.Push, []string{m.Git.User}) {
+		t.Fatalf("alone: config %+v, example %+v", rule("config"), r)
+	}
+	// bob joins: another of them approves too.
 	if err := m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"bob"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if rule("config") != nil || rule("notes") == nil {
-		t.Fatalf("protected: config %+v, notes %+v", rule("config"), rule("notes"))
-	}
-	if r := rule("example"); len(r.Push) != 0 || r.Approvals != 1 || !r.DismissStale || !r.Rejections {
+	if r := rule("example"); rule("notes") == nil || !r.Build || r.Approvals != 1 || !r.DismissStale || !r.Rejections {
 		t.Errorf("rule: %+v", r)
 	}
 	// Someone loosens it by hand: put back.
 	loose := []gitserver.Rule{{Branch: "main", Push: []string{"bob"}}}
 	env.Git.PutRepo(ctx, "lab", "notes", gitserver.RepoIn{Rules: &loose})
 	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice", "bob"}}, false)
-	if r := rule("notes"); len(r.Push) != 0 || r.Approvals != 1 {
+	if r := rule("notes"); slices.Contains(r.Push, "bob") || r.Approvals != 1 || !r.Build {
 		t.Errorf("not put back: %+v", r)
 	}
-	// bob leaves: free again. Being listed twice does not make two people.
+	// The agents decide: nobody approves, and the build still must pass.
+	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice", "bob"}}, true)
+	if r := rule("notes"); r == nil || r.Approvals != 0 || !r.Build {
+		t.Errorf("where agents decide: %+v", r)
+	}
+	// bob leaves: no approval again. Being listed twice does not make two people.
 	m.protectApps(ctx, "lab", Roster{Admins: []string{"alice"}, Members: []string{"alice"}}, false)
-	if rule("example") != nil || rule("notes") != nil {
-		t.Errorf("still protected")
+	if r := rule("example"); r == nil || r.Approvals != 0 {
+		t.Errorf("alone again: %+v", r)
 	}
 }
 

@@ -670,24 +670,26 @@ func sameRule(a, b *gitserver.Rule) bool {
 	if a == nil || b == nil {
 		return a == nil && b == nil
 	}
-	return a.Branch == b.Branch && a.Approvals == b.Approvals && a.Rejections == b.Rejections && a.DismissStale == b.DismissStale &&
+	return a.Branch == b.Branch && a.Approvals == b.Approvals && a.Rejections == b.Rejections && a.DismissStale == b.DismissStale && a.Build == b.Build &&
 		sameNames(a.Push, b.Push) && sameNames(a.Approvers, b.Approvers) && sameNames(a.Mergers, b.Mergers) && sameNames(a.Checks, b.Checks)
 }
 
-// protectApps keeps main of a unit's other repos, its apps': a unit of one
-// person, or one whose agents decide, pushes and merges there freely; one
-// of more changes main only by changes another of its people approved, so
-// nobody deploys alone what the others have not seen.
+// protectApps keeps main of a unit's other repos, its apps': it changes
+// only by changes whose build passed, in every unit, so nobody breaks what
+// runs by a push. A unit of more than one person, whose agents do not
+// decide, also asks for the approval of another of its people, so nobody
+// deploys alone what the others have not seen. The platform's own account
+// still pushes: the installer and the moves between units fill repos by it.
 func (m *Members) protectApps(ctx context.Context, ns string, roster Roster, agentsDecide bool) error {
 	people := map[string]bool{}
 	for _, p := range slices.Concat(roster.Admins, roster.Members) {
 		people[p] = true
 	}
-	var rule *gitserver.Rule
+	rule := &gitserver.Rule{Branch: "main", Push: []string{m.Git.User}, Build: true, Rejections: true, DismissStale: true}
 	// Where agents decide (autonomy.yaml), main takes changes without an
 	// approval, as in a unit of one person.
 	if len(people) > 1 && !agentsDecide {
-		rule = &gitserver.Rule{Branch: "main", Push: []string{}, Approvals: 1, Approvers: []string{"admins", "members"}, Rejections: true, DismissStale: true}
+		rule.Approvals, rule.Approvers = 1, []string{"admins", "members"}
 	}
 	repos, err := m.Git.Repos(ctx, "", ns)
 	if err != nil {

@@ -782,13 +782,15 @@ approval_is() { approval "$1" | grep -q "^$2"; }
 review() { approve "$2" "$hp/$1" "$3"; }
 merge() { merge_at "$2" "$hp/$1" "$3"; }
 # merges REPO USER PR [REVIEWER]: USER merges, retrying while the approval
-# check is posted again after an approval; REVIEWER, if given, approves
+# check is posted again after an approval, and while its build runs; REVIEWER, if given, approves
 # again now and then, in case the head moved.
 merges() {
-  local code i
-  for i in $(seq 15); do
+  local code i=0 building=0
+  while [ $i -lt 15 ] && [ $building -lt 450 ]; do
+    i=$((i + 1))
     code=$(merge "$1" "$2" "$3")
     [ "$code" = 200 ] && return 0
+    grep -q "its build has not ended" "$tmp/git-post.json" && { i=$((i - 1)); building=$((building + 1)); sleep 2; continue; }
     [ "$code" = 409 ] && [ -n "${4:-}" ] && [ $((i % 5)) = 0 ] && review "$1" "$4" "$3" >/dev/null
     sleep 2
   done
@@ -878,6 +880,18 @@ to_main() {
   [ "$code" = 201 ] || { echo "      carol's review of #$n: $code"; return 1; }
   merges "$1" alice "$n" carol
 }
+# green_main REPO_URL TITLE PATH=FILE...: alice proposes files for main of a
+# repo of hers and has them merged once the build passed; true when they are.
+green_main() {
+  local repo=$1 title=$2 branch n; shift 2
+  branch=green-$(date +%s%N | cut -c1-13)
+  [ "$(git_post alice "$repo/commits" "$(files_json main "$branch" "$title" "$@")")" = 201 ] || { echo "      the files: $(head -c 300 "$tmp/git-post.json")"; return 1; }
+  n=$(open_change alice "$repo" "$branch" "$title") || { echo "      no change"; return 1; }
+  git_api alice -o /dev/null -X PATCH -H 'Content-Type: application/json' -d '{"auto":true}' "$repo/changes/$n"
+  until_true 900 change_is "$repo" "$n" merged || { echo "      #$n: $(git_api "" "$repo/changes/$n" | head -c 600)"; return 1; }
+}
+# change_is REPO_URL N STATE: change N is open, closed or merged.
+change_is() { [ "$(git_api "" "$1/changes/$2" | jval 'd["state"]')" = "$3" ]; }
 # propose_config BRANCH TITLE PATH=FILE...: alice proposes files in todo/config
 # (or $REPO, e.g. $gc); prints the pull request's number.
 propose_config() {

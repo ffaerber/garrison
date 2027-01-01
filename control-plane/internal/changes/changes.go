@@ -37,6 +37,10 @@ type Card struct {
 	// NoApproval: the branch it goes into asks for no approval, as main of a
 	// unit of one person, or a branch without a rule.
 	NoApproval bool
+	// Auto is whom it is merged for by itself once it is green; "": nobody.
+	Auto string
+	// Building: its build has not ended, and it is merged only then.
+	Building bool
 
 	// For the person looking at it.
 	Mine     bool // they proposed it
@@ -157,6 +161,10 @@ func (c Card) Waits() string {
 	switch {
 	case checks == "failed":
 		return "A check failed: see below. It cannot be merged like this."
+	case c.Auto != "" && (c.NoApproval || len(c.Approvals) > 0):
+		return "It is merged by itself, for " + c.Auto + ", as soon as its build passed."
+	case c.Building && (c.NoApproval || len(c.Approvals) > 0):
+		return "Its build still runs. Merge it now, and it is merged once that passed."
 	case c.NoApproval && checks != "running":
 		return "It needs no other approval here: it can be merged."
 	case c.NoApproval && c.Mine:
@@ -188,6 +196,10 @@ func Plain(err error) string {
 	switch {
 	case strings.Contains(m, "approval(s)"):
 		return "It needs an approval first, from someone allowed to approve here who did not propose it."
+	case strings.Contains(m, "its build has not ended"):
+		return "Its build still runs; it can be merged once that passed."
+	case strings.Contains(m, "its build "):
+		return "Its build failed, so it is not merged: what runs now stays."
 	case strings.Contains(m, "the check "):
 		return "Its checks have not all passed yet."
 	case strings.Contains(m, "their own change"):

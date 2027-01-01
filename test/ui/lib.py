@@ -591,9 +591,10 @@ class Person:
         self.act_on(ns, repo, n, "approve")
         return any(r["author"] == self.name and r["state"] == "approved" for r in change(ns, repo, n).get("reviews") or [])
 
-    def merge(self, ns: str, repo: str, n: int, seconds: float = 120) -> bool:
+    def merge(self, ns: str, repo: str, n: int, seconds: float = 900) -> bool:
         """Merges the change in the app, again while its checks are posted
-        after an approval; true once it is merged."""
+        after an approval; true once it is merged, which during its build is
+        when that passed."""
         def merged():
             if change(ns, repo, n).get("state") != "merged":
                 self.act_on(ns, repo, n, "merge")

@@ -26,7 +26,7 @@
     error = notice = '';
     try {
       c = await post(`/v1/changes/${ns}/${repo}/${n}/${action}`);
-      notice = c.merged ? 'You merged it.' : 'You approved it.';
+      notice = c.merged ? 'You merged it.' : action === 'hold' ? 'It waits for someone to merge it.' : c.auto ? 'It is merged as soon as its build passed.' : 'You approved it.';
     } catch (e) {
       error = e.message;
       await load();
