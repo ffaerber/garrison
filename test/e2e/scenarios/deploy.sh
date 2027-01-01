@@ -300,7 +300,8 @@ apex() { [ "$(web -o /dev/null -w '%{http_code}' "https://garrison.$DOMAIN/")" =
 check "the dashboard is behind the sign-in" until_true 120 apex
 check "the domain itself leads to it"      test "$(web -o /dev/null -w '%{redirect_url}' "https://$DOMAIN/inbox")" = "https://garrison.$DOMAIN/inbox"
 check "alice opens it"                     until_true 120 home_login alice
-check "it shows the push of the fix"       in_feed_soon alice ns=todo 60 "e['kind'] == 'push' and e['commit'] == '$fixed' and e['actor'] == 'alice'"
+check "it shows the push of the fix"       in_feed_soon alice ns=todo 60 "e['kind'] == 'push' and e['commit'] == '$fixed'"
+check "and alice's own change, merged in her name" in_feed_soon alice ns=todo 60 "e['kind'] == 'pr-merged' and e['pr'] == ${mynr:-0} and e['actor'] == 'alice'"
 check "its pipeline"                       in_feed_soon alice ns=todo 60 "e['kind'] == 'pipeline' and e['commit'] == '$fixed' and e['status'] == 'ok'"
 check "and its deploy, once it runs"       in_feed_soon alice ns=todo 90 "e['kind'] == 'deploy' and e['commit'] == '$fixed' and e['status'] == 'ok'"
 deploy_id=$(in_feed alice ns=todo "e['kind'] == 'deploy' and e['commit'] == '$fixed'")
