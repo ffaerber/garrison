@@ -187,6 +187,12 @@ func baseSpecs() []Spec {
 		spec("find_blueprints", "Lists the blueprints of one area: how kinds of wishes are fulfilled in Garrison, a line each. Call it when someone wants something new, before you suggest any software.", map[string]any{"area": str("the area the wish belongs to, e.g. media")}, "area"),
 		spec("read_blueprint", "Reads a blueprint: what the person gets, its parts and what can take their place, what to ask, what it needs, what is not possible yet, and when it is done; for who sets it up, also the stacks and briefs.", map[string]any{"name": str("the blueprint's name, as find_blueprints lists it")}, "name"),
 		spec("list_changes", "Lists a unit's proposed changes (open pull requests) with their checks (the pipeline's is build), their diffs and links.", map[string]any{"unit": nsArg}, "unit"),
+		spec("build_log", "Shows how a repo's newest build went and the end of its log: of a change, or of a branch. When a build failed, read it here before anything else: the tests may pass in your workspace and fail in the image, where only what the Dockerfile copies is there.", map[string]any{
+			"unit": nsArg, "repo": str("repo name"),
+			"number": map[string]any{"type": "integer", "description": "the change's number; its head commit's build"},
+			"branch": str("instead of a change: the branch, main if neither is given"),
+			"lines":  map[string]any{"type": "integer", "description": "how many of the last lines: 100 by default, at most 500"},
+		}, "unit", "repo"),
 		spec("read_feed", "Reads what happened in a unit, as its feed on the dashboard shows it to the person you work for: merges, builds, deploys, failures, alerts, agents' work and their questions, oldest first, with links. For a brief, a retro or an announcement of what changed.", map[string]any{
 			"unit":  nsArg,
 			"hours": map[string]any{"type": "integer", "description": "how far back, in hours: 24 by default, at most 336 (two weeks)"},
@@ -380,11 +386,12 @@ func (t *Tools) Call(ctx context.Context, p Person, agent *agents.Agent, name st
 	} else {
 		out, err = t.call(ctx, p, agent, name, a)
 	}
-	if name == "service_logs" && len(out) > maxToolOutput {
+	isLog := name == "service_logs" || name == "build_log"
+	if isLog && len(out) > maxToolOutput {
 		// The end of a log is what is asked for.
 		out = "[older lines left out]\n" + textcut.End(out, maxToolOutput)
 	}
-	if name != "service_logs" && len(out) > maxToolOutput {
+	if !isLog && len(out) > maxToolOutput {
 		out = textcut.To(out, maxToolOutput) + "\n[truncated]"
 	}
 	return out, err
@@ -607,6 +614,8 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 			fmt.Fprintf(&b, "%s#%d %q by %s: %s\nchecks: %s\n%s\n\n", c.Repo, c.Number, c.Title, c.Author, c.URL, checks, firstLines(c.Diff, 60))
 		}
 		return b.String(), nil
+	case "build_log":
+		return t.buildLog(ctx, p, a)
 	case "screenshot":
 		return t.screenshot(ctx, p, agent, a)
 	case "play":
@@ -624,6 +633,9 @@ func (t *Tools) call(ctx context.Context, p Person, agent *agents.Agent, name st
 				return SignIn{}, refused{agent.Name + " reaches the whole web, so it does not use Garrison's pages; ask the sentry or the operator for those"}
 			}
 			return t.signIn(ctx, p, agent)
+		}
+		if err := t.opensGarrison(ctx, agent, a.URL); err != nil {
+			return "", err
 		}
 		as := "" // no agent: no public web
 		if agent != nil {
@@ -759,6 +771,28 @@ func (t *Tools) signIn(ctx context.Context, p Person, agent *agents.Agent) (Sign
 	return SignIn{Token: token, May: t.mayOpen(ctx, p, agent)}, err
 }
 
+// opensGarrison refuses an agent Garrison's own pages (the dashboard, the
+// app) where it has no account in the Git server, which only agents with
+// grants or routines get: the page would tell it forever that its account
+// is being made.
+func (t *Tools) opensGarrison(ctx context.Context, agent *agents.Agent, u string) error {
+	if agent == nil || t.Git == nil || t.Browser == nil || !t.Browser.Allowed(u) {
+		return nil
+	}
+	p, err := url.Parse(u)
+	if err != nil {
+		return nil
+	}
+	d := "garrison." + t.Browser.Domain
+	if !slices.Contains([]string{d, "app." + d, "api." + d}, strings.ToLower(p.Hostname())) {
+		return nil
+	}
+	if _, err := t.Git.Git.Account(ctx, AgentAccount(agent)); notFound(err) {
+		return refused{"Garrison's own pages are not open to " + agent.ID() + ": it has no grants, so no account there, and waiting does not change that. Your tools show the same: list_changes, build_log, read_feed, read_unit, stack_status; what you lack of them, ask the operator for"}
+	}
+	return nil
+}
+
 // mayOpen tells for which units an agent may open the apps that only the
 // unit's people open: for a person, where that person may, so nobody sees
 // through an agent what is closed to them; in a run without one, its own
@@ -825,6 +859,9 @@ func (t *Tools) screenshot(ctx context.Context, p Person, agent *agents.Agent, a
 	}
 	in, err := t.signIn(ctx, p, agent)
 	if err != nil {
+		return "", err
+	}
+	if err := t.opensGarrison(ctx, agent, a.URL); err != nil {
 		return "", err
 	}
 	shot, err := t.Browser.Shoot(ctx, in, a.URL, w, h, a.FullPage)
@@ -1654,6 +1691,9 @@ func (t *Tools) showShot(ctx context.Context, p Person, agent *agents.Agent, a a
 	}
 	in, err := t.signIn(ctx, p, agent)
 	if err != nil {
+		return "", err
+	}
+	if err := t.opensGarrison(ctx, agent, a.URL); err != nil {
 		return "", err
 	}
 	shot, err := t.Browser.Shoot(ctx, in, a.URL, w, h, a.FullPage)

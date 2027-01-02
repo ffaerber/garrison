@@ -5,5 +5,5 @@
 description: "Speaks for the unit in public: writes news posts, release notes, changelogs and announcements from what really changed, for a person to approve"
 model: ""
 public: true
-tools: [suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, list_stacks, read_feed, propose_change, propose_patch]
+tools: [suggest, list_units, read_unit, list_repos, list_files, read_file, list_changes, build_log, list_stacks, read_feed, propose_change, propose_patch]
 agents: [scout]

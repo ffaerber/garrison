@@ -3,12 +3,14 @@ package gateway
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"garrison/control-plane/internal/agents"
 	"garrison/control-plane/internal/gitserver"
 )
 
@@ -124,4 +126,68 @@ func TestABuildIsFollowedAsItRuns(t *testing.T) {
 		t.Errorf("last build event: %s", e.data)
 	}
 	next("end")
+}
+
+// An agent reads why a build failed: the end of the log, of a change or a
+// branch, as the person may.
+func TestAgentsReadTheBuildLog(t *testing.T) {
+	ctx := context.Background()
+	env, g := newGit(t)
+	env.Person("alice", false)
+	env.Person("bob", false)
+	env.Unit("todo", []string{"alice"}, nil)
+	env.Repo("todo", "app", map[string]string{"main.go": "package main\n"})
+	ch := env.Change("alice", "todo", "app", "change/alice-1", "One", "", map[string]string{"a.txt": "1\n"})
+	tools := &Tools{Git: g}
+	read := func(who, in string) (string, error) {
+		return tools.Call(ctx, Person{Name: who}, nil, "build_log", json.RawMessage(in))
+	}
+	if out, err := read("alice", `{"unit":"todo","repo":"app","number":1}`); err != nil || !strings.Contains(out, "No build of todo/app#1 yet") {
+		t.Errorf("before its build: %v %s", err, out)
+	}
+	b, err := env.Git.StartBuild(ctx, "todo", "app", gitserver.BuildIn{SHA: ch.HeadSHA, Branch: "change/alice-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := env.Git.AppendLog(ctx, b.ID, []byte(strings.Repeat("step\n", 300)+"pattern templates/*.html: no matching files found\n")); err != nil {
+		t.Fatal(err)
+	}
+	env.Git.EditBuild(ctx, b.ID, gitserver.BuildEdit{State: gitserver.Failure})
+	for _, in := range []string{`{"unit":"todo","repo":"app","number":1}`, `{"unit":"todo","repo":"app","branch":"change/alice-1","lines":5}`} {
+		out, err := read("alice", in)
+		if err != nil || !strings.Contains(out, "no matching files found") || !strings.Contains(out, "older lines left out") || !strings.Contains(out, ": failure") {
+			t.Errorf("%s: %v %s", in, err, out)
+		}
+	}
+	// A private repo's log is for those who may read the repo.
+	private := true
+	if _, err := env.Git.PutRepo(ctx, "todo", "app", gitserver.RepoIn{Private: &private}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := read("bob", `{"unit":"todo","repo":"app","number":1}`); err == nil {
+		t.Errorf("bob, of another unit, reads it: %s", out)
+	}
+}
+
+// An agent without grants has no account in the Git server: it is told so,
+// and does not wait at Garrison's pages for one.
+func TestAnAgentWithoutAnAccountIsToldSo(t *testing.T) {
+	ctx := context.Background()
+	env, g := newGit(t)
+	tools := &Tools{Git: g, Browser: &Browser{Domain: "example.com"}}
+	sentry := &agents.Agent{Unit: PlatformUnit, Name: "sentry"}
+	for _, u := range []string{"https://garrison.example.com/c/todo/app/1", "https://app.garrison.example.com/"} {
+		if err := tools.opensGarrison(ctx, sentry, u); err == nil || !strings.Contains(err.Error(), "build_log") {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	if err := tools.opensGarrison(ctx, sentry, "https://todo.example.com/"); err != nil {
+		t.Errorf("an app: %v", err)
+	}
+	if _, err := env.Git.PutAccount(ctx, AgentAccount(sentry), gitserver.AccountIn{Kind: gitserver.KindAgent, Email: "s@agents.invalid", FullName: AccountPrefix + sentry.ID()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tools.opensGarrison(ctx, sentry, "https://garrison.example.com/"); err != nil {
+		t.Errorf("with an account: %v", err)
+	}
 }

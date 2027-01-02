@@ -216,14 +216,14 @@ func (s *Server) failedChange(ctx context.Context, key, unit, repo string, n int
 		}
 		return false
 	}
-	what, then := "Its build failed", "Read why (the change's checks; run the repo's tests in your workspace), and mend it on the same branch, which updates the same pull request."
+	what, then := "Its build failed", "Read why with build_log (the tests may pass in your workspace and still fail in the image), and mend it on the same branch, which updates the same pull request."
 	switch {
 	case e.Kind == events.KindDeploy:
 		what, then = "It is merged, but deploying it failed", "Read why (stack_status, service_logs), and propose the fix."
 	case e.Kind == events.KindAlert:
 		what, then = "It is merged and deployed, but the app does not run as it should since", "Read why (stack_status, service_logs), and propose the fix."
 	case ch.Merged != nil:
-		what, then = "It is merged, but the build of the merge failed, so it is not deployed", "Read why, and propose the fix as a new pull request."
+		what, then = "It is merged, but the build of the merge failed, so it is not deployed", "Read why with build_log, and propose the fix as a new pull request."
 	}
 	news := fmt.Sprintf("Something went wrong with %s (%s), which %s proposed for %s. %s: %s", key, ch.Title, c.Agent, c.Person, what, e.Title)
 	if d := strings.TrimSpace(e.Detail); d != "" {

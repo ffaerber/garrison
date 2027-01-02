@@ -3,4 +3,4 @@
 # it do something.
 description: Reads the changes people and programs push from outside Garrison, and says whether something serious is in them; changes nothing
 model: ""
-tools: [read_unit, list_repos, list_files, read_file, list_changes]
+tools: [read_unit, list_repos, list_files, read_file, list_changes, build_log]

@@ -349,7 +349,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 				}
 			}
 			if state != "success" {
-				return "", notGreen("the check "+want, state, pr.HeadSHA, "read why, and fix it on the same branch")
+				return "", notGreen("the check "+want, state, pr.HeadSHA, "read why (build_log for a build), and fix it on the same branch")
 			}
 		}
 	}
@@ -359,7 +359,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		if ok, state, err := g.buildPassed(ctx, org, repo, pr); err != nil {
 			return "", err
 		} else if !ok {
-			return "", notGreen("its build", state, pr.HeadSHA, "an agent merges only once it passed: read why, and fix it on the same branch")
+			return "", notGreen("its build", state, pr.HeadSHA, "an agent merges only once it passed: read why with build_log, and fix it on the same branch")
 		}
 	}
 	// Pushed from outside, and nobody of Garrison's people looks at it here:
@@ -386,7 +386,7 @@ func (t *Tools) mergeChange(ctx context.Context, p Person, agent *agents.Agent, 
 		if ok, state, err := g.commitGreen(ctx, org, repo, pr.HeadSHA); err != nil {
 			return "", err
 		} else if !ok {
-			return "", notGreen("its pipeline", state, pr.HeadSHA, "this chain merges by itself only once it passed: read why, fix it on the same branch, or close it and say why")
+			return "", notGreen("its pipeline", state, pr.HeadSHA, "this chain merges by itself only once it passed: read why with build_log, fix it on the same branch, or close it and say why")
 		}
 	}
 	// Whose work it is: the pull request's author, if a person, everyone

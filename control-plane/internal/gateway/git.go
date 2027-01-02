@@ -750,3 +750,13 @@ func (g *Git) BuildWithLog(ctx context.Context, person, ns, repo string, id int6
 	}
 	return &b.Build, text, nil
 }
+
+// BranchBuilds are the builds of a repo's branch, as person sees them:
+// newest first.
+func (g *Git) BranchBuilds(ctx context.Context, person, ns, repo, branch string) ([]gitserver.Build, error) {
+	all, err := g.as(person).Builds(ctx, ns, repo)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(all, func(b gitserver.Build) bool { return b.Branch != branch }), nil
+}
