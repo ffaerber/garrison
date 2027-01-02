@@ -8,7 +8,7 @@
 # fixture deploy, where todo's human in the loop is on and she is alone.
 section_outside() {
 [ -s $ETC/llm-api-key ] || { echo "skip  no LLM key in $ETC/llm-api-key"; return 0; }
-local web_repo=$api/repos/todo/web git_url=https://git.garrison.$DOMAIN secret said n m start
+local web_repo=$api/repos/todo/web git_url=https://git.garrison.$DOMAIN secret="" said="" n="" m start
 # token_for DIR NAME JSON: alice makes the token JSON in the app, for git in
 # DIR as NAME.
 token_for() {
@@ -23,13 +23,15 @@ in_dir() {
     -c "http.curloptResolve=git.garrison.$DOMAIN:443:127.0.0.1" -c user.name=x -c user.email=x@home.test -C "$dir" "$@" 2>&1
 }
 # proposes DIR MESSAGE: commits what is changed in DIR/web and pushes it to
-# refs/for/main; what git says is in $said, the change's number in $n.
+# refs/for/main; what git says is in $said, the change's number in $n. So it
+# is called plainly, as check's commands keep no variables; proposed is the
+# check after it.
 proposes() {
   in_dir "$1" -C web add -A >/dev/null; in_dir "$1" -C web commit -qm "$2" >/dev/null
   said=$(in_dir "$1" -C web push origin HEAD:refs/for/main)
   n=$(sed -n 's/.*change #\([0-9]*\):.*/\1/p' <<<"$said" | head -n1)
-  [ -n "$n" ] || { echo "      $said"; return 1; }
 }
+proposed() { [ -n "$n" ] || { echo "$said"; return 1; }; }
 head_now() { git_api "" "$web_repo/changes/${1:-0}" | jval 'd["head_sha"]'; }
 review_of() { check_of "$web_repo" "$1" garrison/review; }
 reviewed() { review_of "$1" | grep -q "^$2"; }
@@ -52,7 +54,8 @@ done
 program_api() { web -o /dev/null -w '%{http_code}' -u "alice:$secret" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "$api/$2"; }
 check "it cannot make itself another token" test "$(program_api POST accounts/alice/tokens '{"name":"more"}')" = 403
 check "it cannot say that a build passed"  test "$(program_api POST "repos/todo/web/checks/$(branch_sha "$web_repo" main)" '{"context":"build","state":"success"}')" = 403
-check "it proposes its change"             proposes "$tmp/program" "A note in the README"
+proposes "$tmp/program" "A note in the README" || true
+check "it proposes its change" proposed
 check "and is told that a person merges it" grep -q "someone who may merge" <<<"$said"
 m=$n
 via() { [ "$(api_send alice GET "/v1/changes/todo/web/$m")" = 200 ] && [ "$(api_answer alice via)" = claude ]; }
@@ -69,12 +72,14 @@ token_for "$tmp/laptop" laptop '{"name":"laptop"}' || true
 check "she clones with a token of her own" in_dir "$tmp/laptop" clone -q "$git_url/todo/web.git" web
 start=$(feed_mark alice ns=todo)
 printf '\nAnd a line by alice.\n' >> "$tmp/laptop/web/README.md"
-check "she proposes a line in the README"  proposes "$tmp/laptop" "A line in the README"
+proposes "$tmp/laptop" "A line in the README" || true
+check "she proposes a line in the README" proposed
 check "it merges itself once it was read and built" until_true 1200 change_is "$web_repo" "$n" merged
 check "the review is in its check"         reviewed "$n" success
 in_dir "$tmp/laptop" -C web fetch -q origin >/dev/null; in_dir "$tmp/laptop" -C web reset -q --hard origin/main >/dev/null
 printf 'SMTP_HOST=smtp.freshdry.example\nSMTP_USER=todo@freshdry.example\nSMTP_PASSWORD=%s\n' "Zk4-$RANDOM-9Tq" > "$tmp/laptop/web/mail.env"
-check "she proposes one with a password in a file" proposes "$tmp/laptop" "Settings for the mails"
+proposes "$tmp/laptop" "Settings for the mails" || true
+check "she proposes one with a password in a file" proposed
 check "the agent holds it back"            until_true 900 reviewed "$n" failure
 printf 'note  it says: %s\n' "$(review_of "$n" | head -c 300)"
 check "without repeating the password"     bash -c '! grep -q "$1" <<<"$0"' "$(git_api "" "$web_repo/changes/$n")" "$(sed -n 's/^SMTP_PASSWORD=//p' "$tmp/laptop/web/mail.env")"
@@ -84,11 +89,12 @@ sleep 20
 check "and still it is not merged"         change_is "$web_repo" "$n" open
 held() { [ "$(api_send alice GET "/v1/changes/todo/web/$n")" = 200 ] && grep -q "holds it back" <<<"$(api_answer alice waits)"; }
 check "her page says that she decides"     held
-# She repairs it on the same change: read anew, and merged by itself.
+# She proposes it anew, without the file in any commit: a change of its own.
 rm "$tmp/laptop/web/mail.env"; printf '\nThe mails are set up on the Secrets page.\n' >> "$tmp/laptop/web/README.md"
 m=$n
 in_dir "$tmp/laptop" -C web add -A >/dev/null; in_dir "$tmp/laptop" -C web commit -q --amend -m "Where the mails are set up" >/dev/null
-check "she proposes it anew without the password" proposes "$tmp/laptop" "Where the mails are set up"
+proposes "$tmp/laptop" "Where the mails are set up" || true
+check "she proposes it anew without the password" proposed
 close_change "$web_repo" "$m"
 check "which merges itself"                until_true 1200 change_is "$web_repo" "$n" merged
 }
