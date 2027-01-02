@@ -1,7 +1,8 @@
 """What only a browser sees of todo's shared lists, looked at while the
 agents can still mend it (shared_ready in live.sh): the page's own script,
 which no request of curl's runs. alice shares a list with bob and adds a
-todo; both open pages show each at once; carol joins by the invite link, and
+todo; both open pages show each at once; bob ticks it, without his page being
+loaded again; carol joins by the invite link, and
 alice's open page shows her; bob is removed, his open page says so, and he is
 put back on the list. All that live.py looks at but the app's restart: what is
 left out here fails there, where nobody can mend it. Prints a line `MISS what` for each
@@ -86,6 +87,18 @@ def steps():
     look("bob is typing a todo's title while alice adds one: what he typed is gone from his page (its script should "
          "replace only #todos, #people, the nav's list and the heading)",
          lambda: o.input_value(TITLE) == "Half typ")
+    yield "a todo that came onto bob's open page by itself has no <button class=\"tick\"> to click"
+    o.evaluate("window.marked = true")
+    o.locator("#todos li", has_text="Seen").locator("button.tick").click()
+    look("bob ticks a todo that came onto his open page by itself: it is not done (<li class=\"done\">) on alice's open "
+         "page within 10 s",
+         lambda: "done" in (a.locator("#todos li", has_text="Seen").get_attribute("class") or ""))
+    o.wait_for_timeout(1000)
+    if not o.evaluate("window.marked === true"):
+        print("MISS bob ticks a todo that came onto his open page by itself: his browser loads the whole page again "
+              "instead of sending the form in the background (do the forms that the page's script puts in place later "
+              "get its submit handler too?)", flush=True)
+        o.wait_for_selector("body[data-live=on]")
     yield "the owner's list page has no invite link in <code data-invite>"
     link = a.locator("[data-invite]").inner_text().strip()
     yield "carol cannot open the invite link /join/CODE and see the list"
