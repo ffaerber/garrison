@@ -44,7 +44,7 @@ The library is the part to get right first: several apps writing to one, without
 
 ## Conventions for everything
 
-What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; people signed in to Garrison unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It is to move into `conventions.md`, so that the agents' prompts say who they are, and the conventions say how things are done. The page is there; what the prompts repeat of it is taken out with the evals beside it, as each line moved can change what an agent decides.
+What holds for every blueprint stands in one place, and no blueprint repeats it. Every agent has it in its prompt, so it stays short, a page at most: one unit per purpose; the unit's `config` holds how things run and the app repos hold code; addresses; an app opens for its unit's people unless said otherwise; secrets never in a repo; a health check on every app; dev before main once people use it; which agent does what. Much of it is spread over the agents' prompts, `culture.md` and the skills `build` and `web-app` today. It is to move into `conventions.md`, so that the agents' prompts say who they are, and the conventions say how things are done. The page is there; what the prompts repeat of it is taken out with the evals beside it, as each line moved can change what an agent decides.
 
 ## From a rough wish to a plan
 
