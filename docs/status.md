@@ -135,6 +135,8 @@ Since December 2026 on a fresh VM with Talos Linux. A second machine can join ([
 
 The install image and joining from the installer: planned in [appliance.md](appliance.md), as is the rest of its step 1 (a VM's console, start and stop).
 
+Managers of a unit, units as groups in Keycloak, no changes in Keycloak past Git, and guests without a link: planned in [roles.md](roles.md).
+
 Space on the pools and the system disk: quotas cap each volume, but nothing yet keeps room free (a headroom reservation, room for the platform), warns before a disk is full at its current rate, gives units budgets or refuses overcommit, keeps snapshots off an app's quota, or limits what fills the system disk. The to-do list, in order: [storage.md](storage.md), "Space".
 
 Each machine's hardware taken stock of at every boot and compared with the last, a reboot and every difference (disks, pools, memory, GPUs, USB devices, links) told to root admins in the commander's chat and garrison's feed, with what needs a person offered as a change: designed in [nodes.md](nodes.md), "What changed is told".
