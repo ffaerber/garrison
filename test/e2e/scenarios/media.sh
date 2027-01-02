@@ -110,7 +110,14 @@ files_login() {
 files_api() { local who=$1; shift; web -b "$tmp/files-$who.jar" -H 'X-Requested-With: XMLHttpRequest' "$@"; }
 fb=https://filebrowser.media.$DOMAIN/api
 check "alice opens it"                     until_true 120 files_login alice
-check "bob opens it, though not in media"  until_true 120 files_login bob
+# It is for media's people (private: unit); opened to everyone with an
+# account, it lets the others look.
+bob_kept_out() { files_login bob; [ "$(web -b "$tmp/files-bob.jar" -o "$tmp/files-bob.html" -w '%{http_code}' "https://filebrowser.media.$DOMAIN/")" = 403 ]; }
+check "bob, who is not in media, does not" until_true 120 bob_kept_out
+check "nor sees what is in it"             test "$(files_api bob -o /dev/null -w '%{http_code}' "$fb/files?path=demo")" = 403
+sed 's/private: unit/private: true/' "$tmp/files.yaml" > "$tmp/files-all.yaml"
+check "alice opens it to everyone with an account" set_stack media filebrowser "$tmp/files-all.yaml"
+check "then bob opens it too"              until_true 300 files_login bob
 check "bob sees the pictures"              bash -c 'grep -q "comic-" <<<"$0"' "$(files_api bob "$fb/files?path=demo")"
 check "but may not upload"                 test "$(files_api bob -o /dev/null -w '%{http_code}' -X POST --data-binary x "$fb/files/upload?path=demo/bob.txt")" = 403
 check "alice uploads"                      test "$(files_api alice -o /dev/null -w '%{http_code}' -X POST --data-binary hello "$fb/files/upload?path=demo/notes.txt")" = 201
