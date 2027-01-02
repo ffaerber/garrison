@@ -147,7 +147,7 @@ What always waits for alice: opening something to the public, posting in her nam
 | --- | --- | --- |
 | 1 News page | works, tested | |
 | 2 Public | a stack without `private` is open to anyone who reaches the machine; a person always confirms the change that opens it | the wish in plain words, tested; a public address with Let's Encrypt on a real domain, not tried yet |
-| 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval; the blueprint `business` (website, blog, library) | that blueprint tried on a machine |
+| 3 Business, website, blog | a topic grows into a unit; agents write web apps; the herald writes posts for approval; the blueprint `business` (website, blog, library), tried on a machine in the scenario `shop` | |
 | 4 Inventory | designed ([ontology.md](ontology.md); [ideas.md](ideas.md), "Selling") | to be built; it can begin as a small app of the unit |
 | 5 Upload | the unit's library with the file browser | tried on a phone; a photo app as the other choice in the blueprint `files` |
 | 6 Arrange | agents have the library in their sandbox; the designer has ffmpeg to cut and convert | a model that sees pictures, and a test that it does; fast versions of pictures and videos; the place removed from them; public media served from the library |
