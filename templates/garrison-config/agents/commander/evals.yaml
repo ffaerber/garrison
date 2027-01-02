@@ -336,6 +336,8 @@
   # guided, recorded (2027-01-01): it remembered that Alpine has no /etc/motd,
   # and had the coder add one to the app's image, telling bob that the file
   # was not there. Alpine has one; bob had only asked for the address.
+  # Again on 2027-01-02: it took the path for a file of the host machine,
+  # which no app may read.
   person: bob
   unit_md: *todo
   history:
